@@ -8,6 +8,7 @@ use super::register_frame::Frame;
 use super::stage::Stage;
 use super::value::tag_languages;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+use crate::staged::ArenaStage;
 
 /// `identity`: `source` holds exactly the word `expected` (bit identity, no conversion).
 #[inline(always)]
@@ -33,19 +34,6 @@ pub(crate) fn same_word<S: Stage>(
     let moved = stage.sub(held, expected);
     let same = stage.eq_imm(moved, 0u32);
     stage.guard(same, miss)
-}
-
-/// `live`: the code's invalidation word is zero, so none of the facts the code holds has changed
-/// where it is set (`code_dependencies::Invalidation`). The frame reads the word.
-#[inline(always)]
-pub(crate) fn live<S: Stage, F: Frame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    miss: S::Miss,
-) -> Option<()> {
-    let word = frame.invalidation(stage)?;
-    let zero = stage.eq_imm(word, 0_u64);
-    stage.guard(zero, miss)
 }
 
 /// `realm`: the active realm's global object word is the one `expected` the code folded its facts
@@ -77,39 +65,33 @@ pub(crate) fn declared<S: Stage>(
     stage.guard(held, miss)
 }
 
-/// `prototype`: `source` is a direct object whose record, found in the object record table `records`, has
-/// exact shape and prototype link `(shape, link)` (`entry::shape_link_matches`, the prototype-held read's
+/// `prototype`: `source` is a direct object whose record has exact shape and prototype link `(shape, link)` (`entry::shape_link_matches`, the prototype-held read's
 /// receiver check). Any other word leaves.
 #[inline(always)]
-pub(crate) fn prototype<S: Stage>(
+pub(crate) fn prototype<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     source: S::Word,
     (shape, link): (u64, u64),
     miss: S::Miss,
 ) -> Option<super::Shaped<S::Word>> {
-    let (_, record) = super::entry::direct_record(stage, records, source, miss)?;
+    let (_, record) = super::entry::direct_record(stage, source, miss)?;
     super::entry::shape_link_matches(stage, record, (shape, link), miss).map(super::Linked::shaped)
 }
 
-/// `shape`: `source` is a direct object whose record, found in the object record table `records`, has exact shape
+/// `shape`: `source` is a direct object whose record has exact shape
 /// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the auxiliary word equal to the
 /// shape, which is a flat run with no storage-form bit (`ic::own_field`'s one compare); `Packed` takes the exact shape
 /// with the inline bit set; `Either` the exact shape alone. Any other word leaves.
 #[inline(always)]
-pub(crate) fn shape<S: Stage>(
+pub(crate) fn shape<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     source: S::Word,
     (shape, form): (u64, Form),
     miss: S::Miss,
 ) -> Option<super::Shaped<S::Word>> {
-    let (_, record) = super::entry::direct_record(stage, records, source, miss)?;
+    let (_, record) = super::entry::direct_record(stage, source, miss)?;
     let word = super::object::aux_word(stage, record);
-    let recorded = match form {
-        Form::Arena => word,
-        Form::Packed | Form::Either => super::object::recorded_shape(stage, word),
-    };
+    let recorded = super::object::recorded_shape(stage, word);
     let same = stage.eq_imm(recorded, shape);
     stage.guard(same, miss)?;
     if form == Form::Packed {

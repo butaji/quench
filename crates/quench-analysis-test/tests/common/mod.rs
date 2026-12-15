@@ -6,6 +6,8 @@ use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program;
 use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::demand;
+use quench_runtime::staged::program_set::ProgramSet;
 use quench_runtime::staged::{self, DecodeContext};
 use quench_runtime::{Engine, ResidualProgram};
 
@@ -14,7 +16,7 @@ pub fn named(program: &ResidualProgram, name: &str) -> usize {
     (0..program.functions.len())
         .find(|&index| {
             let atom = program.function(index).name;
-            atom.and_then(|atom| program.atoms.get(atom as usize))
+            atom.and_then(|atom| program.atoms.get(atom.index()))
                 .is_some_and(|text| text == name)
         })
         .unwrap_or_else(|| panic!("no function {name}"))
@@ -47,8 +49,7 @@ pub fn solve_with_stage(source: &str, entry: Option<&str>, name: &str) -> (Abstr
 /// The program of `source`, the fact table of its solve, and every function's solve, the program entered at function
 /// `entry` (the script where none).
 pub fn solve_program(source: &str, entry: Option<&str>) -> (ResidualProgram, Abstract, Vec<Option<Solved>>) {
-    let program =
-        Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"));
+    let program = compile(source);
     let start = entry.map_or(0, |entry| named(&program, entry));
     let function = program.function(start);
     let frame = AbstractFrame::entry(function, Slot::ANY);
@@ -58,9 +59,15 @@ pub fn solve_program(source: &str, entry: Option<&str>) -> (ResidualProgram, Abs
         ..DecodeContext::of(&program)
     };
     let mut stage = Abstract::default();
-    let functions =
+    let mut functions =
         abstract_program::solve(&mut stage, &program, context, (start as u32, frame));
+    demand::fold_all(&ProgramSet::single(&program, context), &mut functions);
     (program, stage, functions)
+}
+
+/// The residual program of `source`, compiled as a file of its own.
+pub fn compile(source: &str) -> ResidualProgram {
+    Engine::specialize(source, "abstract.js").unwrap_or_else(|errors| panic!("{errors:?}"))
 }
 
 /// `name` in `source` returns one word: an int32 or a binary64 as the number `expected`.

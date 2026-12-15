@@ -20,7 +20,7 @@ use std::{
 };
 
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, TestOutcome, discover_js_files,
+    HarnessCache, Test262Runner, Test262RuntimeHost, TestMetadata, Verdict, discover_js_files,
     select_files, test262_root_or,
 };
 
@@ -60,7 +60,7 @@ fn is_crash_fixture(path: &Path) -> bool {
 struct Outcomes {
     passed: usize,
     failed: usize,
-    per_test: Vec<(PathBuf, TestOutcome)>,
+    per_test: Vec<(PathBuf, Verdict)>,
 }
 
 #[derive(Debug)]
@@ -335,7 +335,7 @@ fn dispatch_one(
     runner: &mut Test262Runner<Test262RuntimeHost>,
     cache: &mut HarnessCache,
     fixture: &TestSource,
-) -> Result<TestOutcome, String> {
+) -> Result<Verdict, String> {
     runner.run_test_with_cache_metadata_and_path(
         &fixture.source,
         &fixture.metadata,
@@ -344,7 +344,7 @@ fn dispatch_one(
     )
 }
 
-fn dispatch_with_timeout(harness_root: &Path, fixture: TestSource) -> Result<TestOutcome, String> {
+fn dispatch_with_timeout(harness_root: &Path, fixture: TestSource) -> Result<Verdict, String> {
     let harness_root = harness_root.to_path_buf(); // AUDIT(TOD-2545 #60) open work order (do it, then delete this comment; never delete it unfixed): route this timeout run through the one shared bounded-run primitive (argv, timeout, stderr to status plus output).
     let (sender, receiver) = std::sync::mpsc::channel();
     let handle = thread::Builder::new()
@@ -368,17 +368,17 @@ fn dispatch_with_timeout(harness_root: &Path, fixture: TestSource) -> Result<Tes
     outcome
 }
 
-fn record(outcome: Result<TestOutcome, String>, sink: &mut Outcomes, path: &Path) {
+fn record(outcome: Result<Verdict, String>, sink: &mut Outcomes, path: &Path) {
     match outcome {
-        Ok(TestOutcome::Pass) => {
+        Ok(Verdict::Pass) => {
             sink.passed += 1;
-            sink.per_test.push((path.to_path_buf(), TestOutcome::Pass));
+            sink.per_test.push((path.to_path_buf(), Verdict::Pass));
         }
-        Ok(TestOutcome::Fail { reason }) | Err(reason) => {
+        Ok(Verdict::Fail { reason }) | Err(reason) => {
             sink.failed += 1;
             sink.per_test.push((
                 path.to_path_buf(),
-                TestOutcome::Fail {
+                Verdict::Fail {
                     reason: trim_reason(&reason),
                 },
             ));
@@ -409,8 +409,8 @@ fn write_mode(out_dir: &Path, label: &str, outcomes: &Outcomes) {
     let mut text = String::new();
     for (path, outcome) in &entries {
         match outcome {
-            TestOutcome::Pass => text.push_str(&format!("PASS\t{}\n", path.display())),
-            TestOutcome::Fail { reason } => {
+            Verdict::Pass => text.push_str(&format!("PASS\t{}\n", path.display())),
+            Verdict::Fail { reason } => {
                 text.push_str(&format!("FAIL\t{}\t{reason}\n", path.display()))
             }
         }

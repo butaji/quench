@@ -35,6 +35,9 @@ use crate::ratchet::DEBT_WRITE;
 use crate::{
     build::NODE,
     config::Config,
+    ir::Ir,
+    ir_budget::callgrind::total_of,
+    ledger::LedgerMode,
     process,
     step::Verdict,
     tiers::{DEFAULT_MODE, INTERPRETER},
@@ -128,10 +131,10 @@ struct Settled {
     next: Ceilings,
 }
 
-/// Holds `measured` to `ceilings`. Without `write`, every measurement outside its band and every
-/// row with no measurement fails. With `write`, only an over-budget measurement fails; each
+/// Holds `measured` to `ceilings`. Under `LedgerMode::Hold`, every measurement outside its band and every
+/// row with no measurement fails. Otherwise, only an over-budget measurement fails; each
 /// ceiling becomes the lower of its old value and the measurement, and stale rows are dropped.
-fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
+fn settle(measured: &Ceilings, ceilings: &Ceilings, mode: LedgerMode) -> Settled {
     let mut failures = Vec::new();
     let mut next = Ceilings::new();
     for (key, &value) in measured {
@@ -146,12 +149,12 @@ fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
                 let percent = (value as f64 - ceiling as f64) / ceiling as f64 * HUNDRED_PERCENT as f64;
                 failures.push(format!("{name}: {value} is {percent:.1}% over its ceiling {ceiling} (limit {OVER_PERCENT}%)"));
             }
-            (Judgement::Under, Some(_)) if !write => failures.push(format!("{name}: {value} is more than {UNDER_PERCENT}% under its ceiling; lower the ceiling to {value}")),
-            (Judgement::Unrecorded, _) if !write => failures.push(format!("{name}: {value} with no ceiling in {BUDGETS} (record it with {DEBT_WRITE}=1)")),
+            (Judgement::Under, Some(_)) if mode == LedgerMode::Hold => failures.push(format!("{name}: {value} is more than {UNDER_PERCENT}% under its ceiling; lower the ceiling to {value}")),
+            (Judgement::Unrecorded, _) if mode == LedgerMode::Hold => failures.push(format!("{name}: {value} with no ceiling in {BUDGETS} (record it with {DEBT_WRITE}=1)")),
             _ => {}
         }
     }
-    if !write {
+    if mode == LedgerMode::Hold {
         for key in ceilings.keys().filter(|key| !measured.contains_key(*key)) {
             failures.push(format!(
                 "{}: not measured by this step; remove it from {BUDGETS}",
@@ -160,17 +163,6 @@ fn settle(measured: &Ceilings, ceilings: &Ceilings, write: bool) -> Settled {
         }
     }
     Settled { failures, next }
-}
-
-/// The total instructions of a callgrind output file: its last `totals:` line, else `summary:`.
-fn parse_totals(text: &str) -> Option<u64> {
-    let total = |prefix: &str| {
-        text.lines()
-            .rev()
-            .find_map(|line| line.strip_prefix(prefix))
-            .and_then(|rest| rest.split_whitespace().next()?.parse().ok())
-    };
-    total("totals: ").or_else(|| total("summary: "))
 }
 
 /// The budget file's rows, skipping comments and blank lines.
@@ -237,7 +229,7 @@ fn instructions(
     mode: &str,
     script: &Path,
     scratch: &Path,
-) -> Result<u64, String> {
+) -> Result<Ir, String> {
     let out = scratch.join("callgrind.out");
     let mut command = config.command("valgrind");
     command
@@ -261,7 +253,7 @@ fn instructions(
     }
     let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
     let _ = fs::remove_file(&out);
-    parse_totals(&text).ok_or_else(|| format!("{}: no totals line", out.display()))
+    total_of(&text).ok_or_else(|| format!("{}: no totals line", out.display()))
 }
 
 /// In a copy of this binary started by `peak_rss_kb` (`--measure-rss OUT COMMAND...`): runs the command, writes its
@@ -335,7 +327,7 @@ fn measure_modes(
     for mode in MODES {
         for case in CASES {
             let instructions = instructions(config, host, mode, &scripts[case], scratch)?;
-            measured.insert(key(case, mode, IR), instructions);
+            measured.insert(key(case, mode, IR), instructions.0);
         }
         for case in RSS_CASES {
             let kilobytes = peak_rss_kb(config, host, mode, &scripts[case], scratch)?;
@@ -387,13 +379,13 @@ pub fn run(config: &Config) -> Verdict {
     let before =
         fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
     let ceilings = parse_budgets(&before)?;
-    let write = crate::suite_budgets::debt_write();
-    let settled = settle(&measured, &ceilings, write);
+    let mode = crate::suite_budgets::debt_mode();
+    let settled = settle(&measured, &ceilings, mode);
     let table = table(&measured, &ceilings);
     if !settled.failures.is_empty() {
         return Err(format!("{}\n\n{table}", settled.failures.join("\n")));
     }
-    if write {
+    if mode != LedgerMode::Hold {
         let after = render(&header(&before), &settled.next);
         if after != before {
             write_file(&path, &after)?;

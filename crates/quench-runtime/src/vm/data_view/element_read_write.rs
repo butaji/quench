@@ -11,9 +11,9 @@ impl Vm {
         length: usize,
     ) -> JsError {
         if self.array_buffer_detached(buffer) {
-            self.type_error(p, "Detached DataView".into())
+            self.expected_error(p, Expected::DetachedDataView)
         } else if self.array_buffer_out_of_bounds(buffer, offset, length) {
-            self.type_error(p, "DataView is out of bounds".into())
+            self.expected_error(p, Expected::DataViewIsOutOfBounds)
         } else {
             self.range_error(p, "Offset is outside the bounds of the DataView".into())
         }

@@ -1,19 +1,37 @@
 use super::*;
 
+use crate::dispatch::temporal::ProjectionStringNative;
+
 pub(crate) fn native(
     vm: &mut Vm,
     p: &ResidualProgram,
-    native: Native,
+    call: ProjectionStringNative,
     this: Value,
     args: &[Value],
 ) -> Result<Value, JsError> {
-    if matches!(
-        native,
-        Native::TemporalPlainMonthDayToLocaleString | Native::TemporalPlainYearMonthToLocaleString
-    ) {
-        return vm.temporal_to_locale_string(p, this, args);
+    match call {
+        ProjectionStringNative::TemporalPlainMonthDayToLocaleString
+        | ProjectionStringNative::TemporalPlainYearMonthToLocaleString => {
+            vm.temporal_to_locale_string(p, this, args)
+        }
+        ProjectionStringNative::TemporalPlainMonthDayToString
+        | ProjectionStringNative::TemporalPlainYearMonthToString => {
+            calendar_text(vm, p, this, args.first().copied().unwrap_or(Value::UNDEFINED))
+        }
+        ProjectionStringNative::TemporalPlainMonthDayToJSON
+        | ProjectionStringNative::TemporalPlainYearMonthToJSON => {
+            calendar_text(vm, p, this, Value::UNDEFINED)
+        }
     }
-    let options = string_options(native, args);
+}
+
+/// The text of a PlainMonthDay or PlainYearMonth receiver, formatted with the options.
+fn calendar_text(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    this: Value,
+    options: Value,
+) -> Result<Value, JsError> {
     if let Some(text) = month_day_string(vm, p, this, options)? {
         return Ok(vm.allocate_string(text.into()));
     }
@@ -21,15 +39,6 @@ pub(crate) fn native(
         return Ok(vm.allocate_string(text.into()));
     }
     Err(vm.type_error(p, "Invalid Temporal calendar object".into()))
-}
-
-fn string_options(native: Native, args: &[Value]) -> Value {
-    match native {
-        Native::TemporalPlainMonthDayToString | Native::TemporalPlainYearMonthToString => {
-            args.first().copied().unwrap_or(Value::UNDEFINED)
-        }
-        _ => Value::UNDEFINED,
-    }
 }
 
 fn month_day_string(
@@ -46,10 +55,9 @@ fn month_day_string(
         ..
     }) = vm.heap_reads().get(this)
     {
-        let (month, day, calendar, year) =
-            (*month, *day, calendar.to_string(), *reference_iso_year);
-        let text = vm.temporal_plain_date_to_string(p, year, month, day, &calendar, options)?;
-        if calendar == "iso8601" && !text.contains('[') {
+        let (month, day, calendar, year) = (*month, *day, *calendar, *reference_iso_year);
+        let text = vm.temporal_plain_date_to_string(p, year, month, day, calendar, options)?;
+        if calendar == CalendarId::Iso8601 && !text.contains('[') {
             return Ok(Some(format!("{month:02}-{day:02}")));
         }
         return Ok(Some(text));
@@ -71,17 +79,16 @@ fn year_month_string(
         ..
     }) = vm.heap_reads().get(this)
     {
-        let (year, month, calendar, day) =
-            (*year, *month, calendar.to_string(), *reference_iso_day);
-        let text = vm.temporal_plain_date_to_string(p, year, month, day, &calendar, options)?;
-        return Ok(Some(year_month_text(&text, &calendar)));
+        let (year, month, calendar, day) = (*year, *month, *calendar, *reference_iso_day);
+        let text = vm.temporal_plain_date_to_string(p, year, month, day, calendar, options)?;
+        return Ok(Some(year_month_text(&text, calendar)));
     }
     Ok(None)
 }
 
-fn year_month_text(text: &str, calendar: &str) -> String {
+fn year_month_text(text: &str, calendar: CalendarId) -> String {
     let (date, annotation) = text.split_once('[').unwrap_or((text, ""));
-    let month_end = if annotation.is_empty() && calendar == "iso8601" {
+    let month_end = if annotation.is_empty() && calendar == CalendarId::Iso8601 {
         date.rfind('-').unwrap_or(date.len())
     } else {
         date.len()

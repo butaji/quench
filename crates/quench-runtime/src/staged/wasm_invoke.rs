@@ -25,10 +25,11 @@ use super::{
     Receiver, Step, word_offset,
 };
 use crate::bytecode::Register;
+use super::{ArenaStage, Arenas};
 
 /// Where the frame admitted a call (`WasmCallFrame::call_room`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Admitted {
+enum WasmAdmission {
     /// Not yet decided.
     Pending,
     /// Native code ran the callee.
@@ -46,53 +47,53 @@ struct WasmCallFrame<'a, A: WasmActivation> {
     call: &'a mut A,
     function: u32,
     shape: Option<A::Shape>,
-    admitted: Admitted,
+    admitted: WasmAdmission,
     /// Where the caller resumes after native code ran the callee.
     ran: Option<A::Resume>,
 }
 
-impl<A: WasmActivation> Frame<Concrete> for WasmCallFrame<'_, A> {
+impl<A: WasmActivation> Frame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
     type Fact = ();
     type Control = A::Resume;
     fn fact(&self, _register: Register) {}
-    fn read(&mut self, stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         let file = self.call.caller_registers();
         stage.load_u64(Region::Frame.mutable(), file, word_offset(register))
     }
-    fn write(&mut self, _stage: &mut Concrete, _register: Register, _value: u64, _fact: ()) {
+    fn write(&mut self, _stage: &mut Concrete<Arenas>, _register: Register, _value: u64, _fact: ()) {
         unreachable!("a Wasm call writes no register before its callee runs")
     }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+    fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         crate::Value::UNDEFINED.to_bits()
     }
-    fn define_this(&mut self, _stage: &mut Concrete, _destination: Register, _this: u64) {
+    fn define_this(&mut self, _stage: &mut Concrete<Arenas>, _destination: Register, _this: u64) {
         unreachable!("a Wasm frame has no this")
     }
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
+    fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
     }
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
+    fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, _register: Register) -> Option<bool> {
         None
     }
-    fn branch(&mut self, _stage: &mut Concrete, _condition: bool) -> A::Resume {
+    fn branch(&mut self, _stage: &mut Concrete<Arenas>, _condition: bool) -> A::Resume {
         unreachable!("a call's frame takes no branch")
     }
-    fn jump(&mut self, _stage: &mut Concrete) -> A::Resume {
+    fn jump(&mut self, _stage: &mut Concrete<Arenas>) -> A::Resume {
         unreachable!("a call's frame takes no jump")
     }
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
+    fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, ()) {
         (crate::Value::boolean(condition).to_bits(), ())
     }
 }
 
-impl<A: WasmActivation> PropertyFrame<Concrete> for WasmCallFrame<'_, A> {
+impl<A: WasmActivation> PropertyFrame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
     type Plans = NoPlans;
     fn plans(&self) -> NoPlans {
         NoPlans
     }
 }
 
-impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
+impl<A: WasmActivation> CallFrame<Concrete<Arenas>> for WasmCallFrame<'_, A> {
     const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Script;
 
     /// The function the record names, folded; the VM's call where the lane makes no calls inline.
@@ -112,7 +113,7 @@ impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
     }
 
     #[inline(always)]
-    fn call_registers(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn call_registers(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(self.call.caller_registers())
     }
 
@@ -121,7 +122,7 @@ impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
     /// frames and activations together, storage, then the value stack. Leaves where neither holds
     /// the call, having recorded where it goes.
     #[inline(always)]
-    fn call_room(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
+    fn call_room(&mut self, _stage: &mut Concrete<Arenas>, _miss: ()) -> Option<Room<u64>> {
         let room = Room {
             cell: 0,
             top: 0,
@@ -129,16 +130,16 @@ impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
             shadow: 0,
         };
         if !self.call.inline_calls() {
-            self.admitted = Admitted::Exit;
+            self.admitted = WasmAdmission::Exit;
             return None;
         }
         match enter_native(self.call, self.function) {
             NativeEntry::Ran(resumed) => {
-                (self.admitted, self.ran) = (Admitted::Native, Some(resumed));
+                (self.admitted, self.ran) = (WasmAdmission::Native, Some(resumed));
                 Some(room)
             }
             NativeEntry::Leave => {
-                self.admitted = Admitted::Exit;
+                self.admitted = WasmAdmission::Exit;
                 None
             }
             NativeEntry::Interpret => self.activation_room().then_some(room),
@@ -149,7 +150,7 @@ impl<A: WasmActivation> CallFrame<Concrete> for WasmCallFrame<'_, A> {
     #[inline(always)]
     fn call_hand_over(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _this: u64,
         _room: Room<u64>,
     ) -> Option<A::Resume> {
@@ -167,7 +168,7 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
     #[inline(always)]
     fn activation_room(&mut self) -> bool {
         let Some(shape) = self.call.shape(self.function) else {
-            self.admitted = Admitted::NoRoom;
+            self.admitted = WasmAdmission::NoRoom;
             return false;
         };
         let registers = A::shape_registers(shape);
@@ -176,9 +177,9 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
             && self.call.storage_room(registers)
             && self.call.values_room(registers);
         self.admitted = if room {
-            Admitted::Activation
+            WasmAdmission::Activation
         } else {
-            Admitted::NoRoom
+            WasmAdmission::NoRoom
         };
         self.shape = room.then_some(shape);
         room
@@ -189,7 +190,7 @@ impl<A: WasmActivation> WasmCallFrame<'_, A> {
 /// at any stage: the interpreter's lane (`step_call_known_of`) and the native tier's lowering run
 /// this one site, a return call (`returns`) the frame's activation where it replaces the caller.
 #[inline(always)]
-pub fn step_known_call_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+pub fn step_known_call_of<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -210,20 +211,21 @@ pub fn step_known_call_of<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
 /// where the caller resumes, else where the frame admitted the call.
 #[inline(always)]
 fn invoke_function<A: WasmActivation>(
+    stage: &mut Concrete<Arenas>,
     call: &mut A,
     function: FunctionId,
     window: (Register, u16),
     result: Register,
-) -> Result<A::Resume, Admitted> {
+) -> Result<A::Resume, WasmAdmission> {
     let mut frame = WasmCallFrame {
         call,
         function: u32::from(function),
         shape: None,
-        admitted: Admitted::Pending,
+        admitted: WasmAdmission::Pending,
         ran: None,
     };
     match step_known_call_of(
-        &mut Concrete::new(std::ptr::null()),
+        stage,
         &mut frame,
         (),
         (function, window, result, false),
@@ -237,14 +239,15 @@ fn invoke_function<A: WasmActivation>(
 /// else the call's frame where the lane has no room. `None` leaves the lane.
 #[inline(always)]
 pub fn step_call_known_of<A: WasmActivation>(
+    stage: &mut Concrete<Arenas>,
     call: &mut A,
     function: FunctionId,
     window: (Register, u16),
     result: Register,
 ) -> Option<A::Resume> {
-    match invoke_function(call, function, window, result) {
+    match invoke_function(stage, call, function, window, result) {
         Ok(resumed) => Some(resumed),
-        Err(Admitted::NoRoom) => Some(push_frame(call)),
+        Err(WasmAdmission::NoRoom) => Some(push_frame(call)),
         Err(_) => None,
     }
 }
@@ -254,13 +257,14 @@ pub fn step_call_known_of<A: WasmActivation>(
 /// leaves the lane.
 #[inline(always)]
 pub fn step_call_reference_of<A: WasmActivation>(
+    stage: &mut Concrete<Arenas>,
     call: &mut A,
     window: (Register, u16),
     result: Register,
 ) -> Option<A::Resume> {
     match call.reference() {
         CallTarget::Function(function) => {
-            invoke_function(call, FunctionId::try_from(function).ok()?, window, result).ok()
+            invoke_function(stage, call, FunctionId::try_from(function).ok()?, window, result).ok()
         }
         CallTarget::Import => call_import(call),
         CallTarget::Other => None,

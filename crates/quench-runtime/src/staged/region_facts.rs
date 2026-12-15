@@ -47,8 +47,10 @@ pub struct RegionFacts {
 }
 
 impl RegionFacts {
-    /// Both solves borrow the interpreter's decoded instructions. Only unconditional
-    /// proofs in a non-resumable activation may select a frame-owned allocation.
+    /// The open solve starts every register unknown until a staged row defines it.
+    /// Both solves borrow the same instructions the interpreter has already decoded. The placement columns are
+    /// the non-speculative solve's: a placement must not depend on speculated operand kinds. A solve that took no
+    /// assumption is that solve already.
     #[cold]
     pub fn solve_open(
         (function, index): (&Function, u32),
@@ -61,9 +63,9 @@ impl RegionFacts {
         let solve = |speculate| {
             let entry = AbstractFrame::entry(function, Slot::ANY);
             let mut stage = Abstract::open(speculate);
-            let (open, exits) = body.solve_open(&mut stage, context, (index, entry), demand);
-            let columns = (!open.speculated && !function.is_async && !function.is_generator)
-                .then(|| PlacementColumns::solve(&stage, exits))
+            let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
+            let columns = (!open.speculated && !function.kind.is_async() && !function.kind.is_generator())
+                .then(|| PlacementColumns::for_interpreter(&stage, &[Some(solved)]))
                 .unwrap_or_default();
             (open, columns)
         };

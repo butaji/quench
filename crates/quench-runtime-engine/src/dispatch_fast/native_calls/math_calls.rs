@@ -1,6 +1,7 @@
 //! dispatch_fast: the Math calls: their rows (`math_handler`, `math_native_miss`) and the field read
 //! fused into the call (`install_math_field_call`, `math_row_resume`).
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 
 /// The records a one-argument Math call's callee field read sits before the call (`install_math_field_call`).
 const ONE_ARG_FIELD_BACK: usize = 2;
@@ -11,7 +12,6 @@ const TWO_ARG_FIRST_BACK: usize = 2;
 /// The argument count of a two-argument Math call.
 const TWO_ARGUMENTS: u16 = 2;
 /// The handlers of one site come in pairs, `this` first, then a register's (`own_bound_handlers`).
-const OWN_HANDLER_PAIR: usize = 2;
 
 /// The Math functions whose call a site makes under its own handler, one instantiation of
 /// `math_native_miss` per row: the native is a constant, so the site tests the callee's
@@ -22,7 +22,7 @@ macro_rules! math_rows {
             match row { $($row => Native::$native,)* _ => unreachable!() }
         }
         pub(super) fn math_handler(native: Native) -> Option<LaneRow> {
-            match native { $(Native::$native => Some(protocol_handler::<{ quench_runtime::staged::forms::PLAIN_CALL_ROW }, ACC_NONE, { protocol_family::LEAF_CALL | (MATH_KIND | $row) as u16 }>()),)* _ => None }
+            match native { $(Native::$native => Some(protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, { protocol_family::LEAF_CALL | (MATH_KIND | $row) as u16 }>()),)* _ => None }
         }
         /// The miss body of Math row `row` (`leaf_call_miss_of`).
         pub(crate) const fn math_miss_of(row: u8) -> LaneRow {
@@ -50,9 +50,9 @@ const fn math_row_call(row: u8) -> quench_runtime::staged::call_native::MathCall
 /// of these as an own-field read.
 pub(crate) fn math_field_call_handlers() -> [LaneRow; 3] {
     [
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE),
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE),
-        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE, false),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE, false),
+        lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE, false),
     ]
 }
 
@@ -73,11 +73,11 @@ miss_projection! {
 /// Returns the record the row continues at.
 #[inline(always)]
 pub(crate) fn math_row_resume<
-    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>>,
     const SITE: u8,
 >(
     frame: &mut F,
-    stage: &mut quench_runtime::staged::Concrete,
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
     r: Registers,
     ip: Ip,
     callee: u64,
@@ -93,10 +93,10 @@ pub(crate) fn math_row_resume<
 /// `math_row_resume` of a one-argument Math call: the `Move` of its argument at `first_ip`, then the call.
 #[inline]
 fn one_argument_math_resume<
-    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>>,
 >(
     frame: &mut F,
-    stage: &mut quench_runtime::staged::Concrete,
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
     r: Registers,
     first_ip: Ip,
     callee: u64,
@@ -105,12 +105,12 @@ fn one_argument_math_resume<
     unsafe {
         let (copy, call_ip) = (&*first_ip, following(first_ip));
         let call = &*call_ip;
-        let argument = r.get(copy.b);
+        let argument = r.get(Register::from_raw(copy.b));
         let Some(value) = frame.math_call(stage, callee, [argument.to_bits(), 0], 1) else {
             return first_ip;
         };
-        r.set(copy.a, argument);
-        r.set(call.a, Value::from_bits(value));
+        r.set(Register::from_raw(copy.a), argument);
+        r.set(Register::from_raw(call.a), Value::from_bits(value));
         following(call_ip)
     }
 }
@@ -119,11 +119,11 @@ fn one_argument_math_resume<
 /// one after it (or the constant `SITE` names), then the call.
 #[inline]
 fn two_argument_math_resume<
-    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete>,
+    F: quench_runtime::staged::PropertyFrame<quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>>,
     const SITE: u8,
 >(
     frame: &mut F,
-    stage: &mut quench_runtime::staged::Concrete,
+    stage: &mut quench_runtime::staged::Concrete<quench_runtime::staged::Arenas>,
     r: Registers,
     first_ip: Ip,
     callee: u64,
@@ -135,9 +135,9 @@ fn two_argument_math_resume<
         let second_value = if const { SITE == MATH_CALL2_CONST_SITE } {
             second.constant()
         } else {
-            r.get(second.b)
+            r.get(Register::from_raw(second.b))
         };
-        let arguments = [r.get(first.b), second_value];
+        let arguments = [r.get(Register::from_raw(first.b)), second_value];
         let Some(value) = frame.math_call(
             stage,
             callee,
@@ -146,9 +146,9 @@ fn two_argument_math_resume<
         ) else {
             return first_ip;
         };
-        r.set(first.a, arguments[0]);
-        r.set(second.a, arguments[1]);
-        r.set(call.a, Value::from_bits(value));
+        r.set(Register::from_raw(first.a), arguments[0]);
+        r.set(Register::from_raw(second.a), arguments[1]);
+        r.set(Register::from_raw(call.a), Value::from_bits(value));
         following(call_ip)
     }
 }
@@ -178,53 +178,14 @@ pub(crate) fn install_math_field_call(cx: *mut LaneContext, call_ip: Ip, native:
     }
     // SAFETY: both records precede the call in the same view.
     let (copy_ip, field_ip) = unsafe { (call_ip.sub(1), call_ip.sub(ONE_ARG_FIELD_BACK)) };
-    if one_argument_field_shape(base, call, copy_ip, field_ip) {
+    if let Some(proof) = proof::derivation::one_argument_field(base, call, copy_ip, field_ip) {
         requicken(
             cx,
             field_ip,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE), rewrite::Rule::Quicken,
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE, false),
+            Why::quicken(proof),
         );
     }
-}
-
-/// The kind of the record at `ip` of the view whose first record is `base`.
-fn kind_in(base: Ip, ip: Ip) -> RowKind {
-    // SAFETY: `ip` is a record of the view at `base`, as every caller here holds.
-    unsafe { record_kind(base, ip) }
-}
-
-/// Whether the record at `ip` runs a callee field read of `own_bound_handlers`' register slots.
-fn runs_callee_read(base: Ip, ip: Ip) -> bool {
-    let kind = kind_in(base, ip);
-    own_bound_handlers()[1..]
-        .iter()
-        .step_by(OWN_HANDLER_PAIR)
-        .any(|row| row.kind() == kind)
-}
-
-/// Whether the one-argument call `call` takes its one argument by the `Move` at `copy_ip` into its window,
-/// and its callee by the field read at `field_ip`, the callee register's own read (`install_math_field_call`).
-fn one_argument_field_shape(base: Ip, call: &LaneInstruction, copy_ip: Ip, field_ip: Ip) -> bool {
-    // SAFETY: both records are of the view at `base`, as the caller checked.
-    let (copy, field) = unsafe { (&*copy_ip, &*field_ip) };
-    let one_argument = ImmediateLayout::argument_count(call.imm()) == 1
-        && ImmediateLayout::call_window_base(call.imm()) == copy.a;
-    let move_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD)
-        .kind();
-    let copies = kind_in(base, copy_ip) == move_kind;
-    let reads_callee = field.a == call.b && runs_callee_read(base, field_ip);
-    one_argument && copies && reads_callee && copy.a != field.a
-}
-
-/// Whether the field read at `field_ip` is the two-argument call `call`'s callee, its register outside the call's
-/// two-value window at `window` (`install_math_field_call2`).
-fn reads_callee_field(base: Ip, call: &LaneInstruction, field_ip: Ip, window: u16) -> bool {
-    // SAFETY: the field record is of the view at `base`, as the caller checked.
-    let field = unsafe { &*field_ip };
-    field.a == call.b
-        && field.a != window
-        && field.a != window + 1
-        && runs_callee_read(base, field_ip)
 }
 
 /// `install_math_field_call` of a two-argument call: a field record, a `Move` of the first
@@ -234,31 +195,11 @@ fn install_math_field_call2(cx: *mut LaneContext, call_ip: Ip) {
     let base = unsafe { (*cx).base };
     // SAFETY: the three records precede the call in the same view (the caller checked).
     let (second_ip, first_ip, field_ip) = unsafe {
-        (
-            call_ip.sub(1),
-            call_ip.sub(TWO_ARG_FIRST_BACK),
-            call_ip.sub(TWO_ARG_FIELD_BACK),
-        )
+        (call_ip.sub(1), call_ip.sub(TWO_ARG_FIRST_BACK), call_ip.sub(TWO_ARG_FIELD_BACK))
     };
-    let (call, second, first) = unsafe { (&*call_ip, &*second_ip, &*first_ip) };
-    let window = ImmediateLayout::call_window_base(call.imm());
-    let copy_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD)
-        .kind();
-    let load_kind =
-        lane_row!(generated_row; quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD)
-            .kind();
-    let (first_kind, second_kind) = (kind_in(base, first_ip), kind_in(base, second_ip));
-    let constant_second = second_kind == load_kind;
-    let shaped = first_kind == copy_kind
-        && (second_kind == copy_kind || constant_second)
-        && first.a == window
-        && second.a == window + 1;
-    if shaped && reads_callee_field(base, call, field_ip, window) {
-        let row = if constant_second {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE)
-        } else {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE)
-        };
-        requicken(cx, field_ip, row, rewrite::Rule::Quicken);
+    if let Some((row, proof)) =
+        proof::derivation::two_argument_field(base, call_ip, second_ip, first_ip, field_ip)
+    {
+        requicken(cx, field_ip, row, Why::quicken(proof));
     }
 }

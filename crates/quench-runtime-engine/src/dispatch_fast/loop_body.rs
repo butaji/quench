@@ -4,7 +4,7 @@
 use super::*;
 #[cfg(feature = "jit")]
 use crate::compiled::LaneBodyStart;
-use crate::compiled::{EntryCall, EntryKind, EntrySite, LaneBodyOutcome, LaneExit};
+use crate::compiled::{EntryCall, EntryPath, EntrySite, LaneBodyOutcome, LaneExit};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -57,7 +57,9 @@ impl LoopSite {
     /// The iterations the loop has taken, as far as the lane sees them: the interpreter's
     /// warm-up, its regions' iterations, and the idle body's header dispatches since.
     pub(crate) fn body_iterations(&self) -> u64 {
-        u64::from(self.taken.get()) + self.tier.borrow().iterations() + self.body_seen.get()
+        u64::from(self.taken.get())
+            .saturating_add(self.tier.borrow().iterations())
+            .saturating_add(self.body_seen.get())
     }
 }
 
@@ -145,8 +147,9 @@ fn planned_body_outcome(
 #[cfg(feature = "jit")]
 fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
     let due = body_due(vm, site);
-    if site.body_iterations() < due {
-        site.body_wait.set(due - site.body_iterations());
+    let iterations = quench_rows::cost::Runs::measured(site.body_iterations());
+    if iterations < due {
+        site.body_wait.set(due - iterations);
         return true;
     }
     false
@@ -154,7 +157,7 @@ fn wait_for_iterations(vm: &Vm, site: &LoopSite) -> bool {
 
 /// The iterations that pay for a body of `site`'s loop at its planned size, or at its span's before a plan.
 #[cfg(feature = "jit")]
-fn body_due(vm: &Vm, site: &LoopSite) -> u64 {
+fn body_due(vm: &Vm, site: &LoopSite) -> quench_rows::cost::Runs {
     let ir = vm
         .programs
         .planned_lane_ir(&(vm.active.program.raw(), site.function, Some(site.header)))
@@ -273,7 +276,7 @@ fn run_body_method(
         direct_calls: direct_calls_in_lane(cx),
         materialized: false,
     };
-    let exit = vm.run_lane_method(EntryKind::Top, site, call);
+    let exit = vm.run_lane_method(EntryPath::Top, site, call);
     unsafe { (*cx).callee_warming = false };
     exit
 }

@@ -22,7 +22,7 @@ fn replacing_a_present_number_updates_the_backing_count() {
 fn dense_headers_keep_origin_independent_of_length_and_encoding() {
     use crate::heap::{DOUBLE_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     for origin in [Origin::Zero, Origin::One] {
         for encoding in [0, NARROW_LEN, DOUBLE_LEN] {
             for length in [0, 1, !LEN_FLAGS_MASK] {
@@ -58,7 +58,7 @@ fn span_keys() -> [Value; 14] {
 #[test]
 fn a_span_checks_the_full_key_before_addressing_either_origin() {
     let values = [Value::TRUE, Value::FALSE];
-    let mut stage = Concrete::new(core::ptr::null());
+    let mut stage = Concrete::new();
     for origin in [0, 1] {
         let view = DenseView {
             values: values.as_ptr() as u64,
@@ -105,7 +105,7 @@ fn a_packed_view_reads_a_hole_as_the_value_its_consumer_rejects_and_still_leaves
     };
     let read = |packed, index| {
         read_element(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             view(packed),
             index,
             (),
@@ -137,7 +137,7 @@ fn double_view(words: &mut [u64]) -> DenseView<u64> {
 fn a_double_view_reads_numbers_canonically_and_replaces_numbers_as_binary64() {
     let mut words = [3.0f64.to_bits(), Value::DELETED.to_bits(), 0.5f64.to_bits()];
     let view = double_view(&mut words);
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     assert_eq!(
         read_element(&mut stage, view, 0, ()),
         Some(Value::integer(3).to_bits()),
@@ -180,7 +180,7 @@ fn append(
     let (length, capacity) = (elements.len(&*arena) as u64, elements.capacity(&*arena) as u64);
     let values = elements.as_mut_ptr(arena) as u64;
     append_element(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         values,
         length,
         capacity,
@@ -192,7 +192,7 @@ fn append(
 
 /// The count of others `elements`' own backing holds.
 fn others_of(arena: &mut ElementArena, elements: &mut crate::heap::UniqueElements) -> u64 {
-    Concrete::new(std::ptr::null()).load_u32(
+    Concrete::new().load_u32(
         crate::staged::Region::Elements.mutable(),
         elements.as_mut_ptr(arena) as u64,
         crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
@@ -255,7 +255,7 @@ fn a_full_backing_leaves_until_its_count_is_unknown(
         "a full backing leaves"
     );
     crate::staged::Stage::store_u32(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         crate::staged::Region::Elements.mutable(),
         elements.as_mut_ptr(arena) as u64,
         crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
@@ -290,9 +290,8 @@ fn an_append_requires_extensibility_even_with_spare_room() {
     assert!(concrete_append_in_room(&mut heap, array, Value::FALSE));
     assert!(capacity > 2);
     heap.set_object_extensible(array, false).unwrap();
-    let mut stage = Concrete::for_elements(&heap.element_arena);
-    let records = heap.array_record_base().unwrap() as u64;
-    let plain = array_backing(&mut stage, records, array.to_bits(), ()).unwrap();
+    let mut stage = Concrete::reading(&heap);
+    let plain = array_backing(&mut stage, array.to_bits(), ()).unwrap();
     assert!(writable_backing(&mut stage, plain, ()).is_some());
     assert!(resizable_backing(&mut stage, plain, ()).is_none());
     assert!(!concrete_append_in_room(&mut heap, array, Value::TRUE));
@@ -346,7 +345,7 @@ fn appending_a_boolean_preserves_the_one_based_origin() {
 
 #[test]
 fn spare_capacity_cannot_carry_length_into_the_origin_bit() {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let limit = u64::from(!crate::heap::LEN_FLAGS_MASK);
     for origin in [crate::heap::Origin::Zero, crate::heap::Origin::One] {
         let flagged = limit | u64::from(origin.header_bits());
@@ -370,9 +369,8 @@ fn known_append_does_not_reload_the_length() {
 #[test]
 fn promotion_to_resizable_uses_the_plain_payload_once() {
     let mut trace = crate::staged::trace::Trace::default();
-    let records = trace.constant(0);
     let base = trace.constant(1);
-    let plain = flagged_backing(&mut trace, records, base, ()).unwrap();
+    let plain = flagged_backing(&mut trace, base, ()).unwrap();
     let writable = resizable_backing(&mut trace, plain, ()).unwrap();
     assert_eq!(plain.values, writable.values);
     let payload = crate::heap::NATIVE_ARRAY_LAYOUT.elements_offset;
@@ -383,12 +381,11 @@ fn promotion_to_resizable_uses_the_plain_payload_once() {
 #[test]
 fn a_fill_stops_at_capacity_and_publishes_the_exact_counts() {
     let (heap, array, capacity) = array_with_room(Value::integer(1));
-    let mut stage = Concrete::for_elements(&heap.element_arena);
-    let records = heap.array_record_base().unwrap() as u64;
+    let mut stage = Concrete::reading(&heap);
     let mut fill = |start, value| {
         let element = immediate(value)?;
         let range = FillRange::new(start, u32::MAX, std::num::NonZeroU32::MIN)?;
-        fill_prefix(&mut stage, records, 0, array.to_bits(), element, range).map(|prefix| prefix.count())
+        fill_prefix(&mut stage, 0, array.to_bits(), element, range).map(|prefix| prefix.count())
     };
     assert_eq!(fill(0, array), None);
     assert_eq!(fill(0, Value::DELETED), None);
@@ -414,11 +411,10 @@ fn a_strided_fill_projects_only_the_nonempty_stored_prefix() {
     for _ in 0..2 {
         assert!(concrete_append_in_room(&mut heap, array, Value::FALSE));
     }
-    let mut stage = Concrete::for_elements(&heap.element_arena);
-    let records = heap.array_record_base().unwrap() as u64;
+    let mut stage = Concrete::reading(&heap);
     let requested = FillRange::new(0, u32::MAX, stride).unwrap();
     let element = immediate(Value::TRUE).unwrap();
-    let done = fill_prefix(&mut stage, records, 0, array.to_bits(), element, requested).unwrap();
+    let done = fill_prefix(&mut stage, 0, array.to_bits(), element, requested).unwrap();
     assert_eq!((done.count(), done.last()), (2, 2));
     let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
     assert_eq!(elements.len(&heap.element_arena), 3);

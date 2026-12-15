@@ -22,7 +22,7 @@ fn main() -> ExitCode {
             .and_then(|bytes| {
                 engine
                     .compile(&bytes)
-                    .map(quench_wasm::Module::into_owned)
+                    .map(quench_wasm::Validated::into_owned)
                     .map_err(|error| error.to_string())
             })
     };

@@ -4,7 +4,10 @@ mod locale;
 mod request;
 
 use locale::normalize_collator_locale;
-use request::{CollatorOverrides, CollatorRequest, ResolvedCollator, boolean_value};
+use crate::option_read::parse_option_value;
+use quench_intl::{CollatorCaseFirst, CollatorOptions, CollatorSensitivity, CollatorUsage, LocaleMatcher};
+use quench_temporal::OptionEnum;
+use request::{CollatorOverrides, CollatorRequest, ResolvedCollatorOptions, boolean_value};
 
 const DEFAULT_COLLATOR_LOCALE: &str = "en";
 const COLLATOR_LOCALE_SLOT: &str = "\0quench:intl-collator-locale";
@@ -26,16 +29,16 @@ impl Vm {
         object_prototype: Value,
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlCollator, global, global);
-        self.realm
-            .intrinsics
-            .intl_collator_constructors
-            .insert(global, constructor);
+        self.realm.intrinsics.set_intl(
+            global,
+            IntlIntrinsic::CollatorConstructor,
+            constructor,
+        );
         self.set_builtin_function_name(constructor, "Collator")?;
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
         self.realm
             .intrinsics
-            .intl_collator_prototypes
-            .insert(global, prototype);
+            .set_intl(global, IntlIntrinsic::CollatorPrototype, prototype);
         self.set_builtin_value_named(constructor, "prototype", prototype)?;
         self.set_non_writable_property(constructor, "prototype");
         self.set_builtin_value_named(prototype, "constructor", constructor)?;
@@ -103,12 +106,12 @@ impl Vm {
     fn store_collator_slots(
         &mut self,
         collator: Value,
-        resolved: &ResolvedCollator,
+        resolved: &ResolvedCollatorOptions,
     ) -> Result<(), JsError> {
         self.set_collator_string(collator, COLLATOR_LOCALE_SLOT, &resolved.locale)?;
-        self.set_collator_string(collator, COLLATOR_USAGE_SLOT, &resolved.usage)?;
-        self.set_collator_string(collator, COLLATOR_SENSITIVITY_SLOT, &resolved.sensitivity)?;
-        self.set_collator_string(collator, COLLATOR_CASE_FIRST_SLOT, &resolved.case_first)?;
+        self.set_collator_string(collator, COLLATOR_USAGE_SLOT, resolved.usage.name())?;
+        self.set_collator_string(collator, COLLATOR_SENSITIVITY_SLOT, resolved.sensitivity.name())?;
+        self.set_collator_string(collator, COLLATOR_CASE_FIRST_SLOT, resolved.case_first.name())?;
         self.set_collator_string(collator, COLLATOR_COLLATION_SLOT, &resolved.collation)?;
         self.set_collator_value(
             collator,
@@ -176,11 +179,9 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         match key {
-            "usage" => {
-                request.usage = self.validated_option_string(p, value, &["sort", "search"], key)?;
-            }
+            "usage" => request.usage = parse_option_value(self, p, value, key)?,
             "localeMatcher" => {
-                self.validated_option_string(p, value, &["lookup", "best fit"], key)?;
+                parse_option_value::<LocaleMatcher>(self, p, value, key)?;
             }
             "collation" => request.collation = Some(self.to_string(p, value)?),
             "numeric" => {
@@ -188,18 +189,10 @@ impl Vm {
                 request.overrides.numeric = true;
             }
             "caseFirst" => {
-                request.case_first =
-                    self.validated_option_string(p, value, &["upper", "lower", "false"], key)?;
+                request.case_first = parse_option_value(self, p, value, key)?;
                 request.overrides.case_first = true;
             }
-            "sensitivity" => {
-                request.sensitivity = self.validated_option_string(
-                    p,
-                    value,
-                    &["base", "accent", "case", "variant"],
-                    key,
-                )?;
-            }
+            "sensitivity" => request.sensitivity = parse_option_value(self, p, value, key)?,
             "ignorePunctuation" => {
                 request.ignore_punctuation = self.truthy(value);
                 request.overrides.ignore_punctuation = true;
@@ -209,47 +202,21 @@ impl Vm {
         Ok(())
     }
 
-    fn validated_option_string(
+    /// Intl.Collator called as a function: constructs a collator with the realm's constructor.
+    pub(super) fn intl_collator_call(
         &mut self,
         p: &ResidualProgram,
-        value: Value,
-        allowed: &[&str],
-        name: &str,
-    ) -> Result<String, JsError> {
-        let text = self.to_string(p, value)?;
-        validate_collator_option(p, self, &text, allowed, name)?;
-        Ok(text)
-    }
-
-    pub(super) fn intl_collator_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::IntlCollator => {
-                let constructor = self
-                    .realm
-                    .intrinsics
-                    .intl_collator_constructors
-                    .get(&self.realm.globals)
-                    .copied()
-                    .ok_or_else(|| JsError("Intl.Collator intrinsic is not installed".into()))?;
-                self.intl_collator_construct(p, args, constructor)
-            }
-            Native::IntlCollatorCompareGetter => self.collator_compare_getter(p, this),
-            Native::IntlCollatorCompare => self.collator_compare(p, this, args),
-            Native::IntlCollatorResolvedOptions => self.collator_resolved_options(p, this),
-            Native::IntlCollatorSupportedLocalesOf => {
-                self.intl_supported_locales_of(p, args, crate::intl_number::is_supported_locale)
-            }
-            _ => Err(JsError("invalid Intl.Collator method".into())),
-        }
+        let constructor = self.realm.intrinsics.intl_required(
+            self.realm.globals,
+            IntlIntrinsic::CollatorConstructor,
+            "Intl.Collator",
+        )?;
+        self.intl_collator_construct(p, args, constructor)
     }
 
-    fn collator_compare_getter(
+    pub(super) fn collator_compare_getter(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -292,7 +259,7 @@ impl Vm {
         Ok(bound)
     }
 
-    fn collator_compare(
+    pub(super) fn collator_compare(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -315,21 +282,20 @@ impl Vm {
     /// The collation an `Intl.Collator` resolved, `None` for anything else.
     fn collator_collation(&self, collator: Value) -> Option<Collation> {
         let locale = self.collator_locale_slot(collator)?;
-        let string = |slot, default: &str| {
-            self.collator_string_slot(collator, slot)
-                .unwrap_or_else(|| default.into())
-        };
-        let sensitivity = string(COLLATOR_SENSITIVITY_SLOT, "variant");
-        let (usage, case_first) = (
-            string(COLLATOR_USAGE_SLOT, "sort"),
-            string(COLLATOR_CASE_FIRST_SLOT, "false"),
-        );
-        let options = quench_intl::CollatorOptions {
+        let options = CollatorOptions {
             ignore_punctuation: self.collator_bool_slot(collator, COLLATOR_IGNORE_PUNCTUATION_SLOT),
-            sensitivity: &sensitivity,
-            usage: &usage,
+            sensitivity: self.collator_enum_slot(
+                collator,
+                COLLATOR_SENSITIVITY_SLOT,
+                CollatorSensitivity::Variant,
+            ),
+            usage: self.collator_enum_slot(collator, COLLATOR_USAGE_SLOT, CollatorUsage::Sort),
             numeric: self.collator_bool_slot(collator, COLLATOR_NUMERIC_SLOT),
-            case_first: &case_first,
+            case_first: self.collator_enum_slot(
+                collator,
+                COLLATOR_CASE_FIRST_SLOT,
+                CollatorCaseFirst::False,
+            ),
         };
         Some(Collation(quench_intl::resolve_collator(&locale, &options)))
     }
@@ -349,13 +315,11 @@ impl Vm {
         }
         // `localeCompare` runs without observing the global `Intl`: its group may still be lazy.
         self.ensure_intl_intrinsics(p)?;
-        let constructor = self
-            .realm
-            .intrinsics
-            .intl_collator_constructors
-            .get(&self.realm.globals)
-            .copied()
-            .ok_or_else(|| JsError("Intl.Collator intrinsic is not installed".into()))?;
+        let constructor = self.realm.intrinsics.intl_required(
+            self.realm.globals,
+            IntlIntrinsic::CollatorConstructor,
+            "Intl.Collator",
+        )?;
         let collator = self.intl_collator_construct(p, &[locales, options], constructor)?;
         let collation = std::rc::Rc::new(
             self.collator_collation(collator)
@@ -367,7 +331,7 @@ impl Vm {
         Ok(collation)
     }
 
-    fn collator_resolved_options(
+    pub(super) fn collator_resolved_options(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -450,6 +414,13 @@ impl Vm {
             .and_then(|value| self.heap_reads().string(value).map(|string| string.to_string()))
     }
 
+    /// The variant a closed option slot holds, `default` when the slot is missing.
+    fn collator_enum_slot<T: OptionEnum>(&self, object: Value, key: &str, default: T) -> T {
+        self.collator_string_slot(object, key)
+            .and_then(|text| T::from_spelling(&text))
+            .unwrap_or(default)
+    }
+
     fn collator_bool_slot(&self, object: Value, key: &str) -> bool {
         self.collator_value_slot(object, key)
             .is_some_and(|value| self.truthy(value))
@@ -460,16 +431,4 @@ impl Vm {
     }
 }
 
-fn validate_collator_option(
-    p: &ResidualProgram,
-    vm: &mut Vm,
-    value: &str,
-    allowed: &[&str],
-    name: &str,
-) -> Result<(), JsError> {
-    if allowed.contains(&value) {
-        Ok(())
-    } else {
-        Err(vm.range_error(p, format!("invalid {name}")))
-    }
-}
+

@@ -1,8 +1,12 @@
 //! String methods that call a RegExp's well-known symbol (`match`, `replace`) made in place,
 //! in the lane, when the symbol method, `exec`, the flags and `lastIndex` are the builtins'.
+use quench_rows::SlotIndex;
+
 use super::ascii::AsciiReplace;
+use crate::vm::cache_dependents::{HeldCache, hold_values};
 use super::replacement::{ReplaceResult, has_substitution};
 use super::*;
+use quench_edge::ShapeId;
 
 /// The `(search, replacement)` arguments of `String.prototype.replace`.
 const REPLACE_ARGUMENTS: usize = 2;
@@ -110,13 +114,13 @@ impl Vm {
     }
 
     /// Whether the method for `symbol` and `exec` of a RegExp of `receiver_shape` and prototype
-    /// `proto` are the builtins': one flag read while the prototype-values watch the layout
-    /// holds is published, else both slots read, which restarts the watch. `None` where a shape
+    /// `proto` are the builtins': one flag read while the prototype-values hold of the layout
+    /// stands, else both slots read, which takes the hold again. `None` where a shape
     /// proof is not recorded.
     fn steady_layouts_proven(
         &mut self,
         proto: Value,
-        receiver_shape: u32,
+        receiver_shape: ShapeId,
         symbol: Value,
         native: Native,
     ) -> Option<bool> {
@@ -127,10 +131,8 @@ impl Vm {
         // steady string method calls meet it at the first compare.
         let layouts = &mut self.regexp.symbol_layouts;
         let found = layouts.iter().rposition(|layout| {
-            layout.symbol == symbol
-                && layout.realm == realm
-                && layout.prototype_object == proto
-                && layout.receiver == receiver_shape
+            layout.method.symbol == symbol
+                && layout.matches(realm, proto, receiver_shape)
                 && layout.prototype == prototype_shape
         })?;
         // Moving it last keeps the others' order, so the first entry is still the one least
@@ -138,43 +140,37 @@ impl Vm {
         layouts[found..].rotate_left(1);
         let position = layouts.len() - 1;
         let layout = &self.regexp.symbol_layouts[position];
-        if layout
-            .steady
-            .as_ref()
-            .is_some_and(|watch| watch.is_published())
-        {
+        if layout.method.steady.as_ref().is_some_and(HeldCache::is_held) {
             return Some(true);
         }
         self.steady_layout_values_proven(proto, (receiver_shape, prototype_shape), position, native)
     }
 
     /// The values `steady_layouts_proven` checks where the layout at `position` holds no
-    /// published watch: the builtin method and exec of its recorded slots (`builtin_values_at`),
-    /// which a proof records with the prototype-values watch of `prototype_shape`.
+    /// held entry: the builtin method and exec of its recorded slots (`builtin_values_at`),
+    /// which a proof holds on the prototype-values of `prototype_shape`.
     fn steady_layout_values_proven(
         &mut self,
         proto: Value,
-        (receiver_shape, prototype_shape): (u32, u32),
+        (receiver_shape, prototype_shape): (ShapeId, ShapeId),
         position: usize,
         native: Native,
     ) -> Option<bool> {
         let realm = self.realm.globals;
-        let method_slot = self.regexp.symbol_layouts[position].slot as usize;
+        let method_slot = self.regexp.symbol_layouts[position].slot;
         let exec_slot = self
             .regexp
             .builtin_layouts
             .iter()
             .find(|layout| {
-                layout.realm == realm
-                    && layout.prototype_object == proto
-                    && layout.receiver == receiver_shape
+                layout.matches(realm, proto, receiver_shape)
                     && layout.prototype == prototype_shape
             })?
-            .exec_slot as usize;
+            .slot;
         let proven = self.builtin_values_at(proto, method_slot, exec_slot, native)?;
         if proven {
-            self.regexp.symbol_layouts[position].steady =
-                crate::heap::watch_prototype_values(prototype_shape);
+            self.regexp.symbol_layouts[position].method.steady =
+                HeldCache::hold((), |dependent| hold_values(dependent, prototype_shape));
         }
         Some(proven)
     }
@@ -184,13 +180,13 @@ impl Vm {
     fn builtin_values_at(
         &mut self,
         proto: Value,
-        method_slot: usize,
-        exec_slot: usize,
+        method_slot: SlotIndex,
+        exec_slot: SlotIndex,
         native: Native,
     ) -> Option<bool> {
         let prototype = self.object_data(proto)?;
-        let method = self.heap.property_get(prototype, method_slot)?;
-        let exec = self.heap.property_get(prototype, exec_slot)?;
+        let method = self.heap.property_get(prototype, method_slot.index())?;
+        let exec = self.heap.property_get(prototype, exec_slot.index())?;
         let realm = self.realm.globals;
         let method_is_builtin = matches!(
             self.heap.function(method),

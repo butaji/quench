@@ -5,6 +5,7 @@ mod lower;
 mod method_name;
 mod methods;
 mod source_span;
+use crate::bytecode::Emit as _;
 use keys::*;
 pub(super) use method_name::class_method_function_name;
 pub(super) use source_span::class_method_source_span;
@@ -21,21 +22,13 @@ const TDZ_INIT: Op = the_op(Traits::TDZ_INITIALIZE);
 const CLASS_HERITAGE_CHECK: Op = the_op(Traits::CLASS_HERITAGE_CHECK);
 /// The op that makes a closure of a function id.
 const CLOSURE_MAKER: Op = the_op(Traits::MAKES_CLOSURE);
-/// The op that reads a named field.
-const FIELD_READ: Op = the_op(Traits::FIELD_LEAF);
-/// The op that marks a private name onto a home object.
-const PRIVATE_NAME_MARK: Op = the_op(Traits::PRIVATE_NAME_MARK);
 use super::rewrite::JUMP;
 /// The op that converts a computed key to a property key.
 const PROPERTY_KEY_CONVERT: Op = the_op(Traits::PROPERTY_KEY_CONVERT);
 /// The op that sets a function name from a computed key.
 const FUNCTION_NAME_KEY_SET: Op = the_op(Traits::FUNCTION_NAME_KEY_SET);
-/// The op that defines a private field on an instance.
-const PRIVATE_FIELD_DEFINE: Op = the_op(Traits::PRIVATE_FIELD_DEFINE);
 /// The op that defines a computed-key field on an instance.
 const COMPUTED_FIELD_DEFINE: Op = the_op(Traits::COMPUTED_FIELD_DEFINE);
-/// The op that stores a value into a local binding slot.
-const LOCAL_BINDING_STORE: Op = the_op(Traits::LOCAL_BINDING_STORE);
 /// The op that defines a property from a definition record.
 const PROPERTY_RECORD_DEFINE: Op = the_op(Traits::PROPERTY_RECORD_DEFINE);
 /// The op that loads `this`.
@@ -91,13 +84,7 @@ impl FunctionCompiler<'_, '_> {
 
     fn initialize_class_binding(&mut self, binding: Atom, value: Register) {
         let slot = self.regs.local_slots[&binding];
-        self.emit(
-            LOCAL_BINDING_STORE,
-            value,
-            0,
-            u16::from(true),
-            u32::from(slot),
-        );
+        self.emit_store_local(value, None, true, u32::from(slot));
     }
 
     fn define_class_method(
@@ -112,7 +99,7 @@ impl FunctionCompiler<'_, '_> {
                 FUNCTION_NAME_KEY_SET,
                 function,
                 key,
-                0,
+                Register::from_raw(0),
                 crate::bytecode::FUNCTION_NAME_PREFIX_NONE,
             );
         }
@@ -150,9 +137,15 @@ impl FunctionCompiler<'_, '_> {
         let setter = self.load_name(crate::bytecode::INTRINSIC_SET_PROTOTYPE_OF_BINDING);
         let base = self.regs.next_reg;
         let target_arg = self.reg();
-        self.emit(REGISTER_MOVE, target_arg, target, 0, 0);
+        self.emit(REGISTER_MOVE, target_arg, target, Register::from_raw(0), 0);
         let prototype_arg = self.reg();
-        self.emit(REGISTER_MOVE, prototype_arg, prototype, 0, 0);
+        self.emit(
+            REGISTER_MOVE,
+            prototype_arg,
+            prototype,
+            Register::from_raw(0),
+            0,
+        );
         let result = self.reg();
         self.emit(
             CALL_INVOKE,
@@ -183,7 +176,7 @@ impl FunctionCompiler<'_, '_> {
                 FUNCTION_NAME_KEY_SET,
                 value,
                 key,
-                0,
+                Register::from_raw(0),
                 crate::bytecode::FUNCTION_NAME_PREFIX_NONE,
             );
         } else {

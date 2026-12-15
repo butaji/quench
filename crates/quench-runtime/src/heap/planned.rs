@@ -1,5 +1,6 @@
 use super::*;
 use crate::typed_ir::Referent;
+use quench_edge::ShapeId;
 
 /// The inline slots of a planned object: its first `len` values, `undefined` past them.
 #[inline]
@@ -97,7 +98,7 @@ impl Heap {
     #[inline(always)]
     fn inline_referents(
         &self,
-        shape: u32,
+        shape: ShapeId,
         inline: [Value; INLINE_PROPERTY_COUNT],
     ) -> [Referent; INLINE_PROPERTY_COUNT] {
         let tracked = self.properties.tracks();
@@ -165,7 +166,7 @@ impl Heap {
     pub(crate) fn reserve_receiver_run(
         &mut self,
         object: Value,
-        template: u32,
+        template: quench_edge::LayoutId,
         header: InlineObjectHeader,
         slots: usize,
     ) -> bool {
@@ -196,7 +197,7 @@ impl Heap {
     fn rewrite_receiver_run(
         &mut self,
         record_id: u32,
-        template: u32,
+        template: quench_edge::LayoutId,
         header: InlineObjectHeader,
         slots: usize,
     ) -> bool {
@@ -225,7 +226,7 @@ impl Heap {
     #[inline(always)]
     pub(crate) fn record_admits_reserved_append(&self, record_id: u32, slot: usize) -> bool {
         self.object_record_by_id(record_id)
-            .admits_reserved_append(&self.extras_arena, &self.properties, slot)
+            .admits_reserved_append(&self.properties, slot)
     }
 
     /// The cached add of `value` at `slot` to object record `record_id`, moving to `shape`, into
@@ -239,11 +240,11 @@ impl Heap {
         record_id: u32,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
     ) -> bool {
         let referent = self.stored_referent_at(shape, slot, value);
         self.append_unlogged(record_id, value, |data, properties, extras| {
-            let admitted = data.admits_reserved_append(extras, properties, slot);
+            let admitted = data.admits_reserved_append(properties, slot);
             if admitted {
                 data.append_reserved(properties, extras, slot, value, shape, referent);
             }

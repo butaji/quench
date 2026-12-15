@@ -10,7 +10,7 @@ use forwarded_methods::{forwarded_resolution, resolved_forwarding_in_lane};
 
 /// Whether the lane admits a script construction of the running program (`concrete_admits_construct`).
 #[inline]
-fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
+pub(super) fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
     quench_runtime::staged::call_construct::concrete_admits_construct(
         unsafe { hosts_script_calls_in_lane(cx) },
         unsafe { (*cx).script_constructs },
@@ -43,7 +43,7 @@ pub(super) fn construct_planned_fields_in_lane(
     if !script_construct_admitted_in_lane(cx, vm) || !finishes_construction_in_lane(cx, i) {
         return None;
     }
-    let this = forwarded_fields_in_lane(vm, r.get(i.b), construct_argument_in_lane(r, i))?;
+    let this = forwarded_fields_in_lane(vm, r.get(Register::from_raw(i.b)), construct_argument_in_lane(r, i))?;
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
     Some(this)
@@ -64,7 +64,7 @@ pub(super) fn construct_keeping_binding_in_lane<'a>(
     ),
 ) -> Result<KeepingConstruction<'a>, Option<Ip>> {
     let vm = unsafe { vm(cx) };
-    let callee = r.get(i.b);
+    let callee = r.get(Register::from_raw(i.b));
     if !script_construct_admitted_in_lane(cx, vm) {
         return Err(Some(exit(cx, LaneExit::At((ip) as usize))));
     }
@@ -123,7 +123,7 @@ fn constructing_forwarder_in_lane(
     slot: &mut Option<ScriptCallTarget>,
 ) -> Option<&ScriptCallTarget> {
     let target = slot.insert(script_target_in_lane(cx, callee)?);
-    (target.constructs() && target.forwards()).then_some(target)
+    (target.constructs() && target.forwards() && !target.derives()).then_some(target)
 }
 
 /// The activation of `callee`'s construction with the receiver `this`, from its constructing
@@ -140,7 +140,7 @@ fn constructed_entry_in_lane<'a>(
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Result<KeepingConstruction<'a>, Option<Ip>> {
     let Some(skipped) = forwarded_target_in_lane(cx, callee, target, this, plan.as_ref()) else {
-        let arguments = ActivationArguments::Window(i.c);
+        let arguments = ActivationArguments::Window(Register::from_raw(i.c));
         let call =
             LaneKeepingCall::new::<false>(cx, (r, ip), target, arguments, (this, true), None);
         return Ok(KeepingConstruction::Activate(call));
@@ -180,7 +180,7 @@ fn forwarded_entry_in_lane<'a>(
         return KeepingConstruction::Finished(this);
     }
     note_construct_site(vm, i, forwarder.callee, &forwarded);
-    let arguments = ActivationArguments::Window(i.c);
+    let arguments = ActivationArguments::Window(Register::from_raw(i.c));
     KeepingConstruction::Activate(LaneKeepingCall::new::<false>(
         cx,
         (r, ip),
@@ -359,13 +359,13 @@ pub(super) fn forward_binding_in_lane<'a>(
     let window = ImmediateLayout::call_window_base(i.imm());
     if !unsafe { hosts_script_calls_in_lane(cx) }
         || ImmediateLayout::argument_count(i.imm()) != FORWARDED_APPLY_ARGUMENTS
-        || r.get(window + 1) != Value::UNMATERIALIZED_ARGUMENTS
+        || r.get(window.offset(1)) != Value::UNMATERIALIZED_ARGUMENTS
     {
         return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let vm = unsafe { vm(cx) };
     if !matches!(
-        vm.function_record(r.get(i.b)),
+        vm.function_record(r.get(Register::from_raw(i.b))),
         Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionApply))
     ) {
         return Err(exit(cx, LaneExit::At((ip) as usize)));
@@ -373,7 +373,7 @@ pub(super) fn forward_binding_in_lane<'a>(
     let Some(kept) = (unsafe { kept_arguments_in_lane(cx) }) else {
         return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
-    let Some(target) = script_target_in_lane(cx, r.get(i.c)) else {
+    let Some(target) = script_target_in_lane(cx, r.get(Register::from_raw(i.c))) else {
         return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     let target = slot.insert(target);

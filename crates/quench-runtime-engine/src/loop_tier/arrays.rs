@@ -79,10 +79,8 @@ fn push_array_view(
     } else if record {
         push_dense_array(vm, value, written, entry)?;
         ElementViews::Dense
-    } else if let Some((elements, length)) = vm.object_elements_view(value, written) {
-        // An ordinary object's indexed store is the same dense backing; no store appends to it
-        // in the region (its capacity is its length), as appending defines a key past it.
-        entry.push_array(NonNull::new(elements)?, length, length)?;
+    } else if let Some(pushed) = push_object_elements(vm, value, written, entry) {
+        pushed?;
         ElementViews::Dense
     } else {
         // A typed array read through a field the region never stores holds its view for the run, as a
@@ -131,6 +129,38 @@ pub(super) fn push_dense_array(
     if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
         return None;
     }
-    let (ptr, len, capacity) = vm.record_array_wide_view(value)?;
-    entry.push_array(NonNull::new(ptr)?, len, capacity)
+    vm.record_array_wide_view(value, |view| {
+        // SAFETY: the loop region stores through this base only while the view's edge is alive, which
+        // the region's entry guarantees: a change that retires the proofs ends the entry first.
+        let base = unsafe { view.base() };
+        push_run(entry, base, view.len(), view.capacity())
+    })?
+}
+
+/// Pushes the indexed store of the record object `value`, which is no array: read in place, or
+/// when `written`, viewed for its stores. An ordinary object's indexed store is the same dense
+/// backing; no store appends to it in the region (its capacity is its length), as appending
+/// defines a key past it. `None` where the object has no such view.
+fn push_object_elements(
+    vm: &mut Vm,
+    value: Value,
+    written: bool,
+    entry: &mut LoopEntry,
+) -> Option<Option<()>> {
+    if !written {
+        let (elements, length) = vm.object_elements_view(value)?;
+        return Some(push_run(entry, elements, length, length));
+    }
+    // Pushes a writable wide view of an exclusive backing to `entry`, as its raw run.
+    vm.object_elements_store_view(value, |view| {
+        // SAFETY: the loop region stores through this base only while the view's edge is alive, which
+        // the region's entry guarantees: a change that retires the proofs ends the entry first.
+        let base = unsafe { view.base() };
+        push_run(entry, base, view.len(), view.capacity())
+    })
+}
+
+/// Pushes the raw run of `len` values at `elements`, with `capacity`, to `entry`.
+fn push_run(entry: &mut LoopEntry, elements: *mut Value, len: usize, capacity: usize) -> Option<()> {
+    entry.push_array(NonNull::new(elements)?, len, capacity)
 }

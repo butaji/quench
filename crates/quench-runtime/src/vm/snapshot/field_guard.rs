@@ -111,10 +111,9 @@ macro_rules! vm_field_guard {
                 temporal_plain_year_month: _,
             },
             host: _,
+            profile: _,
             execution: ExecutionState {
                 host_statics: _,
-                runs_lane: _,
-                proper_tail_calls: _,
                 mode: _,
                 interrupt: _,
             },
@@ -172,6 +171,8 @@ macro_rules! vm_field_guard {
                 program: _,
             },
             with_stack: _,
+            placements: _,
+            unpublished_placements: _,
             region_records: _,
             startup_intrinsics: _,
             scope: ScopeState {
@@ -179,8 +180,8 @@ macro_rules! vm_field_guard {
                 names: _,
             },
             programs: _,
-            cache_epochs: _,
             shapes: _,
+            shape_ids: _,
             shape: ShapeLayouts {
                 constructors: _,
                 accessors: _,
@@ -189,11 +190,11 @@ macro_rules! vm_field_guard {
                 attribute_memo: _,
                 plain_copy: _,
                 plain_assign: _,
-                adopted: _,
                 embedding_record: _,
                 typed_array_geometry: _,
                 array_iteration: _,
                 collection_iteration: _,
+                iteration_fuses: _,
                 for_in: _,
                 json_plain: _,
                 promise_then_memo: _,
@@ -247,6 +248,8 @@ macro_rules! vm_field_guard {
             method: MethodSites {
                 caches: _,
                 megamorphic: _,
+                owners: _,
+                resting: _,
             },
             descriptors: _,
             module: ModuleState {

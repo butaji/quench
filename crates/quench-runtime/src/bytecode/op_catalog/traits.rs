@@ -157,11 +157,9 @@ primitive_traits! {
     pub(crate) const RETURN_VALUE: Self = Self(1 << 42, 0);
     /// An op that suspends its activation (`await`, `yield`). Tagged: `Await`, `Yield`.
     pub const SUSPENDS: Self = Self(1 << 43, 0);
-    /// A property store with sloppy-mode semantics, whose strict form (`STRICT_STORE`) shares its encoding.
-    /// Tagged: `SetField`, `SetThisField`.
+    /// A sloppy named field store (`SetField` or `SetThisField`).
     pub(crate) const SLOPPY_STORE: Self = Self(1 << 44, 0);
-    /// A property store with strict-mode semantics, the strict form of a `SLOPPY_STORE` row of the same
-    /// encoding. Tagged: `SetFieldStrict`, `SetThisFieldStrict`.
+    /// A strict named field store (`SetFieldStrict` or `SetThisFieldStrict`).
     pub(crate) const STRICT_STORE: Self = Self(1 << 45, 0);
     /// The fused form of a comparison and the jump that tests it (`BinaryJumpFalse`'s target). Tagged: `JumpBinaryFalse`.
     pub(crate) const FUSED_BINARY_JUMP: Self = Self(1 << 46, 0);
@@ -407,8 +405,8 @@ impl Traits {
 
     /// A named field store (`SetField`, `SetFieldStrict`, `SetThisField`, `SetThisFieldStrict`): its receiver is
     /// field B's register, or the frame's `this` with `FIELD_STORE_THIS`; a rejected write throws with
-    /// `FIELD_STORE_STRICT`. Names for the store roles the rows carry, not traits of their own.
-    pub(crate) const FIELD_STORE: Self = Self::SLOPPY_STORE.union(Self::STRICT_STORE);
+    /// `FIELD_STORE_STRICT`. Tagged: the four named store rows.
+    pub(crate) const FIELD_STORE: Self = Self(0, 1 << 29);
     pub(crate) const FIELD_STORE_THIS: Self = Self::THIS_FIELD_STORE;
     /// A write of a named own field of an object: a field store (to `this` or field B's register), or a literal's or
     /// instance's field definition (`FIELD_DEFINE`, to field B's register).

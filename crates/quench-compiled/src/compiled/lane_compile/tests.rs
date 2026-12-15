@@ -56,7 +56,6 @@ use crate::compiled::object_slots::NativeFieldLoad;
 use crate::compiled::code_heap::CodeMemory;
 use crate::compiled::direct_callee::{DirectCallee, DirectCandidates, frames_window, window_width};
 use crate::compiled::lane_body_run::{BodyRun, CALLEE_ACTIVATION_PENDING, NO_PENDING_ACTIVATIONS};
-use crate::compiled::direct_call::direct_call;
 use crate::compiled::eager::compile_eager_native;
 use crate::compiled::wasm_callouts::*;
 use crate::compiled::wasm_compile::*;
@@ -118,7 +117,6 @@ use quench_runtime::vm::engine_types::EntryStamp;
 use crate::compiled::osr_region_ext::*;
 use crate::compiled::lane_method_ext::*;
 use quench_emit::jit_backend::NativeCompileRejection;
-use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::JsNativeStep;
 use quench_runtime::vm::engine_types::JsStepDispatch;
 use quench_runtime::vm::engine_types::LaneMethod;
@@ -130,7 +128,6 @@ use crate::compiled::js_step_state::*;
 use quench_runtime::vm::engine_types::StaticJsOperation;
 use quench_runtime::vm::engine_types::NativeJsOperationEntry;
 use quench_bjit::call_record::NATIVE_JS_STOPPED;
-use crate::compiled::js_function_ext::*;
 use crate::compiled::region_core::*;
 use crate::compiled::guard_setup::*;
 use crate::compiled::js_tier_methods::*;
@@ -164,7 +161,7 @@ use quench_runtime::vm::engine_types::{BodyEntry, LaneExit};
     // SAFETY: the stub reads none of its arguments.
     let returned = unsafe { stub(std::ptr::null_mut(), 0, 0, std::ptr::null()) };
     assert_eq!(returned.status, LANE_BODY_NOT_ENTERED);
-    let exit = LaneExit::read(returned.status, returned.value, || {
+    let exit = LaneExit::read(crate::compiled::entry_protocol::entry_call(0), returned.status, returned.value, || {
         unreachable!("a stub does not complete")
     });
     assert_eq!(exit, LaneExit::Stub);
@@ -194,11 +191,7 @@ fn lane_dependencies_retire_at_holder_departures_only() {
             callees: Vec::new(),
         };
         let code: Rc<dyn DependentCode> = Rc::new(PublishedCode::new(()));
-        assert!(dependencies.subscribe(
-            &Default::default(),
-            &code,
-            &mut quench_runtime::vm::tier_queries::FactWatch::of(&mut heap)
-        ));
+        assert!(subscribe_facts(&dependencies, &Default::default(), &mut heap, &code));
         heap.set_object_shape(object, 2);
         assert_eq!(code.is_published(), !retires, "holder={holder}");
     }
@@ -208,6 +201,19 @@ fn lane_dependencies_retire_at_holder_departures_only() {
 /// layouts of that chain's prototypes, not of every prototype: a layout change off the chain
 /// leaves it standing; a change of a link's prototype on it, a link's death or an event no
 /// prototype names (a shape compaction, a collection that may reuse a record) retires it.
+/// Records the facts `dependencies` and `stable` rest on over `heap`, and subscribes `code` to them, as a publication
+/// does.
+fn subscribe_facts(
+    dependencies: &LaneDependencies,
+    stable: &crate::compiled::region_facts::StableFacts,
+    heap: &mut Heap,
+    code: &Rc<dyn DependentCode>,
+) -> bool {
+    let mut facts = quench_runtime::vm::tier_queries::FactWatch::of(heap);
+    let mut stamps = quench_rows::Stamps::default();
+    dependencies.record(stable, &mut facts, &mut stamps) && facts.subscribe_stamps(stamps.as_slice(), code)
+}
+
 /// Subscribes a published code to the prototype chain `chain` of the heap's objects, and returns it.
 fn subscribed(
     heap: &mut Heap,
@@ -219,11 +225,7 @@ fn subscribed(
         chains: Box::new([chain]),
         ..Default::default()
     };
-    assert!(LaneDependencies::default().subscribe(
-        &stable,
-        &reader,
-        &mut quench_runtime::vm::tier_queries::FactWatch::of(heap)
-    ));
+    assert!(subscribe_facts(&LaneDependencies::default(), &stable, heap, &reader));
     code
 }
 

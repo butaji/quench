@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::bytecode::Register;
-use crate::staged::value::{is_direct_array, is_direct_object, is_heap};
+use crate::staged::value::{Kind, is_kind};
 use crate::staged::{Edge, generic};
 use crate::typed_ir::{Type, language_bit};
 
@@ -38,24 +38,40 @@ pub(super) fn nullish_outcome<S: NumericStage, F: ArithFrame<S>>(
     (expected, strict, negated): (ValueType, bool, bool),
     negate: bool,
 ) -> Option<S::Cond> {
-    let equal_edge = if negated == negate {
+    match (strict, negated) {
+        (false, false) => nullish_outcome_instance::<S, F, false, false>(stage, frame, tested, expected, negate),
+        (false, true) => nullish_outcome_instance::<S, F, false, true>(stage, frame, tested, expected, negate),
+        (true, false) => nullish_outcome_instance::<S, F, true, false>(stage, frame, tested, expected, negate),
+        (true, true) => nullish_outcome_instance::<S, F, true, true>(stage, frame, tested, expected, negate),
+    }
+}
+
+#[inline(always)]
+fn nullish_outcome_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    tested: Operand,
+    expected: ValueType,
+    negate: bool,
+) -> Option<S::Cond> {
+    let equal_edge = if NEGATED == negate {
         Edge::Target
     } else {
         Edge::Following
     };
-    let equal = nullish(stage, frame, tested, (expected, strict), equal_edge)?;
-    Some(if negated { stage.not(equal) } else { equal })
+    let equal = nullish::<S, F, STRICT>(stage, frame, tested, expected, equal_edge)?;
+    Some(if NEGATED { stage.not(equal) } else { equal })
 }
 
 /// Whether the tested operand is `expected` (or, loosely, either nullish value): a type that
 /// already decides it folds the test, else the word's tag does, and the equal edge refines the
 /// register. A heap cell an IsHTMLDDA object may be leaves at the miss edge.
 #[inline(always)]
-fn nullish<S: NumericStage, F: ArithFrame<S>>(
+fn nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
     stage: &mut S,
     frame: &mut F,
     tested: Operand,
-    (expected, strict): (ValueType, bool),
+    expected: ValueType,
     equal_edge: Edge,
 ) -> Option<S::Cond> {
     let register = tested.register_index()?;
@@ -63,7 +79,7 @@ fn nullish<S: NumericStage, F: ArithFrame<S>>(
     // row, a call and a frame per test though its frame keeps no types (`register_type` is `None`).
     let known = frame.register_type(register);
     if let Some(ty) = known
-        && let Some(equal) = known_equal(ty, expected, strict)
+        && let Some(equal) = known_equal::<STRICT>(ty, expected)
     {
         let word = stage.constant(u64::from(equal));
         return Some(stage.ne_imm(word, 0u64));
@@ -76,13 +92,8 @@ fn nullish<S: NumericStage, F: ArithFrame<S>>(
         Some(ty) => ty.is_subtype(Type::NULLABLE_DIRECT_OBJECT),
         None => false,
     };
-    let equal = nullish_test(stage, frame, word, (expected, strict), nullable_object)?;
-    refine_nullish::<S, F>(
-        frame,
-        register,
-        (expected, strict, nullable_object),
-        equal_edge,
-    );
+    let equal = nullish_test::<S, F, STRICT>(stage, frame, word, expected, nullable_object)?;
+    refine_nullish::<S, F, STRICT>(frame, register, (expected, nullable_object), equal_edge);
     Some(equal)
 }
 
@@ -93,8 +104,23 @@ fn nullish<S: NumericStage, F: ArithFrame<S>>(
 pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    [left, right]: [Operand; 2],
+    operands: [Operand; 2],
     (strict, negated): (bool, bool),
+    negate: bool,
+) -> Option<S::Cond> {
+    match (strict, negated) {
+        (false, false) => refine_equality_instance::<S, F, false, false>(stage, frame, operands, negate),
+        (false, true) => refine_equality_instance::<S, F, false, true>(stage, frame, operands, negate),
+        (true, false) => refine_equality_instance::<S, F, true, false>(stage, frame, operands, negate),
+        (true, true) => refine_equality_instance::<S, F, true, true>(stage, frame, operands, negate),
+    }
+}
+
+#[inline(always)]
+fn refine_equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    [left, right]: [Operand; 2],
     negate: bool,
 ) -> Option<S::Cond> {
     for (tested, constant) in [(left, right), (right, left)] {
@@ -105,18 +131,18 @@ pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
         let Some(expected) = frame.constant_operand(constant).and_then(nullish_of) else {
             continue;
         };
-        if let Some(equal) = known_equal(known, expected, strict) {
-            let word = stage.constant(u64::from(equal != negated));
+        if let Some(equal) = known_equal::<STRICT>(known, expected) {
+            let word = stage.constant(u64::from(equal != NEGATED));
             return Some(stage.ne_imm(word, 0u64));
         }
-        let equal_edge = if negated == negate {
+        let equal_edge = if NEGATED == negate {
             Edge::Target
         } else {
             Edge::Following
         };
-        let nullable_object = (!strict || matches!(expected, ValueType::Null))
+        let nullable_object = (!STRICT || matches!(expected, ValueType::Null))
             && known.is_subtype(Type::NULLABLE_DIRECT_OBJECT);
-        refine_nullish::<S, F>(frame, register, (expected, strict, nullable_object), equal_edge);
+        refine_nullish::<S, F, STRICT>(frame, register, (expected, nullable_object), equal_edge);
         break;
     }
     None
@@ -125,15 +151,15 @@ pub(super) fn refine_equality<S: NumericStage, F: ArithFrame<S>>(
 /// Refines the tested `register` on its equal edge to the nullish type the test makes it, and where it is a direct
 /// object (`nullable_object`) on the other edge to the direct object family: that edge's reads of it test no tag.
 #[inline(always)]
-fn refine_nullish<S: NumericStage, F: ArithFrame<S>>(
+fn refine_nullish<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
     frame: &mut F,
     register: Register,
-    (expected, strict, nullable_object): (ValueType, bool, bool),
+    (expected, nullable_object): (ValueType, bool),
     equal_edge: Edge,
 ) {
     let refined = if nullable_object {
         Type::language(ValueType::Null)
-    } else if strict {
+    } else if STRICT {
         Type::language(expected)
     } else {
         Type::NULLISH
@@ -155,14 +181,14 @@ fn refine_nullish<S: NumericStage, F: ArithFrame<S>>(
 /// Whether the tagged `word` is nullish: one compare where it is strictly `expected` (or `null`, where it is a
 /// direct object, which no IsHTMLDDA cell is), else loosely, which may leave at the miss edge.
 #[inline(always)]
-fn nullish_test<S: NumericStage, F: ArithFrame<S>>(
+fn nullish_test<S: NumericStage, F: ArithFrame<S>, const STRICT: bool>(
     stage: &mut S,
     frame: &mut F,
     word: S::Word,
-    (expected, strict): (ValueType, bool),
+    expected: ValueType,
     nullable_object: bool,
 ) -> Option<S::Cond> {
-    if strict || nullable_object {
+    if STRICT || nullable_object {
         let compared = if nullable_object {
             ValueType::Null
         } else {
@@ -177,13 +203,12 @@ fn nullish_test<S: NumericStage, F: ArithFrame<S>>(
 /// Whether a value of type `ty` is `expected` (loosely, either nullish value) by its type
 /// alone: the nullish types are, and objects, Numbers and Booleans are not.
 #[inline(always)]
-fn known_equal(ty: Type, expected: ValueType, strict: bool) -> Option<bool> {
-    // Language-set tests only (`within_languages`), so a stencil's constant type folds them.
-    if ty.within_languages(Type::language(ValueType::Null)) {
-        Some(!strict || matches!(expected, ValueType::Null))
-    } else if ty.within_languages(Type::language(ValueType::Undefined)) {
-        Some(!strict || matches!(expected, ValueType::Undefined))
-    } else if strict && ty.within_languages(Type::language(expected).complement_languages()) {
+fn known_equal<const STRICT: bool>(ty: Type, expected: ValueType) -> Option<bool> {
+    if ty.is_subtype(Type::language(ValueType::Null)) {
+        Some(!STRICT || matches!(expected, ValueType::Null))
+    } else if ty.is_subtype(Type::language(ValueType::Undefined)) {
+        Some(!STRICT || matches!(expected, ValueType::Undefined))
+    } else if STRICT && ty.is_subtype(Type::language(expected).complement_languages()) {
         // Strict equality cannot cross language kinds, including a function versus nil.
         Some(false)
     } else {
@@ -207,12 +232,12 @@ fn loosely_nullish<S: NumericStage, F: ArithFrame<S>>(
     if frame.html_dda_possible() {
         // Only a heap word can be such a cell, so the record families are tested inside the heap branch alone:
         // a word that is no heap value runs none of those tests, and its `cell` is 0 (no cell).
-        let heap = is_heap(stage, word);
+        let heap = is_kind(stage, word, Kind::Heap);
         let cell_word = stage.choose(
             heap,
             #[inline(always)]
             |stage| {
-                let (object, array) = (is_direct_object(stage, word), is_direct_array(stage, word));
+                let (object, array) = (is_kind(stage, word, Kind::DirectObject), is_kind(stage, word, Kind::DirectArray));
                 let record = stage.either(object, array);
                 let (one, zero) = (stage.constant(1), stage.constant(0));
                 stage.select(record, zero, one)

@@ -1,6 +1,43 @@
 //! The validity cells of prototype chains: a proof made about a chain keeps the chain's cell,
 //! which holds until a prototype of the chain changes (`Dependencies::chain_cell`).
 use super::*;
+use crate::code_dependencies::{self as deps, space};
+
+/// A chain cell with the reader that retires it. The reader rests on each subject of the chain in the readers memo
+/// (`space::CHAIN_CELL`), which holds it weakly, so the table keeps it alive here.
+pub(super) struct CellHold {
+    pub(super) cell: ChainCell,
+    pub(super) reader: Rc<dyn DependentCode>,
+}
+
+impl CellHold {
+    /// A cell that holds while none of `subjects` changes or dies. A cell the readers memo cannot hold (its reader
+    /// table is full) retires at once, so no proof relies on it.
+    pub(super) fn new(subjects: &[u32]) -> Self {
+        let cell = ChainCell::new();
+        let reader: Rc<dyn DependentCode> = Rc::new(CellReader(cell));
+        if !subjects
+            .iter()
+            .all(|subject| deps::subscribe(space::CHAIN_CELL, *subject, &reader))
+        {
+            cell.retire();
+        }
+        Self { cell, reader }
+    }
+}
+
+/// Retires its cell: a change to a subject of the cell's chain, or an event no subject names.
+struct CellReader(ChainCell);
+
+impl DependentCode for CellReader {
+    fn is_published(&self) -> bool {
+        self.0.holds()
+    }
+
+    fn retire(&self) {
+        self.0.retire();
+    }
+}
 
 /// A prototype chain's validity cell (as V8's prototype validity cells): it holds while every
 /// prototype of one chain keeps the layout it had when the cell was made

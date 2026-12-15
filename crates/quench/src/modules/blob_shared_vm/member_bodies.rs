@@ -8,54 +8,36 @@ const FILE_REQUIRED_ARGS: usize = 2;
 const FILE_OPTIONS_ARG: usize = 2;
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    match member {
-        Member::BlobConstruct | Member::FileConstruct => construction_member(c, member, this, args),
-        Member::Size
-        | Member::Type
-        | Member::Slice
-        | Member::ArrayBuffer
-        | Member::Text
-        | Member::Bytes
-        | Member::Stream => blob_member(c, member, this, args),
-        Member::BlobInspect | Member::FileInspect | Member::Name | Member::LastModified => {
-            file_member(c, member, this, args)
-        }
-        Member::ReadStep
-        | Member::TextDecode
-        | Member::BytesView
-        | Member::StreamStart
-        | Member::StreamPull
-        | Member::StreamCancel
-        | Member::StreamStep => stream_member(c, member, args),
-        Member::CreateObjectUrl | Member::RevokeObjectUrl | Member::ResolveObjectUrl => {
-            object_url_member(c, member, args)
-        }
+    match current::<Member>(c)?.route() {
+        BlobRoute::Construction(member) => construction_member(c, member, this, args),
+        BlobRoute::Blob(member) => blob_member(c, member, this, args),
+        BlobRoute::File(member) => file_member(c, member, this, args),
+        BlobRoute::Stream(member) => stream_member(c, member, args),
+        BlobRoute::ObjectUrl(member) => object_url_member(c, member, args),
     }
 }
 
 fn construction_member(
     c: &mut Context<'_>,
-    member: Member,
+    member: ConstructionMember,
     this: RootId,
     args: &[RootId],
 ) -> Outcome {
     match member {
-        Member::BlobConstruct => blob_construct(c, this, args),
-        Member::FileConstruct => file_construct(c, this, args),
-        _ => unreachable!("only the constructors route to construction_member"),
+        ConstructionMember::BlobConstruct => blob_construct(c, this, args),
+        ConstructionMember::FileConstruct => file_construct(c, this, args),
     }
 }
 
 fn blob_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    web::require_new(c, BLOB)?;
+    crate::modules::util_shared_vm::require_new(c, BLOB, None)?;
     let (sources, options) = (arg(c, args, 0), arg(c, args, 1));
     construct_blob(c, this, sources, options)?;
     Ok(c.undefined())
 }
 
 fn file_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    web::require_new(c, FILE)?;
+    crate::modules::util_shared_vm::require_new(c, FILE, None)?;
     if args.len() < FILE_REQUIRED_ARGS {
         return missing_arguments(
             c,
@@ -102,22 +84,21 @@ fn missing_arguments(c: &mut Context<'_>, message: &str) -> Outcome {
     Err(c.throw(error))
 }
 
-fn blob_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId]) -> Outcome {
+fn blob_member(c: &mut Context<'_>, member: BlobMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
-        Member::Size | Member::Type => blob_field(c, this, member),
-        Member::Slice => slice(c, this, args),
-        Member::ArrayBuffer => blob_array_buffer(c, this),
-        Member::Text => blob_text(c, this),
-        Member::Bytes => blob_bytes(c, this),
-        Member::Stream => blob_stream(c, this),
-        _ => unreachable!("only the Blob members route to blob_member"),
+        BlobMember::Size | BlobMember::Type => blob_field(c, this, member),
+        BlobMember::Slice => slice(c, this, args),
+        BlobMember::ArrayBuffer => blob_array_buffer(c, this),
+        BlobMember::Text => blob_text(c, this),
+        BlobMember::Bytes => blob_bytes(c, this),
+        BlobMember::Stream => blob_stream(c, this),
     }
 }
 
 /// A Blob's `size` or `type`.
-fn blob_field(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
+fn blob_field(c: &mut Context<'_>, this: RootId, member: BlobMember) -> Outcome {
     let state = this_blob(c, this)?;
-    get(c, state, if member == Member::Size { LENGTH } else { TYPE })
+    get(c, state, if member == BlobMember::Size { LENGTH } else { TYPE })
 }
 
 fn blob_array_buffer(c: &mut Context<'_>, this: RootId) -> Outcome {
@@ -148,22 +129,21 @@ fn blob_stream(c: &mut Context<'_>, this: RootId) -> Outcome {
     stream(c, state)
 }
 
-fn file_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId]) -> Outcome {
+fn file_member(c: &mut Context<'_>, member: FileMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
-        Member::BlobInspect => inspect_blob(c, this, args, false),
-        Member::FileInspect => inspect_blob(c, this, args, true),
-        Member::Name | Member::LastModified => file_field(c, this, member),
-        _ => unreachable!("only the inspect and File members route to file_member"),
+        FileMember::BlobInspect => inspect_blob(c, this, args, false),
+        FileMember::FileInspect => inspect_blob(c, this, args, true),
+        FileMember::Name | FileMember::LastModified => file_field(c, this, member),
     }
 }
 
 /// A File's `name` or `lastModified`.
-fn file_field(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
+fn file_field(c: &mut Context<'_>, this: RootId, member: FileMember) -> Outcome {
     let state = file_state(c, this)?;
     get(
         c,
         state,
-        if member == Member::Name {
+        if member == FileMember::Name {
             NAME
         } else {
             LAST_MODIFIED
@@ -171,16 +151,15 @@ fn file_field(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
     )
 }
 
-fn stream_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
+fn stream_member(c: &mut Context<'_>, member: StreamMember, args: &[RootId]) -> Outcome {
     match member {
-        Member::ReadStep => read_step_member(c),
-        Member::TextDecode => text_decode(c, args),
-        Member::BytesView => bytes_view(c, args),
-        Member::StreamStart => stream_start(c, args),
-        Member::StreamPull => stream_pull(c),
-        Member::StreamCancel => stream_cancel(c, args),
-        Member::StreamStep => stream_step_member(c),
-        _ => unreachable!("only the stream members route to stream_member"),
+        StreamMember::ReadStep => read_step_member(c),
+        StreamMember::TextDecode => text_decode(c, args),
+        StreamMember::BytesView => bytes_view(c, args),
+        StreamMember::StreamStart => stream_start(c, args),
+        StreamMember::StreamPull => stream_pull(c),
+        StreamMember::StreamCancel => stream_cancel(c, args),
+        StreamMember::StreamStep => stream_step_member(c),
     }
 }
 
@@ -258,15 +237,14 @@ fn settle_first_pull(c: &mut Context<'_>, read: RootId) -> Result<(), RootedErro
     Ok(())
 }
 
-fn object_url_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
+fn object_url_member(c: &mut Context<'_>, member: ObjectUrlMember, args: &[RootId]) -> Outcome {
     match member {
-        Member::CreateObjectUrl => create_object_url(c, args),
-        Member::RevokeObjectUrl => revoke_object_url_member(c, args),
-        Member::ResolveObjectUrl => {
+        ObjectUrlMember::CreateObjectUrl => create_object_url(c, args),
+        ObjectUrlMember::RevokeObjectUrl => revoke_object_url_member(c, args),
+        ObjectUrlMember::ResolveObjectUrl => {
             let url = arg(c, args, 0);
             resolve_object_url(c, url)
         }
-        _ => unreachable!("only the object URL members route to object_url_member"),
     }
 }
 

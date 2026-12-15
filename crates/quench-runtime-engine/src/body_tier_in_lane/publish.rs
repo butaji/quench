@@ -2,16 +2,19 @@
 //! callers that compiled against the body before.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::LaneRow;
-use quench_runtime::vm::tier_machine::TierState;
+use quench_rows::cost::{DependencyClass, Unit};
+use quench_runtime::vm::engine_types::{LaneResidual, LaneRow, PublishedLaneMethod};
+use quench_runtime::vm::tier_machine;
+use std::rc::Rc;
 
 #[quench_macros::ext(LaneViewPublishOps)]
 impl LaneView {
     /// Its body published: each caller that compiled against the one before, or against
     /// none, specializes again at its next entry and calls this one by its entry
     /// (`compiled::DirectCallee`). A caller's running body keeps its code (`retired`).
-    fn respecialize_callers(&self) {
+    fn respecialize_callers(&self, codes: &mut tier_machine::Codes) {
         let callers = self.tier().callers.take();
         // A caller's code keeps running while it waits to specialize again (a loop it entered
         // never returns to its entry), and calls through the lane's helper until then: its
@@ -23,42 +26,53 @@ impl LaneView {
             });
         }
         for caller in callers {
-            unsafe { &*caller }.respecialize();
+            unsafe { &*caller }.respecialize(codes);
         }
     }
 
-    /// The body a just published method makes of this view.
-    pub(crate) fn specialized(
+    /// Installs a just-published method as the view's body: the residual enters the program's body memo at the depth its
+    /// compile decided (`tier_machine::install`), its prologue takes the lane's entry handler where the body pays, and a
+    /// body native code calls alone is published to the entry cell. Whether it installed; a residual the cap
+    /// does not admit is abandoned.
+    pub(crate) fn install_published(
         &self,
+        codes: &mut tier_machine::Codes,
         entry: LaneRow,
-        method: std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
-        tier: quench_runtime::jit_mode::Tier,
-    ) -> LaneBody {
+        method: Rc<PublishedLaneMethod>,
+        ops: u64,
+    ) -> bool {
         let tier_prologue = self.take_prologue(entry, &method);
+        self.entry.reset_evidence();
         self.tier().history.set(LaneBodyHistory {
-            optimize: false,
+            declined: false,
             ..self.tier().history.get()
         });
-        self.pin_native_entry(&method, tier);
-        self.entry.reset_evidence();
-        LaneBody::Specialized {
-            method,
+        let certificate = method.lease().expect("a body just published is live").certificate;
+        let residual = LaneResidual {
+            unit: Unit::body(ops, method.lease().map_or(DependencyClass::Feedback, |body| body.dependency_class())),
+            method: method.clone(),
             tier_prologue,
             leaves_at: std::cell::Cell::new(LaneLeaves::NONE),
-            trial: std::cell::Cell::new(quench_runtime::vm::tier_policy::EntryTrial::EMPTY),
+            certificate,
+        };
+        // SAFETY: as `lane_body`; installing runs no lane body.
+        let memo = unsafe { &mut *self.tier().memo.get() };
+        match tier_machine::install(memo, codes, self.function, residual, self.cap) {
+            Ok(installed) => self.set_resident(Some(installed)),
+            Err(_) => {
+                tier_machine::abandon(memo);
+                return false;
+            }
         }
+        self.pin_native_entry(&method);
+        true
     }
 
     /// The prologue a published body takes over: where its entry pays for itself, the lane's entry
     /// handler; otherwise the view leaves the tier and keeps its prologue.
-    fn take_prologue(
-        &self,
-        entry: LaneRow,
-        method: &std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
-    ) -> *const () {
-        // A body whose entry would not pay for itself serves native callers only
-        // (`body_call_helper`, direct calls); the lane's own entries keep the records, and it
-        // has no trial to run. A body native code calls (`called_by_bodies`) keeps the prologue:
+    fn take_prologue(&self, entry: LaneRow, method: &Rc<PublishedLaneMethod>) -> *const () {
+        // A body whose entry would not pay for itself serves native callers only (`body_call_helper`, direct calls);
+        // the lane's own entries keep the records. A body native code calls (`called_by_bodies`) keeps the prologue:
         // a native caller that enters through the view's cell would otherwise run the records and
         // materialize its frames at each call.
         if self.called_by_bodies()
@@ -71,7 +85,7 @@ impl LaneView {
             unsafe {
                 let prologue = &mut *self.prologue.get();
                 let previous = prologue.handler();
-                rewrite::detached(prologue, entry.handler(), rewrite::Rule::Install);
+                rewrite::detached(prologue, entry.handler(), Why::INSTALL.rule());
                 previous
             }
         } else {
@@ -80,21 +94,14 @@ impl LaneView {
         }
     }
 
-    /// Pins a published body that calls only natively, and publishes it to the tier: native
-    /// callers enter a closed body through the view's cell, and leave inside it through the pin.
-    fn pin_native_entry(
-        &self,
-        method: &std::rc::Rc<quench_runtime::vm::engine_types::PublishedLaneMethod>,
-        tier: quench_runtime::jit_mode::Tier,
-    ) {
+    /// Pins an installed body that calls only natively, and publishes it to the entry cell: native callers enter a
+    /// closed body through the view's cell, and leave inside it through the pin.
+    fn pin_native_entry(&self, method: &Rc<PublishedLaneMethod>) {
         if let Some(body) = method.lease().filter(|body| body.calls_only_natively()) {
             self.tier().pinned.borrow_mut().push(body);
-            quench_runtime::vm::tier_machine::publish(
-                &self.entry,
-                TierState::Compiling,
-                tier,
-                method,
-            );
+            if let Some(live) = self.installed() {
+                tier_machine::publish(&self.entry, live);
+            }
         }
     }
 }

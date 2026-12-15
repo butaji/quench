@@ -1,14 +1,15 @@
 //! Bookkeeping a lane body runs with: field reads and leaves, nested lane runs, window adoption, direct-call rearming and region base refresh.
 
 use super::*;
-use super::lane_body_run::{EntryCall, EntryKind, EntrySite};
+use super::lane_body_run::{EntryCall, EntryPath, EntrySite};
 
 /// The caller's lane frame, saved by a nested entry (`enter_nested_entry`) and handed back by `leave_nested_entry`.
 struct NestedEntry {
     frame: *mut BodyRunContext,
     saved: LaneEntry,
     admits_frames: bool,
-    moved_from: u64,
+    /// Valid while the field cache table has not moved since the entry (`Validity::until_field_table_moves`).
+    table: std::rc::Rc<quench_runtime::code_dependencies::Validity>,
     binding: ContextBinding,
 }
 
@@ -58,7 +59,7 @@ impl Vm {
         unit: &lane_unit::Unit,
         generic: &[usize],
         view: Option<&crate::compiled::lane_interface::LaneView>,
-    ) -> Vec<Option<Vec<NativeFieldLoad>>> {
+    ) -> Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>> {
         let generic = Self::generic_field_sites(program, unit, generic);
         let functions = self.heap_reads().function_shapes();
         // Base regions read the live cache, whose entries name no form (`loop_tier::native_field_loads`).
@@ -109,7 +110,7 @@ impl Vm {
         read: bool,
         view: Option<&crate::compiled::lane_interface::LaneView>,
         functions: &quench_runtime::bitset::BitSet,
-    ) -> Vec<NativeFieldLoad> {
+    ) -> Vec<std::rc::Rc<NativeFieldLoad>> {
         let formed = match (read, view, unit.origins.get(pc)) {
             (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => {
                 crate::compiled::lane_interface::lane_view_own_field_hint(view, *caller as usize)
@@ -123,18 +124,18 @@ impl Vm {
         };
         loads
             .into_iter()
-            .map(|load| NativeFieldLoad {
+            .map(|load| std::rc::Rc::new(NativeFieldLoad {
                 function_shape: load
                     .shape()
-                    .is_some_and(|shape| functions.contains(shape as usize)),
+                    .is_some_and(|shape| functions.contains(shape.index())),
                 formed,
                 ..load
-            })
+            }))
             .collect()
     }
 
     /// Whether field site `site` speculates on its `shapes` loads, by its evidence (`site_posterior`).
-    fn site_speculates(&self, site: u16, shapes: &[NativeFieldLoad]) -> bool {
+    fn site_speculates(&self, site: u16, shapes: &[std::rc::Rc<NativeFieldLoad>]) -> bool {
         !shapes.is_empty()
             && site_posterior::SiteEvidence::of(
                 self.programs.tiers(),
@@ -145,11 +146,14 @@ impl Vm {
     }
 
     /// Runs a lane body entered as `kind` at `site` by `call`; the PC the lane continues at, or that it returned.
-    /// A nested entry (`EntryKind::Nested`) keeps the entry words of the body running around it, which it hands back.
+    /// A nested entry (`EntryPath::Nested`) keeps the entry words of the body running around it, which it hands back.
     /// A native `Return` leaves at its own record, whose register already holds the result.
-    pub fn run_lane_method(&mut self, kind: EntryKind, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
+    pub fn run_lane_method(&mut self, kind: EntryPath, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
         let nested = kind.rules().nests.then(|| self.enter_nested_entry());
+        let (context, word) = (site.lane_context, site.method.invalidation.address());
+        let outer = set_running_invalidation(context, word);
         let exit = self.run_lane_body(&BodyRun::enter(kind, site, call));
+        set_running_invalidation(context, outer);
         if let Some(nested) = nested {
             // SAFETY: as `enter_nested_entry`.
             unsafe { self.leave_nested_entry(nested) };
@@ -175,27 +179,27 @@ impl Vm {
     }
 
     /// Saves the caller's lane frame for a nested entry: the entry words it entered with, its frame admission,
-    /// the field cache table's epoch, and the context binding. A reentrant entry lends the TLS context, so the
+    /// the field cache table's validity, and the context binding. A reentrant entry lends the TLS context, so the
     /// outer landing and its binding are kept first.
     fn enter_nested_entry(&self) -> NestedEntry {
         let frame = frame_in_lane();
         // SAFETY: as `run_lane_method`; the caller's entry made the frame.
         let (saved, admits_frames) =
             unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
-        let moved_from = self.cache_epochs.field_entries;
+        let table = quench_runtime::code_dependencies::Validity::until_field_table_moves();
         // SAFETY: as above.
         let binding = unsafe { context_binding(&(*frame).context) };
         NestedEntry {
             frame,
             saved,
             admits_frames,
-            moved_from,
+            table,
             binding,
         }
     }
 
     /// Hands the lane frame back to the caller of a nested entry (`enter_nested_entry`): the entry words it found,
-    /// its frame admission, the field cache entries if the table moved since `moved_from`, and the context binding.
+    /// its frame admission, the field cache entries if the table moved since the entry, and the context binding.
     ///
     /// # Safety
     /// `nested.frame` is the running frame (`frame_in_lane`), which no reference outlives.
@@ -204,7 +208,7 @@ impl Vm {
             frame,
             saved,
             admits_frames,
-            moved_from,
+            table,
             binding,
         } = nested;
         // SAFETY: as the caller's.
@@ -212,7 +216,7 @@ impl Vm {
             let saved = entry_words_to_restore(saved, &(*frame).dispatch);
             saved.install(&mut (*frame).dispatch);
             (*frame).admits_frames = admits_frames;
-            if self.cache_epochs.field_entries != moved_from {
+            if !table.is_valid() {
                 self.rebind_lane_field_entries();
             }
             restore_context_binding(&mut (*frame).context, binding);
@@ -280,18 +284,18 @@ impl Vm {
     /// Reloads the heap bases of the payload of the native loop region the lane entered, whose address the
     /// lane context holds (`dispatch_fast::region_payload_in_lane`; zero where none runs), as
     /// `refresh_body_bases` does the body frame's, and the lane stack's room the call may have moved
-    /// (`region_lend::bind_stacks`, `direct_calls` as the region was entered with).
+    /// (`region_lend::bind_stacks`, `entries` as the region was entered with).
     ///
     /// The stacks are rebound only where no plain frame stands above the region: the region's entry spilled
     /// every one below it (`region_lend::lend`), so a plain frame here is a direct call's still running (a
     /// stencil call row's push, whose pop restores the plain depth, window and body top it found). Binding
     /// spills it into a record that pop never removes: each such call that allocated left one record more,
     /// until the walk over them outgrew the activation limit (ai-astar under `--b-jit`).
-    pub fn refresh_region_bases(&mut self, payload: usize, direct_calls: bool) {
+    pub fn refresh_region_bases(&mut self, payload: usize, entries: region_lend::CalleeEntries) {
         // SAFETY: a region's payload lives for its run, which the helper that calls this is made from.
         if let Some(payload) = unsafe { (payload as *mut JsStepDispatch).as_mut() } {
             payload.refresh_object_bases(self);
-            region_lend::bind_stacks(self, payload, direct_calls);
+            region_lend::bind_stacks(self, payload, entries);
         }
     }
 
@@ -323,6 +327,14 @@ type ContextBinding = (
 );
 
 /// The context words of `context` a nested entry lends its caller's frame (`run_lane_method`).
+/// Sets the running body's invalidation word of the lane context `context` (`LaneContext::running_invalidation`),
+/// returning the word it held: a body's entry sets its own and restores the caller's on return.
+fn set_running_invalidation(context: *mut (), word: usize) -> usize {
+    let context = context.cast::<quench_runtime::vm::engine_types::LaneContext>();
+    // SAFETY: a body runs in the lane context its entry names, which outlives the run.
+    unsafe { std::mem::replace(&mut (*context).running_invalidation, word) }
+}
+
 fn context_binding(context: &CallContext) -> ContextBinding {
     (
         context.stack_limit,

@@ -1,4 +1,5 @@
 use super::*;
+use quench_edge::ShapeId;
 
 mod error_stack;
 mod iterators;
@@ -101,7 +102,7 @@ impl Vm {
 
     /// The shape adding `names` in order to an empty ordinary object reaches, memoized by
     /// the list's address: a `'static` list is never freed, so its address names it.
-    fn embedding_record_shape(&mut self, names: &'static [&'static str]) -> u32 {
+    fn embedding_record_shape(&mut self, names: &'static [&'static str]) -> ShapeId {
         let key = names.as_ptr() as usize;
         if let Some(shape) = self.shape.embedding_record.get(&key) {
             return *shape;

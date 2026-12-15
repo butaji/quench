@@ -5,8 +5,9 @@
 //! allocates in place, a specializer calls out to an allocator that leaves for a due
 //! collection first.
 
+use quench_facts::ids::ConstantId;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{AllocationRoute, WideInstruction};
 use crate::bytecode::{Register, RegisterList, RegisterWindow};
 
 /// What an allocation row makes. Every operand is static: the registers it reads are named by
@@ -38,8 +39,8 @@ pub enum Allocation {
     /// tier keeps it: while that callee is the realm's String method the site may answer its one
     /// shared object (`Vm::regexp_literal_argument_of`), keyed by the activation that evaluates it.
     RegExp { site: u32, callee: Option<Register> },
-    /// The array of the `count` program constants from constant `constant`.
-    ConstArray { constant: u32, count: u16 },
+    /// The array of the `count` program constants from constant `constant` (its file's, once `in_set`).
+    ConstArray { constant: ConstantId, count: u16 },
     /// An ordinary object of literal `site`'s shape holding registers `first` and `second`.
     ObjectPair {
         site: u32,
@@ -112,7 +113,15 @@ impl Allocation {
         match self {
             Self::Empty => Some(InlineEmpty::Object),
             Self::Array { length: 0, .. } => Some(InlineEmpty::Array),
-            _ => None,
+            Self::Array { .. } |
+            Self::ArrayOf { .. } |
+            Self::RegExp { .. } |
+            Self::ConstArray { .. } |
+            Self::ObjectPair { .. } |
+            Self::ObjectLiteral { .. } |
+            Self::Closure { .. } |
+            Self::Template { .. } |
+            Self::Concat { .. } => None,
         }
     }
 
@@ -120,7 +129,46 @@ impl Allocation {
     pub fn inline_empty(self) -> Option<InlineEmpty> {
         match self {
             Self::Array { one_based: true, .. } => None,
-            _ => self.empty_kind(),
+            Self::Empty { .. } |
+            Self::Array { .. } |
+            Self::ArrayOf { .. } |
+            Self::RegExp { .. } |
+            Self::ConstArray { .. } |
+            Self::ObjectPair { .. } |
+            Self::ObjectLiteral { .. } |
+            Self::Closure { .. } |
+            Self::Template { .. } |
+            Self::Concat { .. } => self.empty_kind(),
+        }
+    }
+
+    #[cfg(not(stencil_build))]
+    /// The allocation with the ids its decoding file numbers locally made global: a closure's function,
+    /// an object row's site and a constant array's constant, in the file that defines global function
+    /// `source` of `owner`'s set. Without a set the ids are the program's own.
+    pub fn in_set(self, owner: Option<(&super::program_set::ProgramSet<'_>, u32)>) -> Self {
+        let Some((set, source)) = owner else {
+            return self;
+        };
+        let file = set.file(source);
+        match self {
+            Self::Closure { function } => Self::Closure {
+                function: set.sibling(source, function),
+            },
+            Self::ConstArray { constant, count } => Self::ConstArray {
+                constant: set.constant(file, constant.index()),
+                count,
+            },
+            Self::ObjectPair { site, first, second } => Self::ObjectPair {
+                site: set.object_site(file, site),
+                first,
+                second,
+            },
+            Self::ObjectLiteral { site, window } => Self::ObjectLiteral {
+                site: set.object_site(file, site),
+                window,
+            },
+            other => other,
         }
     }
 
@@ -132,25 +180,28 @@ impl Allocation {
         instruction: WideInstruction,
         following: &[WideInstruction],
     ) -> Option<(Register, Self)> {
-        let allocation = match instruction.op() {
-            Op::MakeObject => Self::Empty,
-            Op::MakeArray => Self::decode_array(instruction, following)?,
-            Op::MakeObject2 => Self::ObjectPair {
+        let allocation = match instruction.op().allocation_route() {
+            AllocationRoute::Empty => Self::Empty,
+            AllocationRoute::Array => Self::decode_array(instruction, following)?,
+            AllocationRoute::ObjectPair => Self::ObjectPair {
                 site: u32::try_from(instruction.object_site_index()).ok()?,
                 first: instruction.register_b(),
                 second: instruction.register_c(),
             },
-            Op::MakeObjectLiteral => Self::ObjectLiteral {
+            AllocationRoute::ObjectLiteral => Self::ObjectLiteral {
                 site: u32::try_from(instruction.object_site_index()).ok()?,
                 window: instruction.register_window(),
             },
-            Op::MakeClosure => Self::Closure {
+            AllocationRoute::Closure => Self::Closure {
                 function: instruction.closure_function_index(),
             },
-            Op::StringConcat => Self::Concat {
+            AllocationRoute::Concat => Self::Concat {
                 window: instruction.register_window(),
             },
-            _ => Self::decode_site_backed(instruction)?,
+            AllocationRoute::RegExp
+            | AllocationRoute::ConstArray
+            | AllocationRoute::Template
+            | AllocationRoute::Other => Self::decode_site_backed(instruction)?,
         };
         Some((instruction.result_register(), allocation))
     }
@@ -175,19 +226,25 @@ impl Allocation {
     /// The allocations whose value a table the function carries describes: a regular expression
     /// literal, a constant array and a literal template.
     fn decode_site_backed(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
-            Op::CreateRegExpLiteral => Self::RegExp {
+        Some(match instruction.op().allocation_route() {
+            AllocationRoute::RegExp => Self::RegExp {
                 site: u32::try_from(instruction.regexp_literal_site_index()).ok()?,
                 callee: instruction.optional_register_b(),
             },
-            Op::MakeConstArray => Self::ConstArray {
-                constant: u32::try_from(instruction.constant_index()).ok()?,
+            AllocationRoute::ConstArray => Self::ConstArray {
+                constant: ConstantId::new(u32::try_from(instruction.constant_index()).ok()?),
                 count: instruction.element_count(),
             },
-            Op::MakeLiteralTemplate => Self::Template {
+            AllocationRoute::Template => Self::Template {
                 template: u32::try_from(instruction.literal_template_index()).ok()?,
             },
-            _ => return None,
+            AllocationRoute::Empty
+            | AllocationRoute::Array
+            | AllocationRoute::ObjectPair
+            | AllocationRoute::ObjectLiteral
+            | AllocationRoute::Closure
+            | AllocationRoute::Concat
+            | AllocationRoute::Other => return None,
         })
     }
 }
@@ -195,6 +252,7 @@ impl Allocation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bytecode::Op;
 
     /// Each allocation opcode decodes to its row with the operands the catalog fixes, and
     /// no other opcode decodes.
@@ -273,7 +331,7 @@ mod tests {
             Some((
                 3,
                 Allocation::ConstArray {
-                    constant: 5,
+                    constant: ConstantId::new(5),
                     count: 2
                 }
             ))

@@ -13,14 +13,14 @@ impl LexicalNames {
     fn unwind(&mut self, start: u32) {
         for binding in self.bindings.drain(start as usize..).rev() {
             match binding.shadowed {
-                Some(shadowed) => self.innermost.insert(binding.source, shadowed),
-                None => self.innermost.remove(&binding.source),
+                Some(shadowed) => self.innermost.insert(binding.source.raw(), shadowed),
+                None => self.innermost.remove(&binding.source.raw()),
             };
         }
     }
 
     fn declare(&mut self, source: Atom, target: Atom, kind: LexicalBindingKind, scope: u32) {
-        let shadowed = self.innermost.insert(source, self.end());
+        let shadowed = self.innermost.insert(source.raw(), self.end());
         self.bindings.push(LexicalBinding {
             source,
             target,
@@ -39,7 +39,7 @@ impl LexicalNames {
         live: std::ops::Range<u32>,
     ) -> impl Iterator<Item = u32> + '_ {
         let std::ops::Range { start, end } = live;
-        std::iter::successors(self.innermost.get(&source).copied(), move |at| {
+        std::iter::successors(self.innermost.get(&source.raw()).copied(), move |at| {
             self.bindings[*at as usize].shadowed
         })
         .skip_while(move |at| *at >= end)
@@ -102,7 +102,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     /// are the global object's, which a root whose names resolve statically reaches by name, as
     /// its functions do (`name_row`).
     pub(in crate::compile) fn frame_var(&self, atom: Atom) -> bool {
-        self.function_scope.contains(atom as usize)
+        self.function_scope.contains(atom.index())
             && (self.function_id != 0
                 || self.owner.script.module_goal
                 || self.owner.eval_context.is_some()
@@ -110,7 +110,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
     }
 
     pub(super) fn is_compiler_binding(&self, atom: Atom) -> bool {
-        self.owner.atoms[atom as usize].starts_with('\0')
+        self.owner.atoms[atom.index()].starts_with('\0')
     } // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Answer from the atom-kind column set at intern instead of probing a NUL prefix with starts_with.
 
     /// Opens a lexical scope, empty until `declare_lexical` binds its names.
@@ -261,7 +261,13 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
         slots.sort_unstable();
         slots.dedup();
         for slot in slots {
-            self.emit(Op::InitializeTdz, 0, 0, 0, u32::from(slot));
+            self.emit(
+                Op::InitializeTdz,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                u32::from(slot),
+            );
         }
     }
 

@@ -2,11 +2,34 @@ mod immediates;
 mod named_fields;
 use super::ResidualProgram;
 use crate::bytecode::OperandRef;
+use super::control_flow::{Algebra, fold};
 use super::instruction::WideInstruction;
 use super::{FieldLayout, ImmediateLayout, ImmediateRole, InstructionField, Operand};
 use immediates::write_wasm_tag_value;
 use named_fields::write_named_field;
 use std::fmt::{self, Write};
+
+/// The pc-labelled listing of one function's code slots, as the disassembly algebra.
+#[derive(Default)]
+struct Listing(String);
+
+impl Algebra for Listing {
+    type Out = String;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        let _ = write!(self.0, "  {pc:04} ");
+        let _ = write_instruction(&mut self.0, instruction);
+        let _ = writeln!(self.0);
+    }
+
+    fn undecodable(&mut self, pc: usize) {
+        let _ = writeln!(self.0, "  {pc:04} <invalid wide instruction>");
+    }
+
+    fn finish(self) -> String {
+        self.0
+    }
+}
 
 impl ResidualProgram {
     pub fn disassemble(&self) -> String {
@@ -15,27 +38,14 @@ impl ResidualProgram {
         for (id, function) in self.functions.iter().enumerate() {
             let name = function
                 .name
-                .map(|atom| self.atoms[atom as usize].as_ref())
+                .map(|atom| self.atoms[atom.index()].as_ref())
                 .unwrap_or("<anonymous>");
             let _ = writeln!(
                 output,
                 "function {id} {name} params={} locals={} registers={} dispatch={:?}",
                 function.params, function.locals, function.registers, function.dispatch
             );
-            for (pc, packed) in function.code.iter().enumerate() {
-                let instruction = if packed.is_wide() {
-                    function.wide.get(packed.wide_index()).copied()
-                } else {
-                    Some(packed.as_wide())
-                };
-                let Some(instruction) = instruction else {
-                    let _ = writeln!(output, "  {pc:04} <invalid wide instruction>");
-                    continue;
-                };
-                let _ = write!(output, "  {pc:04} ");
-                let _ = write_instruction(&mut output, instruction);
-                let _ = writeln!(output);
-            }
+            output.push_str(&fold(function, Listing::default()));
         }
         for (id, site) in self.superinstructions.iter().enumerate() {
             let _ = writeln!(output, "superinstruction {id}");
@@ -62,7 +72,7 @@ fn write_result(output: &mut String, instruction: WideInstruction) -> fmt::Resul
     if !instruction.op().has_result_register() {
         return Ok(());
     }
-    write!(output, " result={}", instruction.result_register())?;
+    write!(output, " result={}", instruction.result_register().raw())?;
     if instruction.returns_from_frame() {
         write!(output, " return")?;
     }
@@ -207,7 +217,7 @@ fn write_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Re
         | ImmediateLayout::CallWindowWithEvalFlags
         | ImmediateLayout::SingleArgumentCallWindowWithEvalFlags => {
             let window = instruction.call_window();
-            write!(output, " args={}+{}", window.base, window.count)?;
+            write!(output, " args={}+{}", window.base.raw(), window.count)?;
             if instruction.op().is_call_with_eval_flags() {
                 write!(
                     output,
@@ -224,7 +234,7 @@ fn write_immediate(output: &mut String, instruction: WideInstruction) -> fmt::Re
         }
         ImmediateLayout::RegisterPair => {
             let (first, second) = instruction.register_pair();
-            write!(output, " registers={first},{second}")
+            write!(output, " registers={},{}", first.raw(), second.raw())
         }
         ImmediateLayout::Scalar => write_scalar_immediate(output, instruction),
     }
@@ -272,7 +282,7 @@ fn write_index_immediate(output: &mut String, instruction: WideInstruction) -> f
         ImmediateRole::ClosureFunctionIndex => {
             write!(output, " function={}", instruction.closure_function_index())
         }
-        ImmediateRole::AtomIndex => write!(output, " atom={}", instruction.atom_index()),
+        ImmediateRole::AtomIndex => write!(output, " atom={}", instruction.atom_index().raw()),
         ImmediateRole::LocalSlot => write!(output, " local={}", instruction.local_slot()),
         _ => write_site_index_immediate(output, instruction),
     }
@@ -453,7 +463,7 @@ impl fmt::Display for DisplayOperand {
     fn fmt(&self, output: &mut fmt::Formatter<'_>) -> fmt::Result {
         let operand = self.0;
         match operand.decode() {
-            Some(OperandRef::Register(register)) => write!(output, "r{register}"),
+            Some(OperandRef::Register(register)) => write!(output, "r{}", register.raw()),
             Some(OperandRef::Constant(index)) => write!(output, "constant:{index}"),
             Some(OperandRef::Field(index)) => write!(output, "field:{index}"),
             Some(OperandRef::Local(slot)) => write!(output, "local:{slot}"),

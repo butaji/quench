@@ -178,7 +178,7 @@ impl Vm {
                 _ => return ControlFlow::Break(None),
             }
         }
-        match self.heap.property_get(data, slot) {
+        match self.heap.property_get(data, slot.index()) {
             Some(value)
                 if self.proto_mutated_after_nil()
                     && self.has_metatable(data)

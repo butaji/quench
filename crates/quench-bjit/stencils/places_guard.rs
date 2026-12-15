@@ -1,10 +1,10 @@
-//! The frame answers the tier guards read (`staged/guard.rs`): the code's invalidation word and the
-//! active realm's globals word, each read from the row's holes. `places.rs` answers `Frame`'s
-//! `invalidation` and `realm_globals` hooks with these.
+//! The frame answers the tier guards read (`staged/guard.rs`): the active realm's globals word, read from the
+//! row's holes. `places.rs` answers `Frame`'s `realm_globals` hook with it.
 
 use crate::layout::JS_STEP_VM;
 use crate::staged::Concrete;
-use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, S, hole, hole64, payload, word_at};
+use crate::words::{HOLE_A, HOLE_B, S};
+use crate::words::{HOLE_FOURTH, hole, hole64, payload, word_at};
 
 /// Whether an interrupt was requested: the staged `gated_poll` row over the process-wide attention
 /// byte (hole 3, an absolute word the planner patches with `execution_interrupt::attention_address`)
@@ -13,7 +13,7 @@ use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, S, hole, hole64, payload, word_a
 #[inline(always)]
 pub(crate) fn interrupted(s: &S) -> bool {
     crate::staged::poll::gated_poll(
-        &mut Concrete::from_hole(0),
+        &mut Concrete::<crate::staged::Arenas>::from_hole(0),
         hole64::<HOLE_FOURTH>(),
         (s.ctx + hole::<0>()) as u64,
         (),

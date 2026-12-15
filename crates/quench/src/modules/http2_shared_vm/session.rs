@@ -37,6 +37,8 @@ pub(super) use install::build;
 pub(super) use teardown::maybe_destroy_closure;
 pub(super) use timers::{set_timeout, update_timer};
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::connection::{Category, Connection, Event, Refusal, Role};
 use super::faults::{Fault, NghttpCode};
 use super::frame::{self, flags, ErrorCode};
@@ -48,7 +50,7 @@ use super::{
     number_text, proxy_handler, put_slot, put_slot_bool, put_slot_number, set_class, set_flag,
     set_immediate, slot_number, slot_truthy, spread, throw, types_expectation, url,
     validate_boolean, validate_function, validate_integer, validate_number, with_state, Class,
-    SessionHandle, Slot,
+    Driving, Schedule, SessionHandle, Slot,
 };
 use crate::modules::host_members::{accessors, captured, constructor, current, members};
 use crate::modules::http2_shared_vm::compat::INFORMATIONAL;
@@ -115,78 +117,58 @@ const SOCKET_ARGUMENT: usize = 2;
 members!(
     Member,
     "http2Session",
-    [
-        Construct,
-        ServerConstruct,
-        ClientConstruct,
-        Encrypted,
-        AlpnProtocol,
-        OriginSet,
-        Connecting,
-        Closed,
-        Destroyed,
-        Socket,
-        Type,
-        GoawayCode,
-        GoawayLastStreamId,
-        PendingSettingsAck,
-        State,
-        LocalSettings,
-        RemoteSettings,
-        Server,
-        SetNextStreamId,
-        SetLocalWindowSize,
-        Ping,
-        Settings,
-        Goaway,
-        Destroy,
-        Close,
-        Ref,
-        Unref,
-        SetTimeout,
-        OnTimeout,
-        CaptureRejection,
-        Altsvc,
-        Origin,
-        Request,
-        /// `socketOnError` and `socketOnClose`, on the bound socket.
-        SocketError,
-        SocketClose,
-        /// The socket's data, read into the connection.
-        SocketData,
-        /// `setupHandle`, once the socket connects.
-        Setup,
-        /// `submitSettings` and `submitGoaway`, deferred until the session connects.
-        SubmitSettings,
-        SubmitGoaway,
-        /// `requestOnConnect`, and the pending requests' shared `connect` listener.
-        RequestOnConnect,
-        RunPendingRequests,
-        /// `requestOnError(error)`: the stream of a request its session refused.
-        RequestFailed,
-        /// `emitClose(session, error)`.
-        EmitClose,
-        /// `finishSessionClose`'s `socket.end` callback and its deferred `socket.destroy`.
-        SocketEnded,
-        DestroySocket,
-        /// A ping callback answered with `ERR_HTTP2_PING_CANCEL`.
-        PingCancelled,
-        /// The scheduled write of the session's queued frames.
-        FlushWrites,
-        /// The tick delivering the session's next event.
-        ContinueDelivery,
-        /// `session[kMaybeDestroy]()`, deferred from a stream's destruction.
-        MaybeDestroy,
-        /// The timer of `setTimeout`, calling the target's `_onTimeout`.
-        TimerFired,
-        /// A request's abort signal listener.
-        RequestAborted,
-        Inspect,
-        /// The `get`, `set` and `getPrototypeOf` traps of `session.socket` (`proxySocketHandler`).
-        ProxyGet,
-        ProxySet,
-        ProxyPrototype,
-    ]
+    SessionRoute,
+    {
+        Construction(ConstructionMember) [Construct, ServerConstruct, ClientConstruct, Inspect, Socket],
+        Readers(ReaderMember) [Encrypted, AlpnProtocol, OriginSet, Connecting, Closed, Destroyed, Type, Server, PendingSettingsAck],
+        StateReaders(StateReaderMember) [GoawayCode, GoawayLastStreamId, State, LocalSettings, RemoteSettings],
+        ProxyMembers(ProxyMember) [
+            /// The `get`, `set` and `getPrototypeOf` traps of `session.socket` (`proxySocketHandler`).
+            ProxyGet,
+            ProxySet,
+            ProxyPrototype,
+        ],
+        Commands(CommandMember) [SetNextStreamId, SetLocalWindowSize, Ping, Settings, Goaway, Destroy, Close, Ref, Unref],
+        ProtocolCommands(ProtocolCommandMember) [SetTimeout, OnTimeout, CaptureRejection, Altsvc, Origin, Request],
+        SocketCallbacks(SocketCallbackMember) [
+            /// `socketOnError` and `socketOnClose`, on the bound socket.
+            SocketError,
+            SocketClose,
+            /// The socket's data, read into the connection.
+            SocketData,
+            /// `setupHandle`, once the socket connects.
+            Setup,
+            /// `finishSessionClose`'s `socket.end` callback and its deferred `socket.destroy`.
+            SocketEnded,
+            DestroySocket,
+        ],
+        StreamCallbacks(StreamCallbackMember) [
+            /// `submitSettings` and `submitGoaway`, deferred until the session connects.
+            SubmitSettings,
+            SubmitGoaway,
+            /// `requestOnConnect`, and the pending requests' shared `connect` listener.
+            RequestOnConnect,
+            /// `requestOnError(error)`: the stream of a request its session refused.
+            RequestFailed,
+            RunPendingRequests,
+            /// A ping callback answered with `ERR_HTTP2_PING_CANCEL`.
+            PingCancelled,
+        ],
+        SessionCallbacks(SessionCallbackMember) [
+            /// `emitClose(session, error)`.
+            EmitClose,
+            /// The tick delivering the session's next event.
+            ContinueDelivery,
+            /// The scheduled write of the session's queued frames.
+            FlushWrites,
+            /// `session[kMaybeDestroy]()`, deferred from a stream's destruction.
+            MaybeDestroy,
+            /// The timer of `setTimeout`, calling the target's `_onTimeout`.
+            TimerFired,
+            /// A request's abort signal listener.
+            RequestAborted,
+        ],
+    }
 );
 
 /// The socket members `session.socket` answers with the session's own.
@@ -225,7 +207,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         undefined,
     };
     let member = current::<Member>(c)?;
-    routes::construction(c, this, args, member)
+    routes::route(c, this, args, member)
 }
 
 /// The session type a constructor or setup argument names by its number.
@@ -237,23 +219,6 @@ fn session_type_value(c: &mut Context<'_>, value: RootId) -> Result<SessionType,
     })
 }
 
-fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    range: &str,
-    value: RootId,
-) -> Result<RootedError, RootedError> {
-    let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-    let message =
-        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-    Ok(crate::modules::http_shared_vm::throw_coded(
-        c,
-        crate::modules::http_shared_vm::ErrorClass::RangeError,
-        crate::modules::codes::OUT_OF_RANGE,
-        &message,
-    ))
-}
-
 /// Node's `AbortError` with `cause`.
 fn abort_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     let error = c.error_rooted("The operation was aborted")?;
@@ -262,7 +227,7 @@ fn abort_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
     let code = c.string_rooted("ABORT_ERR");
     put(c, error, "code", code)?;
     let key = c.string_rooted("cause");
-    c.define_data_property_rooted(error, key, cause, true, false, true)?;
+    define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
     Ok(error)
 }
 

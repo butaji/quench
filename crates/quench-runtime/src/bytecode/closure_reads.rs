@@ -455,7 +455,10 @@ mod tests {
         assert!(!reads.environment_unobservable(2, || false));
         // The root is no closure, and an arrow reading implicit bindings keeps its environment.
         assert!(!reads.environment_unobservable(0, || false));
-        functions[1].is_arrow = true;
+        functions[1].kind = crate::bytecode::FunctionKind::Arrow(
+            crate::bytecode::Body::Plain,
+            crate::bytecode::Enclosure::Free,
+        );
         let reads = ClosureReads::derive(&functions);
         assert!(!reads.environment_unobservable(1, || true));
         assert!(reads.environment_unobservable(1, || false));

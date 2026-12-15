@@ -1,8 +1,10 @@
 //! The Number answers of a closed frame (`staged::NumericFrame`) and the Number row of an operation (`number`).
+use quench_edge::{Held, Pinned};
 use super::frame::ClosedFrame;
 use super::*;
 
-impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
+    type Number = staged::Proven<ir::Value>;
     /// A constant operand's value, as the caller's decode context types it (`DecodeContext::constant_at`): the row
     /// folds it as the stage's own constant (`i32_constant`, `f64_constant`), so the facts of a guard on it are exact.
     fn constant_operand(&mut self, operand: Operand) -> Option<quench_runtime::Value> {
@@ -16,21 +18,21 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
     fn general_unary(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _operator: u32,
         _source: Register,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
 
     /// The operator's value the caller computed at the program's edge (`ClosedPlans::host`).
-    fn general_binary(&mut self, _stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+    fn general_binary(&mut self, stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
+        self.host_word(stage)
     }
 
     /// The decision the caller made at the program's edge (`ClosedPlans::host`).
-    fn general_decision(&mut self, _stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+    fn general_decision(&mut self, stage: &mut Emit<'_, '_>, _binary: staged::GeneralBinary) -> Option<(ir::Value, Rep)> {
+        self.host_word(stage)
     }
 
     /// An int32 register as itself; an int32-or-absent word (`ValueLayout::ABSENT_INT32`) as its low half, with the
@@ -76,28 +78,25 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         self.compare_pointer(stage, operands, strict)
     }
 
-    /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`).
+    /// Two numbers that may be absent, each as the binary64 that keeps `null` apart (`closed_code::absent_equal`);
+    /// where either is a Number-or-undefined binary64, whose Numbers may be NaN, both as that binary64
+    /// (`closed_code::maybe_equal`).
     fn absent_equal(
         &mut self,
         stage: &mut Emit<'_, '_>,
         operands: [Operand; 2],
         strict: bool,
     ) -> Option<ir::Value> {
-        let mut number = |operand| {
-            let (word, rep) = self.operand(stage, operand)?;
-            Some(staged::closed_numbers::number_of(
-                stage.machine(),
-                word,
-                number_held(rep)?,
-                staged::closed_numbers::Reading::Distinct,
-            ))
-        };
-        let (left, right) = (number(operands[0])?, number(operands[1])?);
-        Some(closed_code::absent_equal(
-            stage.builder,
-            [left, right],
-            strict,
-        ))
+        let pair = [self.operand(stage, operands[0])?, self.operand(stage, operands[1])?];
+        if pair.iter().any(|&(_, rep)| rep == Rep::MaybeNumber) {
+            let [left, right] = pair.map(|(word, rep)| convert(stage.builder, word, rep, Rep::MaybeNumber).ok());
+            return Some(closed_code::maybe_equal(stage.builder, [left?, right?], strict));
+        }
+        let [left, right] = pair.map(|(word, rep)| {
+            let distinct = staged::closed_numbers::Reading::Distinct;
+            Some(staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, distinct))
+        });
+        Some(closed_code::absent_equal(stage.builder, [left?, right?], strict))
     }
     /// An int32 operand by its Static fact; a binary64 one is no int32 by its fact, and the row that
     /// asks for one leaves (the caller's facts named the wrong domain).
@@ -111,7 +110,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             return None;
         }
         match self.operand(stage, operand)? {
-            (word, Rep::Int32) => Some(Int32::by_fact(word, IntFact::int32_home())),
+            (word, Rep::Int32) => Some(Int32::by_fact(Held::pinned(word, Pinned::int32()))),
             _ => None,
         }
     }
@@ -125,7 +124,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<Int32<ir::Value>> {
         let operand = self.operand(stage, operand)?;
         let word = int32_word(stage, self.plans.truncated, operand)?;
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
     /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.
     fn number_operand(
@@ -140,29 +139,30 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             Absence::Nan | Absence::Equal => staged::closed_numbers::Reading::Nan,
         };
         let word = staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, reading);
-        Some(Float64::by_fact(word, NumberFact::float64_home()))
+        Some(Float64::by_fact(Held::pinned(word, Pinned::float64())))
     }
     fn prove_number(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
-        _register: Register,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
         _miss: ir::Block,
-    ) -> Option<()> {
-        Some(())
+    ) -> Option<Self::Number> {
+        Some(staged::Proven::of(staged::Frame::read(self, stage, register)))
     }
     fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
         let (word, rep) = self.operand(stage, operand)?;
-        (rep == Rep::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
+        (rep == Rep::Int32).then(|| Int32::by_fact(Held::pinned(word, Pinned::int32())))
     }
     fn miss(&self) -> ir::Block {
         self.miss
     }
     fn number_by_facts(&self, decoded: NumberOperation) -> NumberOperation {
-        decoded.by_facts(|operand| self.homes.int32_home(operand), self.plans.truncated_sum)
+        let proof = self.plans.truncated_sum.as_ref().map(quench_facts::held::Minted::fresh);
+        decoded.by_facts(|operand| self.homes.int32_home(operand), proof)
     }
     /// The general operator is the edge's value the plan holds (`ClosedPlans::host`).
     fn general_operators(&self) -> bool {
-        self.plans.host.is_some()
+        self.plans.host.is_some() || self.plans.text.is_some()
     }
     /// An operand's word is the word its representation holds (a register's or a constant's).
     fn operand_word(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
@@ -176,7 +176,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {}
+impl<H: Homes> staged::NumericFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {}
 
 /// `operation` emitted into `builder` by its staged Number row (`staged::numeric::step`) over the caller's
 /// `homes`, its word (a relation's condition, which defines no register): `Err(Residue)` where the row left or emitted a guard the facts did not decide, which the caller
@@ -193,15 +193,17 @@ pub fn number(
         gate: None,
         payload: None,
     };
+    let plans = ClosedPlans::default();
     let mut frame = ClosedFrame {
         homes,
         miss,
         residue: false,
-        plans: ClosedPlans::default(),
+        plans: &plans,
         called: None,
         context: DecodeContext::EMPTY,
+        edges: None,
     };
-    let step = staged::numeric::step_of::<{ staged::numeric::kind::ANY }, _, _>(
+    let step = staged::numeric::step_of::<staged::numeric::kind::Any_, _, _>(
         &mut stage, &mut frame, operation,
     );
     let residue = frame.residue;
@@ -219,6 +221,7 @@ fn pair_held(rep: Rep) -> staged::compare::Held {
         Rep::Int32 => staged::compare::Held::Int32,
         Rep::Float64 => staged::compare::Held::Float64,
         Rep::Optional => staged::compare::Held::Optional,
+        Rep::MaybeNumber => staged::compare::Held::MaybeNumber,
         Rep::Word => staged::compare::Held::Word,
         Rep::Byte => staged::compare::Held::Byte,
         Rep::Static => staged::compare::Held::Other,
@@ -231,6 +234,7 @@ fn number_held(rep: Rep) -> Option<staged::closed_numbers::NumberHeld> {
         Rep::Int32 => staged::closed_numbers::NumberHeld::Int32,
         Rep::Float64 => staged::closed_numbers::NumberHeld::Float64,
         Rep::Optional => staged::closed_numbers::NumberHeld::Optional,
+        Rep::MaybeNumber => staged::closed_numbers::NumberHeld::MaybeNumber,
         Rep::Word | Rep::Byte | Rep::Static => return None,
     })
 }

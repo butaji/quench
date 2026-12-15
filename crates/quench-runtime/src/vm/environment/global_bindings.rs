@@ -1,6 +1,7 @@
 //! Vm environment: global bindings.
 
 use super::*;
+use crate::staged::{Strict, Sloppy, Strictness};
 
 impl Vm {
     pub(in crate::vm) fn root_global_var_atom(
@@ -121,25 +122,24 @@ impl Vm {
     }
 
     /// A store to the global object past every scope that may bind `atom`: a global `var`, else the property (required if strict).
-    pub(super) fn store_resolved_global(
+    pub(super) fn store_resolved_global<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
-        if self.store_global_var_binding(
-            p,
-            atom,
-            value,
-            self.owner_is_strict(p, VarOwner::Frame(self.frames.len() - 1)),
-        )? {
+        let frame = VarOwner::Frame(self.frames.len() - 1);
+        let stored = match self.owner_is_strict(p, frame) {
+            true => self.store_global_var_binding::<Strict>(p, atom, value)?,
+            false => self.store_global_var_binding::<Sloppy>(p, atom, value)?,
+        };
+        if stored {
             return Ok(());
         }
-        if strict {
+        if S::STRICT {
             self.require_global_assignment_binding(p, atom)?;
         }
-        self.set_property_with_program_mode(p, self.realm.globals, atom, value, strict)
+        self.set_property_with_program_mode::<S>(p, self.realm.globals, atom, value)
     }
 
     /// Whether the function the activation `owner` runs is strict.
@@ -191,7 +191,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.load_global_lexical_binding(p, atom)?;
         if self.realm.is_immutable(atom) {
-            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+            return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
         }
         self.bind_global_lexical(atom, value);
         Ok(())
@@ -288,12 +288,11 @@ impl Vm {
         }
     }
 
-    pub(super) fn store_global_var_binding(
+    pub(super) fn store_global_var_binding<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         // Script and eval roots are the only ROOT_FUNCTION_ID activations whose `this` is the
         // global object; both are recorded in `active_roots` (`call_root`, `call_eval_closure`).
@@ -317,8 +316,8 @@ impl Vm {
             value,
             self.realm.globals,
         )? {
-            return if strict {
-                Err(self.type_error(p, "cannot assign to read-only global binding".into()))
+            return if S::STRICT {
+                Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding))
             } else {
                 Ok(true)
             };

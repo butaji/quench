@@ -146,14 +146,16 @@ impl Vm {
         function: u32,
     ) -> Option<*const LaneView> {
         let code = self.programs.residual(program)?;
-        if !self.execution.runs_lane || !self.may_run_in_lane(program, code) {
+        if !self.profile.runs_lane || !self.may_run_in_lane(program, code) {
             return None;
         }
         let image = self.holds_ahead_image(program, code);
         self.programs
-            .view_in_lane(program, function, |code, constants, kind, live, sites| {
+            .view_in_lane(program, function, |code, constants, kind, typed, live, sites| {
                 crate::ahead_runner::view_in_lane(
-                    self, function, code, constants, kind, live, sites, image,
+                    self, function, code, constants, kind, typed, live, sites, image,
+                    &|pc| self.site_placed(program, function, pc),
+                    &|columns| self.queue_placements(program, function, columns),
                 )
             })
     }

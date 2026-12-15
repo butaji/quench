@@ -1,4 +1,5 @@
 //! `String.prototype.replace` whose result only `.length` reads.
+use quench_runtime::staged::Arenas;
 use super::native_calls::{in_place_site, kept_outcome, window_at};
 use super::*;
 use quench_runtime::staged::Concrete;
@@ -6,16 +7,16 @@ use quench_runtime::staged::call_native::{InPlaceBody, InPlaceCall, step_in_plac
 
 /// The replacement's length in place of the call, or `None` where `native_call_miss` takes the call.
 fn replace_length_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
-    let (vm, callee) = (unsafe { vm(cx) }, r.get(i.b));
+    let (vm, callee) = (unsafe { vm(cx) }, r.get(Register::from_raw(i.b)));
     if !matches!(vm.function_record(callee), Some(record) if matches!(record.kind(), FunctionKind::Native(Native::StringReplace))) {
         return None;
     }
     // SAFETY: the site's next record is the `GetField` that reads this result.
     let read = unsafe { &*following(ip) };
-    let site = InPlaceCall { result: read.a, ..in_place_site(i) };
+    let site = InPlaceCall { result: Register::from_raw(read.a), ..in_place_site(i) };
     let mut body = ReplaceLength { cx, i, raised: None };
     let registers = r.0.expose_provenance() as u64;
-    let length = step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), site, ());
+    let length = step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), site, ());
     if length.is_none() && body.raised.is_none() {
         return None;
     }
@@ -48,10 +49,10 @@ struct ReplaceLength<'a> {
     raised: Option<JsError>,
 }
 
-impl InPlaceBody<Concrete> for ReplaceLength<'_> {
+impl InPlaceBody<Concrete<Arenas>> for ReplaceLength<'_> {
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         arguments: u64,
         _miss: (),
@@ -99,7 +100,7 @@ pub(crate) fn length_read(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> 
         return false;
     };
     let field = body.widened(*packed);
-    let result = i.a & quench_runtime::bytecode::REGISTER_MASK;
+    let result = quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK);
     let looks_up =
         field.op().immediate_role() == quench_runtime::bytecode::ImmediateRole::FieldLookup;
     let reads_length = looks_up
@@ -132,7 +133,7 @@ fn result_dead_after_read(
     code.register_root_masks(function)
         .and_then(|masks| masks.get(pc + AFTER_CALL_READ))
         .is_some_and(|after| {
-            quench_runtime::compile::liveness::register_dead(after, usize::from(result))
+            quench_runtime::compile::liveness::register_dead(after, result.index())
         })
 }
 

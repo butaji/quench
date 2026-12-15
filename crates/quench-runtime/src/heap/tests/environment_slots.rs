@@ -1,7 +1,9 @@
 //! Heap and collector tests: environment slots.
 
+use quench_rows::Lattice;
 use super::*;
 use crate::heap::mutation::Integrity;
+use quench_edge::ShapeId;
 use crate::heap::{EnvironmentRead, EnvironmentRun};
 
 /// An owned run of `values` in the heap's environment arena.
@@ -165,12 +167,12 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
         heap.property_set(object, 0, link);
     }
     heap.track_slot_representations(&layouts);
-    assert_eq!(heap.slot_type(1, 0), Type::direct_object(3));
+    assert_eq!(heap.slot_type(1, 0), Type::direct_object(ShapeId::from_raw(3)));
     // Renumber the referent as well as the parent and child sharing its slot.
     let remapped = [(0, None), (0, None), (1, None), (2, Some((2, 1)))];
     heap.remap_live_object_shapes(&[0, 2, 3, 1], &remapped);
-    assert_eq!(heap.slot_type(2, 0), Type::direct_object(1));
-    assert_eq!(heap.slot_type(3, 0), Type::direct_object(1));
+    assert_eq!(heap.slot_type(2, 0), Type::direct_object(ShapeId::from_raw(1)));
+    assert_eq!(heap.slot_type(3, 0), Type::direct_object(ShapeId::from_raw(1)));
     assert_eq!(heap.slot_type(3, 1), Type::NUMBER);
     assert_eq!(heap.unrepresented_slots(), 0);
 }

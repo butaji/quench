@@ -2,9 +2,10 @@
 //! and retirement when one changes (a slot widens, a Stable fact changes, a named callee
 //! dies, the realm or heap is replaced).
 use super::*;
-use crate::code_dependencies::PublishedCode;
+use crate::code_dependencies::{PublishedCode, subscribe_stamps};
 use crate::vm::engine_types::{CompiledOsrRegion, LaneMethod, PublishedLaneMethod};
 use crate::vm::tier_events::Event;
+use quench_rows::Stamps;
 
 /// Code that names callees by identity: a published body, or a body's plan whose code still
 /// compiles (`PendingLaneMethod`), whose `watch` the poll reads. Both hold their callees
@@ -104,9 +105,9 @@ impl ProgramStore {
         self.lane_plan_ir.borrow().get(site).copied()
     }
 
-    /// Publishes a lane body under the dependencies its code took: its slots' types
-    /// (`Heap::subscribe_slot`) and its Stable facts (prototype values by holder shape, unnamed
-    /// method atoms in `method_atoms`). A change of any retires it and sets its invalidation word.
+    /// Publishes a lane body under the facts its code took: its slots' observations, its shapes and its Stable facts
+    /// (`LaneDependencies::record`), recorded now and refused if any has moved on. A change of any retires it and sets
+    /// its invalidation word.
     pub fn publish_lane_method(
         &self,
         mut method: LaneMethod,
@@ -121,9 +122,11 @@ impl ProgramStore {
         facts.hold_roots(&published, roots);
         let code: Rc<dyn crate::code_dependencies::DependentCode> = published.clone();
         let method = published.lease().expect("new publication");
-        let root_constants = self
-            .subscribe_root_constants(&method.dependencies.root_programs(&method.stable), &code);
-        if !root_constants || !method.dependencies.subscribe(&method.stable, &code, facts) {
+        let mut stamps = Stamps::default();
+        if !self.record_root_constants(&method.dependencies.root_programs(&method.stable), &mut stamps)
+            || !method.dependencies.record(&method.stable, facts, &mut stamps)
+            || !subscribe_stamps(stamps.as_slice(), &code)
+        {
             published.retire();
             return None;
         }
@@ -137,9 +140,9 @@ impl ProgramStore {
         Some(published)
     }
 
-    /// Publishes a loop region's code under the dependencies its code took (`OsrFacts::subscribe`): a
-    /// change of one retires it and sets its invalidation word, and a collection that frees a callee
-    /// it names does (`NativeCallBinding::Region`).
+    /// Publishes a loop region's code under the facts its code took (`OsrFacts::record`): a change of one
+    /// retires it and sets its invalidation word, and a collection that frees a callee it names does
+    /// (`NativeCallBinding::Region`).
     pub fn publish_region(
         &self,
         mut region: CompiledOsrRegion,
@@ -151,8 +154,10 @@ impl ProgramStore {
         let published = Rc::new(PublishedCode::with_invalidation(region, invalidation));
         let code: Rc<dyn crate::code_dependencies::DependentCode> = published.clone();
         let region = published.lease().expect("new publication");
-        if !region.facts.subscribe(&code, facts)
-            || !self.subscribe_root_constants(&region.facts.root_programs(), &code)
+        let mut stamps = Stamps::default();
+        if !self.record_root_constants(&region.facts.root_programs(), &mut stamps)
+            || !region.facts.record(facts, &mut stamps)
+            || !subscribe_stamps(stamps.as_slice(), &code)
         {
             published.retire();
         } else if !region.calls.inlined.is_empty() || !region.calls.direct.is_empty() {

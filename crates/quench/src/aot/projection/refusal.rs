@@ -3,6 +3,8 @@
 //! the projection lacks, and its `Display` is the text the `.refused` file and the Jones verdict carry.
 use quench_layers::engine::closed::Rep;
 use quench_runtime::bytecode::{Decoder, Op, Register};
+use quench_facts::held::HeldLifetime;
+use quench_facts::thrown::Thrown;
 use std::fmt;
 
 /// Why a function's rows refuse it: the fact a row lacks, or the one a whole function lacks.
@@ -26,6 +28,8 @@ pub enum Missing {
     UnresolvedCallee,
     /// A call whose caller takes no `this` for the callee's `this`.
     NoThis,
+    /// A store of `name` into an Error record: its printer reads the record's class word where the name would be.
+    ErrorClassName,
     /// A parameter the call does not pass.
     UnpassedParameter,
     /// A construction whose site keeps no unique layout.
@@ -34,21 +38,33 @@ pub enum Missing {
     Unread,
     /// A fused return with no normal result to return.
     NoReturnValue,
-    /// A throw, or a call of a callee that may throw out of itself (`Exits::abrupt`): exception flow the image does
+    /// A throw of a value no throw edge prints (`Thrown::Other`), or a call of a callee that throws one.
+    ThrowOf(Thrown),
+    /// A handler whose thrown values mix a Number with another kind, where the solve does not home the caught register as
+    /// a word: no closed home holds a boxed Number beside another kind, so the kind's binding has no representation.
+    MixedCatch,
+    /// A handler whose `finally` a generator's `return()` resumes inside the handler's range (`return_target` with a
+    /// suspension in range), or one that unwinds `with` scopes (`with_depth`): dynamic exception flow the image does
     /// not lower.
-    Throw,
+    Finally,
+    /// A catch whose binding the solve does not prove a word where the handler enters, or that binds a frame local.
+    CatchBinding,
+    /// A catch whose target no block starts, though the solve reaches it.
+    CatchTarget,
     /// A branch table: multi-way control flow the image does not lower.
     BranchTable,
+    /// A call whose argument the closed solve tests against a declared parameter type (`EdgeCheck`) in a test the closed
+    /// word encoding does not make yet (a record's class, a static value), or in a representation with no word.
+    UntestedEdge { argument: u16 },
     /// A line's argument of a representation the line cannot write.
-    LineOutput(Option<Rep>),
-    /// A value of representation `held` passed where `rep` is required, which no conversion reaches.
-    Conversion { held: Rep, rep: Rep },
     /// An operand no word holds.
     NoWordOperand,
     /// A register with no home for a value of representation `rep`.
     NoHome { register: Register, rep: Rep },
     /// A register whose home holds `held`, written as `rep`.
     HomeClash { register: Register, held: Rep, rep: Rep },
+    /// A value of representation `held` that no conversion writes into a home of representation `rep`.
+    Conversion { held: Rep, rep: Rep },
     /// An array that grows, which the image's storage does not hold.
     GrowingArray,
     /// A field access of a value that may be no record.
@@ -57,6 +73,13 @@ pub enum Missing {
     NoWordField { name: String },
     /// A field's place the storage could not give, with the storage's reason.
     Place { name: String, why: String },
+    /// A field of a record kept in variables that its allocation declared no variable for.
+    NoRegisterField { name: String },
+    /// A field store whose value's lifetime the object's home may not hold (`StoreProof`).
+    StoreHome { name: String },
+    /// A record of lifetime `held` that the row would let leave its activation via `via` (a return, a call argument, a
+    /// constructed receiver), where the solve's answer does not permit it (`HeldLifetime::returnable` and `passable`).
+    Escapes { via: &'static str, held: HeldLifetime },
     /// Parameter `at` whose representation the solve cannot give.
     Parameter { at: usize, why: Box<Missing> },
     /// The return whose representation the solve cannot give.
@@ -83,16 +106,23 @@ impl fmt::Display for Missing {
             Self::AmbiguousCallee => f.write_str("a callee the facts name no one function of"),
             Self::UnresolvedCallee => f.write_str("a call without a resolved target"),
             Self::NoThis => f.write_str("a `this` the caller takes none of"),
+            Self::ErrorClassName => f.write_str("a store of `name` into an Error record, whose printer reads its class word"),
             Self::UnpassedParameter => f.write_str("a parameter its call does not pass"),
             Self::NoLayout => f.write_str("a construction without a unique layout"),
             Self::Unread => f.write_str("a construction whose result no instruction reads"),
             Self::NoReturnValue => f.write_str("a fused return without a normal result"),
-            Self::Throw => f.write_str("a throw"),
+            Self::ThrowOf(kind) => write!(f, "a throw of a {kind:?}, which no throw edge prints"),
+            Self::MixedCatch => f.write_str("a catch whose thrown values mix a Number with another kind"),
+            Self::Finally => f.write_str("a finally a generator resumes at a suspension, or a handler that unwinds with scopes"),
+            Self::CatchBinding => f.write_str("a catch binding the solve does not prove a word at its handler"),
+            Self::CatchTarget => f.write_str("a catch whose target no block starts"),
             Self::BranchTable => f.write_str("a branch table"),
-            Self::LineOutput(rep) => write!(f, "line output of a {rep:?}"),
-            Self::Conversion { held, rep } => write!(f, "a {held:?} passed as a {rep:?}"),
+            Self::UntestedEdge { argument } => {
+                write!(f, "argument {argument} of a call tested against its declared type by no closed test")
+            }
             Self::NoWordOperand => f.write_str("an operand no word holds"),
             Self::NoHome { register, rep } => write!(f, "register {register} has no home for a {rep:?}"),
+            Self::Conversion { held, rep } => write!(f, "a {held:?} value with no conversion to {rep:?}"),
             Self::HomeClash { register, held, rep } => {
                 write!(f, "register {register} holds {held:?}, written {rep:?}")
             }
@@ -100,6 +130,9 @@ impl fmt::Display for Missing {
             Self::NotRecord { name } => write!(f, "a field access of a value that may be no record (`{name}`)"),
             Self::NoWordField { name } => write!(f, "a field that keeps no word used as one (`{name}`)"),
             Self::Place { name, why } => write!(f, "{why} (`{name}`)"),
+            Self::NoRegisterField { name } => write!(f, "a field no variable of its record holds (`{name}`)"),
+            Self::StoreHome { name } => write!(f, "a store its object's home may not hold (`{name}`)"),
+            Self::Escapes { via, held } => write!(f, "a {held:?} record leaving its activation by {via}"),
             Self::Parameter { at, why } => write!(f, "parameter {at}: {why}"),
             Self::Return(why) => write!(f, "its return: {why}"),
             Self::Instruction { op, why } => write!(f, "{op:?}: {why}"),
@@ -179,6 +212,8 @@ pub enum Rule {
     Frontend(String),
     /// The program's storage layout, as the closed layer reports it.
     Storage(String),
+    /// The module graph's linking, which the image cannot lower yet.
+    Link(String),
 }
 
 impl fmt::Display for Rule {
@@ -194,7 +229,9 @@ impl fmt::Display for Rule {
                 write!(f, "{construct} constructs code at run time: outside the image contract")
             }
             Self::GuardExits { guards } => write!(f, "{guards} guard exits: not Jones-optimal"),
-            Self::Isa(text) | Self::Emit(text) | Self::Frontend(text) | Self::Storage(text) => f.write_str(text),
+            Self::Isa(text) | Self::Emit(text) | Self::Frontend(text) | Self::Storage(text) | Self::Link(text) => {
+                f.write_str(text)
+            }
         }
     }
 }

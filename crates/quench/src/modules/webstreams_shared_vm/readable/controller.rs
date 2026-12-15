@@ -190,7 +190,7 @@ pub(crate) fn default_controller_enqueue(
     }
     let stream = get(c, controller, STREAM)?;
     if is_locked(c, stream)? && queued_requests(c, stream)? > 0 {
-        fulfill_request(c, stream, chunk, false)?;
+        fulfill_request(c, stream, chunk, Fulfillment::Chunk)?;
     } else {
         let size = get(c, controller, SIZE)?;
         let sized = if is_undefined(c, size) {

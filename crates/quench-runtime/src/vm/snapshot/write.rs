@@ -8,7 +8,7 @@ impl Vm {
     /// anything runs or waits: a frame, a job, a module load or an embedder's script.
     pub(crate) fn write_snapshot(
         &self,
-        write_host: impl FnOnce(&dyn Host, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
+        write_host: impl FnOnce(&dyn Host, &mut Writer<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<Vec<u8>> {
         #[cfg(feature = "native-execution")]
         if self.native.program_resolver.is_some() {
@@ -20,7 +20,7 @@ impl Vm {
         if let Some(what) = self.running_work() {
             return Err(SnapshotError::unsupported(what));
         }
-        let mut writer = Writer::new();
+        let mut writer = Writer::with_heap(&self.heap);
         self.write_atoms_and_heap(&mut writer)?;
         self.write_realm(&mut writer)?;
         self.write_runtime_tables(&mut writer)?;
@@ -122,7 +122,7 @@ impl Vm {
             atom.to_fixed,
             atom.to_precision,
         ] {
-            writer.u32(fixed);
+            writer.u32(fixed.raw());
         }
         atom.runtime.snap(writer)?;
         descriptors.snap(writer)?;
@@ -133,13 +133,12 @@ impl Vm {
     fn write_functions_and_modules(
         &self,
         writer: &mut Writer,
-        write_host: impl FnOnce(&dyn Host, &mut crate::SnapshotWriter<'_>) -> Result<(), String>,
+        write_host: impl FnOnce(&dyn Host, &mut Writer<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<()> {
         self.write_function_values(writer)?;
         self.write_module_functions(writer)?;
         self.write_private_and_wasm_state(writer)?;
-        let Self { heap, host, .. } = self;
-        write_host(&**host, &mut crate::SnapshotWriter { writer, heap }).map_err(SnapshotError)?;
+        write_host(&*self.host, writer)?;
         Ok(())
     }
 

@@ -83,20 +83,24 @@ impl Emitter<'_, '_> {
             self.return_if_tail(instruction);
             return;
         };
-        let replaces = is_tail_call(instruction) && plan.result == self.plan.result;
+        let end = if is_tail_call(instruction) && plan.result == self.plan.result {
+            CallEnd::Replaces
+        } else {
+            CallEnd::Keeps
+        };
         let arguments = self.known_arguments(instruction, plan);
         let target = self.known_target(callee, plan);
-        let roots = self.known_call_roots(replaces);
+        let roots = self.known_call_roots(end);
         let window = instruction.call_window();
         let destination = instruction.result_register();
-        let mut frame = KnownCall::new(target, arguments, replaces);
+        let mut frame = KnownCall::new(target, arguments, end);
         let builder = &mut self.body.core.builder;
         let miss = builder.create_block();
         let step = step_known_call_of(
             &mut super::object_slots::emit(builder),
             &mut frame,
             miss,
-            (function, (window.base, window.count), destination, replaces),
+            (function, (window.base, window.count), destination, end == CallEnd::Replaces),
         );
         let value = match step {
             StagedStep::Control(()) => return,
@@ -110,8 +114,8 @@ impl Emitter<'_, '_> {
 
     /// The roots around a known call. A tail call leaves the frame's references to the callee,
     /// which roots its own before its calls; a call that returns keeps them rooted around it.
-    fn known_call_roots(&mut self, replaces: bool) -> Option<ir::Value> {
-        if replaces {
+    fn known_call_roots(&mut self, end: CallEnd) -> Option<ir::Value> {
+        if end == CallEnd::Replaces {
             self.interrupt_safepoint();
             None
         } else {
@@ -127,7 +131,7 @@ impl Emitter<'_, '_> {
         &mut self,
         (status, unfinished): (ir::Value, ir::Block),
         roots: Option<ir::Value>,
-        (result, destination, value): (Option<quench_runtime::WasmType>, u16, ir::Value),
+        (result, destination, value): (Option<quench_runtime::WasmType>, Register, ir::Value),
     ) {
         let returned = self
             .body
@@ -163,7 +167,7 @@ impl Emitter<'_, '_> {
         arguments.extend(self.passed_length());
         for (offset, ty) in plan.params.iter().enumerate() {
             let kind = Kind::of(*ty).expect("planned");
-            arguments.push(self.read(window.base + offset as u16, kind));
+            arguments.push(self.read(window.base.offset(offset as u16), kind));
         }
         arguments
     }
@@ -201,11 +205,11 @@ impl Analysis<'_> {
             Call::IndirectTarget => self.transfer_indirect_target(function, instruction, state),
             Call::RefFunc => {
                 self.import_signature(instruction.imm())?;
-                state.set(instruction.a(), registers, Slot::Import(instruction.imm()))
+                state.set(instruction.register_a(), registers, Slot::Import(instruction.imm()))
             }
             Call::Known => self.transfer_known(function, instruction, state, callable),
             Call::Reference => {
-                let signature = match state.get(instruction.b(), registers)? {
+                let signature = match state.get(instruction.register_b(), registers)? {
                     Slot::Import(import) => self.import_signature(import)?,
                     Slot::IndirectReference { signature, .. } if self.callouts => {
                         self.type_signature(signature)?
@@ -227,18 +231,18 @@ impl Analysis<'_> {
         state: &mut AnalysisState,
     ) -> Option<()> {
         let registers = function.registers;
-        let Slot::Binding(table) = state.get(instruction.b(), registers)? else {
+        let Slot::Binding(table) = state.get(instruction.register_b(), registers)? else {
             return None;
         };
         self.binds_table32(table).then_some(())?;
-        (value_kind(state.get(instruction.c(), registers)?)? == Kind::I32).then_some(())?;
+        (value_kind(state.get(instruction.register_c(), registers)?)? == Kind::I32).then_some(())?;
         self.type_signature(instruction.imm())?;
         self.type_canonical(instruction.imm())?;
         let reference = Slot::IndirectReference {
             signature: instruction.imm(),
             table,
         };
-        state.set(instruction.a(), registers, reference)
+        state.set(instruction.register_a(), registers, reference)
     }
 
     /// A direct call: the callee compiles, or a callout stands in for it.
@@ -271,7 +275,7 @@ impl Analysis<'_> {
         let window = instruction.call_window();
         (usize::from(window.count) == signature.params.len()).then_some(())?;
         for (offset, ty) in signature.params.iter().enumerate() {
-            let register = window.base + offset as u16;
+            let register = window.base.offset(offset as u16);
             (value_kind(state.get(register, function.registers)?)? == Kind::of(*ty)?)
                 .then_some(())?;
         }
@@ -287,6 +291,14 @@ impl Analysis<'_> {
     }
 }
 
+/// How a known call ends this activation: `Replaces` it (a tail call, `return_call`), or `Keeps` it,
+/// the call returning to this function.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallEnd {
+    Replaces,
+    Keeps,
+}
+
 /// A known call's native frame for the one call step: the callee's linked name and the arguments
 /// the body convention passes (`known_arguments`). The callee's identity and receiver are folded,
 /// its arguments are passed in registers (no window is filled), and the call settles by status
@@ -294,19 +306,19 @@ impl Analysis<'_> {
 struct KnownCall {
     target: ir::FuncRef,
     arguments: Vec<ir::Value>,
-    /// Whether the call replaces this activation (`return_call`).
-    replaces: bool,
+    /// Whether the call replaces this activation (`return_call`) or keeps it.
+    end: CallEnd,
     /// The settled call's status and the block a status other than returned takes.
     settled: Option<(ir::Value, ir::Block)>,
 }
 
 impl KnownCall {
     #[quench_macros::test_visible]
-    fn new(target: ir::FuncRef, arguments: Vec<ir::Value>, replaces: bool) -> Self {
+    fn new(target: ir::FuncRef, arguments: Vec<ir::Value>, end: CallEnd) -> Self {
         Self {
             target,
             arguments,
-            replaces,
+            end,
             settled: None,
         }
     }
@@ -408,7 +420,7 @@ impl CallFrame<Emit<'_, '_>> for KnownCall {
         _this: ir::Value,
         _room: Room<ir::Value>,
     ) -> Option<()> {
-        if !self.replaces {
+        if self.end != CallEnd::Replaces {
             return None;
         }
         rules::tail_call(stage.machine(), self.target, &self.arguments);

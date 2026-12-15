@@ -4,9 +4,11 @@
 
 use super::Compiler;
 use super::loops_num_scan::static_range;
-use super::scope::VarStorage;
+use super::scope::{ScopeKind, VarStorage};
+use super::stmt::Flow;
 use crate::ast::{Block, Expr};
-use quench_runtime::bytecode::{Emit as _, LOOP_WINDOW_LEN, LoopWindow, Pc, Register};
+use quench_runtime::bytecode::{Emit as _, LOOP_WINDOW_LEN, Pc, Register};
+use quench_runtime::staged::LoopWindow;
 
 impl Compiler {
     pub(super) fn compile_for_num(
@@ -17,8 +19,9 @@ impl Compiler {
         step: Option<&Expr>,
         body: &Block,
     ) {
-        self.push_scope(false);
-        let window = LoopWindow::from_base(self.fn_mut().alloc_regs(LOOP_WINDOW_LEN));
+        self.push_scope(ScopeKind::Block);
+        let window = LoopWindow::new(self.fn_mut().alloc_regs(LOOP_WINDOW_LEN))
+            .expect("allocated loop window fits the register file");
         self.compile_expr_single(start, window.counter());
         self.compile_expr_single(stop, window.limit());
         self.compile_loop_step(step, window.step());
@@ -26,7 +29,7 @@ impl Compiler {
         let prep = self
             .fn_mut()
             .code
-            .emit_counted_loop_prep(window.counter(), u16::from(is_static), 0);
+            .emit_counted_loop_prep(window.counter(), is_static, 0);
         let visible = self.fn_mut().alloc_reg();
         self.fn_mut().code.emit_move(visible, window.counter());
         let loop_idx = self.push_loop();
@@ -59,7 +62,7 @@ impl Compiler {
         body: &Block,
         head: Pc,
     ) {
-        self.push_scope(true);
+        self.push_scope(ScopeKind::Loop);
         let body_scope = self.fn_mut().scopes.len() - 1;
         if self.fn_mut().is_captured(var) {
             let storage = self.fn_mut().alloc_var_storage(var, false);
@@ -69,7 +72,7 @@ impl Compiler {
             self.fn_mut()
                 .push_var(var.to_owned(), VarStorage::Reg(visible), true);
         }
-        if self.compile_block_stmts(&body.stmts) {
+        if self.compile_block_stmts(&body.stmts) == Flow::Ends {
             self.pop_scope_unwind_only();
             return;
         }
@@ -79,6 +82,6 @@ impl Compiler {
         self.pop_scope();
         self.fn_mut()
             .code
-            .emit_counted_loop_step(visible, window.counter(), head as u32);
+            .emit_counted_loop_step(visible, window.counter(), usize::from(head) as u32);
     }
 }

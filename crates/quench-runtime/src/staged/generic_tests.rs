@@ -1,6 +1,6 @@
 //! The value steps the words decide (`generic`), on the interpreter's stage.
 
-use super::tests::ConcreteFrame;
+use crate::staged::test_frame::concrete;
 use super::*;
 use crate::Value;
 use crate::bytecode::Operand;
@@ -12,10 +12,10 @@ fn run(
     values: &[Value],
     heap: Option<&Heap>,
 ) -> (Step<u64, Edge>, Vec<u64>) {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = heap.map_or_else(super::tests::stage, Concrete::reading);
     let mut registers: Vec<u64> = values.iter().map(|value| value.to_bits()).collect();
     registers.push(0);
-    let mut frame = ConcreteFrame { registers, heap };
+    let mut frame = concrete(registers, heap);
     let step = step(&mut stage, &mut frame, operation);
     (step, frame.registers)
 }

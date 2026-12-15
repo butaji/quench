@@ -1,5 +1,6 @@
 //! The host dispatch order and the library fields that expose each callback.
 
+use crate::compiler::Helper;
 use super::super::{
     base as b, base_load as bl, coroutine as co, helpers as h, math as m,
     os_io_utf8 as o, package as pk, string as s, string_arith as sa,
@@ -19,14 +20,14 @@ fn host_str_format(cx: &mut NativeContext<'_>, this: RootId, args: &[RootId]) ->
 quench_runtime::host_functions! {
     @catalog pub(in crate::stdlib) LUA_HOST_FUNCTIONS, BESIDE_OPERATIONS, HOST_INTRINSICS;
     _ {
-        global "__qlua_ret" (0, beside) => h::host_ret ["\0host:qlua_ret"], ReturnMulti;
-        global "__qlua_ret_tail" (0, beside) => h::host_ret_tail ["\0host:qlua_ret_tail"];
-        global "__qlua_ret_spread" (0, beside) => h::host_ret_spread ["\0host:qlua_ret_spread"];
-        global "__qlua_take_extra" (0, beside) => h::host_take_extra ["\0host:qlua_take_extra"], TakeExtraReturns;
-        global "__qlua_pack_tail" (0, beside) => h::host_pack_tail ["\0host:qlua_pack_tail"], PackTrailingReturns;
-        global "__qlua_pack_spread" (0, beside) => h::host_pack_spread ["\0host:qlua_pack_spread"];
-        global "__qlua_append_tail" (0, beside) => h::host_append_tail ["\0host:qlua_append_tail"];
-        global "__qlua_append_spread" (0, beside) => h::host_append_spread ["\0host:qlua_append_spread"];
+        global "__qlua_ret" (0, beside) => h::host_ret [Helper::Ret.binding()], ReturnMulti;
+        global "__qlua_ret_tail" (0, beside) => h::host_ret_tail [Helper::RetTail.binding()];
+        global "__qlua_ret_spread" (0, beside) => h::host_ret_spread [Helper::RetSpread.binding()];
+        global "__qlua_take_extra" (0, beside) => h::host_take_extra [Helper::TakeExtra.binding()], TakeExtraReturns;
+        global "__qlua_pack_tail" (0, beside) => h::host_pack_tail [Helper::PackTail.binding()], PackTrailingReturns;
+        global "__qlua_pack_spread" (0, beside) => h::host_pack_spread [Helper::PackSpread.binding()];
+        global "__qlua_append_tail" (0, beside) => h::host_append_tail [Helper::AppendTail.binding()];
+        global "__qlua_append_spread" (0, beside) => h::host_append_spread [Helper::AppendSpread.binding()];
         global "print" (0, beside) => b::host_print;
         global "tostring" (1, beside) => b::host_tostring;
         global "tonumber" (1, beside) => b::host_tonumber;
@@ -138,7 +139,7 @@ quench_runtime::host_functions! {
         method "str_unm" (1, beside) => sa::host_str_unm as "__unm";
     }
     _ {
-        global "__qlua_take_extra1" (0, beside) => h::host_take_extra1 ["\0host:qlua_take_extra1"], TakeFirstExtraReturn;
+        global "__qlua_take_extra1" (0, beside) => h::host_take_extra1 [Helper::TakeExtra1.binding()], TakeFirstExtraReturn;
         global "require" (1, beside) => pk::host_require;
         method "body_initialize" (0, beside) => super::host_body_initialize;
         method "library_initialize" (0, beside) => super::host_library_initialize;

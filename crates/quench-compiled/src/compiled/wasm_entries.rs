@@ -38,7 +38,8 @@ pub(super) fn stitched_entry(
 ) -> Option<Vec<u8>> {
     let (vm, program, env) = (analysis.vm, analysis.program, analysis.env);
     // The indirect call row calls the non-diagnostic reference callout.
-    if !crate::compiled::admission::wasm_stencils_only() || vm.programs.js_jit_diagnostics_enabled()
+    if !crate::compiled::admission::wasm_stencils_only()
+        || vm.programs.js_jit_diagnostics_enabled().is_on()
     {
         return None;
     }

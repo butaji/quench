@@ -59,7 +59,7 @@ impl FactTables for ResidualProgram {
     fn function_is_arrow(&self, function: usize) -> Option<bool> {
         self.functions
             .get(function)
-            .map(|slot| slot.header().is_arrow)
+            .map(|slot| slot.header().kind.is_arrow())
     }
 
     fn superinstructions(&self) -> &[Superinstruction] {
@@ -81,7 +81,7 @@ impl ResidualProgram {
                 .instructions()
                 .filter(|instruction| instruction.op().loads_name())
                 .find_map(
-                    |instruction| match self.atom_name(instruction.atom_index() as usize) {
+                    |instruction| match self.atom_name(instruction.atom_index().index()) {
                         Some("eval") => Some("eval"),
                         Some("Function") => Some("the Function constructor"),
                         _ => None,

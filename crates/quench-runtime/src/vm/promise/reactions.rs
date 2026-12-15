@@ -1,6 +1,9 @@
 //! Promise reactions: `then` and resolution in lanes, and `catch`, `try` and `finally`.
 
+use crate::vm::cache_dependents::hold_values;
 use super::*;
+use quench_edge::LayoutId;
+use crate::vm::cache_dependents::ClearOnRetire;
 
 impl Vm {
     pub(in crate::vm) fn promise_for_value(
@@ -89,11 +92,7 @@ impl Vm {
         let memo = self.shape.promise_then_memo.borrow();
         let memo = memo.as_ref()?;
         let object = &self.heap.promise(value)?.object;
-        (object.layout_id() == memo.layout
-            && memo.watch.is_published()
-            && memo.cell.holds()
-            && memo.realm == self.realm.globals)
-            .then_some(memo.then)
+        (object.layout_id() == memo.layout && memo.realm == self.realm.globals).then_some(memo.then)
     }
 
     /// Remembers `then`, which a plain read of promise `value` found inherited as data
@@ -131,7 +130,7 @@ impl Vm {
         &mut self,
         prototype: Value,
         key: PropertyKey,
-        layout: u32,
+        layout: LayoutId,
         then: Value,
     ) -> Option<PromiseThenMemo> {
         let holder = self.heap.object(prototype)?;
@@ -141,14 +140,16 @@ impl Vm {
         {
             return None;
         }
-        let watch = crate::heap::watch_prototype_values(holder.exact_shape())?;
-        let cell = self.chain_cell(prototype, 1)?;
-        Some(PromiseThenMemo {
+        let holder_shape = holder.exact_shape();
+        let dependent = ClearOnRetire::clearing(&self.shape.promise_then_memo, |memo| {
+            memo.take();
+        });
+        let held = hold_values(&dependent, holder_shape) && self.hold_chain(prototype, 1, &dependent);
+        held.then_some(PromiseThenMemo {
             layout,
-            watch,
-            cell,
             realm: self.realm.globals,
             then,
+            _dependent: dependent,
         })
     }
 

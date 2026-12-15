@@ -72,7 +72,7 @@ pub(in crate::core_tests::vm) fn layouts(source: &str) -> Vec<(bool, bool)> {
     let program = Engine::specialize(source, "suspended-plans.js").unwrap();
     program
         .compiled_functions()
-        .filter(|function| function.is_generator || function.is_async)
+        .filter(|function| function.kind.is_generator() || function.kind.is_async())
         .map(|function| {
             let plan = function.call_plan(&program);
             (plan.suspended_registers, plan.suspended_environment)

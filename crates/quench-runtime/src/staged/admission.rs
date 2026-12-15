@@ -39,7 +39,86 @@ impl<W, P> Operation<W, P> {
             | Self::StoreLocalChecked { source, result, .. } => [Some(source), result],
             Self::InitializeLocal { .. } => [None, None],
             Self::RequireObjectCoercible { register } => [Some(register), None],
-            _ => return None,
+            Self::LoadConst { .. } |
+            Self::Jump { .. } | Self::CountedLoop { .. } |
+            Self::JumpIf { .. } |
+            Self::LoadCallee { .. } |
+            Self::RequireIteratorResult { .. } |
+            Self::TypeofIndex { .. } |
+            Self::TypeofTest { .. } |
+            Self::TypeofString { .. } |
+            Self::IndexWrite { .. } |
+            Self::AddSite { .. } |
+            Self::NamingSite { .. } |
+            Self::InstanceOf { .. } |
+            Self::DirectArray { .. } |
+            Self::ArrayLength { .. } |
+            Self::TypedLength { .. } |
+            Self::ArrayAppend { .. } |
+            Self::Allocate { .. } |
+            Self::SuperConstArrayObject2 { .. } |
+            Self::DefineElement { .. } |
+            Self::Safepoint { .. } |
+            Self::GuardIdentity { .. } |
+            Self::GuardRealm { .. } |
+            Self::GuardDeclared { .. } |
+            Self::GuardPrototype { .. } |
+            Self::GuardShape { .. } |
+            Self::GuardStores { .. } |
+            Self::BackEdge { .. } |
+            Self::IndexSetHelper { .. } |
+            Self::LoadName { .. } |
+            Self::Unary { .. } |
+            Self::PropertyKey { .. } |
+            Self::Equality { .. } |
+            Self::Binary { .. } |
+            Self::LoadEnvLocal { .. } |
+            Self::StoreEnvLocal { .. } |
+            Self::ArgumentsLength { .. } |
+            Self::ArgumentGet { .. } |
+            Self::CloneEnv { .. } |
+            Self::GlobalTypeof { .. } |
+            Self::SetFunctionName { .. } |
+            Self::GlobalWrite { .. } |
+            Self::GlobalLexicalLoad { .. } |
+            Self::GlobalLexicalStore { .. } |
+            Self::Protocol { .. } |
+            Self::ForInNext { .. } |
+            Self::EnumeratedGet { .. } |
+            Self::FieldStoreMiss { .. } |
+            Self::IteratorCleanupPush { .. } |
+            Self::IteratorCleanupPop { .. } |
+            Self::StringCaseIndex { .. } |
+            Self::Suspend { .. } |
+            Self::Nop { .. } |
+            Self::GetField { .. } |
+            Self::SetField { .. } |
+            Self::StoreField { .. } |
+            Self::FieldGetHost { .. } |
+            Self::FieldAdd { .. } |
+            Self::Delete { .. } |
+            Self::IndexGetHost { .. } |
+            Self::Call { .. } |
+            Self::SpreadCall { .. } |
+            Self::SuperCall { .. } |
+            Self::Return { .. } |
+            Self::Throw { .. } |
+            Self::ElementRead { .. } |
+            Self::ElementReadOperand { .. } |
+            Self::IncDecLocal { .. } |
+            Self::ElementWrite { .. } |
+            Self::LoadCapture { .. } |
+            Self::StoreCapture { .. } |
+            Self::CompareJump { .. } |
+            Self::WasmFloat { .. } |
+            Self::WasmInt { .. } |
+            Self::WasmJump { .. } |
+            Self::BranchTable { .. } |
+            Self::WasmState { .. } |
+            Self::WasmAccess { .. } |
+            Self::WasmVector { .. } |
+            Self::Prologue { .. } |
+            Self::Number { .. } | Self::BodyEntry { .. } => return None,
         })
     }
 
@@ -115,7 +194,9 @@ impl WideInstruction {
         match field {
             InstructionField::B if layout.is_operand_field() => self.operand_b().register_index(),
             InstructionField::C if layout.is_operand_field() => self.operand_c().register_index(),
-            _ => layout.reads_register().then(|| self.field_value(field)),
+            InstructionField::A { .. } |
+            InstructionField::B { .. } |
+            InstructionField::C { .. } => layout.reads_register().then(|| Register::from_raw(self.field_value(field))),
         }
     }
 

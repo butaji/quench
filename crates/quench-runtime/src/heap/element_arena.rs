@@ -259,13 +259,13 @@ impl ElementArena {
     }
 
     /// `elements`, writable: the element words of the run, for its whole capacity.
-    pub(crate) fn elements_mut(&mut self, run: ElementRun) -> &mut [u64] {
+    pub(in crate::heap) fn elements_mut(&mut self, run: ElementRun) -> &mut [u64] {
         let total = self.header(run).run_words();
         &mut self.words.run_mut(run.id(), total as u32)[ELEMENT_RUN_HEADER_WORDS..]
     }
 
     /// `value_bytes`, writable.
-    pub(crate) fn value_bytes_mut(&mut self, run: ElementRun) -> &mut [u8] {
+    pub(in crate::heap) fn value_bytes_mut(&mut self, run: ElementRun) -> &mut [u8] {
         let words = self.elements_mut(run);
         let (ptr, len) = (words.as_mut_ptr().cast::<u8>(), words.len() * size_of::<u64>());
         // SAFETY: as in `value_bytes`, and `&mut self` makes the borrow unique.
@@ -273,7 +273,7 @@ impl ElementArena {
     }
 
     /// Sets the count of values the run holds, keeping its flags (`UniqueElements::set_len`).
-    pub(crate) fn set_len(&mut self, run: ElementRun, len: u32) {
+    pub(super) fn set_len(&mut self, run: ElementRun, len: u32) {
         let capacity = self.header(run).capacity();
         debug_assert!(len as usize <= capacity, "a run holds more values than its capacity");
         let header = self.header_mut(run);
@@ -313,7 +313,7 @@ impl ElementArena {
 
     /// A run with room for `new_capacity` values of `run`'s kind that holds its first values, and
     /// releases `run` (the old run's owner given up). Front room is not kept; `KEEP_WIDE` is.
-    pub(crate) fn resize(&mut self, run: ElementRun, new_capacity: u32) -> ElementRun {
+    pub(in crate::heap) fn resize(&mut self, run: ElementRun, new_capacity: u32) -> ElementRun {
         let old = self.header(run);
         let kind = ElementKind { encoding: old.encoding(), origin: old.origin() };
         let (keep, others) = (old.len().min(new_capacity as usize), old.others());

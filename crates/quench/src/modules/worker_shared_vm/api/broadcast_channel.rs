@@ -1,5 +1,7 @@
 //! `BroadcastChannel` operations: its name record, subscription, posting and references.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::handle_state::RefState;
 use super::*;
 
 /// `new BroadcastChannel(name)`.
@@ -8,7 +10,7 @@ pub(crate) fn broadcast_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    events::require_new(c, member::BROADCAST_CHANNEL)?;
+    crate::modules::util_shared_vm::require_new(c, member::BROADCAST_CHANNEL, None)?;
     if args.is_empty() {
         return Err(events::missing_args(c, &["name"]));
     }
@@ -24,7 +26,13 @@ pub(crate) fn broadcast_constructor(
     let hook = member(c, member::PORT_HOOK)?;
     let data = events_api(c)?;
     let key = get(c, data, events::LISTENER_HOOK_SLOT)?;
-    c.define_data_property_rooted(receiver, key, hook, true, false, true)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[hook],
+    )?;
     Ok(receiver)
 }
 
@@ -134,7 +142,7 @@ pub(super) fn broadcast_reference(
 ) -> Result<RootId, RootedError> {
     broadcast_record(c, receiver)?;
     if let Some(id) = broadcast_port(c, receiver)? {
-        super::super::with_port(c, id, |port| port.referenced = referenced);
+        super::super::with_port(c, id, |port| port.referenced = RefState::from(referenced));
     }
     Ok(receiver)
 }

@@ -3,7 +3,7 @@
 //! specializer emits it from the same rows.
 
 use super::Stage;
-use super::value::{is_legacy_tag, upper_is_int, upper_word};
+use super::value::{Kind, is_kind, upper_is_int, upper_word};
 use crate::typed_ir::Type;
 use crate::value::{
     HEAP_FAMILY_BITS, HEAP_FAMILY_SHIFT, LOWER_WORD, NARROW_HEAP_FAMILIES, NarrowLayout, TAG_BOOL,
@@ -126,7 +126,7 @@ fn reference_form<S: Stage>(stage: &mut S, value: S::Word, upper: S::Word) -> S:
     let lower = stage.and_imm(value, LOWER_WORD);
     let family = stage.and_imm(upper, HEAP_FAMILY_BITS);
     let base = stage.and_imm(upper, !HEAP_FAMILY_BITS);
-    let mut named = is_legacy_tag(stage, base);
+    let mut named = is_kind(stage, base, Kind::LegacyTag);
     let mut code = stage.shr_imm(family, HEAP_FAMILY_SHIFT);
     for (offset, word) in CONSTANT_UPPER_WORDS.into_iter().enumerate() {
         let is_constant = stage.eq_imm(upper, word);

@@ -136,9 +136,9 @@ fn loaded_read(
             .is_none()
             .then(|| own_slot_type(known, first))
             .flatten(),
-        ic: load.and_then(ic_hole),
-        typed: load.and_then(typed_slot),
-        formed: load.and_then(|load| load.formed),
+        ic: load.as_deref().and_then(ic_hole),
+        formed: load.as_ref().and_then(|load| load.formed),
+        typed: load.as_deref().and_then(typed_slot),
         ..row
     }
 }
@@ -226,7 +226,7 @@ pub fn site_read_row(object: Register, site: u16, dst: Register) -> Decoded {
 /// The row of a named field store of the value in register `value` to the object in register `object` through cache site
 /// `site`, with no facts about the site: what `field_store_row` decodes for an unknown site (`Heap::SiteStore`, no `ic`). The
 /// entry's own data slot answers where the object has the shape the site names; any other store leaves to the interpreter.
-pub fn site_store_row(object: Register, site: u16, atom: u32, value: Register) -> Decoded {
+pub fn site_store_row(object: Register, site: u16, atom: Atom, value: Register) -> Decoded {
     Decoded {
         base: Some(object),
         hole: entry_offset(site),
@@ -257,6 +257,7 @@ pub fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Dec
         .then(|| {
             own_flat_load(known, site)
                 .filter(|load| stores_number(load.ty))
+                .as_deref()
                 .and_then(ic_hole)
         })
         .flatten();
@@ -286,9 +287,8 @@ fn stores_number(ty: quench_runtime::typed_ir::Type) -> bool {
 fn own_flat_load(
     known: Known,
     site: u16,
-) -> Option<crate::compiled::object_slots::NativeFieldLoad> {
-    let loads = known.reads?(site);
-    let [load] = loads[..] else { return None };
+) -> Option<std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>> {
+    let [load] = <[std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>; 1]>::try_from(known.reads?(site)).ok()?;
     // The row reads and writes either storage form, as the record's inline flag says.
     (load.holder.is_none() && load.valid() && load.inherited.is_none() && !load.function_shape)
         .then_some(load)
@@ -300,7 +300,7 @@ fn own_flat_load(
 /// (`Type::is_direct_object_family`), whose words are direct object words (`SlotDependency::ty` names which,
 /// so the consumer branches on it, and an exact shape names the shape the loaded object holds).
 fn typed_slot(
-    load: crate::compiled::object_slots::NativeFieldLoad,
+    load: &crate::compiled::object_slots::NativeFieldLoad,
 ) -> Option<quench_runtime::code_dependencies::SlotDependency> {
     let kept = load.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER)
         || load.ty.is_direct_object_family();
@@ -309,7 +309,7 @@ fn typed_slot(
 
 /// An inline-cache row's entry operands in one word: the exact shape below 32 bits, the slot's byte
 /// offset in the flat run above (`base_region::plan::site_holes` splits them).
-fn ic_hole(load: crate::compiled::object_slots::NativeFieldLoad) -> Option<u64> {
+fn ic_hole(load: &crate::compiled::object_slots::NativeFieldLoad) -> Option<u64> {
     Some(
         u64::from(load.shape()?)
             | (u64::from(load.slot)
@@ -348,10 +348,8 @@ fn own_slot_type(known: Known, site: u16) -> Option<quench_runtime::typed_ir::Ty
 fn own_slot_load(
     known: Known,
     site: u16,
-) -> Option<crate::compiled::object_slots::NativeFieldLoad> {
-    let [load] = known.reads?(site)[..] else {
-        return None;
-    };
+) -> Option<std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>> {
+    let [load] = <[std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>; 1]>::try_from(known.reads?(site)).ok()?;
     (load.holder.is_none() && load.valid()).then_some(load)
 }
 

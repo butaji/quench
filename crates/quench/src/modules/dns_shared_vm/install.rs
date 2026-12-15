@@ -1,9 +1,10 @@
 //! The resolver half of `internalBinding('cares_wrap')`: the `QueryReqWrap` request class and
 //! the `ChannelWrap` class with its methods.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::answers::QUERIES;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{define, functions, Context};
+use crate::modules::js::{functions, Context};
 use quench_runtime::{RootId, RootedError};
 
 /// Add the resolver half to `cares_binding`'s `internalBinding('cares_wrap')`: the
@@ -26,7 +27,15 @@ pub(crate) fn install_channel(c: &mut Context<'_>, binding: RootId) -> Result<()
         crate::host::shared_vm::operation!("dnsRequestConstruct"),
         "QueryReqWrap",
     )?;
-    define(c, binding, "QueryReqWrap", request)?;
+    install_members(
+        c,
+        binding,
+        &[
+            Member::Data(Key::Name("QueryReqWrap"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[request],
+    )?;
     let channel = c.host_constructor_named(
         crate::host::shared_vm::operation!("caresChannelConstruct"),
         "ChannelWrap",
@@ -34,7 +43,15 @@ pub(crate) fn install_channel(c: &mut Context<'_>, binding: RootId) -> Result<()
     let key = c.string_rooted("prototype");
     let prototype = c.get_property_rooted(channel, key)?;
     install_channel_methods(c, prototype)?;
-    define(c, binding, "ChannelWrap", channel)?;
+    install_members(
+        c,
+        binding,
+        &[
+            Member::Data(Key::Name("ChannelWrap"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[channel],
+    )?;
     Ok(())
 }
 
@@ -66,7 +83,10 @@ fn install_query_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
             name,
             kind,
         )?;
-        define(c, prototype, name, function)?;
+        {
+            let member_key = c.string_rooted(name);
+            install_members(c, prototype, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[function])?;
+        }
     }
     Ok(())
 }

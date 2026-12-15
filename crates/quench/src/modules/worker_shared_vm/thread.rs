@@ -27,7 +27,7 @@ pub(crate) enum Failure {
     Message(String),
 }
 
-struct Exit {
+struct WorkerOutcome {
     pub(crate) code: i32,
     pub(crate) error: Option<Failure>,
 }
@@ -35,7 +35,7 @@ struct Exit {
 enum Lifecycle {
     Starting { failure: Option<Failure> },
     Online { failure: Option<Failure> },
-    Exited { exit: Option<Exit> },
+    Exited { exit: Option<WorkerOutcome> },
 }
 
 impl Default for Lifecycle {
@@ -90,7 +90,9 @@ impl WorkerControl {
         }
         match &mut state.lifecycle {
             Lifecycle::Exited { exit: Some(exit) } => exit.error.take(),
-            _ => None,
+            Lifecycle::Starting { .. }
+            | Lifecycle::Online { .. }
+            | Lifecycle::Exited { .. } => None,
         }
     }
 
@@ -106,7 +108,9 @@ impl WorkerControl {
             {
                 exit.take().map(|exit| exit.code)
             }
-            _ => None,
+            Lifecycle::Starting { .. }
+            | Lifecycle::Online { .. }
+            | Lifecycle::Exited { .. } => None,
         }
     }
 
@@ -152,7 +156,7 @@ impl WorkerControl {
         // A worker that came up ran JavaScript; one that failed earlier still reports online
         // first, as Node emits 'online' before 'error' and 'exit'.
         state.lifecycle = Lifecycle::Exited {
-            exit: Some(Exit { code, error }),
+            exit: Some(WorkerOutcome { code, error }),
         };
     }
 }

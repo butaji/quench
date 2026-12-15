@@ -17,7 +17,7 @@ pub(super) mod supernodes;
 
 /// Checked by Cargo and by the direct rustc invocations that build each shard.
 pub(super) const FAMILY_CFG: &str =
-    r#"cfg(stencil_family, values("numeric", "heap", "wasm", "regexp", "call"))"#;
+    r#"cfg(stencil_family, values("numeric", "guard", "arith", "math", "bitwise", "heap", "wasm", "regexp", "call"))"#;
 
 pub(super) fn declare_cfg() {
     println!("cargo::rustc-check-cfg=cfg(stencil_build)");

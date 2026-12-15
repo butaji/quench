@@ -18,6 +18,8 @@ use foreign_types::ForeignTypeRef;
 use openssl::hash::MessageDigest;
 use openssl::x509::{X509Ref, X509};
 use quench_runtime::{RootId, RootedError};
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::host_members::define_data;
 
 unsafe extern "C" {
     fn X509_check_private_key(
@@ -72,14 +74,19 @@ pub(crate) fn set_issuer(
     issuer: RootId,
 ) -> Result<(), RootedError> {
     let slot = issuer_slot(c)?;
-    c.define_data_property_rooted(certificate, slot, issuer, false, false, false)?;
+    define_data(c, certificate, &[(Key::Rooted(slot), issuer)], Attrs::of(&[]))?;
     Ok(())
 }
 
 fn certificate(c: &mut Context<'_>, this: RootId) -> Result<X509, RootedError> {
     let found = with_native(c, this, |native| match native {
         Native::Certificate(Certificate(certificate)) => Some(certificate.clone()),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::DiffieHellman(..)
+        | Native::CryptoKey(..) => None,
     })?;
     found
         .flatten()
@@ -329,22 +336,13 @@ pub(crate) fn verify(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 /// Defines the getter for `FIELDS[index]` on `prototype`.
 fn define_field(c: &mut Context<'_>, prototype: RootId, index: usize) -> Result<(), RootedError> {
     let name = FIELDS[index].0;
-    let data = c.number(index as f64);
-    let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("cryptoX509Field"),
-        &format!("get {name}"),
-        data,
-    )?;
-    let key = c.string_rooted(name);
-    let fields = quench_runtime::DescriptorFields {
-        get: Some(getter),
-        set: Some(c.undefined()),
-        enumerable: Some(false),
-        configurable: Some(true),
-        ..quench_runtime::DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(prototype, key, fields)?;
-    Ok(())
+    let getter = Member::accessor(
+        name,
+        crate::host::shared_vm::marked_operation!("cryptoX509Field"),
+        None,
+        index as f64,
+    );
+    install_members(c, prototype, &[getter], Attrs::HIDDEN, &[])
 }
 
 /// The methods `X509Certificate.prototype` declares after its `ca` accessor.

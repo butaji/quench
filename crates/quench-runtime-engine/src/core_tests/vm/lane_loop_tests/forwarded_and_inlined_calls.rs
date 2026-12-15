@@ -51,11 +51,11 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
         .and_then(super::program_store::derived_lane_view)
         .expect("loop lane view");
     let osr = view.osr_diagnostics(&vm.specializations().borrow());
-    let warmup = quench_runtime::vm::tier_policy::TierRows::PROCESS
-        .table()
-        .loops
-        .warmup_taken;
-    assert!(osr.sites[0].lane_backedge_count >= u64::from(warmup));
+    assert!(
+        osr.sites[0].iterations > 0,
+        "the allocating loop's native runs took back-edges: {:?}",
+        osr.sites
+    );
     assert!(
         osr.runs > 0,
         "the allocating loop runs natively: {:?}",

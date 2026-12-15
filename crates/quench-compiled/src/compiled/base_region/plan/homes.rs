@@ -10,7 +10,7 @@ pub struct Homes {
     pub floats: Vec<Pin>,
     pub slots: Vec<Register>,
     /// The register of the activation each web belongs to, whose frame slot a web uses.
-    pub orig: Vec<Register>,
+    orig: Vec<Register>,
 }
 
 impl Homes {
@@ -23,14 +23,27 @@ impl Homes {
         orig: Vec<Register>,
         clash: &[Vec<usize>],
     ) -> Self {
-        let (pins, slots) = colored(ints, PINNED, clash);
-        let (floats, _) = colored(doubles, PINNED_F, clash);
+        let (pins, slots) = colored::<PINNED>(ints, clash);
+        let (floats, _) = colored::<PINNED_F>(doubles, clash);
         Self {
             pins,
             floats,
             slots,
             orig,
         }
+    }
+
+    /// The activation register that backs a web, shared by guards, spills and record holes.
+    pub fn original(&self, web: Register) -> Register {
+        self.orig[web.index()]
+    }
+
+    pub fn web_count(&self) -> usize {
+        self.orig.len()
+    }
+
+    pub fn offset(&self, web: Register) -> u64 {
+        frame_slot(self.original(web))
     }
 
     pub fn place(&self, register: Register) -> Place {
@@ -53,20 +66,66 @@ impl Homes {
     }
 }
 
-/// Gives each web of `ranked`, most named first, the lowest of `limit` pins no clashing web
-/// holds; the webs left without one are returned.
-fn colored(ranked: &[Register], limit: usize, clash: &[Vec<usize>]) -> (Vec<Pin>, Vec<Register>) {
-    let (mut taken, mut left): (Vec<Pin>, Vec<Register>) = (Vec::new(), Vec::new());
+/// Assign the lowest free pin in rank order. A bit is set if any clashing web
+/// holds that pin. Only assigned pins enter the mask.
+fn colored<const LIMIT: usize>(ranked: &[Register], clash: &[Vec<usize>]) -> (Vec<Pin>, Vec<Register>) {
+    const { assert!(LIMIT <= u64::BITS as usize) }
+    let mut taken: Vec<Pin> = Vec::with_capacity(ranked.len().min(LIMIT));
+    let mut left = Vec::new();
     for &web in ranked {
-        let used: Vec<usize> = taken
-            .iter()
-            .filter(|(_, other)| clash[usize::from(web)].contains(&usize::from(*other)))
-            .map(|(pin, _)| *pin)
-            .collect();
-        match (0..limit).find(|pin| !used.contains(pin)) {
-            Some(pin) => taken.push((pin, web)),
-            None => left.push(web),
+        let mut used = 0_u64;
+        let conflicts = &clash[web.index()];
+        if !conflicts.is_empty() {
+            for &(pin, other) in &taken {
+                if used & (1 << pin) == 0 && conflicts.contains(&other.index()) {
+                    used |= 1 << pin;
+                    if used.count_ones() as usize == LIMIT {
+                        break;
+                    }
+                }
+            }
+        }
+        let pin = used.trailing_ones() as usize;
+        if pin < LIMIT {
+            taken.push((pin, web));
+        } else {
+            left.push(web);
         }
     }
     (taken, left)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coloring_respects_rank_and_reuses_the_first_free_pin() {
+        let order = [3, 0, 4, 2, 1].map(Register::from_raw);
+        // Every undirected interference graph on five webs, including spills.
+        for edges in 0..1_u16 << 10 {
+            let mut clash = vec![Vec::new(); order.len()];
+            let mut bit = 1;
+            for i in 0..order.len() {
+                for j in 0..i {
+                    if edges & bit != 0 {
+                        clash[i].push(j);
+                        clash[j].push(i);
+                    }
+                    bit <<= 1;
+                }
+            }
+            let (pins, slots) = colored::<2>(&order, &clash);
+            let mut allocated = [None; 5];
+            for web in order {
+                let expected = (0..2).find(|&pin| {
+                    !clash[web.index()].iter().any(|&other| allocated[other] == Some(pin))
+                });
+                let actual = pins.iter().find(|(_, w)| *w == web).map(|&(pin, _)| pin);
+                assert_eq!(actual, expected);
+                assert_eq!(slots.contains(&web), expected.is_none());
+                allocated[web.index()] = actual;
+            }
+        }
+    }
 }

@@ -63,7 +63,7 @@ impl Connection {
     /// The peer's SETTINGS: the first one replaces the assumed concurrency, a new window size
     /// moves every stream's send window, and the frame is acknowledged.
     fn apply_remote_settings(&mut self, entries: &[(u16, u32)]) {
-        if !std::mem::replace(&mut self.remote_settings_received, true) {
+        if self.remote_settings.record() {
             self.remote.max_concurrent_streams = Settings::INITIAL.max_concurrent_streams;
         }
         let previous_window = i64::from(self.remote.initial_window_size);

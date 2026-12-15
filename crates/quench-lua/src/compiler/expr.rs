@@ -5,11 +5,11 @@ use super::scope::{VarLookup, VarStorage, resolve_var};
 use crate::ast::{BinOp, Expr, UnOp};
 use quench_runtime::bytecode::{ConditionCompiler, Emit as _, Operations as _, Test};
 use quench_runtime::bytecode::{
-    ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
+    Atom, ImmediateLayout, Operand, Pc, Register, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT,
     UNARY_OP_SEQUENCE_LENGTH,
 };
 use quench_runtime::staged::{ArithmeticMode, TruthRule};
-use quench_runtime::typed_ir::IntRange;
+use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic};
 use quench_runtime::vm::operations::{
     BINARY_OP_CONCAT, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
     BINARY_OP_FLOAT_DIV, BINARY_OP_FLOAT_POW, BINARY_OP_FLOOR_DIVIDE, BINARY_OP_FLOOR_REMAINDER,
@@ -126,7 +126,7 @@ impl Compiler {
             VarStorage::Slot(slot) => {
                 self.fn_mut()
                     .code
-                    .emit_store_local(src, 0, 0, u32::from(slot));
+                    .emit_store_local(src, None, false, u32::from(slot));
             }
         }
     }
@@ -138,7 +138,16 @@ impl Compiler {
             Expr::Call(call) => self.compile_call_expr(call, dst, false),
             Expr::Field { table, key, .. } => self.compile_get_field(table, key, dst),
             Expr::Index { table, key, .. } => self.compile_get_index(table, key, dst),
-            _ => unreachable!("handled by compile_expr_single"),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. } => unreachable!("handled by compile_expr_single"),
         }
     }
 
@@ -157,7 +166,16 @@ impl Compiler {
             Expr::Int(i, _) => self.prog.const_exact_int(*i),
             Expr::Float(f, _) => self.prog.const_float(*f),
             Expr::Str(bytes, _) => self.const_lua_bytes(bytes),
-            _ => return None,
+            Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => return None,
         })
     }
 
@@ -225,7 +243,7 @@ impl Compiler {
         }
     }
 
-    fn load_env_field(&mut self, dst: Register, depth: Option<u16>, slot: u16, atom: u32) {
+    fn load_env_field(&mut self, dst: Register, depth: Option<u16>, slot: u16, atom: Atom) {
         let saved = self.fn_mut().next_reg;
         let env_reg = self.fn_mut().alloc_reg();
         let site = self.prog.next_cache_site();
@@ -256,24 +274,24 @@ impl Compiler {
                 self.fn_mut().code.emit_unary(
                     dst,
                     src,
-                    LUA_TRUTH_FLAG,
+                    LUA_TRUTH_FLAG != 0,
                     unary_operator::LogicalNot,
                 );
             }
             UnOp::Neg => {
                 self.fn_mut()
                     .code
-                    .emit_unary(dst, src, 0, UNARY_OP_EXACT_NEG);
+                    .emit_unary(dst, src, false, UNARY_OP_EXACT_NEG);
             }
             UnOp::Len => {
                 self.fn_mut()
                     .code
-                    .emit_unary(dst, src, 0, UNARY_OP_SEQUENCE_LENGTH);
+                    .emit_unary(dst, src, false, UNARY_OP_SEQUENCE_LENGTH);
             }
             UnOp::BitNot => {
                 self.fn_mut()
                     .code
-                    .emit_unary(dst, src, 0, UNARY_OP_INT64_NOT);
+                    .emit_unary(dst, src, false, UNARY_OP_INT64_NOT);
             }
         }
         self.fn_mut().next_reg = saved;
@@ -283,7 +301,19 @@ impl Compiler {
         let c = match expr {
             Expr::Int(v, _) => self.prog.const_exact_int(v.wrapping_neg()),
             Expr::Float(f, _) => self.prog.const_float(-*f),
-            _ => return false,
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => return false,
         };
         self.fn_mut().code.emit_load_const(dst, c);
         true
@@ -291,7 +321,7 @@ impl Compiler {
 
     fn compile_short_circuit(&mut self, on_true: bool, left: &Expr, right: &Expr, dst: Register) {
         self.compile_expr_single(left, dst);
-        let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, 0);
+        let jump_pc = self.fn_mut().code.jump_if(dst, LUA_TRUTH_FLAG, on_true, Pc::UNPATCHED);
         self.compile_expr_single(right, dst);
         let end_pc = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(jump_pc, end_pc);
@@ -355,7 +385,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let tbl = self.compile_expr_to_reg(table);
         let key_reg = self.compile_expr_to_reg(key);
-        self.fn_mut().code.emit_get_index(dst, tbl, key_reg);
+        self.fn_mut().code.emit_get_index(dst, tbl.raw(), key_reg.raw());
         self.fn_mut().next_reg = saved;
     }
 }
@@ -381,7 +411,20 @@ impl ConditionCompiler<Expr> for Compiler {
                 right,
                 ..
             } => Test::Or(left, right),
-            _ => Test::Leaf,
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Vararg(..)
+            | Expr::Name(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Call(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => Test::Leaf,
         }
     }
 
@@ -391,14 +434,14 @@ impl ConditionCompiler<Expr> for Compiler {
     }
 
     fn unconditional_jump(&mut self) -> Pc {
-        self.fn_mut().code.jump(0)
+        self.fn_mut().code.jump(Pc::UNPATCHED)
     }
 
     fn truth_jump(&mut self, value: &Expr, when: bool) -> Pc {
         let saved = self.fn_mut().next_reg;
         let reg = self.compile_expr_to_reg(value);
         self.fn_mut().next_reg = saved;
-        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, 0)
+        self.fn_mut().code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
     }
 
     fn comparison_exit(&mut self, value: &Expr) -> Option<Pc> {
@@ -413,7 +456,7 @@ impl ConditionCompiler<Expr> for Compiler {
         let left = self.compile_operand(left);
         let right = self.compile_operand(right);
         self.fn_mut().next_reg = saved;
-        Some(self.fn_mut().code.jump_unless(operator, left, right, 0))
+        Some(self.fn_mut().code.jump_unless(operator, left, right, Pc::UNPATCHED))
     }
 }
 

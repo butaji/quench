@@ -1,13 +1,16 @@
 //! A retired shape or slot binding unlinks the native code that relied on it, and the code stays
 //! alive while a caller or recovery still holds it.
+use quench_rows::ShapeId;
+
 use super::*;
+use quench_edge::ShapeId;
 
 /// The published OSR regions of the main program's loops whose code depends on the receiver
 /// shape `shape` (`shape_dependencies`).
 #[cfg(test)]
 fn osr_publications_on_shape(
     vm: &Vm,
-    shape: u32,
+    shape: ShapeId,
 ) -> Vec<
     Rc<
         quench_runtime::code_dependencies::PublishedCode<
@@ -25,7 +28,7 @@ fn osr_publications_on_shape(
     {
         for site in &view.loops {
             let tier = site.tier.borrow();
-            if let Some(publication) = &tier.code
+            if let Some(publication) = tier.code()
                 && publication
                     .lease()
                     .is_some_and(|code| code.facts.shape_dependencies.contains(&shape))

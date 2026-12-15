@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::WasmType;
-use crate::bytecode::WideInstruction;
+use crate::bytecode::{Register, WideInstruction};
 use crate::staged::wasm_table_bulk::GROW_REFUSED;
 use crate::staged::wasm_table_ops::{IndexKind, TableOp, copy_length_type};
 
@@ -73,13 +73,13 @@ impl Vm {
         &mut self,
         op: TableOp,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let (first_register, second_register) = op.bindings(i);
-        let first = read(self, first_register.unwrap_or(0));
+        let first = first_register.map_or(Value::UNDEFINED, |register| read(self, register));
         let source = second_register.map_or(Value::UNDEFINED, |register| read(self, register));
         let (first, source) = if op == TableOp::MemoryInit {
-            (read(self, i.a()), first)
+            (read(self, i.register_a()), first)
         } else {
             (first, source)
         };

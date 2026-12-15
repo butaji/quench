@@ -4,6 +4,8 @@
 //! messages) each key travels as a plain record of its encoded material, which the
 //! receiving runtime imports again.
 
+use crate::modules::event_target_shared_vm::{Attrs, Key as PropertyKey};
+use crate::modules::host_members::define_data;
 use super::keys::{self, Key};
 use super::web;
 use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
@@ -173,12 +175,14 @@ fn replace_keys(
     let index = seen.len();
     seen.push((value, copy, false));
     let mut found = false;
+    let mut entries = Vec::new();
     for key in c.enumerable_own_keys_rooted(value, false, true)? {
         let child = c.get_property_rooted(value, key)?;
         let (child, child_found) = replace_keys(c, child, seen)?;
         found |= child_found;
-        c.define_data_property_rooted(copy, key, child, true, true, true)?;
+        entries.push((PropertyKey::Rooted(key), child));
     }
+    define_data(c, copy, &entries, Attrs::ENUMERABLE)?;
     seen[index].2 = found;
     Ok((copy, found))
 }
@@ -209,7 +213,7 @@ pub(crate) fn restore(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
             let child = c.get_property_rooted(value, key)?;
             let revived = walk(c, child, seen)?;
             if !c.strict_equal_rooted(child, revived)? {
-                c.define_data_property_rooted(value, key, revived, true, true, true)?;
+                define_data(c, value, &[(PropertyKey::Rooted(key), revived)], Attrs::ENUMERABLE)?;
             }
         }
         Ok(value)

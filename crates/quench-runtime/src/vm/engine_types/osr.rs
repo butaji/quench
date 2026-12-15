@@ -1,6 +1,7 @@
 //! On-stack replacement: compiled OSR regions, their facts, exits, resume tables and diagnostics.
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// Where a body lives: its region and its byte offset there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub struct Block {
 #[derive(Clone, Copy)]
 pub enum Step {
     Unbox {
-        register: u16,
+        register: Register,
         at: u32,
         leave: Leave,
     },
@@ -86,9 +87,18 @@ pub struct CompiledOsrRegion {
     pub code: CodeMemory,
     pub entry: BodyEntry,
     pub facts: OsrFacts,
+    /// The exit census of the region's classified residual (`Residual::classify`), which the loop's memo keeps while the
+    /// region is installed (`MemoEntry::install_stencil`).
+    pub certificate: quench_rows::residual::Certificate,
     pub crossing: Crossing,
     /// Where a run may re-enter the code mid-region (stencil regions only).
     pub resumes: ResumeTable,
+    /// The facts its entry assumes of its registers (`FrameFacts`): a frame proving them enters the code past the checks
+    /// they make, which a frame holding none does not.
+    pub entry_facts: FrameFacts,
+    /// The code offset of the proven entry, which starts past the shape checks `entry_facts` names (`entry` is the checked
+    /// one, at offset 0); `None` where the code has none. A frame whose facts satisfy `entry_facts` enters here.
+    pub proven_entry: Option<usize>,
     /// What its code owns of its calls: the callees it runs as their own rows, whose registers
     /// follow the activation's (`CallCode`).
     pub calls: CallCode,
@@ -117,6 +127,9 @@ pub struct CompiledOsrRegion {
 pub struct ExitSig {
     pub kind: ExitKind,
     pub live: FrameMap,
+    /// What the frame's registers are proved to hold at this leave (`FrameFacts`, the compile-time facts of the
+    /// leave's PC): a target the frame resumes into checks them, not the frame's values.
+    pub facts: FrameFacts,
 }
 
 /// One leave of a unit: its sig, its place, its dense site id, the first unit PC that leaves there, and its missing fact.
@@ -188,10 +201,10 @@ pub struct Live {
 pub struct OsrFacts {
     /// Shape IDs the code embeds, the receiver's included. Shape compaction retires this code
     /// through its lane view before execution can resume with remapped IDs.
-    pub shape_dependencies: Vec<u32>,
+    pub shape_dependencies: Vec<ShapeId>,
     /// Holder shapes: their layout is read without the receiver-shape guard, so their
     /// departure discards the compile.
-    pub departure_shapes: Vec<u32>,
+    pub departure_shapes: Vec<ShapeId>,
     pub slot_dependencies: Vec<crate::code_dependencies::SlotDependency>,
     /// The heap identities the code names (a call's callee), which its publication keeps alive.
     pub roots: crate::folded_roots::FoldedRoots,
@@ -247,8 +260,6 @@ pub struct OsrSiteDiagnostics {
     pub iterations: u64,
     /// The native runs of the site's code (`LoopTier::runs`).
     pub runs: u64,
-    /// The back-edges the lane took at the site, the warm ones and the uncounted ones (`LoopSite::lane_backedges`).
-    pub lane_backedge_count: u64,
     pub analysis_rejection: Option<RegionRejection>,
     pub call_boundary_pcs: Vec<u32>,
     /// The attempts that entered no region code, by why.
@@ -293,27 +304,27 @@ impl OsrFacts {
         self.calls.trim();
     }
 
-    /// Subscribes `code` to the facts; whether all hold. A receiver shape is guarded at each
-    /// field use, so only a holder shape's departure discards it; a receiver shape ID still
-    /// retires it at compaction (`shape_dependencies`).
+    /// Records the stamps of the facts the region's code rests on, into `stamps`; whether all hold. A receiver shape
+    /// is guarded at each field use, so only a holder shape's departure discards it; a receiver shape ID still retires
+    /// it at compaction (`shape_dependencies`).
     #[inline]
-    pub fn subscribe(
+    pub fn record(
         &self,
-        code: &Rc<dyn crate::code_dependencies::DependentCode>,
         facts: &mut crate::vm::tier_queries::FactWatch<'_>,
+        stamps: &mut quench_rows::Stamps,
     ) -> bool {
         self.departure_shapes
             .iter()
-            .all(|shape| facts.subscribe_shape(*shape, code))
+            .all(|shape| stamps.admit(facts.record_shape(*shape)))
             && self
                 .slot_dependencies
                 .iter()
-                .all(|dependency| facts.subscribe_slot_observation(*dependency, code))
-            && self.calls.subscribe(&self.stable, code, facts)
+                .all(|dependency| stamps.admit(facts.record_slot_observation(*dependency)))
+            && self.calls.record(&self.stable, facts, stamps)
     }
 
     /// The programs whose root constants the region's calls fold (`LaneDependencies::root_programs`),
-    /// which its code subscribes to (`ProgramStore::subscribe_root_constants`).
+    /// which its code records (`ProgramStore::record_root_constants`).
     #[inline]
     pub fn root_programs(&self) -> Vec<crate::vm::program_store::ProgramId> {
         self.calls.root_programs(&self.stable)

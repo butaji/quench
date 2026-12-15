@@ -5,8 +5,8 @@
 
 use crate::bytecode::{Atom, Register};
 
-pub const SET_THIS_REGISTER: Register = 1 << 14;
-pub const REGISTER_MASK: Register = SET_THIS_REGISTER - 1;
+pub const SET_THIS_REGISTER: u16 = 1 << 14;
+pub const REGISTER_MASK: u16 = SET_THIS_REGISTER - 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(transparent)]
@@ -45,7 +45,7 @@ impl Operand {
 
     #[inline]
     pub fn register(value: Register) -> Self {
-        Self::new(OperandKind::Register, value)
+        Self::new(OperandKind::Register, value.raw())
     }
 
     /// A constant-pool operand, when the pool index fits the operand payload;
@@ -76,7 +76,7 @@ impl Operand {
 
     #[inline(always)]
     pub fn register_index(self) -> Option<Register> {
-        (self.kind() == Some(OperandKind::Register)).then_some(self.payload())
+        (self.kind() == Some(OperandKind::Register)).then(|| Register::from_raw(self.payload()))
     }
 
     /// The operand's kind and payload read together as one `OperandRef`. `constant_index`,
@@ -85,7 +85,7 @@ impl Operand {
     pub const fn decode(self) -> Option<OperandRef> {
         let payload = self.0 & Self::PAYLOAD_MASK;
         match self.kind() {
-            Some(OperandKind::Register) => Some(OperandRef::Register(payload)),
+            Some(OperandKind::Register) => Some(OperandRef::Register(Register::from_raw(payload))),
             Some(OperandKind::Constant) => Some(OperandRef::Constant(payload)),
             Some(OperandKind::Field) => Some(OperandRef::Field(payload)),
             Some(OperandKind::Local) => Some(OperandRef::Local(payload)),
@@ -138,13 +138,13 @@ impl FieldBase {
 
     #[inline(always)]
     pub fn register(value: Register) -> Self {
-        debug_assert!(value <= REGISTER_MASK);
-        Self(value)
+        debug_assert!(value.raw() <= REGISTER_MASK);
+        Self(value.raw())
     }
 
     #[inline(always)]
     pub fn register_index(self) -> Option<Register> {
-        (self.0 <= REGISTER_MASK).then_some(self.0)
+        (self.0 <= REGISTER_MASK).then(|| Register::from_raw(self.0))
     }
 
     #[inline(always)]
@@ -189,6 +189,12 @@ pub const LOOP_WINDOW_LEN: u16 = LoopSlot::Mode as u16 + 1;
 pub struct LoopWindow(Register);
 
 impl LoopWindow {
+    /// The exclusive end must fit the register file.
+    #[inline(always)]
+    pub fn new(base: Register) -> Option<Self> {
+        base.raw().checked_add(LOOP_WINDOW_LEN).map(|_| Self(base))
+    }
+
     #[inline(always)]
     pub const fn from_base(base: Register) -> Self {
         Self(base)
@@ -196,27 +202,27 @@ impl LoopWindow {
 
     #[inline(always)]
     pub const fn counter(self) -> Register {
-        self.0 + LoopSlot::Counter as Register
+        self.0.offset(LoopSlot::Counter as u16)
     }
 
     #[inline(always)]
     pub const fn limit(self) -> Register {
-        self.0 + LoopSlot::Limit as Register
+        self.0.offset(LoopSlot::Limit as u16)
     }
 
     #[inline(always)]
     pub const fn step(self) -> Register {
-        self.0 + LoopSlot::Step as Register
+        self.0.offset(LoopSlot::Step as u16)
     }
 
     #[inline(always)]
     pub const fn remaining(self) -> Register {
-        self.0 + LoopSlot::Remaining as Register
+        self.0.offset(LoopSlot::Remaining as u16)
     }
 
     #[inline(always)]
     pub const fn mode(self) -> Register {
-        self.0 + LoopSlot::Mode as Register
+        self.0.offset(LoopSlot::Mode as u16)
     }
 }
 
@@ -228,9 +234,26 @@ pub struct RegisterWindow {
 }
 
 impl RegisterWindow {
+    /// The exclusive end can be wider than a register while validating a window.
+    #[inline]
+    pub const fn end(self) -> u32 {
+        self.base.raw() as u32 + self.count as u32
+    }
+
+    #[inline]
+    pub fn contains(self, register: Register) -> bool {
+        self.base <= register && u32::from(register.raw()) < self.end()
+    }
+
+    /// Consecutive register identities, including the empty window.
+    #[inline]
+    pub fn registers(self) -> impl ExactSizeIterator<Item = Register> + DoubleEndedIterator + Clone {
+        (self.base.raw()..self.base.offset(self.count).raw()).map(Register::from_raw)
+    }
+
     /// The window's last register, when it has one.
     pub fn last(self) -> Option<Register> {
-        self.count.checked_sub(1).map(|offset| self.base + offset)
+        self.count.checked_sub(1).map(|offset| self.base.offset(offset))
     }
 }
 

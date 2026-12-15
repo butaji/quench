@@ -105,7 +105,7 @@ impl Slot {
 #[derive(Clone, Debug)]
 #[quench_macros::test_visible]
 pub(super) struct AnalysisState {
-    pub(super) slots: Vec<(u16, Slot)>,
+    pub(super) slots: Vec<(Register, Slot)>,
 }
 
 impl AnalysisState {
@@ -115,8 +115,8 @@ impl AnalysisState {
     }
 
     #[quench_macros::test_visible]
-    pub(super) fn get(&self, register: u16, registers: u16) -> Option<Slot> {
-        if register >= registers {
+    pub(super) fn get(&self, register: Register, registers: u16) -> Option<Slot> {
+        if register.raw() >= registers {
             return None;
         }
         Some(
@@ -128,8 +128,8 @@ impl AnalysisState {
     }
 
     #[quench_macros::test_visible]
-    pub(super) fn set(&mut self, register: u16, registers: u16, slot: Slot) -> Option<()> {
-        if register >= registers {
+    pub(super) fn set(&mut self, register: Register, registers: u16, slot: Slot) -> Option<()> {
+        if register.raw() >= registers {
             return None;
         }
         match self

@@ -107,7 +107,7 @@ pub(super) fn fast_int<S: NumericStage, F: ArithFrame<S>>(
                 return frame.optional_int(stage, operand);
             }
             let bits = frame.operand_word(stage, operand)?;
-            let test = (!proven).then(|| value::is_int(stage, bits));
+            let test = (!proven).then(|| value::is_kind(stage, bits, value::Kind::Int32));
             Some((stage.narrow(bits), test))
         }
     }

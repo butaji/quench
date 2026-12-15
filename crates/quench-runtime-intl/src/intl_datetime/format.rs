@@ -5,12 +5,11 @@ impl Vm {
     /// The `Intl.DateTimeFormat` constructor of the current realm, after the intrinsics are set up.
     fn date_time_constructor(&mut self, p: &ResidualProgram) -> Result<Value, JsError> {
         self.ensure_intl_intrinsics(p)?;
-        self.realm
-            .intrinsics
-            .intl_datetime_format_constructors
-            .get(&self.realm.globals)
-            .copied()
-            .ok_or_else(|| JsError("Intl.DateTimeFormat intrinsic is not installed".into()))
+        self.realm.intrinsics.intl_required(
+            self.realm.globals,
+            IntlIntrinsic::DateTimeFormatConstructor,
+            "Intl.DateTimeFormat",
+        )
     }
 
     fn date_time_formatter(
@@ -46,7 +45,7 @@ impl Vm {
         self.set_date_time_slot(formatter, DATE_TIME_FORMAT_RESOLVED_SLOT, options.2)
     }
 
-    fn date_time_format_to_parts(
+    pub(super) fn date_time_format_to_parts(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -63,7 +62,7 @@ impl Vm {
         self.date_time_parts_array(parts)
     }
 
-    fn unwrap_date_time_format_receiver(
+    pub(super) fn unwrap_date_time_format_receiver(
         &mut self,
         p: &ResidualProgram,
         receiver: Value,
@@ -74,7 +73,11 @@ impl Vm {
         let Some(realm) = self.intl_datetime_format_receiver_realm(p, receiver)? else {
             return Err(self.type_error(p, "incompatible DateTimeFormat receiver".into()));
         };
-        let symbol = self.realm.intrinsics.intl_datetime_format_fallback_symbols[&realm];
+        let symbol = self.realm.intrinsics.intl_required(
+            realm,
+            IntlIntrinsic::DateTimeFormatFallbackSymbol,
+            "Intl.DateTimeFormat fallback symbol",
+        )?;
         let fallback = self.get_index(p, receiver, symbol)?;
         if self.date_time_locale(fallback).is_some() {
             Ok(fallback)
@@ -93,9 +96,7 @@ impl Vm {
             if let Some(realm) = self
                 .realm
                 .intrinsics
-                .intl_datetime_format_prototypes
-                .iter()
-                .find_map(|(realm, candidate)| (*candidate == prototype).then_some(*realm))
+                .intl_realm_for(IntlIntrinsic::DateTimeFormatPrototype, prototype)
             {
                 return Ok(Some(realm));
             }
@@ -104,7 +105,7 @@ impl Vm {
         Ok(None)
     }
 
-    fn date_time_format_getter(
+    pub(super) fn date_time_format_getter(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -126,7 +127,7 @@ impl Vm {
         Ok(bound)
     }
 
-    fn date_time_format(
+    pub(super) fn date_time_format(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -162,7 +163,11 @@ impl Vm {
                 vm.copy_formatter_slots(receiver, formatter)?;
                 formatter
             };
-            let symbol = vm.realm.intrinsics.intl_datetime_format_fallback_symbols[&realm];
+            let symbol = vm.realm.intrinsics.intl_required(
+                realm,
+                IntlIntrinsic::DateTimeFormatFallbackSymbol,
+                "Intl.DateTimeFormat fallback symbol",
+            )?;
             vm.set_symbol_property(receiver, symbol, fallback)?;
             vm.set_property_attributes(
                 receiver,

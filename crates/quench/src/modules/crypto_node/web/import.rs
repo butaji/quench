@@ -202,7 +202,8 @@ fn secret_input(
                 None => Err(data_error(c, "Invalid JWK secret key format")),
             }
         }
-        _ => Err(errors::dom(
+        KeyFormat::Pkcs8
+        | KeyFormat::Spki => Err(errors::dom(
             c,
             &unimportable(kind, format),
             "NotSupportedError",

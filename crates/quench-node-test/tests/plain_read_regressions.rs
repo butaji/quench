@@ -3,7 +3,7 @@
 
 mod support;
 
-use quench_node_test::case_process::RunResult;
+use quench_stack::verdict::Verdict;
 use support::{observe_node_source, observe_source};
 
 /// Warmed `this.options.key` reads over frozen, absent, inherited and getter options, nested and
@@ -15,6 +15,6 @@ fn warmed_plain_reads_keep_get_semantics() {
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
 }

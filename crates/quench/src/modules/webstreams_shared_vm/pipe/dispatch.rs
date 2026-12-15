@@ -5,25 +5,13 @@ use super::*;
 use crate::modules::host_members::{captured, current};
 
 pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
     let value = arg(c, args, 0);
-    match member {
-        Member::StepReady | Member::StepFailed | Member::Stepped | Member::RunFailed => {
-            step_member(c, member, value)?
-        }
-        Member::WaitWritten | Member::WaitSettled | Member::WaitFailed => {
-            wait_member(c, member, value)?
-        }
-        Member::ShutdownWritten
-        | Member::ShutdownFailed
-        | Member::ActionDone
-        | Member::ActionFailed => shutdown_member(c, member, value)?,
-        Member::SourceErrored
-        | Member::DestErrored
-        | Member::SourceClosed
-        | Member::Nop
-        | Member::Abort => watch_member(c, member, value)?,
-        Member::AllFulfilled | Member::AllRejected => all_member(c, member, value)?,
+    match current::<Member>(c)?.route() {
+        PipeRoute::Step(member) => step_member(c, member, value)?,
+        PipeRoute::Wait(member) => wait_member(c, member, value)?,
+        PipeRoute::Shutdown(member) => shutdown_member(c, member, value)?,
+        PipeRoute::Watch(member) => watch_member(c, member, value)?,
+        PipeRoute::All(member) => all_member(c, member, value)?,
     }
     Ok(c.undefined())
 }
@@ -34,9 +22,9 @@ fn fail_captured(c: &mut Context<'_>, reason: RootId) -> Done {
     fail(c, promise, reason)
 }
 
-fn step_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
+fn step_member(c: &mut Context<'_>, member: StepMember, value: RootId) -> Done {
     match member {
-        Member::StepReady => {
+        StepMember::StepReady => {
             let [pipe, promise] = captured(c)?;
             let read = deferred(c)?;
             let reader = get(c, pipe, READER)?;
@@ -55,8 +43,8 @@ fn step_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
             readable::default_reader_read(c, reader, request)?;
             c.resolve_promise_rooted(promise, read)
         }
-        Member::StepFailed | Member::RunFailed => fail_captured(c, value),
-        Member::Stepped => {
+        StepMember::StepFailed | StepMember::RunFailed => fail_captured(c, value),
+        StepMember::Stepped => {
             let [pipe, run] = captured(c)?;
             if c.truthy_rooted(value)? {
                 settle_undefined(c, run)
@@ -64,13 +52,12 @@ fn step_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
                 run_step(c, pipe, run)
             }
         }
-        _ => unreachable!("routed to the step members"),
     }
 }
 
-fn wait_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
+fn wait_member(c: &mut Context<'_>, member: WaitMember, value: RootId) -> Done {
     match member {
-        Member::WaitWritten => {
+        WaitMember::WaitWritten => {
             let [pipe, promise, write] = captured(c)?;
             let current = get(c, pipe, CURRENT_WRITE)?;
             if same(c, write, current)? {
@@ -87,18 +74,17 @@ fn wait_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
                 .map(drop)
             }
         }
-        Member::WaitSettled => {
+        WaitMember::WaitSettled => {
             let [_, promise] = captured(c)?;
             settle_undefined(c, promise)
         }
-        Member::WaitFailed => fail_captured(c, value),
-        _ => unreachable!("routed to the wait members"),
+        WaitMember::WaitFailed => fail_captured(c, value),
     }
 }
 
-fn shutdown_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
+fn shutdown_member(c: &mut Context<'_>, member: ShutdownMember, value: RootId) -> Done {
     match member {
-        Member::ShutdownWritten => {
+        ShutdownMember::ShutdownWritten => {
             let [pipe, action, action_error, rejected, original] = captured(c)?;
             if is_undefined(c, action) {
                 let rejected = c.truthy_rooted(rejected)?;
@@ -107,41 +93,39 @@ fn shutdown_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
                 complete(c, pipe, action, action_error, rejected, original)
             }
         }
-        Member::ShutdownFailed | Member::ActionFailed => {
+        ShutdownMember::ShutdownFailed | ShutdownMember::ActionFailed => {
             let [pipe] = captured(c)?;
             finalize(c, pipe, true, value)
         }
-        Member::ActionDone => {
+        ShutdownMember::ActionDone => {
             let [pipe, rejected, original] = captured(c)?;
             let rejected = c.truthy_rooted(rejected)?;
             finalize(c, pipe, rejected, original)
         }
-        _ => unreachable!("routed to the shutdown members"),
     }
 }
 
-fn watch_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
+fn watch_member(c: &mut Context<'_>, member: WatchMember, value: RootId) -> Done {
     match member {
-        Member::SourceErrored | Member::DestErrored => {
+        WatchMember::SourceErrored | WatchMember::DestErrored => {
             let [pipe] = captured(c)?;
-            errored_action(c, pipe, member, value)
+            errored_action(c, pipe, Member::from(member), value)
         }
-        Member::SourceClosed => {
+        WatchMember::SourceClosed => {
             let [pipe] = captured(c)?;
             source_closed(c, pipe)
         }
-        Member::Nop => Ok(()),
-        Member::Abort => {
+        WatchMember::Nop => Ok(()),
+        WatchMember::Abort => {
             let [pipe] = captured(c)?;
             abort_algorithm(c, pipe)
         }
-        _ => unreachable!("routed to the watchers"),
     }
 }
 
-fn all_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
+fn all_member(c: &mut Context<'_>, member: AllMember, value: RootId) -> Done {
     match member {
-        Member::AllFulfilled => {
+        AllMember::AllFulfilled => {
             let [aggregate] = captured(c)?;
             let remaining = num(c, aggregate, REMAINING)? - 1.0;
             put_num(c, aggregate, REMAINING, remaining)?;
@@ -151,11 +135,10 @@ fn all_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
             }
             Ok(())
         }
-        Member::AllRejected => {
+        AllMember::AllRejected => {
             let [aggregate] = captured(c)?;
             let promise = get(c, aggregate, PROMISE)?;
             fail(c, promise, value)
         }
-        _ => unreachable!("routed to the aggregates"),
     }
 }

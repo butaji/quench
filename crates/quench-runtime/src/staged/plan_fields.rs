@@ -47,7 +47,7 @@ pub fn field_value<S: NumericStage>(
             Some(stage.select(truthy, passed, fallback))
         }
         FieldClass::Computed => {
-            let edge = super::FactEdge::core_check_debt();
+            let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
             let passed = argument(stage);
             let passed = Float64::guard(stage, passed, miss, &edge)?;
             let constant = fallback_word(stage);
@@ -84,7 +84,7 @@ mod tests {
     use crate::staged::stage::Stage;
 
     fn run(class: FieldClass, passed: Value) -> Option<Value> {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         field_value(
             &mut stage,
             class,
@@ -120,7 +120,7 @@ mod tests {
     #[test]
     fn a_computed_field_is_its_number_operator() {
         use crate::vm::operations::binary_operator::{Addition, ShiftRightZeroFill};
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         let mut computed = |operator: u32, passed: Value, constant: f64| {
             field_value(
                 &mut stage,
@@ -145,7 +145,7 @@ mod tests {
 
     #[test]
     fn a_constant_field_never_fetches_its_argument() {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         let fallback = Value::number(7.0);
         let value = field_value(
             &mut stage,

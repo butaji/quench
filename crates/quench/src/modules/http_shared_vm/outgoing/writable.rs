@@ -19,7 +19,42 @@ pub(super) fn writable_member(
         Member::HeadersSent => headers_sent(c, this),
         Member::WritableEnded => get(c, this, "finished"),
         Member::WritableNeedDrain => writable_need_drain(c, this),
-        _ => header_member(c, this, args, member),
+        Member::Construct
+        | Member::Errored
+        | Member::Closed
+        | Member::Connection
+        | Member::SetConnection
+        | Member::RenderHeaders
+        | Member::Cork
+        | Member::Uncork
+        | Member::SetTimeout
+        | Member::Destroy
+        | Member::Send
+        | Member::WriteRaw
+        | Member::StoreHeader
+        | Member::SetHeader
+        | Member::SetHeaders
+        | Member::AppendHeader
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetRawHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::ImplicitHeader
+        | Member::Write
+        | Member::AddTrailers
+        | Member::End
+        | Member::Finish
+        | Member::Flush
+        | Member::FlushOutput
+        | Member::FlushHeaders
+        | Member::Pipe
+        | Member::OnFinish
+        | Member::EmitError
+        | Member::UncorkSocket
+        | Member::SocketSetTimeout
+        | Member::SocketDestroy => header_member(c, this, args, member),
     }
 }
 

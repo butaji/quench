@@ -8,7 +8,7 @@ impl FunctionCompiler<'_, '_> {
         let object = self.expression(&item.object);
         let enter = self.load_name(crate::bytecode::WITH_ENTER_BINDING);
         let argument = self.reg();
-        self.emit(Op::Move, argument, object, 0, 0);
+        self.emit(Op::Move, argument, object, Register::from_raw(0), 0);
         let ignored = self.reg();
         self.emit(
             Op::Call,
@@ -58,7 +58,7 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::Call, ignored, close_fn, iterator, 0);
             if closure.asynchronous {
                 let awaited = self.reg();
-                self.emit(Op::Await, awaited, ignored, 0, 0);
+                self.emit(Op::Await, awaited, ignored, Register::from_raw(0), 0);
             }
         }
         self.record_iterator_close_exclusion(start);
@@ -89,7 +89,7 @@ impl FunctionCompiler<'_, '_> {
             self.emit(Op::Call, ignored, close_fn, iterator, 0);
             if closure.asynchronous {
                 let awaited = self.reg();
-                self.emit(Op::Await, awaited, ignored, 0, 0);
+                self.emit(Op::Await, awaited, ignored, Register::from_raw(0), 0);
             }
         }
         self.record_iterator_close_exclusion(start);
@@ -132,12 +132,24 @@ impl FunctionCompiler<'_, '_> {
             .map_or(0, |context| context.iterator_depth);
         self.close_active_iterators(iterator_depth);
         let Some(context) = self.pending.finally_contexts.last() else {
-            self.emit(Op::Return, value, 0, 0, 0);
+            self.emit(
+                Op::Return,
+                value,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             return;
         };
         let return_atom = context.return_atom;
         self.store_atom(return_atom, value);
-        let edge = self.emit(Op::Jump, 0, 0, 0, 0);
+        let edge = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.pending
             .finally_contexts
             .last_mut()
@@ -147,9 +159,9 @@ impl FunctionCompiler<'_, '_> {
     }
 
     pub(super) fn emit_return_value(&mut self, value: Register) {
-        let value = if self.async_function && self.generator {
+        let value = if self.kind.is_async() && self.kind.is_generator() {
             let awaited = self.reg();
-            self.emit(Op::Await, awaited, value, 0, 0);
+            self.emit(Op::Await, awaited, value, Register::from_raw(0), 0);
             awaited
         } else {
             value
@@ -169,7 +181,13 @@ impl FunctionCompiler<'_, '_> {
             self.emit_return(left);
             return;
         }
-        let false_edge = self.emit(Op::JumpFalse, left, 0, 0, 0);
+        let false_edge = self.emit(
+            Op::JumpFalse,
+            left,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         if value.operator.is_or() {
             self.emit_return(left);
             self.patch(false_edge);

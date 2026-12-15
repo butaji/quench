@@ -147,7 +147,7 @@ fn submit_push_promise(
 fn refuse_push(c: &mut Context<'_>, callback: RootId, refusal: Refusal) -> Result<(), RootedError> {
     let fault = match refusal {
         Refusal::OutOfStreams => Fault::OutOfStreams,
-        _ => Fault::InvalidStream,
+        Refusal::StreamClosed | Refusal::TooManyPending => Fault::InvalidStream,
     };
     let error = fault.error(c, &[])?;
     next_tick(c, callback, &[error])

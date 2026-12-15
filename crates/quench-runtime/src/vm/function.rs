@@ -1,4 +1,6 @@
+
 use super::*;
+use quench_edge::ShapeId;
 
 /// The forwarding layers `Vm::forwarded_call` peels from one call: an uncurried builtin is
 /// two (its bound `call`, then `call`); more is left to the general call path, which needs
@@ -42,12 +44,12 @@ impl Vm {
     /// read observing nothing. `None` for an accessor, an absent name or any other object.
     pub fn plain_own_data(&self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors(&self.heap.extras_arena) || self.shapes[data.shape() as usize].facts.slot_getters() {
+        if data.has_side_descriptors(&self.heap.extras_arena) || self.shapes[data.shape().index()].facts.slot_getters() {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
         self.heap
-            .property_get(data, slot)
+            .property_get(data, slot.index())
             .filter(|value| !self.is_accessor_pair(data.shape(), *value))
     }
 
@@ -181,15 +183,13 @@ impl Vm {
 
     /// The slots of a bound function's three words in `shape`'s layout: the layout
     /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
-    fn bound_parts_slots(&self, shape: u32) -> Option<[u16; 3]> {
+    fn bound_parts_slots(&self, shape: ShapeId) -> Option<[quench_rows::SlotIndex; 3]> {
         match self.shape.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {
                 let atoms = self.atom.runtime;
-                let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args].map(|atom| {
-                    self.shape_slot(shape, atom)
-                        .and_then(|slot| u16::try_from(slot).ok())
-                });
+                let slots = [atoms.bound_target, atoms.bound_this, atoms.bound_args]
+                    .map(|atom| self.shape_slot(shape, atom));
                 match slots {
                     [Some(target), Some(this), Some(args)]
                         if !self.shape_may_have_accessors(shape)
@@ -221,9 +221,9 @@ impl Vm {
             // holds the three slots; nothing deletes a bound function's internal properties.
             Some([target, this, args]) => unsafe {
                 (
-                    self.heap.property_get_flat(data, usize::from(target)),
-                    self.heap.property_get_flat(data, usize::from(this)),
-                    Some(self.heap.property_get_flat(data, usize::from(args)))
+                    self.heap.property_get_flat(data, target.index()),
+                    self.heap.property_get_flat(data, this.index()),
+                    Some(self.heap.property_get_flat(data, args.index()))
                         .filter(|list| !list.is_undefined()),
                 )
             },

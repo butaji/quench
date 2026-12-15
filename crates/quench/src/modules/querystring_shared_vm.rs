@@ -1,6 +1,7 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::js::{Context, arg};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, Context};
 use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -113,13 +114,25 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 let function = c.host_function_named_with_data(operation_name, name, data)?;
                 let key = c.string_rooted("length");
                 let length = c.number(length);
-                c.define_data_property_rooted(function, key, length, false, false, true)?;
+                install_members(
+                    c,
+                    function,
+                    &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                    Attrs::CONFIGURABLE,
+                    &[length],
+                )?;
                 created.push((operation_name, function));
                 function
             }
         };
         let key = c.string_rooted(export);
-        c.define_data_property_rooted(module, key, function, true, true, true)?;
+        install_members(
+            c,
+            module,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[function],
+        )?;
     }
     for (slot, export) in [(DATA_ESCAPE, "escape"), (DATA_UNESCAPE, "unescape")] {
         let function = c.get_named_property_rooted(module, export)?;
@@ -192,7 +205,7 @@ fn invalid_uri(c: &mut Context<'_>) -> Result<RootedError, RootedError> {
     let class = c.get_named_property_rooted(global, "URIError")?;
     let message = c.string_rooted("URI malformed");
     let error = c.construct_rooted(class, class, &[message])?;
-    let code = c.string_rooted(crate::modules::codes::INVALID_URI);
+    let code = c.string_rooted(crate::modules::codes::INVALID_URI.as_str());
     c.assign_named_property_rooted(error, "code", code)?;
     Ok(c.throw(error))
 }
@@ -345,7 +358,12 @@ fn stringify_escaped(
             text
         }
         ValueType::BigInt | ValueType::Boolean => return c.to_string_code_units(value),
-        _ => return Ok(Vec::new()),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Number
+        | ValueType::Symbol
+        | ValueType::Object
+        | ValueType::Function => return Ok(Vec::new()),
     };
     match encode_units(&text, unreserved) {
         Some(encoded) => Ok(encoded),
@@ -364,7 +382,12 @@ fn stringify_custom(
         ValueType::String => value,
         ValueType::Number if finite_number => text_root(c, value)?,
         ValueType::BigInt | ValueType::Boolean => text_root(c, value)?,
-        _ => c.string_rooted(""),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Number
+        | ValueType::Symbol
+        | ValueType::Object
+        | ValueType::Function => c.string_rooted(""),
     };
     let undefined = c.undefined();
     let encoded = c.call_rooted(encoder, undefined, &[primitive])?;

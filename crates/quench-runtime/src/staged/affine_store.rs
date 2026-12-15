@@ -1,7 +1,7 @@
 //! Fusion of a literal store with the affine progression around it. Install
 //! proves the dataflow. Execution only proves the changing operand values
 //! and backing. The scalar update after the last store is never consumed.
-use super::{Comparison, Concrete, NumberOperation, NumericFrame, Operation, elements};
+use super::{Arenas, Comparison, Concrete, NumberOperation, NumericFrame, Operation, elements};
 use super::meaning_facts::jump_destination;
 use super::register_frame::Row;
 use crate::Value;
@@ -60,8 +60,8 @@ impl AffineStore {
         if self.subtract { flags |= Self::SUBTRACT; }
         if self.strict_bound { flags |= Self::STRICT; }
         Some(u64::from_le_bytes([
-            flags, 0, 0, self.counter.try_into().ok()?, self.bound.try_into().ok()?,
-            self.stride.try_into().ok()?, lo, hi,
+            flags, 0, 0, self.counter.raw().try_into().ok()?, self.bound.raw().try_into().ok()?,
+            self.stride.raw().try_into().ok()?, lo, hi,
         ]))
     }
 
@@ -71,9 +71,9 @@ impl AffineStore {
     pub unsafe fn installed(mode: u64) -> Option<Self> {
         let [flags, _, _, counter, bound, stride, lo, hi] = mode.to_le_bytes();
         (flags & Self::PRESENT != 0).then_some(Self {
-            counter: counter.into(),
-            bound: bound.into(),
-            stride: stride.into(),
+            counter: Register::from_raw(u16::from(counter)),
+            bound: Register::from_raw(u16::from(bound)),
+            stride: Register::from_raw(u16::from(stride)),
             offset: Operand(u16::from_le_bytes([lo, hi])),
             subtract: flags & Self::SUBTRACT != 0,
             strict_bound: flags & Self::STRICT != 0,
@@ -104,9 +104,9 @@ impl AffineStore {
     /// Only entered after a successful scalar write has published feedback.
     /// Leave the last increment, its backedge and the exit test to their rows.
     #[inline]
-    pub fn repeat<F: NumericFrame<Concrete>>(
+    pub fn repeat<F: NumericFrame<Concrete<Arenas>>>(
         self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         store: Op,
         constant: impl FnOnce(Operand) -> Option<i32>,

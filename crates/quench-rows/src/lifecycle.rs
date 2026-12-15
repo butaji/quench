@@ -1,8 +1,9 @@
 //! The specialization lifecycle, as types:
 //!
-//! - `specialize(program, snapshot, target)` projects the program on the target tier and mints a `Plan<Pending, _>`;
-//! - `install(plan, admitted, registry)` checks every generation the plan rests on and mints an `Entry<Live, _>`, or `Stale`;
-//! - `publish(residual, stamps, registry)` does the same for code a compiler published with its stamps, and no plan;
+//! - `specialize(program, snapshot, target)` projects the program on the target tier and mints a `Plan<D, _>`, where
+//!   `D` is the depth (`depth_state`) the caller installs at;
+//! - `install(plan, certificate, admitted, registry)` checks every generation the plan rests on and mints an `Entry<D, _>`, or `Stale`;
+//! - `publish(residual, certificate, stamps, registry)` does the same for code a compiler published with its stamps, and no plan;
 //! - `invalidate(change, registry)` bumps a dependency and reports the frames that rested on it.
 //!
 //! Plans and entries have private fields and no public constructor, so these functions are the only way to make
@@ -14,34 +15,29 @@ use std::borrow::Cow;
 use crate::abstraction::Abstraction;
 use crate::admission::Admitted;
 use crate::binding::{Dep, Evidence, Generation, Stamp};
+use crate::depth_state::{AnyDepth, DepthLevel};
 use crate::projection::Projection;
 use crate::combinator::Combinator;
 use crate::region::{Program, Region};
 use crate::registry::{FrameId, Registry};
+use crate::residual::{Certificate, Exits, Residual};
 use crate::snapshot::Snapshot;
 
-/// The state of a plan not yet installed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Pending;
-
-/// The state of an entry the registry holds.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Live;
-
-/// A specialized residual awaiting installation, with the generations it rests on. Only `specialize` makes one.
+/// A specialized residual awaiting installation at depth `D`, with the generations it rests on. Only `specialize` makes one.
 ///
 /// ```compile_fail,E0451
-/// use quench_rows::lifecycle::{Pending, Plan};
-/// let _ = Plan::<Pending, u32> { residual: 1, stamps: Vec::new(), _state: std::marker::PhantomData };
+/// use quench_rows::depth_state::Stencil;
+/// use quench_rows::lifecycle::Plan;
+/// let _ = Plan::<Stencil, u32> { residual: 1, stamps: Vec::new(), _depth: std::marker::PhantomData };
 /// ```
 #[derive(Debug)]
-pub struct Plan<S, R> {
+pub struct Plan<D: DepthLevel, R> {
     residual: R,
     stamps: Vec<Stamp>,
-    _state: PhantomData<S>,
+    _depth: PhantomData<D>,
 }
 
-impl<R> Plan<Pending, R> {
+impl<D: DepthLevel, R> Plan<D, R> {
     pub fn residual(&self) -> &R {
         &self.residual
     }
@@ -50,24 +46,35 @@ impl<R> Plan<Pending, R> {
     }
 }
 
-/// An installed residual: its frame in the registry and the generations it rests on. Only `install` makes one.
+/// An installed residual at depth `D`: its frame in the registry, the generations it rests on, and its exit census
+/// (`Certificate::exact()` for an `Exact` residual). Only `install`, `publish` and `publish_classified` make one.
 ///
 /// ```compile_fail,E0451
-/// use quench_rows::lifecycle::{Entry, Live};
+/// use quench_rows::depth_state::Full;
+/// use quench_rows::lifecycle::Entry;
 /// use quench_rows::registry::FrameId;
-/// fn forge(entry: Entry<Live, u32>) -> Entry<Live, u32> {
-///     Entry { frame: FrameId(0), residual: 1, ..entry }
+/// fn forge(entry: Entry<Full, u32>) -> Entry<Full, u32> {
+///     Entry { frame: FrameId::from_raw(0), residual: 1, ..entry }
 /// }
 /// ```
 #[derive(Debug)]
-pub struct Entry<S, R> {
+pub struct Entry<D: DepthLevel, R> {
     frame: FrameId,
     residual: R,
     evidence: Evidence,
-    _state: PhantomData<S>,
+    certificate: Certificate,
+    _depth: PhantomData<D>,
 }
 
-impl<R> Entry<Live, R> {
+impl<D: DepthLevel, R> Entry<D, R> {
+    /// A displaced entry can outlive its registry slot after another consumer invalidates it.
+    /// Release only while its original stamps still hold, since the slot may have been reused.
+    pub fn release(self, registry: &mut crate::Dependencies) {
+        if self.stamps().iter().all(|stamp| changed(stamp, registry).is_none()) {
+            registry.release(self.frame);
+        }
+    }
+
     pub fn frame(&self) -> FrameId {
         self.frame
     }
@@ -75,11 +82,18 @@ impl<R> Entry<Live, R> {
         &self.residual
     }
     pub fn stamps(&self) -> &[Stamp] {
-        self.evidence.stamps()
+        self.evidence.as_slice()
+    }
+    pub fn certificate(&self) -> Certificate {
+        self.certificate
     }
     /// The residual, once the entry is no longer live (evicted by its memo, which hands the residual back).
     pub fn into_residual(self) -> R {
         self.residual
+    }
+    /// The entry with its depth erased, for a memo keyed by depth (`Memo<(K, Depth), AnyDepth, R>`).
+    pub fn erase(self) -> Entry<AnyDepth, R> {
+        Entry { frame: self.frame, residual: self.residual, evidence: self.evidence, certificate: self.certificate, _depth: PhantomData }
     }
 }
 
@@ -121,8 +135,8 @@ pub struct AffectedFrames {
 }
 
 /// Plans `abstraction` over `snapshot`: the facts it computes, resting on the snapshot's stamps. No effects, no decline.
-pub fn abstraction_plan<A: Abstraction>(abstraction: &A, snapshot: &Snapshot) -> Plan<Pending, A::Facts> {
-    Plan { residual: abstraction.abstract_(snapshot), stamps: snapshot.stamps(), _state: PhantomData }
+pub fn abstraction_plan<D: DepthLevel, A: Abstraction>(abstraction: &A, snapshot: &Snapshot) -> Plan<D, A::Facts> {
+    Plan { residual: abstraction.abstract_(snapshot), stamps: snapshot.stamps(), _depth: PhantomData }
 }
 
 /// What a projection specializes: one row composition (a site's guard, a quickened form), a region, or a whole
@@ -151,47 +165,66 @@ impl<P: Projection<Program = Program>> Subject<P> for Program {
 
 /// Projects `subject` (a combinator, region or program) on `target` under `snapshot`'s facts, and records the
 /// generations the snapshot's folds rest on.
-pub fn specialize<S: Subject<P> + ?Sized, P: Projection>(
+pub fn specialize<D: DepthLevel, S: Subject<P> + ?Sized, P: Projection>(
     subject: &S,
     snapshot: &Snapshot,
     target: &mut P,
-) -> Result<Plan<Pending, P::Residual>, Decline<P::Refusal>> {
+) -> Result<Plan<D, P::Residual>, Decline<P::Refusal>> {
     if !snapshot.has_foldable() {
         return Err(Decline::NothingToSpecialize);
     }
     let residual = subject.project_on(target, snapshot).map_err(Decline::Refused)?;
-    Ok(Plan { residual, stamps: snapshot.stamps(), _state: PhantomData })
+    Ok(Plan { residual, stamps: snapshot.stamps(), _depth: PhantomData })
 }
 
 /// Installs `plan` if every generation it rests on still holds; otherwise reports the ones that changed.
 /// `admitted` is the cost model's proof that the plan pays for itself (`admission::admit`): an install that skipped
 /// the model does not type.
-pub fn install<R>(
-    plan: Plan<Pending, R>,
+pub fn install<D: DepthLevel, R>(
+    plan: Plan<D, R>,
+    certificate: Certificate,
     admitted: Admitted,
     registry: &mut impl Registry,
-) -> Result<Entry<Live, R>, Stale> {
+) -> Result<Entry<D, R>, Stale> {
     let _ = admitted;
-    publish_with(plan.residual, Cow::Owned(plan.stamps), registry)
+    publish_with(plan.residual, certificate, Cow::Owned(plan.stamps), registry)
 }
 
-/// Makes `residual` live, resting on `stamps`, if every generation they name still holds: the one frame of the
-/// entry enrolls on all of them. For code a compiler published with the stamps it observed, which has no plan.
-pub fn publish<R>(residual: R, stamps: &[Stamp], registry: &mut impl Registry) -> Result<Entry<Live, R>, Stale> {
-    publish_with(residual, Cow::Borrowed(stamps), registry)
-}
-
-fn publish_with<R>(
+/// Makes `residual` live with its exit `certificate`, resting on `stamps`, if every generation they name still holds:
+/// the one frame of the entry enrolls on all of them. For code a compiler published with the stamps it observed, which
+/// has no plan.
+pub fn publish<D: DepthLevel, R>(
     residual: R,
+    certificate: Certificate,
+    stamps: &[Stamp],
+    registry: &mut impl Registry,
+) -> Result<Entry<D, R>, Stale> {
+    publish_with(residual, certificate, Cow::Borrowed(stamps), registry)
+}
+
+/// Makes a classified `residual` live, resting on `stamps` as `publish` does, and records its exit census: the entry's
+/// certificate is read from the residual's type, so the Jones census (`Memo::jones_count`) counts what it keeps.
+pub fn publish_classified<D: DepthLevel, C, X: Exits>(
+    residual: Residual<X, C>,
+    stamps: &[Stamp],
+    registry: &mut impl Registry,
+) -> Result<Entry<D, Residual<X, C>>, Stale> {
+    let certificate = residual.certificate();
+    publish_with(residual, certificate, Cow::Borrowed(stamps), registry)
+}
+
+fn publish_with<D: DepthLevel, R>(
+    residual: R,
+    certificate: Certificate,
     stamps: Cow<'_, [Stamp]>,
     registry: &mut impl Registry,
-) -> Result<Entry<Live, R>, Stale> {
+) -> Result<Entry<D, R>, Stale> {
     let changed: Vec<Changed> = stamps.iter().filter_map(|stamp| changed(stamp, &*registry)).collect();
     if !changed.is_empty() {
         return Err(Stale { changed });
     }
     let frame = registry.enroll(&stamps);
-    Ok(Entry { frame, residual, evidence: Evidence::new(stamps), _state: PhantomData })
+    Ok(Entry { frame, residual, evidence: Evidence::new(stamps), certificate, _depth: PhantomData })
 }
 
 fn changed(stamp: &Stamp, registry: &impl Registry) -> Option<Changed> {
@@ -216,50 +249,48 @@ mod tests {
     use crate::Combinator;
     use crate::abstraction::Proofs;
     use crate::projection::Facts;
-    use crate::binding::{Dyn, Edge, Space};
+    use crate::binding::{Dyn, Space};
+    use quench_edge::ShapeId;
+    use crate::depth_state::Full;
     use crate::testing::{Relabel, leaf, observed, program};
     use crate::dependencies::Dependencies;
 
-    const DEP: Dep = Dep::owner(Space(9), 7);
+    const DEP: Dep = Dep::owner(Space::from_raw(9), 7);
 
     #[test]
     fn a_plan_built_for_generation_one_goes_stale_after_a_bump() {
-        Edge::scope(|edge| {
-            let snapshot = observed(edge, DEP, Generation::INITIAL);
-            let mut registry = Dependencies::new();
-            let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
-            let affected = invalidate(Change { dependency: DEP }, &mut registry);
-            assert_eq!(affected.generation, Generation(2));
-            let stale = install(plan, crate::testing::admitted(), &mut registry).expect_err("the plan is stale");
-            assert_eq!(
-                stale.changed,
-                vec![Changed { dependency: DEP, recorded: Generation(1), current: Generation(2) }]
-            );
-        });
+        let snapshot = observed(DEP, Generation::INITIAL);
+        let mut registry = Dependencies::new();
+        let plan = specialize::<Full, _, _>(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
+        let affected = invalidate(Change { dependency: DEP }, &mut registry);
+        assert_eq!(affected.generation, Generation(2));
+        let stale = install(plan, Certificate::exact(), crate::testing::admitted(), &mut registry).expect_err("the plan is stale");
+        assert_eq!(
+            stale.changed,
+            vec![Changed { dependency: DEP, recorded: Generation(1), current: Generation(2) }]
+        );
     }
 
     #[test]
     fn an_installed_entry_is_affected_by_a_change_to_its_dependency() {
-        Edge::scope(|edge| {
-            let snapshot = observed(edge, DEP, Generation::INITIAL);
-            let mut registry = Dependencies::new();
-            let plan = specialize(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
-            let entry = install(plan, crate::testing::admitted(), &mut registry).expect("generation one still holds");
-            assert_eq!(entry.stamps(), &[Stamp { dependency: DEP, generation: Generation::INITIAL }]);
-            let affected = invalidate(Change { dependency: DEP }, &mut registry);
-            assert_eq!(affected.frames, vec![entry.frame()]);
-        });
+        let snapshot = observed(DEP, Generation::INITIAL);
+        let mut registry = Dependencies::new();
+        let plan = specialize::<Full, _, _>(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
+        let entry = install(plan, Certificate::exact(), crate::testing::admitted(), &mut registry).expect("generation one still holds");
+        assert_eq!(entry.stamps(), &[Stamp { dependency: DEP, generation: Generation::INITIAL }]);
+        let affected = invalidate(Change { dependency: DEP }, &mut registry);
+        assert_eq!(affected.frames, vec![entry.frame()]);
     }
 
     #[test]
     fn publication_keeps_single_evidence_inline_and_group_order_intact() {
         let mut registry = Dependencies::new();
         let first = Stamp { dependency: DEP, generation: Generation::INITIAL };
-        let second = Stamp { dependency: Dep::shape(1), generation: Generation::INITIAL };
-        let one = publish((), &[first], &mut registry).expect("one stamp");
+        let second = Stamp { dependency: Dep::shape(ShapeId::from_raw(1)), generation: Generation::INITIAL };
+        let one = publish::<Full, _>((), Certificate::exact(), &[first], &mut registry).expect("one stamp");
         assert!(matches!(one.evidence, Evidence::One(stamp) if stamp == first));
         for stamps in [&[][..], &[first, second, first]] {
-            let entry = publish((), stamps, &mut registry).expect("current stamps");
+            let entry = publish::<Full, _>((), Certificate::exact(), stamps, &mut registry).expect("current stamps");
             assert_eq!(entry.stamps(), stamps);
         }
     }
@@ -268,11 +299,11 @@ mod tests {
     fn publish_enrolls_one_frame_for_its_stamps_and_refuses_stale_ones() {
         let mut registry = Dependencies::new();
         let current = Stamp { dependency: DEP, generation: Generation::INITIAL };
-        let entry = publish(7u32, &[current], &mut registry).expect("the generation holds");
+        let entry = publish::<Full, _>(7u32, Certificate::exact(), &[current], &mut registry).expect("the generation holds");
         assert_eq!(*entry.residual(), 7);
         assert_eq!(registry.mentions(DEP), 1, "one frame, however many stamps");
         assert_eq!(invalidate(Change { dependency: DEP }, &mut registry).frames, vec![entry.frame()]);
-        let stale = publish(8u32, &[current], &mut registry).expect_err("the dependency moved on");
+        let stale = publish::<Full, _>(8u32, Certificate::exact(), &[current], &mut registry).expect_err("the dependency moved on");
         assert_eq!(stale.changed[0].current, Generation(2));
         assert_eq!(registry.capacity(), 1, "a refused publication enrolls nothing");
     }
@@ -280,17 +311,15 @@ mod tests {
     #[test]
     fn specialize_declines_a_snapshot_with_nothing_to_fold() {
         let empty = Snapshot::new(Vec::new(), Vec::new(), vec![Dyn::new(1)], Vec::new());
-        let declined = specialize(&program(Combinator::id()), &empty, &mut Relabel);
+        let declined = specialize::<Full, _, _>(&program(Combinator::id()), &empty, &mut Relabel);
         assert_eq!(declined.err(), Some(Decline::NothingToSpecialize));
     }
 
     #[test]
     fn an_abstraction_plans_its_facts_on_the_snapshots_stamps() {
-        Edge::scope(|edge| {
-            let snapshot = observed(edge, DEP, Generation::INITIAL);
-            let plan = abstraction_plan(&Proofs, &snapshot);
-            assert!(Facts::holds(plan.residual(), 1));
-            assert_eq!(plan.stamps(), snapshot.stamps().as_slice());
-        });
+        let snapshot = observed(DEP, Generation::INITIAL);
+        let plan = abstraction_plan::<Full, _>(&Proofs, &snapshot);
+        assert!(Facts::holds(plan.residual(), crate::snapshot::ProvenFact::Site(crate::specialization::SiteFact::Target(4))));
+        assert_eq!(plan.stamps(), snapshot.stamps().as_slice());
     }
 }

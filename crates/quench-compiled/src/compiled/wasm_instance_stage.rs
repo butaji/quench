@@ -3,7 +3,7 @@
 
 use super::{Analysis, AnalysisState, Emitter, Kind, Region, Slot};
 use cranelift_codegen::ir;
-use quench_runtime::bytecode::{Function, WideInstruction};
+use quench_runtime::bytecode::{Function, Register, WideInstruction};
 use quench_runtime::staged::machine::Machine;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance::{
@@ -45,7 +45,7 @@ impl WasmInstance for Emitter<'_, '_> {
 impl Emitter<'_, '_> {
     /// Lowers a register, constant, binding or global step.
     pub fn instance(&mut self, pc: usize, instruction: WideInstruction, step: Instance) {
-        let (a, b) = (instruction.a(), instruction.b());
+        let (a, b) = (instruction.register_a(), instruction.register_b());
         if let Some(registers) = step.constant_registers(instruction) {
             self.define_constants(registers, instruction);
             return;
@@ -88,10 +88,10 @@ impl Emitter<'_, '_> {
     /// Both move the operand's kind (`operand_kind`), so the local's bits keep their Wasm type.
     fn local_access(&mut self, pc: usize, instruction: WideInstruction, step: Instance) {
         let kind = self.operand_kind(pc);
-        let local = local_register(self.plan.registers, instruction.imm());
+        let local = Register::from_raw(local_register(self.plan.registers, instruction.imm()));
         let (from, to) = match step {
-            Instance::StoreLocal => (instruction.a(), local),
-            _ => (local, instruction.a()),
+            Instance::StoreLocal => (instruction.register_a(), local),
+            _ => (local, instruction.register_a()),
         };
         let value = self.read(from, kind);
         self.write(to, kind, value);
@@ -113,13 +113,13 @@ impl Emitter<'_, '_> {
     }
 
     /// Defines each of `registers` as the instruction's constant: a vector's bits, else a scalar.
-    fn define_constants(&mut self, registers: std::ops::Range<u16>, instruction: WideInstruction) {
+    fn define_constants(&mut self, registers: quench_runtime::bytecode::RegisterWindow, instruction: WideInstruction) {
         let constant = self
             .analysis
             .constant(instruction.constant_index())
             .expect("planned");
         if let Some(bits) = self.analysis.constant_vector(constant) {
-            for register in registers {
+            for register in registers.registers() {
                 let value = rules::vector_constant(self.machine(), bits);
                 self.write_vector(register, value);
             }
@@ -127,7 +127,7 @@ impl Emitter<'_, '_> {
         }
         let kind = self.analysis.constant_kind(constant);
         let bits = self.analysis.constant_bits(constant);
-        for register in registers {
+        for register in registers.registers() {
             self.write_constant(register, kind, bits);
         }
     }
@@ -143,15 +143,15 @@ impl Analysis<'_> {
         instruction: WideInstruction,
         state: &mut AnalysisState,
         step: Instance,
-        memory: (Option<u16>, &mut Option<u32>),
+        memory: (Option<Register>, &mut Option<u32>),
     ) -> Option<()> {
         let registers = function.registers;
-        let (a, b) = (instruction.a(), instruction.b());
+        let (a, b) = (instruction.register_a(), instruction.register_b());
         if let Some(defined) = step.constant_registers(instruction) {
             let constant = self.constant(instruction.constant_index())?;
             let slot = self.constant_slot(constant);
             return defined
-                .into_iter()
+                .registers()
                 .try_for_each(|register| state.set(register, registers, slot));
         }
         match step {
@@ -185,10 +185,10 @@ impl Analysis<'_> {
     ) -> Option<()> {
         let registers = function.registers;
         let bound = registers.checked_add(function.locals)?;
-        let local = local_register(registers, instruction.imm());
+        let local = Register::from_raw(local_register(registers, instruction.imm()));
         let (from, to) = match step {
-            Instance::StoreLocal => (instruction.a(), local),
-            _ => (local, instruction.a()),
+            Instance::StoreLocal => (instruction.register_a(), local),
+            _ => (local, instruction.register_a()),
         };
         let kind = value_kind(state.get(from, bound)?)?;
         state.set(to, bound, Slot::Value(kind))
@@ -203,7 +203,7 @@ impl Analysis<'_> {
         instruction: WideInstruction,
         step: Instance,
     ) -> Option<()> {
-        let Slot::Binding(slot) = state.get(instruction.b(), registers)? else {
+        let Slot::Binding(slot) = state.get(instruction.register_b(), registers)? else {
             return None;
         };
         let ty = self.global_type(slot)?;
@@ -213,9 +213,9 @@ impl Analysis<'_> {
         }
         let kind = Kind::of(ty)?;
         if step == Instance::GlobalGet {
-            return state.set(instruction.a(), registers, Slot::Value(kind));
+            return state.set(instruction.register_a(), registers, Slot::Value(kind));
         }
-        (value_kind(state.get(instruction.a(), registers)?)? == kind).then_some(())
+        (value_kind(state.get(instruction.register_a(), registers)?)? == kind).then_some(())
     }
 
     /// An instance binding: the function's memory register binds its direct memory, any other
@@ -225,17 +225,17 @@ impl Analysis<'_> {
         state: &mut AnalysisState,
         registers: u16,
         instruction: WideInstruction,
-        (memory_register, memory_slot): (Option<u16>, &mut Option<u32>),
+        (memory_register, memory_slot): (Option<Register>, &mut Option<u32>),
     ) -> Option<()> {
         let slot = instruction.imm();
-        if Some(instruction.a()) != memory_register {
-            return state.set(instruction.a(), registers, Slot::Binding(slot));
+        if Some(instruction.register_a()) != memory_register {
+            return state.set(instruction.register_a(), registers, Slot::Binding(slot));
         }
         if !self.binds_direct_memory(slot) || memory_slot.is_some_and(|known| known != slot) {
             return None;
         }
         *memory_slot = Some(slot);
-        state.set(instruction.a(), registers, Slot::Memory)
+        state.set(instruction.register_a(), registers, Slot::Memory)
     }
 }
 

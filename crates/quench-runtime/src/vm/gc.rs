@@ -2,6 +2,7 @@ mod collection_boundary;
 use super::*;
 use super::{module::ModuleRecord, promise::PromiseState};
 use std::sync::atomic::{AtomicU64, Ordering};
+use quench_edge::ShapeId;
 
 mod collection_policy;
 mod dead_state_pruning;
@@ -60,7 +61,7 @@ fn shape_reclaim_threshold_met(shape_count: usize, unreachable: usize) -> bool {
 
 pub(super) fn active_shape_attributes(
     shapes: &[Shape],
-    shape: u32,
+    shape: ShapeId,
 ) -> Vec<Option<(property_key::PropertyKey, ShapeAttributes)>> {
     shape_lookup::owned_slots(shapes, shape)
         .unwrap_or_else(|| chain_shape_attributes(shapes, shape))
@@ -132,10 +133,10 @@ fn collect_traced_heap(
     shape_trace: &ParallelShapeTrace<'_>,
     roots: Vec<Value>,
     full: bool,
-) -> (Vec<(Value, Value)>, Vec<u32>) {
+) -> (Vec<(Value, Value)>, Vec<ShapeId>) {
     let parallel_trace = |trace_kind: GcTraceKind,
                           owner: Value,
-                          shape: u32,
+                          shape: ShapeId,
                           prototype: bool,
                           roots: &mut Vec<Value>| {
         shape_trace.append(trace_kind, owner, shape, prototype, roots);
@@ -183,7 +184,7 @@ impl Vm {
         full: bool,
         owned_roots: &OwnedRoots,
         roots: Vec<Value>,
-    ) -> (Vec<(Value, Value)>, Vec<u32>) {
+    ) -> (Vec<(Value, Value)>, Vec<ShapeId>) {
         let (marked_shape_bits, marked_constructor_shape_bits) = self.prepare_shape_marks();
         let shape_trace = shape_trace_of(
             &self.shapes,
@@ -208,12 +209,15 @@ impl Vm {
     fn finish_collection(
         &mut self,
         full: bool,
-        mut live_shapes: Vec<u32>,
+        mut live_shapes: Vec<ShapeId>,
         finalization_jobs: Vec<(Value, Value)>,
     ) {
         // The heap's collection counter advanced inside that call, the only path into it: every
-        // cache keyed on `CacheEpochs::gc` retires here, before any VM code reads one again.
-        self.cache_epochs.bump_gc();
+        // cache subscribed to the collection retires here, before any VM code reads one again.
+        crate::code_dependencies::retire_collection();
+        super::for_in_valid::collected();
+        // The memos' and linked calls' sites name views the sweep and program reclamation below may free.
+        self.lane_stack.clear_script_targets();
         self.forget_capture_walks();
         self.atom.concat_memo.clear();
         self.refresh_startup_roots_old();
@@ -244,14 +248,13 @@ impl Vm {
         let heap = &self.heap;
         self.lane_stack
             .forget_dead_callees(|value| heap.is_live(value));
-        // A lane run this collection interrupts continues under the new epoch: what its
+        // A lane run this collection interrupts continues under a new generation: what its
         // stack resolved before names cells the sweep freed (`LaneStack::retire_after_collection`).
-        let generation_key = (self.cache_epochs.gc, self.realm.globals);
-        self.lane_stack.retire_after_collection(generation_key);
+        self.lane_stack.retire_after_collection();
         // A swept function's id may go to another record (`RealmNativeProofs`).
         self.proof.realm_native.forget();
         crate::vm::engine_calls::retire_running_lane_context();
-        self.forget_dead_parked_lanes_and_hints();
+        self.forget_dead_parked_lanes();
     }
 
     fn queue_finalization_jobs(&mut self, finalization_jobs: Vec<(Value, Value)>) {
@@ -339,7 +342,7 @@ impl Vm {
         }
     }
 
-    fn compact_or_retain_method_caches(&mut self, full: bool, live_shapes: Vec<u32>) {
+    fn compact_or_retain_method_caches(&mut self, full: bool, live_shapes: Vec<ShapeId>) {
         // Do shape work immediately after sweep. In particular, dead method
         // cache handles must be pruned before any runtime cleanup can allocate
         // a new heap cell into a freed slot.

@@ -8,8 +8,8 @@ use common::solved;
 #[test]
 fn a_function_that_only_returns_has_no_abrupt_exit() {
     let solved = solved("function f() { return 1; } f();", "f");
-    assert!(solved.exits().normal.is_some(), "f returns normally");
-    assert_eq!(solved.exits().abrupt, None);
+    assert!(solved.exits.normal.is_some(), "f returns normally");
+    assert_eq!(solved.exits.abrupt, None);
 }
 
 #[test]
@@ -18,15 +18,15 @@ fn a_function_that_may_throw_has_an_abrupt_exit() {
         "function g(x) { if (x) throw new Error('e'); return 1; } g(0);",
         "g",
     );
-    assert!(solved.exits().abrupt.is_some(), "g may throw");
-    assert!(solved.exits().normal.is_some(), "g may return");
+    assert!(solved.exits.abrupt.is_some(), "g may throw");
+    assert!(solved.exits.normal.is_some(), "g may return");
 }
 
 #[test]
 fn a_function_that_always_throws_has_no_normal_exit() {
     let solved = solved("function h() { throw 1; } h();", "h");
-    assert_eq!(solved.exits().normal, None);
-    assert!(solved.exits().abrupt.is_some(), "h throws");
+    assert_eq!(solved.exits.normal, None);
+    assert!(solved.exits.abrupt.is_some(), "h throws");
 }
 
 #[test]
@@ -37,7 +37,7 @@ fn projected_numeric_rows_cannot_invent_an_exception() {
         "new Float32Array(3).byteLength",
     ] {
         let source = format!("function f(x) {{ return {expression}; }}");
-        let exits = solved(&source, "f").exits();
+        let exits = solved(&source, "f").exits;
         assert!(exits.normal.is_some(), "{expression}");
         assert_eq!(exits.abrupt, None, "{expression}");
     }
@@ -47,6 +47,6 @@ fn projected_numeric_rows_cannot_invent_an_exception() {
 fn unproved_coercions_and_invalid_lengths_keep_the_exception_edge() {
     for expression in ["Math.sqrt(x)", "new Uint8Array(-1)", "new Float32Array(x)"] {
         let source = format!("function f(x) {{ return {expression}; }}");
-        assert!(solved(&source, "f").exits().abrupt.is_some(), "{expression}");
+        assert!(solved(&source, "f").exits.abrupt.is_some(), "{expression}");
     }
 }

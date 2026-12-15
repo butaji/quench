@@ -4,6 +4,7 @@
 //! coalescing carry this set in registers. Its width bounds the register file
 //! those stages cover; a wider body keeps interpreter frames instead.
 
+use quench_rows::Lattice;
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, Not, Shl, Shr, Sub};
 
 /// The number of 64-bit words a set holds.
@@ -200,6 +201,19 @@ impl BitAndAssign for RegisterSet {
     #[inline]
     fn bitand_assign(&mut self, other: Self) {
         *self = *self & other;
+    }
+}
+
+impl Lattice for RegisterSet {
+    const TOP: Self = Self::MAX;
+    const BOTTOM: Self = Self([0; WORDS]);
+
+    fn join(self, other: Self) -> Self {
+        self | other
+    }
+
+    fn meet(self, other: Self) -> Self {
+        self & other
     }
 }
 

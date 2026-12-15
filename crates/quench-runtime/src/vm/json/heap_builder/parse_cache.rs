@@ -1,6 +1,7 @@
 //! What JSON parses learn and reuse: the layouts their objects took, and their keys' atoms and strings.
 
 use super::*;
+use quench_edge::ShapeId;
 
 #[derive(Default)]
 pub(crate) struct JsonParseCache(pub(super) Option<Box<JsonParseState>>);
@@ -16,13 +17,8 @@ pub(in crate::vm::json) struct JsonParseState {
     /// The layouts parses met, `JSON_EMPTY_LAYOUT` first, and the keys added to them.
     pub(super) layouts: Vec<JsonLayout>,
     pub(super) edges: Vec<JsonLayoutEdge>,
-    /// The first edge the latest object of each context took: objects that are the value
-    /// of one member, directly or within arrays, mostly share a layout, as V8's parse expects
-    /// of an array's elements. The context of an object under a member is one past the
-    /// edge of that member's key; `JSON_ROOT_CONTEXT` precedes them.
-    pub(super) first_keys: Vec<u32>,
     /// The edge of each (layout, key) add, for a key other than the one expected.
-    pub(super) edge_index: rustc_hash::FxHashMap<(u32, Atom), u32>,
+    pub(super) edge_index: rustc_hash::FxHashMap<(PathId, Atom), EdgeId>,
     /// The ASCII text of each edge's key.
     pub(super) key_bytes: Vec<u8>,
     /// The atom of each ASCII key parses met outside the expected edges: a JSON text
@@ -62,7 +58,7 @@ impl JsonParseState {
         &mut self,
         epoch: u64,
         object_prototype: Value,
-        empty_shape: impl FnOnce() -> u32,
+        empty_shape: impl FnOnce() -> ShapeId,
     ) {
         if self.owner != Some((epoch, object_prototype)) {
             self.renew(epoch, object_prototype, empty_shape());
@@ -71,16 +67,14 @@ impl JsonParseState {
 
     /// `prepare` of a cache another epoch or realm filled.
     #[cold]
-    pub(super) fn renew(&mut self, epoch: u64, object_prototype: Value, empty_shape: u32) {
+    pub(super) fn renew(&mut self, epoch: u64, object_prototype: Value, empty_shape: ShapeId) {
         self.owner = Some((epoch, object_prototype));
         self.layouts.clear();
         self.layouts.push(JsonLayout {
             shape: empty_shape,
-            expected: JSON_UNPLANNED,
+            expected: NO_EDGE,
         });
         self.edges.clear();
-        self.first_keys.clear();
-        self.first_keys.push(JSON_UNPLANNED);
         self.edge_index.clear();
         self.key_bytes.clear();
         self.strings.clear();

@@ -1,13 +1,18 @@
 use std::fmt;
 
 // The encoding core (tags, handle bits, narrow layout) is one file shared with the stencils.
-pub use crate::staged::value_encoding::*;
+use crate::staged::value_encoding;
+pub use value_encoding::*;
+mod word;
+pub use word::Value;
 
 mod distinct_heap;
 #[path = "value/heap_handles.rs"]
 mod heap_handles;
 #[path = "value/numbers.rs"]
 mod numbers;
+mod rep_words;
+pub use rep_words::WordEncoding;
 pub(crate) use distinct_heap::DistinctHeapPair;
 mod number_conversion;
 pub use crate::vm::operations::WORD32_SHIFT_MASK;
@@ -15,20 +20,17 @@ pub use crate::vm::operations::WORD32_SHIFT_MASK;
 #[cfg_attr(feature = "test-support", quench_macros::test_visible)]
 pub(crate) use number_conversion::EXACT_I64_TRUNCATION_LIMIT;
 use number_conversion::truncate_to_i32;
+use quench_edge::{Proven, SlotClass};
 pub(crate) use number_conversion::{exact_int32, exact_uint32};
 pub use number_conversion::{number_to_i32, number_to_u32, number_to_uint8_clamp};
 
 /// The table `NARROW_UPPER_WORDS` sits in at a fixed address, which compiled code indexes by code.
 static NARROW_UPPER_WORD_TABLE: [u64; NARROW_LOOKUP_CODES] = NARROW_UPPER_WORDS;
 
-/// The narrow-value facts compiled code decodes an inline property slot with (`NarrowLayout`'s
-/// constants live in `staged::value_encoding`): the runtime's own table reads.
-impl NarrowLayout {
-    /// The address of the upper words by code, which lives as long as the process.
-    #[inline(always)]
-    pub fn upper_words() -> *const u64 {
-        NARROW_UPPER_WORD_TABLE.as_ptr()
-    }
+/// The address of the upper words by code, which lives as long as the process.
+#[inline(always)]
+pub fn narrow_upper_words() -> *const u64 {
+    NARROW_UPPER_WORD_TABLE.as_ptr()
 }
 
 impl Value {
@@ -51,6 +53,17 @@ impl Value {
         let code = base + ((self.0 & HEAP_FAMILY_BITS) >> HEAP_FAMILY_SHIFT) as usize;
         (NARROW_UPPER_WORDS[code] == upper && lower >> NARROW_INDEX_BITS == 0)
             .then_some(lower << NARROW_INDEX_SHIFT | (code as u32) << NARROW_CODE_SHIFT)
+    }
+
+    /// `to_narrow` where the value's exact class `class` is proved (`class_of`): an int32 narrows
+    /// from its payload word alone, with no tag test.
+    #[inline(always)]
+    pub(crate) fn narrow_of(class: &Proven<SlotClass>) -> Option<u32> {
+        let value = Self::from_bits(*class.subject());
+        if *class.fact() == SlotClass::Int32 {
+            return Self::narrow_integer(value.0 as u32 as i32);
+        }
+        value.to_narrow()
     }
 
     /// The narrow form of the integer `integer`, when it has one (`to_narrow`).
@@ -94,7 +107,7 @@ impl Value {
             return Self::integer((narrow as i32) >> NARROW_CODE_SHIFT);
         }
         let code = (narrow >> NARROW_CODE_SHIFT) as usize & ((1 << NARROW_CODE_BITS) - 1);
-        Self(NARROW_UPPER_WORDS[code] | u64::from(narrow >> NARROW_INDEX_SHIFT))
+        Self::from_bits(NARROW_UPPER_WORDS[code] | u64::from(narrow >> NARROW_INDEX_SHIFT))
     }
 }
 
@@ -121,10 +134,6 @@ pub(crate) enum HeapReference {
     WasmGcRecord(u32),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
-#[repr(transparent)]
-pub struct Value(u64);
-
 /// The integer tag as a value. Interpreter code that keeps it in a machine
 /// register (passing it along like any other argument) encodes an integer
 /// with one bitwise or instead of first materializing the tag constant.
@@ -137,7 +146,7 @@ impl IntegerEncoding {
 
     #[inline(always)]
     pub fn encode(self, value: i32) -> Value {
-        Value(self.0 | u64::from(value as u32))
+        Value::from_bits(self.0 | u64::from(value as u32))
     }
 }
 
@@ -163,39 +172,26 @@ impl NumericPair {
 }
 
 impl Value {
-    pub const UNDEFINED: Self = Self(TAG_UNDEFINED);
-    pub const NULL: Self = Self(TAG_NULL);
-    pub const FALSE: Self = Self(TAG_BOOL);
-    pub const TRUE: Self = Self(TAG_TRUE);
-
-    /// The Boolean `value`.
-    #[inline]
-    pub const fn boolean(value: bool) -> Self {
-        if value { Self::TRUE } else { Self::FALSE }
-    }
-    pub const DELETED: Self = Self(TAG_DELETED);
-    /// The canonical NaN `number` stores every NaN as.
-    pub(crate) const NAN: Self = Self(CANONICAL_NAN);
     /// The Number infinity: a double, which `number` stores as its own bits.
-    pub(crate) const INFINITY: Self = Self(f64::INFINITY.to_bits());
+    pub(crate) const INFINITY: Self = Self::from_bits(f64::INFINITY.to_bits());
     /// An activation's `arguments` binding whose object does not exist yet
     /// (`CallPlan::forwards_arguments`). Not a heap reference, and distinct from every value a
     /// guest operation produces.
-    pub const UNMATERIALIZED_ARGUMENTS: Self = Self(TAG_DELETED | 1);
+    pub const UNMATERIALIZED_ARGUMENTS: Self = Self::from_bits(TAG_DELETED | 1);
 
     /// An environment slot that shares its owner environment's slot of the same index
     /// (`EnvironmentSlot::shared`): a `TAG_DELETED` payload of `SHARED_ENVIRONMENT_SLOT_BIT`
     /// and the owner's heap payload, which no guest operation produces.
     pub(crate) fn shared_environment_slot(owner: Self) -> Self {
         debug_assert!(owner.is_heap() && owner.0 & SHARED_ENVIRONMENT_SLOT_BIT == 0);
-        Self(TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT | (owner.0 & PAYLOAD_MASK))
+        Self::from_bits(TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT | (owner.0 & PAYLOAD_MASK))
     }
 
     /// A slot index or length inside a sparse environment's slot storage
     /// (`EnvironmentRuns`): a `TAG_DELETED` payload of `ENVIRONMENT_INDEX_BIT` and the number,
     /// which no guest operation produces.
     pub(crate) fn environment_index(index: u32) -> Self {
-        Self(TAG_DELETED | ENVIRONMENT_INDEX_BIT | u64::from(index))
+        Self::from_bits(TAG_DELETED | ENVIRONMENT_INDEX_BIT | u64::from(index))
     }
 
     /// How the `environment_index` word `self` orders against the number `index`: the
@@ -228,7 +224,7 @@ impl Value {
         (fits
             && environment.0 & (TAG_MASK | HEAP_REFERENCE_BITS | KNOWN_CLOSURE_FUNCTION_BITS)
                 == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS)
-            .then(|| Self(environment.0 | (u64::from(function) << KNOWN_CLOSURE_FUNCTION_SHIFT)))
+            .then(|| Self::from_bits(environment.0 | (u64::from(function) << KNOWN_CLOSURE_FUNCTION_SHIFT)))
     }
 
     /// The function id and environment of a `known_closure`.
@@ -237,7 +233,7 @@ impl Value {
         let function = (self.0 >> KNOWN_CLOSURE_FUNCTION_SHIFT) & KNOWN_CLOSURE_FUNCTION_MASK;
         (self.0 & (TAG_MASK | HEAP_REFERENCE_BITS) == TAG_HEAP | DIRECT_ENVIRONMENT_HANDLE_BITS
             && function != 0)
-            .then_some((function as u32, Self(self.0 & !KNOWN_CLOSURE_FUNCTION_BITS)))
+            .then_some((function as u32, Self::from_bits(self.0 & !KNOWN_CLOSURE_FUNCTION_BITS)))
     }
 
     /// The owner environment of a `shared_environment_slot`.
@@ -251,14 +247,14 @@ impl Value {
         const TO_OWNER: u64 = TAG_DELETED ^ TAG_HEAP ^ SHARED_ENVIRONMENT_SLOT_BIT;
         let shared = self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT) == SHARED_PATTERN;
         let edge = self.0 ^ (TO_OWNER & (shared as u64).wrapping_neg());
-        (Self(edge), edge & TAG_MASK == TAG_HEAP)
+        (Self::from_bits(edge), edge & TAG_MASK == TAG_HEAP)
     }
 
     #[inline(always)]
     pub(crate) fn shared_environment_owner(self) -> Option<Self> {
         (self.0 & (TAG_MASK | SHARED_ENVIRONMENT_SLOT_BIT)
             == TAG_DELETED | SHARED_ENVIRONMENT_SLOT_BIT)
-            .then_some(Self(
+            .then_some(Self::from_bits(
                 TAG_HEAP | (self.0 & PAYLOAD_MASK & !SHARED_ENVIRONMENT_SLOT_BIT),
             ))
     }
@@ -307,7 +303,7 @@ impl Value {
             return Some(self.0 as u32 != 0);
         }
         let (undecided, truthy) = crate::staged::value::tagged_truthiness(
-            &mut crate::staged::Concrete::new(std::ptr::null()),
+            &mut crate::staged::Concrete::new(),
             self.0,
         );
         (!undecided).then_some(truthy)
@@ -333,11 +329,6 @@ impl Value {
         }
         // SAFETY: the first `kept` slots past `start` were written above.
         unsafe { out.set_len(start + kept) };
-    }
-
-    #[inline]
-    pub fn is_deleted(self) -> bool {
-        self.0 == TAG_DELETED
     }
 
     /// Whether this is any `TAG_DELETED` marker: `DELETED`, a shared environment slot, an

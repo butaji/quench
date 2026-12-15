@@ -8,9 +8,12 @@
 
 use quench_bjit::{HOLES, Row, Stencil};
 
-/// Where a row's exit goes: an address, or a row of the same rows (its start once placed).
+mod algebra;
+pub use algebra::{Fragment, Piece, straight};
+
+/// Where a row's exit goes: an external address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]
-pub enum Exit {
+pub enum ResolvedExit {
     Address(usize),
     Row(usize),
 }
@@ -65,14 +68,12 @@ pub fn room(rows: &[Row]) -> usize {
     rows.iter().map(|row| row.stencil.code.len()).sum()
 }
 
-/// Copies `rows` into `code` at `at` and patches them, `exit` giving each row's exit of a kind.
-/// Returns the placed length and each row's code offset (from the code's start). The code is
-/// position independent: it may move to executable memory afterwards.
+/// Resolve row exits against the same layout used for sizing and symbol offsets.
 pub fn place_rows(
     code: &mut [u8],
     at: usize,
     rows: &[Row],
-    exit: impl Fn(usize, u32) -> Exit,
+    exit: impl Fn(usize, u32) -> ResolvedExit,
 ) -> (usize, Vec<usize>) {
     assert!(
         code.len() >= at + room(rows),
@@ -80,9 +81,9 @@ pub fn place_rows(
     );
     let (len, starts) = placement(rows);
     let base = code.as_ptr() as usize + at;
-    let address = |target: Exit| match target {
-        Exit::Address(address) => address,
-        Exit::Row(row) => base + starts[row],
+    let address = |target: ResolvedExit| match target {
+        ResolvedExit::Address(address) => address,
+        ResolvedExit::Row(row) => base + starts[row],
     };
     // SAFETY: `code` holds every stencil's full length past `at` (asserted above), which bounds the copy.
     let (copied, copied_starts) = unsafe {
@@ -94,13 +95,16 @@ pub fn place_rows(
     (len, starts.into_iter().map(|start| at + start).collect())
 }
 
-/// Where every row's exit goes in a unit `stitch_behind` lays out: one of its routines, or one of
-/// its rows.
-#[derive(Clone, Copy)]
-pub enum Behind {
-    Routine(usize),
+/// Where an exit of a placed unit goes: another row of the same rows, or an external target (a stub or a routine).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoleExit<T> {
     Row(usize),
+    External(T),
 }
+
+#[derive(Clone, Copy)]
+pub struct Routine(pub usize);
+pub type Behind = HoleExit<Routine>;
 
 /// Routines then rows in one code buffer, as the Wasm and regexp families lay a unit out: the entry
 /// routine first (its holes, its call the first row), then `routines` copied as they are, then the
@@ -123,8 +127,10 @@ pub fn stitch_behind(
         code[*at..*at + routine.code.len()].copy_from_slice(&routine.code);
     }
     let exit = match exit {
-        Behind::Routine(index) => Exit::Address(code.as_ptr() as usize + routine_at[index]),
-        Behind::Row(row) => Exit::Row(row),
+        Behind::External(Routine(index)) => {
+            ResolvedExit::Address(code.as_ptr() as usize + routine_at[index])
+        }
+        Behind::Row(row) => ResolvedExit::Row(row),
     };
     let (len, starts) = place_rows(&mut code, rows_at, rows, |_, _| exit);
     code.truncate(rows_at + len);

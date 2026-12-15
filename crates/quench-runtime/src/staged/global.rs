@@ -1,6 +1,7 @@
 //! The global-name read: what its binding time leaves known, and the frame's reading of each case.
 use super::region::Region;
 use super::{Frame, Register, Stage};
+use crate::bytecode::Atom;
 use crate::Value;
 use crate::typed_ir::Type;
 
@@ -50,14 +51,14 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
     /// immutable value, a cell a code dependency holds, a frozen program's value); `Dynamic`
     /// where nothing is, which the interpreter's frames always answer.
     #[inline]
-    fn global_binding(&mut self, _proof: S::Proof) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &S::Proof) -> GlobalBinding {
         GlobalBinding::Dynamic
     }
 
     /// Define `destination` as the ReferenceError the read of the unbound name `atom` raises
     /// (`GlobalBinding::Unbound`), which the row then raises; `None` calls out.
     #[inline]
-    fn global_unbound(&mut self, _stage: &mut S, _destination: Register, _atom: u32) -> Option<()> {
+    fn global_unbound(&mut self, _stage: &mut S, _destination: Register, _atom: Atom) -> Option<()> {
         None
     }
 
@@ -128,7 +129,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: Value,
         _ty: Type,
@@ -143,7 +144,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _ty: Type,
         _proof: S::Proof,
@@ -174,7 +175,7 @@ pub trait GlobalFrame<S: Stage>: Frame<S> {
         &mut self,
         _stage: &mut S,
         _destination: Register,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
     ) -> Option<()> {
         None

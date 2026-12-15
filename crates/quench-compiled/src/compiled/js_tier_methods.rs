@@ -59,14 +59,11 @@ impl Vm {
         let Some(facts) = self.programs.js_entry_facts(id, function) else {
             return false;
         };
-        let state = self.programs.js_tier(id, function);
         // Lane bodies claim only bodies that can amortize an entry (`amortizes_entry`): a claim
         // costs a short call-free one its leaf calls. A function the numeric tier cannot take
         // is still theirs to claim.
         let lane_claims = self.lane_body_claims(program, function);
-        if quench_runtime::vm::tier_machine::js_tier_state(state.as_ref())
-            == quench_runtime::vm::tier_machine::TierState::Declined
-        {
+        if self.programs.js_tier_ref(id, function).is_some_and(quench_runtime::vm::program_store::JsMemo::is_refused) {
             return lane_claims;
         }
         // Inlining may erase a short body's calls; a call-free candidate still has
@@ -115,52 +112,6 @@ impl Vm {
         })
     }
 
-    /// The JavaScript tier at the entry of a frameless lane activation of `function`, as
-    /// `js_tier_frame_entry` is at a frame's: with the native result, the PC of the
-    /// instruction the activation continues at, its register and the value to write there;
-    /// else `None`, and the activation runs from its entry. `parameters` are the
-    /// activation's parameter registers.
-    pub fn js_tier_activation_entry(
-        &mut self,
-        program: &ResidualProgram,
-        id: ProgramId,
-        function: u32,
-        parameters: &[Value],
-    ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-        #[cfg(feature = "jit")]
-        {
-            self.js_tier_activation_entry_compiled(program, id, function, parameters)
-        }
-        #[cfg(not(feature = "jit"))]
-        {
-            let _ = (program, id, function, parameters);
-            None
-        }
-    }
-
-    /// An execution-only build (no `jit`) compiles no function at an activation's entry.
-    #[cfg(feature = "jit")]
-    pub(super) fn js_tier_activation_entry_compiled(
-        &mut self,
-        program: &ResidualProgram,
-        id: ProgramId,
-        function: u32,
-        parameters: &[Value],
-    ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-        // A compiled body that reads only its parameters runs as a direct call does
-        // (`js_jit_compiled_call`); the activation completes at its `Return` with the result.
-        if let Some(value) = self.js_jit_compiled_call(program, (id, function), false, parameters) {
-            let body = program.function_get(function as usize)?;
-            if let Some((last_pc, terminal)) = super::js_entry_calls::final_return(body) {
-                return Some((last_pc, terminal.register_a(), value));
-            }
-        }
-        // No entry compiles at an activation: the entry is an interpreter fallback.
-        self.programs.js_entry_facts(id, function)?;
-        self.programs.record_js_jit_fallback_entry(id, function);
-        None
-    }
-
     /// The callee's depth-0 capture under the same environment binding as the lane.
     pub fn environment_capture(&mut self, env: Value, slot: u16) -> Option<Value> {
         // A frameless activation's function has no environment of its own
@@ -184,21 +135,20 @@ impl Vm {
     ) -> Result<quench_runtime::vm::StepResult, JsError> {
         // A construction yields its receiver unless the body returns an object, as the loop's
         // return of a pushed constructor does (`CallCompletion::Constructor`).
-        let (destination, call_guard, constructed) = match pushed_frame_parts(step) {
+        let (destination, callee, call_guard, constructed) = match pushed_frame_parts(step) {
             Ok(parts) => parts,
             Err(step) => return step,
         };
-        let callee = self.frames.len() - 1;
-        let stack = (self.frames[callee].program == self.frames[caller].program)
+        let stack = (self.frames[callee.index()].program == self.frames[caller].program)
             .then(quench_runtime::stack::StackGuard::enter_optional)
             .flatten();
         let Some(_stack) = stack else {
-            return Ok(loop_pushed_frame(destination, call_guard, constructed));
+            return Ok(loop_pushed_frame(destination, callee, call_guard, constructed));
         };
-        let result = self.run_pushed_body(program, callee);
+        let result = self.run_pushed_body(program, callee.index());
         // A construction yields the activation's own receiver, which a derived constructor's
         // `super()` binds in the body.
-        let outcome = self.complete_user_frame(result, constructed.is_some());
+        let outcome = self.retire_user_frame(callee, result, constructed.is_some());
         drop(call_guard);
         self.finish_pushed_call(caller, destination, call, outcome?)
     }
@@ -247,7 +197,7 @@ impl Vm {
                 Ok(quench_runtime::vm::StepResult::Return(value))
             }
             quench_runtime::vm::FrameOutcome::Complete(value) => {
-                self.frames[caller].registers[usize::from(destination)] = value;
+                self.frames[caller].registers[destination.index()] = value;
                 Ok(quench_runtime::vm::StepResult::Continue)
             }
             _ => Err(JsError::validation(
@@ -255,76 +205,9 @@ impl Vm {
             )),
         }
     }
-
-    /// The JavaScript tier at the entry of `frame`, an initialized frame at PC zero, made
-    /// wherever a frame is entered: the general loop, and the lane's in-place frame calls
-    /// (`frame_call_in_lane`). No entry compiles here, so each is counted as an interpreter
-    /// fallback and `None` is returned: the untouched frame runs from its entry.
-    pub fn js_tier_frame_entry(
-        &mut self,
-        program: &ResidualProgram,
-        frame: usize,
-    ) -> Option<usize> {
-        #[cfg(feature = "jit")]
-        {
-            self.js_tier_frame_entry_compiled(program, frame)
-        }
-        #[cfg(not(feature = "jit"))]
-        {
-            let _ = (program, frame);
-            None
-        }
-    }
-
-    /// An execution-only build (no `jit`) compiles no function at an entry.
-    #[cfg(feature = "jit")]
-    pub(super) fn js_tier_frame_entry_compiled(
-        &mut self,
-        program: &ResidualProgram,
-        frame: usize,
-    ) -> Option<usize> {
-        if std::mem::take(&mut self.frames[frame].js_jit_skip_entry_once) {
-            return None;
-        }
-        let function = self.frames[frame].function;
-        let program_id = self.frames[frame].program;
-        // Most entries are of functions no tier path can take.
-        let facts = self.programs.js_entry_facts(program_id, function)?;
-        let at_entry = self.frames[frame].pc == 0;
-        if !facts.candidate && at_entry {
-            self.programs.observe_unclaimed_entry(
-                program,
-                program_id,
-                function,
-                &self.frames[frame].registers,
-            );
-        }
-        self.record_frame_interpreter_entry(program, frame, program_id, function);
-        None
-    }
-
-    /// Counts an entry of `function` that the interpreter runs, and starts the frame's interpreter
-    /// timer where diagnostics are on.
-    #[cfg(feature = "jit")]
-    fn record_frame_interpreter_entry(
-        &mut self,
-        program: &ResidualProgram,
-        frame: usize,
-        program_id: ProgramId,
-        function: u32,
-    ) {
-        self.programs
-            .record_js_jit_fallback_entry(program_id, function);
-        if program.kind != quench_runtime::bytecode::ProgramKind::Wasm
-            && self.programs.js_jit_diagnostics_enabled()
-            && self.frames[frame].js_jit_interpreter_started.is_none()
-        {
-            self.frames[frame].js_jit_interpreter_started = Some(quench_runtime::clock::host_instant());
-        }
-    }
 }
 
-/// The destination, guard and construction receiver of a pushed frame; any other step is handed
+/// The destination, handle, guard and construction receiver of a pushed frame; any other step is handed
 /// back unchanged.
 #[cfg(feature = "native-execution")]
 fn pushed_frame_parts(
@@ -332,6 +215,7 @@ fn pushed_frame_parts(
 ) -> Result<
     (
         Register,
+        quench_runtime::vm::dispatch_frame::FrameHandle<quench_runtime::vm::dispatch_frame::Live>,
         quench_runtime::stack::GuestCallGuard,
         Option<Value>,
     ),
@@ -341,14 +225,16 @@ fn pushed_frame_parts(
     match step {
         Ok(StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion: CallCompletion::Value,
-        }) => Ok((destination, call_guard, None)),
+        }) => Ok((destination, callee, call_guard, None)),
         Ok(StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion: CallCompletion::Constructor(this),
-        }) => Ok((destination, call_guard, Some(this))),
+        }) => Ok((destination, callee, call_guard, Some(this))),
         step => Err(step),
     }
 }
@@ -357,11 +243,13 @@ fn pushed_frame_parts(
 #[cfg(feature = "native-execution")]
 fn loop_pushed_frame(
     destination: Register,
+    callee: quench_runtime::vm::dispatch_frame::FrameHandle<quench_runtime::vm::dispatch_frame::Live>,
     call_guard: quench_runtime::stack::GuestCallGuard,
     constructed: Option<Value>,
 ) -> quench_runtime::vm::StepResult {
     quench_runtime::vm::StepResult::PushFrame {
         destination,
+        callee,
         call_guard,
         completion: constructed.map_or(
             quench_runtime::vm::CallCompletion::Value,

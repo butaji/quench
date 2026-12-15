@@ -123,10 +123,10 @@ fn register_handle(c: &mut Context<'_>, this: RootId, socket: RootId) -> Result<
                 pending: Vec::new(),
                 settings_callbacks: Default::default(),
                 ping_callbacks: Default::default(),
-                driving: false,
-                write_scheduled: false,
+                driving: Driving::Idle,
+                write: Schedule::Unscheduled,
                 deferred: Default::default(),
-                continuation_scheduled: false,
+                continuation: Schedule::Unscheduled,
             },
         );
         key

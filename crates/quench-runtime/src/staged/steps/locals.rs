@@ -1,20 +1,15 @@
 //! The local-slot operations of `step`: plain and checked slot reads and writes, initialization, and
 //! the `++` and `--` of a local.
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 use crate::staged::LocalStep;
 
-/// The kinds of the local-slot operations (`local_step_of`).
-pub(super) const LOCAL_KINDS: &[u16] = &[
-    super::op_kind::LOAD_LOCAL_PLAIN,
-    super::op_kind::STORE_LOCAL_PLAIN,
-    super::op_kind::LOAD_LOCAL_CHECKED,
-    super::op_kind::STORE_LOCAL_CHECKED,
-    super::op_kind::INITIALIZE_LOCAL,
-];
+// The kinds of the local-slot operations (`local_step_of`).
+kind_group!(LocalKinds_ = super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_);
 
 /// The operations that read or write a local through the frame.
 #[inline(always)]
-pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn local_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -22,7 +17,7 @@ pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     match operation {
         Operation::LoadLocalPlain { destination, slot } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOAD_LOCAL_PLAIN],
+            super::op_kind::kind_types::LoadLocalPlain_,
             load_plain_local(stage, frame, destination, slot)
         ),
         Operation::StoreLocalPlain {
@@ -31,7 +26,7 @@ pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
             result,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::STORE_LOCAL_PLAIN],
+            super::op_kind::kind_types::StoreLocalPlain_,
             store_plain_local(stage, frame, source, slot, result)
         ),
         rest => local_checked_step_of::<KIND, _, _>(stage, frame, rest),
@@ -40,7 +35,7 @@ pub(super) fn local_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The checked slot reads and writes and the initialization of `local_step_of`, and its catch-all.
 #[inline(always)]
-fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn local_checked_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -52,7 +47,7 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             numeric,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::LOAD_LOCAL_CHECKED],
+            super::op_kind::kind_types::LoadLocalChecked_,
             load_checked_local(stage, frame, destination, slot, numeric)
         ),
         Operation::StoreLocalChecked {
@@ -62,7 +57,7 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             initializing,
         } => admitted_arm!(
             KIND,
-            &[super::op_kind::STORE_LOCAL_CHECKED],
+            super::op_kind::kind_types::StoreLocalChecked_,
             store_checked_local(stage, frame, source, slot, result, initializing)
         ),
         rest => local_initialize_step_of::<KIND, _, _>(stage, frame, rest),
@@ -71,7 +66,7 @@ fn local_checked_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The initialization arm of `local_step_of`, and its catch-all.
 #[inline(always)]
-fn local_initialize_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn local_initialize_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -79,17 +74,17 @@ fn local_initialize_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     match operation {
         Operation::InitializeLocal { slot } => admitted_arm!(
             KIND,
-            &[super::op_kind::INITIALIZE_LOCAL],
+            super::op_kind::kind_types::InitializeLocal_,
             initialize_local(stage, frame, slot)
         ),
-        _ => excluded_arm!(KIND, LOCAL_KINDS, Step::Unresolved),
+        _ => excluded_arm!(KIND, LocalKinds_, Step::Unresolved),
     }
 }
 
 /// A plain local read: an `arguments` binding is the frame's to answer (`EnvironmentFrame::arguments_binding`); any
 /// other slot, or a frame that declines, is the slot's own read.
 #[inline(always)]
-fn load_plain_local<S: NumericStage, F: NumericFrame<S>>(
+fn load_plain_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -107,7 +102,7 @@ fn load_plain_local<S: NumericStage, F: NumericFrame<S>>(
 
 /// A plain local write, and the result register's copy of the stored value where it names one.
 #[inline(always)]
-fn store_plain_local<S: NumericStage, F: NumericFrame<S>>(
+fn store_plain_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -127,7 +122,7 @@ fn store_plain_local<S: NumericStage, F: NumericFrame<S>>(
 /// A checked local read: a numeric read leaves the row, and an `arguments` binding is initialized from
 /// entry, so the frame's answer skips the check.
 #[inline(always)]
-fn load_checked_local<S: NumericStage, F: NumericFrame<S>>(
+fn load_checked_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -152,7 +147,7 @@ fn load_checked_local<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// The host's step `step` over a local by the binding rules, where the frame's own slot access left it.
-fn by_binding_rules<S: NumericStage, F: NumericFrame<S>>(
+fn by_binding_rules<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     step: LocalStep,
@@ -165,7 +160,7 @@ fn by_binding_rules<S: NumericStage, F: NumericFrame<S>>(
 /// A checked local write: an initializing store writes the slot, any other store writes an initialized
 /// one.
 #[inline(always)]
-fn store_checked_local<S: NumericStage, F: NumericFrame<S>>(
+fn store_checked_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -195,7 +190,7 @@ fn store_checked_local<S: NumericStage, F: NumericFrame<S>>(
 
 /// `InitializeLocal`: the slot takes the hole, the marker of a binding not yet initialized.
 #[inline(always)]
-fn initialize_local<S: NumericStage, F: NumericFrame<S>>(
+fn initialize_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     slot: u16,
@@ -212,7 +207,7 @@ fn initialize_local<S: NumericStage, F: NumericFrame<S>>(
 /// `IncDecLocal`: the `++` (or `--`) of `source` written to frame local `local`, by the Number step of an
 /// int32 or binary64 operand, else the VM's update (`Frame::general_update`). Defines the updated value.
 #[inline(always)]
-pub(super) fn inc_dec_local<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn inc_dec_local<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     local: Register,
@@ -239,7 +234,7 @@ pub(super) fn inc_dec_local<S: NumericStage, F: NumericFrame<S>>(
 /// The updated word and its fact for `operand` plus or minus one, by the int32 step where the operand is an
 /// int32 that does not overflow, else by the binary64 step; `None` where neither holds.
 #[inline(always)]
-fn inc_dec_word<S: NumericStage, F: NumericFrame<S>>(
+fn inc_dec_word<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: crate::vm::operations::NumberArithmetic,
@@ -248,7 +243,7 @@ fn inc_dec_word<S: NumericStage, F: NumericFrame<S>>(
 ) -> Option<(S::Word, F::Fact)> {
     match frame
         .int_operand(stage, operand, miss)
-        .map(super::Int32::word)
+        .map(|value| value.word())
     {
         Some(value) => {
             let one = stage.i32_constant(1);
@@ -260,7 +255,7 @@ fn inc_dec_word<S: NumericStage, F: NumericFrame<S>>(
         }
         None => match frame
             .number_operand(stage, operand, miss)
-            .map(super::Float64::word)
+            .map(|number| number.word())
         {
             Some(number) => {
                 let one = stage.f64_constant(1.0);
@@ -276,7 +271,7 @@ fn inc_dec_word<S: NumericStage, F: NumericFrame<S>>(
 
 /// The VM's update of `source` written to local `local` (`inc_dec_local`'s other operands).
 #[inline(always)]
-fn inc_dec_local_by_vm<S: NumericStage, F: NumericFrame<S>>(
+fn inc_dec_local_by_vm<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     local: Register,
@@ -286,6 +281,7 @@ fn inc_dec_local_by_vm<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
     match frame.general_update(stage, super::NumericUpdate::Step { decrement }, source) {
         // The update has run, so the local must take it: a frame that answers an update keeps its locals.
         Some((word, fact)) => {

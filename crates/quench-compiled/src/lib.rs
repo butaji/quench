@@ -36,7 +36,6 @@ pub mod compiled_prelude {
     pub use crate::compiled::CompiledVm;
     pub use crate::compiled::CompiledVm2;
     pub use crate::compiled::CompiledVm3;
-    pub use crate::compiled::CompiledVm4;
     pub use crate::compiled::CompiledVm5;
     pub use crate::compiled::ahead_images::CompiledAheadImagesVm;
     pub use crate::compiled::ahead_images::CompiledAheadLanesVm;
@@ -78,7 +77,7 @@ pub mod compiled_prelude {
     pub use quench_runtime::units::MAX_SAFE_INTEGER;
     pub use quench_runtime::value::number_to_u32;
     pub use quench_runtime::vm::activation::frame_record::FrameRecord;
-    pub use quench_runtime::vm::activation::{CallCompletion, CallContext, ConstructionTarget};
+    pub use quench_runtime::vm::activation::{CallCompletion, CallOrigin, ConstructionTarget};
     pub use quench_runtime::vm::activation::{JobResume, JobRoot, TrapAccess, TrapCheck};
     pub use quench_runtime::vm::atom_set::{AtomSet, IndexAtoms};
     pub use quench_runtime::vm::atomics::Test262AgentState;
@@ -140,7 +139,6 @@ pub mod compiled_ext_traits {
     pub use crate::aot_image::bound::BoundCallsOps1 as _;
     pub use crate::aot_image::live::LinkedTableOps1 as _;
     pub use crate::compiled::CallContextOps1 as _;
-    pub use crate::compiled::CompiledJsFunctionOps1 as _;
     pub use crate::compiled::CompiledJsTierInline as _;
     pub use crate::compiled::CompiledJsTierVm as _;
     pub use crate::compiled::CompiledOsrRegionOps1 as _;
@@ -148,9 +146,7 @@ pub mod compiled_ext_traits {
     pub use crate::compiled::CompiledVm as _;
     pub use crate::compiled::CompiledVm2 as _;
     pub use crate::compiled::CompiledVm3 as _;
-    pub use crate::compiled::CompiledVm4 as _;
     pub use crate::compiled::CompiledVm5 as _;
-    pub use crate::compiled::DirectTierEntryOps1 as _;
     pub use crate::compiled::EntryStampOps1 as _;
     pub use crate::compiled::JsStepDispatchInline as _;
     pub use crate::compiled::JsStepDispatchOps1 as _;
@@ -179,7 +175,6 @@ pub mod compiled_ext_traits {
     pub use crate::compiled::exit_protocol::ExitKindOps1 as _;
     pub use crate::compiled::exit_protocol::ExitTableOps1 as _;
     pub use crate::compiled::exit_protocol::LaneExitOps2 as _;
-    pub use crate::compiled::exit_protocol::LoopRegionOps3 as _;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1 as _;
     pub use crate::compiled::indirect_profile::CompiledProgramOps2 as _;
     pub use crate::compiled::indirect_profile::SiteHitsOps1 as _;

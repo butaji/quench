@@ -1,5 +1,6 @@
 //! Object URLs: `URL.createObjectURL` registration, its revocation and resolution.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member as TableMember, install_members};
 use super::*;
 
 /// Fills `bytes` from the system's random source, or the hasher's random keys without one.
@@ -42,7 +43,15 @@ pub(crate) fn install_url_statics(c: &mut Context<'_>, url: RootId) -> Result<()
     ] {
         let method = web::method_function(c, member, name, 1)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(url, key, method, true, true, true)?;
+        install_members(
+            c,
+            url,
+            &[
+                TableMember::Data(Key::Rooted(key), DataValue::Capture(0)),
+            ],
+            Attrs::ENUMERABLE,
+            &[method],
+        )?;
     }
     Ok(())
 }

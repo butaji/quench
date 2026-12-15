@@ -170,6 +170,10 @@ pub struct LaneContext {
     /// toward one (`body_activate_in_lane`): its caller's leave says nothing of the caller's own
     /// specialization (`leave_counts_in_lane`).
     pub callee_warming: bool,
+    /// The invalidation word (`Invalidation::address`) of the body the lane runs innermost, zero for none
+    /// (`LaneMethod::invalidation`, set by `run_lane_method`). A helper call that completes while its word
+    /// is set retired the body it was called from (`body_call_status`).
+    pub running_invalidation: usize,
     /// The leaf call whose records run (`script_call_leaf_prove_miss`), which holds what its
     /// activation would until its return or materialization; `NO_LEAF_CALL` for none.
     pub leaf: LeafCall,
@@ -334,12 +338,12 @@ impl WindowScope {
 
     /// The register file's `register`.
     #[inline]
-    pub fn register(&self, register: u16) -> Value {
+    pub fn register(&self, register: Register) -> Value {
         self.registers.get(register)
     }
 
     #[inline]
-    pub fn set_register(&self, register: u16, value: Value) {
+    pub fn set_register(&self, register: Register, value: Value) {
         self.registers.set(register, value);
     }
 

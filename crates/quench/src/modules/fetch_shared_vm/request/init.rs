@@ -1,6 +1,8 @@
 //! Applying a `RequestInit` to a request's state: the input's fields or the URL's defaults,
 //! then each validated member (undici's `Request` constructor).
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::super::{usv_or_byte_string, usv_string};
 use super::*;
 use crate::modules::js::{is_undefined, node_state};
@@ -306,7 +308,7 @@ fn parse_url(c: &mut Context<'_>, input: &str) -> Result<String, RootedError> {
         )?;
         let error = c.type_error_rooted(&format!("Failed to parse URL from {input}"))?;
         let key = c.string_rooted("cause");
-        c.define_data_property_rooted(error, key, cause, true, false, true)?;
+        define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
         return Err(c.throw(error));
     };
     if !url.username().is_empty() || url.password().is_some() {

@@ -2,6 +2,11 @@
 use super::*;
 use crate::dispatch_fast::rewrite;
 use super::quickening::{OPERAND_KINDS, PROGRAM_TEXT, SiteEdge};
+use super::proof::operands::{
+    prove_constant_return, prove_equality_row, prove_fixed_unary, prove_guarded_operator,
+    prove_operator_row, prove_proven_operands,
+};
+use super::rewrite::Why;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, SiteFact};
 
@@ -19,7 +24,7 @@ pub(super) fn specialize_returning_binaries(
     records: &mut [RecordDraft],
 ) {
     let returning_binary =
-        returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, NOT_LEAF).kind();
+        returning_row_of!(quench_runtime::bytecode::index::BINARY, RETURNING_BINARY, NOT_LEAF).kind();
     for (pc, &instruction) in decoded.iter().enumerate() {
         if records[pc].kind() == returning_binary {
             specialize_returning_operator(instruction, constants, &mut records[pc]);
@@ -36,20 +41,20 @@ macro_rules! one_operator {
 /// The generated binary row proves which operand layout we can decode. Fusion and
 /// quickening agree on which result forms can keep an operator in the lane.
 fn plain_binary(kind: RowKind, instruction: WideInstruction) -> Option<(usize, u32)> {
-    let acc = plain_row_accumulator::<{ quench_runtime::staged::BINARY_ROW }>(kind)?;
+    let acc = plain_row_accumulator::<{ quench_runtime::bytecode::index::BINARY }>(kind)?;
     (instruction.result_flags() == 0 && instruction.numeric_local_target().is_none())
         .then(|| (acc, instruction.binary_operator()))
 }
 
 /// Returns the fixed unary row handler when `instruction` is a plain `Unary` with a dedicated
 /// operator row (`+x`, `-x`, string coercion).
-fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRow> {
+pub(super) fn fixed_unary_handler(instruction: WideInstruction) -> Option<LaneRow> {
     use oxc_ast::ast::UnaryOperator::{UnaryNegation, UnaryPlus};
     use quench_runtime::bytecode::{
         UNARY_ADD_OPERAND_STRING, UNARY_OP_EXACT_NEG, UNARY_OP_INT64_NOT, UNARY_OP_SEQUENCE_LENGTH,
         UNARY_TO_STRING_PRIMITIVE,
     };
-    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    const OP: u16 = quench_runtime::bytecode::index::UNARY;
     const NEGATION: u32 = UnaryNegation as u32;
     const PLUS: u32 = UnaryPlus as u32;
     // The row of one fixed operator: its operator is both the row's parameter and its field.
@@ -81,7 +86,7 @@ pub(crate) fn uses_plain_operator_row(kind: RowKind, instruction: WideInstructio
             && (arithmetic_operators!(operator, one_operator).is_some()
                 || quench_runtime::vm::operations::equality_operator(operator).is_some());
     }
-    plain_row_accumulator::<{ quench_runtime::staged::UNARY_ROW }>(kind) == Some(0)
+    plain_row_accumulator::<{ quench_runtime::bytecode::index::UNARY }>(kind) == Some(0)
         && fixed_unary_handler(instruction).is_some()
 }
 
@@ -113,12 +118,12 @@ pub(super) fn specialize_plain_operators(
 /// its generated row with no accumulator field its operator's `fixed_unary_row`, which neither decodes nor
 /// dispatches on it.
 fn quicken_fixed_unary(instruction: WideInstruction, record: &mut RecordDraft) {
-    const OP: u16 = quench_runtime::staged::UNARY_ROW;
+    const OP: u16 = quench_runtime::bytecode::index::UNARY;
     if plain_row_accumulator::<OP>(record.kind()) != Some(0) {
         return;
     }
-    if let Some(row) = fixed_unary_handler(instruction) {
-        rewrite::draft(record, row, rewrite::Rule::Quicken);
+    if let Some((row, proof)) = prove_fixed_unary(record.kind(), instruction) {
+        rewrite::draft(record, row, Why::quicken(proof).rule());
     }
 }
 
@@ -143,33 +148,22 @@ fn specialize_operator_record(
     if form == OPERANDS_REGISTER_INT32 {
         fold_int32_constant(constants, right, record);
     }
-    if let Some(row) = arithmetic_row(site, edge, acc, form) {
-        rewrite::draft(record, row, rewrite::Rule::Quicken);
+    let arithmetic_acc = acc.min(OPERATOR_ACCS.len() - 1);
+    if let Some((row, proof)) = prove_operator_row(site, edge, arithmetic_acc, form, PROGRAM_TEXT) {
+        rewrite::draft(record, row, Why::quicken(proof).rule());
         specialize_proven_operator(site, edge, instruction, record, (form, acc), kinds, speculating);
-    } else if let Some(row) = equality_row_of(acc, site.operator) {
-        rewrite::draft(record, row, rewrite::Rule::Quicken);
+    } else if let Some((row, proof)) = prove_equality_row(acc, site.operator) {
+        rewrite::draft(record, row, Why::quicken(proof).rule());
     }
-}
-
-/// The staged Equality row of an equality `operator` (`==`, `!=`, `===`, `!==`) for the record's
-/// accumulator `acc`, which decides any operand pair its words hold, not only a Number pair.
-fn equality_row_of(acc: usize, operator: u32) -> Option<LaneRow> {
-    quench_runtime::vm::operations::equality_operator(operator)?;
-    const OP: u16 = quench_runtime::bytecode::BINARY_ROW as u16;
-    Some(match acc {
-        0 => lane_row!(lane_frame::equality_row::<OP, ACC_NONE>; OP, ACC_NONE),
-        1 => lane_row!(lane_frame::equality_row::<OP, ACC_B>; OP, ACC_B),
-        _ => lane_row!(lane_frame::equality_row::<OP, ACC_C>; OP, ACC_C),
-    })
 }
 
 /// The accumulator index (`0` none, `1` B, `2` C) of a plain record of row `ROW` still running its
 /// generated row, or `None` once another row has taken the record.
-fn plain_row_accumulator<const ROW: u16>(kind: RowKind) -> Option<usize> {
+pub(super) fn plain_row_accumulator<const ROW: u16>(kind: RowKind) -> Option<usize> {
     let plain = [
-        lane_row!(generated_row; ROW, ACC_NONE, FLAG_UNREAD),
-        lane_row!(generated_row; ROW, ACC_B, FLAG_UNREAD),
-        lane_row!(generated_row; ROW, ACC_C, FLAG_UNREAD),
+        lane_row!(generated_row; ROW, ACC_NONE, FLAG_UNREAD, false),
+        lane_row!(generated_row; ROW, ACC_B, FLAG_UNREAD, false),
+        lane_row!(generated_row; ROW, ACC_C, FLAG_UNREAD, false),
     ];
     plain.iter().position(|row| row.kind() == kind)
 }
@@ -221,22 +215,15 @@ fn is_int32_constant(constants: &[Value], operand: quench_runtime::bytecode::Ope
         .is_some_and(|constant| constant.as_int().is_some())
 }
 
-/// The arithmetic operator row of `operator` for the record's accumulator `acc` and operand `form`
-/// (`specialize_operator_record`): the projection of `guard(form, Binary at acc and operator)`.
-fn arithmetic_row(site: OperatorSite, edge: SiteEdge<'_>, acc: usize, form: u8) -> Option<LaneRow> {
-    let acc = acc.min(OPERATOR_ACCS.len() - 1);
-    project_operator(site, edge, acc, form, PROGRAM_TEXT)
-}
-
 /// The accumulators an operator row takes, by the record's accumulator index.
 const OPERATOR_ACCS: [u8; 3] = [ACC_NONE, ACC_B, ACC_C];
 
-/// The instance of the `BINARY_ROW` operator row for accumulator `ACC`, operator `OPERATOR` and
+/// The instance of the `quench_runtime::bytecode::index::BINARY` operator row for accumulator `ACC`, operator `OPERATOR` and
 /// operand form `FORM` (`OPERANDS_*`).
 const fn binary_instance<const ACC: u8, const OPERATOR: u8, const FORM: u8>() -> LaneRow {
     lane_row!(
-        operator_row::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC, OPERATOR, FORM>;
-        quench_runtime::bytecode::BINARY_ROW as u16,
+        operator_row::<{ quench_runtime::bytecode::index::BINARY as u16 }, ACC, OPERATOR, FORM>;
+        quench_runtime::bytecode::index::BINARY as u16,
         ACC,
         OPERATOR,
         FORM
@@ -282,7 +269,7 @@ fn operator_candidate(operator: u32, index: usize, form: u8) -> Option<LaneRow> 
 
 /// The interpreter's projection of `guard(form, Binary at acc and operator)`: the quickened operator row
 /// whose image is that combinator (`RowKind::guard`); `None` where no such row exists.
-fn project_operator(
+pub(super) fn project_operator(
     site: OperatorSite,
     edge: SiteEdge<'_>,
     acc: usize,
@@ -292,7 +279,7 @@ fn project_operator(
     let class = quench_runtime::vm::engine_types::operand_class(form);
     let specialization =
         edge.observe(site.pc, dependency, SiteFact::Operands(class), Observed::Operands(class))?;
-    let op = quench_runtime::bytecode::BINARY_ROW as u16;
+    let op = quench_runtime::bytecode::index::BINARY as u16;
     let candidate = operator_candidate(site.operator, acc, form)?;
     let acc = OPERATOR_ACCS[acc];
     edge.quicken(candidate, (op, acc, u8::try_from(site.operator).ok()?), &specialization)
@@ -300,9 +287,9 @@ fn project_operator(
 
 /// An operator record's site: its pc and its operator, observed at the edge its function is.
 #[derive(Clone, Copy)]
-struct OperatorSite {
-    pc: usize,
-    operator: u32,
+pub(super) struct OperatorSite {
+    pub(super) pc: usize,
+    pub(super) operator: u32,
 }
 
 /// The proven form of the generic operator record `record` at `pc` (`specialize_plain_operators`), or
@@ -318,7 +305,7 @@ fn specialize_proven_operator(
 ) {
     let (pc, generic) = (site.pc, record.row());
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
-    let Some(proven_form) = proven_operand_form(pc, kinds, (form, acc), (left, right)) else {
+    let Some((proven_form, proof)) = prove_proven_operands(pc, kinds, (form, acc), (left, right)) else {
         specialize_guarded_operator(site, edge, record, form, acc);
         return;
     };
@@ -330,12 +317,12 @@ fn specialize_proven_operator(
     if speculative {
         speculating.push((pc as u32, proven_handler, generic));
     }
-    rewrite::draft(record, proven_handler, rewrite::Rule::Quicken);
+    rewrite::draft(record, proven_handler, Why::quicken(proof).rule());
 }
 
 /// The proven operand form of a record at `pc` (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`): the kinds
 /// prove each register operand an int32, and the record runs no accumulator field.
-fn proven_operand_form(
+pub(super) fn proven_operand_form(
     pc: usize,
     kinds: Option<&int_kinds::IntKinds>,
     (form, acc): (u8, usize),
@@ -388,12 +375,8 @@ fn specialize_guarded_operator(
     form: u8,
     acc: usize,
 ) {
-    use lane_frame::{OPERANDS_GUARDED, OPERANDS_REGISTERS};
-    if form == OPERANDS_REGISTERS
-        && acc == 0
-        && let Some(guarded_row) = project_operator(site, edge, 0, OPERANDS_GUARDED, PROGRAM_TEXT)
-    {
-        rewrite::draft(record, guarded_row, rewrite::Rule::Quicken);
+    if let Some((guarded_row, proof)) = prove_guarded_operator(site, edge, form, acc) {
+        rewrite::draft(record, guarded_row, Why::quicken(proof).rule());
     }
 }
 
@@ -403,9 +386,9 @@ fn specialize_guarded_operator(
 pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
     let load = lane_row!(
         generated_row;
-        quench_runtime::staged::LOAD_CONST_ROW,
+        quench_runtime::bytecode::index::LOAD_CONST,
         ACC_NONE,
-        FLAG_UNREAD
+        FLAG_UNREAD, false
     )
     .kind();
     let ret = lane_row!(
@@ -422,12 +405,8 @@ pub(super) fn specialize_constant_returns(records: &mut [RecordDraft]) {
         protocol_family::RETURN | (returning_code(CONSTANT_KIND, NOT_LEAF) as u16)
     );
     for pc in 0..records.len().saturating_sub(1) {
-        if records[pc].kind() == load
-            && records[pc + 1].kind() == ret
-            && records[pc + 1].a == records[pc].a
-            && records[pc + 1].b != quench_runtime::bytecode::RETURN_NO_VALUES
-        {
-            rewrite::draft(&mut records[pc], constant_return, rewrite::Rule::Quicken);
+        if let Some(proof) = prove_constant_return(records, pc, load, ret) {
+            rewrite::draft(&mut records[pc], constant_return, Why::quicken(proof).rule());
         }
     }
 }

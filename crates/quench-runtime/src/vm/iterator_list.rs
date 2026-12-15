@@ -9,9 +9,7 @@ impl Vm {
         method: Value,
     ) -> Result<Vec<RootId>, JsError> {
         let iterator = self.call_value(p, method, source, &[])?;
-        if !self.is_object_like(iterator) {
-            return Err(self.type_error(p, "iterator method did not return an object".into()));
-        }
+        self.require_object(p, iterator, Expected::IteratorMethodDidNotReturnAnObject)?;
         self.rooted_iterator_values(p, iterator)
     }
 
@@ -130,6 +128,6 @@ impl Vm {
         if self.is_object_like(step) {
             return Ok(());
         }
-        Err(self.type_error(p, "iterator next result is not an object".into()))
+        Err(self.expected_error(p, Expected::IteratorNextResultIsNotAnObject))
     }
 }

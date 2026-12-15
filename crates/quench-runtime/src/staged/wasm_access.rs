@@ -8,6 +8,7 @@
 //! the hand handler of the op (or the general step) runs and raises.
 
 use super::register_frame::WasmRep;
+use crate::staged::Arenas;
 use super::wasm_machine::{ConcreteBytes, ConcreteMemory};
 use super::wasm_memory::{self, Access};
 use super::{Concrete, DecodeContext, Fields, Operation, Step, WasmFrame};
@@ -143,25 +144,25 @@ impl WasmAccessOperation {
         match instruction.op().class() {
             Class::WasmMemoryLoad => Some(Self::GenericLoad {
                 operator: MemoryLoad::from_tag(wide.imm())?,
-                destination: wide.a(),
-                memory: wide.b(),
-                address: wide.c(),
+                destination: Register::from_raw(wide.a()),
+                memory: Register::from_raw(wide.b()),
+                address: Register::from_raw(wide.c()),
             }),
             Class::WasmMemoryStore => Some(Self::GenericStore {
                 operator: MemoryStore::from_tag(wide.imm())?,
-                source: wide.a(),
-                memory: wide.b(),
-                address: wide.c(),
+                source: Register::from_raw(wide.a()),
+                memory: Register::from_raw(wide.b()),
+                address: Register::from_raw(wide.c()),
             }),
             Class::WasmMemoryAddress => Some(Self::EffectiveAddress {
-                destination: wide.a(),
-                index: wide.b(),
-                memory: wide.c(),
+                destination: Register::from_raw(wide.a()),
+                index: Register::from_raw(wide.b()),
+                memory: Register::from_raw(wide.c()),
                 offset: instruction.constant(context)?.value.bits64()?,
             }),
             Class::WasmMemorySize => Some(Self::Size(MemorySize {
-                destination: wide.a(),
-                memory: wide.b(),
+                destination: Register::from_raw(wide.a()),
+                memory: Register::from_raw(wide.b()),
             })),
             _ => Self::decode_bulk(instruction),
         }
@@ -175,18 +176,18 @@ impl WasmAccessOperation {
             Class::WasmMemoryFill => {
                 let (output, _) = wide.register_pair();
                 Some(Self::Fill(MemoryFill {
-                    memory: wide.a(),
-                    byte: wide.b(),
-                    length: wide.c(),
+                    memory: Register::from_raw(wide.a()),
+                    byte: Register::from_raw(wide.b()),
+                    length: Register::from_raw(wide.c()),
                     output,
                 }))
             }
             Class::WasmMemoryCopy => {
                 let (output, input) = wide.register_pair();
                 Some(Self::Copy(MemoryCopy {
-                    destination: wide.a(),
-                    source: wide.b(),
-                    length: wide.c(),
+                    destination: Register::from_raw(wide.a()),
+                    source: Register::from_raw(wide.b()),
+                    length: Register::from_raw(wide.c()),
                     output,
                     input,
                 }))
@@ -203,16 +204,16 @@ impl WasmAccessOperation {
         if let Some(access) = MemoryLoad::from_direct_op(op).and_then(Access::of_load) {
             return Some(Self::Load(DirectLoad {
                 access,
-                destination: wide.a(),
-                address: wide.c(),
+                destination: Register::from_raw(wide.a()),
+                address: Register::from_raw(wide.c()),
                 offset: wide.imm(),
             }));
         }
         if let Some(store) = MemoryStore::from_direct_op(op) {
             return Some(Self::Store(DirectStore {
                 access: Access::of_store(store),
-                source: wide.a(),
-                address: wide.c(),
+                source: Register::from_raw(wide.a()),
+                address: Register::from_raw(wide.c()),
                 offset: wide.imm(),
             }));
         }
@@ -243,8 +244,8 @@ const fn index_representation(wide: bool) -> WasmRep {
 /// Run `operation` on `frame`: a load's value, or a store's value; `Unresolved` where the frame
 /// leaves it, including an out-of-bounds access, which the general step traps.
 #[inline(always)]
-pub(crate) fn step<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     operation: WasmAccessOperation,
 ) -> Step<u64, F::Control> {

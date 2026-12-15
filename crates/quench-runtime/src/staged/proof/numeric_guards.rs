@@ -3,7 +3,7 @@
 
 use super::*;
 
-impl<W: Copy> Float64<W> {
+impl<W: Copy> Proved<W, tag::Float64> {
     /// The Number guard of an `ORDERED_FIRST` stage: the word, read as a binary64, is ordered only
     /// when it holds a double's bits, so that test comes first; the int tag and the miss follow.
     #[inline(always)]
@@ -37,11 +37,11 @@ impl<W: Copy> Float64<W> {
                     )
                 },
             )
-            .map(Self::proved)
+            .map(Proved::new_proved)
     }
 }
 
-impl<W: Copy> Int32<W> {
+impl<W: Copy> Proved<W, tag::Int32> {
     /// ToInt32 of a Boolean word: its low bit, so `true` is 1 and `false` is 0.
     #[inline(always)]
     pub(super) fn truncating_bit<S: NumericStage<Word = W>>(stage: &mut S, tagged: W) -> Option<W> {
@@ -72,7 +72,7 @@ impl<W: Copy> Int32<W> {
             #[inline(always)]
             |stage| {
                 let number = Float64::guard(stage, tagged, miss, edge)?;
-                stage.to_int32(number.0, miss)
+                stage.to_int32(number.word(), miss)
             },
         )
     }

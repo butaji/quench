@@ -1,6 +1,7 @@
 //! TypedArray builtins: bulk operations.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(super) fn typed_array_fill_native(
@@ -72,17 +73,17 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         // The immutable-buffer proposal rejects writes before argument effects.
         if matches!(
             self.heap.get(*buffer),
             Some(Cell::ArrayBuffer {
-                immutable: true,
+                state: BufferState::Immutable,
                 ..
             })
         ) {
-            return Err(self.type_error(p, "typed array backing buffer is immutable".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayBackingBufferIsImmutable));
         }
         let source_root = self
             .heap
@@ -153,7 +154,7 @@ impl Vm {
     ) -> Result<usize, JsError> {
         if typed_source {
             if self.typed_array_out_of_bounds(source) {
-                return Err(self.type_error(p, "typed array source is invalid".into()));
+                return Err(self.expected_error(p, Expected::TypedArraySourceIsInvalid));
             }
             Ok(self.typed_array_length(source).unwrap_or_default())
         } else {
@@ -223,7 +224,7 @@ impl Vm {
         this: Value,
     ) -> Result<(), JsError> {
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         let buffer = *buffer;
         if self.typed_array_out_of_bounds(this)
@@ -231,12 +232,12 @@ impl Vm {
             || matches!(
                 self.heap.get(buffer),
                 Some(Cell::ArrayBuffer {
-                    immutable: true,
+                    state: BufferState::Immutable,
                     ..
                 })
             )
         {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
         Ok(())
     }
@@ -254,7 +255,7 @@ impl Vm {
             ..
         }) = self.heap.get(this)
         else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         let (buffer, offset, length_tracking, kind) = (
             *buffer,

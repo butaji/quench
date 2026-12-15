@@ -61,3 +61,17 @@ CompilePerOpStencil 48000
 CompilePerOpFull 64000
 BytesPerOpStencil 1024
 BytesPerOpFull 1024
+# Primitive rows (provisional seeds, not yet calibrated): what one Stage primitive charges. A Stage primitive is one
+# arithmetic, compare or bit operation (AluOp), one word loaded (LoadWord) or stored (StoreWord), one call of guest
+# code, a host function or a runtime helper (CallGuest, CallHost, CallHelper), or one allocation (AllocRecord,
+# AllocStorage). Seeds: AluOp 1 Ir, LoadWord and StoreWord 2 Ir (a load or store and its address, as GuardRead's
+# load and compare at 4 Ir); CallGuest is the body entry (BodyEntry); CallHost and CallHelper the region entry
+# (RegionEntry); AllocRecord and AllocStorage 40 ns = 160 Ir, unmeasured.
+AluOp 1
+LoadWord 2
+StoreWord 2
+CallGuest 1320
+CallHost 560
+CallHelper 560
+AllocRecord 160
+AllocStorage 160

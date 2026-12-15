@@ -1,5 +1,8 @@
 //! EventEmitter inspection derives copies and counts from its listener store.
 
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, is_undefined, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -70,18 +73,25 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("emitter configuration missing"))?;
-    for (name, operation, length) in PROTOTYPE_METHODS {
-        let method = context.host_function_named_with_data(operation.id(), name, data)?;
-        let _ = length;
-        let key = context.string_rooted(name);
-        context.define_data_property_rooted(prototype, key, method, true, true, true)?;
-    }
-    for (source, alias) in [("addListener", "on"), ("removeListener", "off")] {
-        let value = get(context, prototype, source)?;
-        let key = context.string_rooted(alias);
-        context.define_data_property_rooted(prototype, key, value, true, true, true)?;
-    }
-    Ok(())
+    let mut members: Vec<Member> = PROTOTYPE_METHODS
+        .iter()
+        .map(|&(name, operation, _)| {
+            Member::Method(Method::named(name, operation, MethodData::Capture(0)))
+        })
+        .collect();
+    let position = |name: &str| {
+        PROTOTYPE_METHODS
+            .iter()
+            .position(|&(method, _, _)| method == name)
+            .ok_or_else(|| RootedError::host("emitter prototype method missing"))
+    };
+    members.push(Member::Alias(Key::Name("on"), position("addListener")?, Attrs::ENUMERABLE));
+    members.push(Member::Alias(
+        Key::Name("off"),
+        position("removeListener")?,
+        Attrs::ENUMERABLE,
+    ));
+    install_members(context, prototype, &members, Attrs::ENUMERABLE, &[data])
 }
 
 pub(crate) fn names(
@@ -399,7 +409,7 @@ pub(crate) fn install_class(
     let no = c.boolean(false);
     c.assign_named_property_rooted(emitter, "usingDomains", no)?;
     let global = c.global_root()?;
-    let key = c.string_rooted("__nodeEventEmitter");
-    c.define_data_property_rooted(global, key, emitter, false, false, true)?;
+    let global_member = Member::Data(Key::Name("__nodeEventEmitter"), DataValue::Capture(0));
+    install_members(c, global, &[global_member], Attrs::CONFIGURABLE, &[emitter])?;
     Ok(emitter)
 }

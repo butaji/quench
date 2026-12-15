@@ -5,7 +5,7 @@ use crate::bytecode::{
     Constant, Function, ImmediateLayout, Instr, Op, ProgramKind, Register,
     ResidualProgram, WideInstruction,
 };
-use crate::staged::wasm_emit::{self, Emission, SelectorFamily};
+use crate::staged::wasm_emit::{self, SelectorFamily};
 use crate::{Diagnostic, Engine};
 use std::rc::Rc;
 use wasmparser::{BinaryReaderError, Operator};
@@ -407,7 +407,7 @@ struct Lowering<'a> {
     constants: ConstantPool,
     // The program's constants a settled `constants` indexes (empty while compiling).
     settled_constants: &'a [Constant],
-    depth: Register,
+    depth: u16,
     registers: u16,
     controls: Vec<Control>,
     path: Reachability,

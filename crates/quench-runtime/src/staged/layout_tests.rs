@@ -36,7 +36,7 @@ fn observed(object: &Object, extras: &ExtrasArena) -> Observed {
 fn objects_of_every_form(heap: &mut Heap) -> Vec<(Value, Vec<Value>)> {
     let wide = INLINE_PROPERTY_COUNT + 2;
     for shape in 1..=wide {
-        heap.register_property_shape(shape as u32, shape, None);
+        heap.register_property_shape(shape, shape, None);
     }
     let reference = heap.alloc(Cell::Error("reference".into()));
     let value_sets: Vec<Vec<Value>> = vec![
@@ -75,7 +75,7 @@ fn the_interpreter_reading_of_own_layout_matches_the_object_model_in_every_form(
             let form = observed(data, &heap.extras_arena);
             assert_eq!(reference, *expected, "{form:?} slot {slot}");
             // SAFETY: as above; the heap's arena holds the object's run.
-            let staged = unsafe { concrete_own_read(data, heap.property_tables(), slot) };
+            let staged = unsafe { concrete_own_read(data, crate::staged::Concrete::reading(&heap), slot) };
             assert_eq!(staged, *expected, "{form:?} slot {slot}");
         }
     }
@@ -108,7 +108,7 @@ fn a_narrow_decode_inverts_every_narrow_encoding() {
         Value::DELETED,
         reference,
     ];
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     for value in values {
         let narrow = value
             .to_narrow()
@@ -140,7 +140,7 @@ fn a_prototype_link_names_the_object_record_the_staged_rule_names() {
         .filter(|link| *link <= OBJECT.proto_mask)
     {
         let staged = super::object::proto_object_record_id(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             u64::from(link),
             (),
         );

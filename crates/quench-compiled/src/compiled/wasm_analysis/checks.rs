@@ -27,7 +27,7 @@ impl Analysis<'_> {
         instruction: WideInstruction,
         state: &mut AnalysisState,
         callable: &quench_runtime::bitset::BitSet,
-        memory: (Option<u16>, &mut Option<u32>),
+        memory: (Option<Register>, &mut Option<u32>),
         result: Option<quench_runtime::WasmType>,
         states: &mut [Option<AnalysisState>],
         work: &mut Vec<usize>,

@@ -3,6 +3,70 @@
 use super::timing::node_timing;
 use super::*;
 
+/// `Performance.prototype`'s web members in Node's order: the entry methods around
+/// `timeOrigin`, then `toJSON`. All are enumerable.
+const WEB_MEMBERS: [Member; 12] = [
+    method("clearMarks", crate::host::shared_vm::marked_operation!("perfClearMarks"), 0),
+    method("clearMeasures", crate::host::shared_vm::marked_operation!("perfClearMeasures"), 0),
+    method(
+        "clearResourceTimings",
+        crate::host::shared_vm::marked_operation!("perfClearResourceTimings"),
+        0,
+    ),
+    method("getEntries", crate::host::shared_vm::marked_operation!("perfGetEntries"), 0),
+    method(
+        "getEntriesByName",
+        crate::host::shared_vm::marked_operation!("perfGetEntriesByName"),
+        1,
+    ),
+    method(
+        "getEntriesByType",
+        crate::host::shared_vm::marked_operation!("perfGetEntriesByType"),
+        1,
+    ),
+    method("mark", crate::host::shared_vm::marked_operation!("perfMark"), 1),
+    method("measure", crate::host::shared_vm::marked_operation!("perfMeasure"), 1),
+    method("now", crate::host::shared_vm::marked_operation!("perfNow"), 0),
+    method(
+        "setResourceTimingBufferSize",
+        crate::host::shared_vm::marked_operation!("perfSetResourceTimingBufferSize"),
+        1,
+    ),
+    getter(
+        "timeOrigin",
+        crate::host::shared_vm::marked_operation!("perfTimeOrigin"),
+        MethodData::Plain,
+    ),
+    method("toJSON", crate::host::shared_vm::marked_operation!("perfToJson"), 0),
+];
+
+/// Node's extensions on `Performance.prototype`, not enumerable: `eventLoopUtilization`,
+/// `nodeTiming`, then `markResourceTiming` and `timerify`.
+const EXTENSIONS: [Member; 4] = [
+    method(
+        "eventLoopUtilization",
+        crate::host::shared_vm::marked_operation!("perfEventLoopUtilization"),
+        2,
+    ),
+    Member::Data(Key::Name("nodeTiming"), DataValue::Computed(node_timing)),
+    method(
+        "markResourceTiming",
+        crate::host::shared_vm::marked_operation!("perfMarkResourceTiming"),
+        7,
+    ),
+    method("timerify", crate::host::shared_vm::marked_operation!("perfTimerify"), 1),
+];
+
+/// `onresourcetimingbufferfull`, an enumerable accessor pair with no data.
+const BUFFER_FULL_HANDLER_MEMBERS: [Member; 1] = [Member::Accessor(Accessor {
+    key: Key::Name(BUFFER_FULL_HANDLER),
+    getter: crate::host::shared_vm::marked_operation!("perfGetBufferFullHandler"),
+    setter: Some(crate::host::shared_vm::marked_operation!("perfSetBufferFullHandler")),
+    getter_data: MethodData::Plain,
+    setter_data: MethodData::Plain,
+    naming: AccessorName::Keyed,
+})];
+
 /// The class `Performance` with its web members, `timeOrigin`, the buffer-full handler
 /// accessor, `nodeTiming` and the inspection hook, extending `EventTarget`.
 pub(super) fn performance_class(c: &mut Context<'_>, global: RootId) -> Outcome {
@@ -17,59 +81,16 @@ pub(super) fn performance_class(c: &mut Context<'_>, global: RootId) -> Outcome 
         Some(event_target),
     )?;
     let prototype = get(c, class, "prototype")?;
-    let (before, after) = PERFORMANCE_METHODS.split_at(MEMBERS_BEFORE_TIME_ORIGIN);
-    define_methods(c, prototype, before, true)?;
-    define_time_origin(c, prototype)?;
-    define_methods(c, prototype, after, true)?;
+    install_members(c, prototype, &WEB_MEMBERS, Attrs::ENUMERABLE, &[])?;
     define_tag(c, prototype, "Performance")?;
-    let (utilization, resource_and_timerify) =
-        PERFORMANCE_EXTENSIONS.split_at(EXTENSIONS_BEFORE_NODE_TIMING);
-    define_methods(c, prototype, utilization, false)?;
-    let node_timing = node_timing(c)?;
-    c.define_named_data_property_rooted(prototype, "nodeTiming", node_timing, true, false, true)?;
-    define_methods(c, prototype, resource_and_timerify, false)?;
-    define_buffer_full_handler(c, prototype)?;
+    install_members(c, prototype, &EXTENSIONS, Attrs::HIDDEN, &[])?;
+    install_members(c, prototype, &BUFFER_FULL_HANDLER_MEMBERS, Attrs::ENUMERABLE, &[])?;
     define_inspect(
         c,
         prototype,
         crate::host::shared_vm::marked_operation!("perfInspect"),
     )?;
     Ok(class)
-}
-
-/// `timeOrigin`: an enumerable getter without a setter.
-fn define_time_origin(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let undefined = c.undefined();
-    define_getter(
-        c,
-        prototype,
-        "timeOrigin",
-        crate::host::shared_vm::marked_operation!("perfTimeOrigin"),
-        undefined,
-        true,
-    )
-}
-
-/// `onresourcetimingbufferfull`: an enumerable, configurable accessor pair.
-fn define_buffer_full_handler(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(BUFFER_FULL_HANDLER);
-    let getter = c.host_function_named(
-        crate::host::shared_vm::operation!("perfGetBufferFullHandler"),
-        &format!("get {BUFFER_FULL_HANDLER}"),
-    )?;
-    let setter = c.host_function_named(
-        crate::host::shared_vm::operation!("perfSetBufferFullHandler"),
-        &format!("set {BUFFER_FULL_HANDLER}"),
-    )?;
-    let fields = DescriptorFields {
-        get: Some(getter),
-        set: Some(setter),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..DescriptorFields::default()
-    };
-    c.define_property_fields_rooted(prototype, key, fields)?;
-    Ok(())
 }
 
 /// `performance`: an EventTarget carrying the brand the methods check, a record holding its

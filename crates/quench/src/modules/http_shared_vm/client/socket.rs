@@ -29,7 +29,7 @@ pub(super) fn socket_destroyed_nt(c: &mut Context<'_>, args: &[RootId]) -> Resul
     if crate::modules::stream_shared_vm::errors::has_code(
         c,
         failure,
-        crate::modules::codes::STREAM_PREMATURE_CLOSE,
+        crate::modules::codes::STREAM_PREMATURE_CLOSE.as_str(),
     )? {
         failure = c.null();
     }

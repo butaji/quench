@@ -10,6 +10,9 @@ use oxc::regular_expression::{ast, LiteralParser, Options};
 
 mod ascii_search;
 
+mod flags;
+pub use flags::{FlagError, RegExpFlags};
+
 pub mod backtrack;
 
 mod emoji_zwj;
@@ -55,10 +58,6 @@ pub use properties::{compile_property_matcher, property_matches, PropertyMatcher
 pub use source::validate_property_escapes;
 pub use subject::{Subject, INLINE_SUBJECT_BYTES};
 
-pub fn is_stack_exhaustion_message(message: &str) -> bool {
-    message == quench_stack::STACK_EXHAUSTED_MESSAGE
-}
-
 pub const fn is_ecma_whitespace(character: char) -> bool {
     matches!(
         character,
@@ -81,53 +80,26 @@ pub const fn is_ecma_whitespace(character: char) -> bool {
     )
 }
 
-pub fn validate_flags(flags: &str) -> Result<(), String> {
-    let mut seen = std::collections::HashSet::new();
-    for flag in flags.chars() {
-        if !matches!(flag, 'd' | 'g' | 'i' | 'm' | 's' | 'u' | 'v' | 'y') || !seen.insert(flag) {
-            return Err("invalid regular expression flags".into());
+/// Why a pattern was refused: a syntax or early error, or the recursion budget ran out while
+/// checking it (`stack::validate`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RegExpError {
+    Syntax(String),
+    StackExhausted,
+}
+
+impl From<String> for RegExpError {
+    fn from(message: String) -> Self {
+        Self::Syntax(message)
+    }
+}
+
+impl std::fmt::Display for RegExpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Syntax(message) => f.write_str(message),
+            Self::StackExhausted => f.write_str(quench_stack::STACK_EXHAUSTED_MESSAGE),
         }
-    }
-    if seen.contains(&'u') && seen.contains(&'v') {
-        return Err("invalid regular expression flags".into());
-    }
-    Ok(())
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct Flags {
-    pub ignore_case: bool,
-    pub multiline: bool,
-    pub dot_all: bool,
-    pub unicode: bool,
-    pub unicode_sets: bool,
-}
-
-impl From<&str> for Flags {
-    fn from(flags: &str) -> Self {
-        Self {
-            ignore_case: flags.contains('i'),
-            multiline: flags.contains('m'),
-            dot_all: flags.contains('s'),
-            unicode: flags.contains('u'),
-            unicode_sets: flags.contains('v'),
-        }
-    }
-}
-
-impl Flags {
-    /// The flags as one byte, which an ahead search's key holds (`backtrack::native::AheadKey`).
-    pub fn bits(self) -> u8 {
-        [
-            self.ignore_case,
-            self.multiline,
-            self.dot_all,
-            self.unicode,
-            self.unicode_sets,
-        ]
-        .iter()
-        .enumerate()
-        .fold(0, |bits, (bit, set)| bits | u8::from(*set) << bit)
     }
 }
 
@@ -198,7 +170,7 @@ pub struct Regex {
     complete: OnceCell<CompleteMatcher>,
     /// The normalized source `complete` and its tree lower from.
     source: Box<str>,
-    flags: Flags,
+    flags: RegExpFlags,
     capture_names: Vec<String>,
     has_named_groups: bool,
 }
@@ -263,7 +235,7 @@ impl CompleteMatcher {
     }
 
     /// Lowers a parsed pattern whose capture names are `names`.
-    fn lower(pattern: &ast::Pattern<'_>, source: &str, names: &[String], flags: Flags) -> Self {
+    fn lower(pattern: &ast::Pattern<'_>, source: &str, names: &[String], flags: RegExpFlags) -> Self {
         let program = lower_tree(pattern, source, names);
         let backtracking = backtrack::Program::compile(&program, flags, names.len())
             .expect("every pattern compiles to the VM");
@@ -277,9 +249,9 @@ impl CompleteMatcher {
         } = required_literal(&program, flags);
         let required_bytes = required_finder(&required_literal, &backtracking);
         // An ahead image's searches of the pattern, where it holds them (`backtrack::native::register_ahead`).
-        backtracking.adopt_ahead((source.into(), flags.bits(), false));
+        backtracking.adopt_ahead((source.into(), flags.0, false));
         if let Some(bounds) = &bounds {
-            bounds.adopt_ahead((source.into(), flags.bits(), true));
+            bounds.adopt_ahead((source.into(), flags.0, true));
         }
         let min_length = min_length(&program);
         let empty_everywhere = empty_everywhere(&program);

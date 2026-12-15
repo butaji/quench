@@ -16,17 +16,17 @@ pub(crate) struct ReceiverPath {
 
 impl ReceiverPath {
     pub(crate) const NONE: Self = Self {
-        atom: NO_WORD,
+        atom: Atom::from_raw(NO_WORD),
         cache_site: 0,
     };
 
     pub(crate) const fn at(atom: Atom, cache_site: u16) -> Self {
-        assert!(atom != NO_WORD, "a receiver path's atom reaches u32::MAX");
+        assert!(atom.raw() != NO_WORD, "a receiver path's atom reaches u32::MAX");
         Self { atom, cache_site }
     }
 
     pub(crate) fn get(self) -> Option<(Atom, u16)> {
-        (self.atom != NO_WORD).then_some((self.atom, self.cache_site))
+        (self.atom.raw() != NO_WORD).then_some((self.atom, self.cache_site))
     }
 }
 

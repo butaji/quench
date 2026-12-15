@@ -38,14 +38,13 @@ impl Vm {
         nan_matches: bool,
     ) -> Option<usize> {
         let view = self.typed_array_view(object)?;
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.get(view.buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(view.buffer)
         else {
             return None;
         };
+        if state.detached() {
+            return None;
+        }
         let bytes = bytes.read();
         let end = end.min(view.length_within(bytes.len()));
         let elements = bytes.get(view.offset..view.offset + end * view.kind.width())?;

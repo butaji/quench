@@ -1,6 +1,8 @@
 //! The coded errors the module raises, and the errors' construction.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::util_shared_vm::{argument_type_error, argument_value_error};
 
 /// The coded errors the module raises.
@@ -61,14 +63,6 @@ pub(crate) fn create_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome 
             crate::modules::codes::MISSING_OPTION,
             false,
         ),
-        argument => create_argument_error(c, argument),
-    }
-}
-
-/// The argument failures: `ERR_INVALID_ARG_VALUE`, `ERR_INVALID_ARG_TYPE`, `ERR_OUT_OF_RANGE`
-/// and `ERR_ARG_NOT_ITERABLE`.
-fn create_argument_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome {
-    match error {
         WebError::ArgValue(name, value) => {
             caught(argument_value_error(c, value, name, "is invalid")?)
         }
@@ -79,13 +73,10 @@ fn create_argument_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome {
         WebError::ArgType(name, expected, value) => {
             caught(argument_type_error(c, value, name, expected)?)
         }
-        WebError::OutOfRange(name, range, value) => out_of_range(c, name, range, value),
+        WebError::OutOfRange(name, range, value) => {
+            Err(out_of_range(c, name, range, value, Decoration::Shown))
+        }
         WebError::NotIterable(value) => not_iterable(c, value),
-        WebError::InvalidState(_)
-        | WebError::InvalidStateRange(_)
-        | WebError::InvalidThis(_)
-        | WebError::IllegalConstructor
-        | WebError::MissingOption(_) => unreachable!("create_error makes the coded errors"),
     }
 }
 
@@ -97,13 +88,6 @@ fn arg_value_range(c: &mut Context<'_>, name: &str, value: RootId) -> Outcome {
     coded(c, &message, crate::modules::codes::INVALID_ARG_VALUE, true)
 }
 
-/// `ERR_OUT_OF_RANGE(name, range, value)`.
-fn out_of_range(c: &mut Context<'_>, name: &str, range: &str, value: RootId) -> Outcome {
-    let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-    let message =
-        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-    coded(c, &message, crate::modules::codes::OUT_OF_RANGE, true)
-}
 
 /// `ERR_ARG_NOT_ITERABLE(value)`: the inspected value must be iterable.
 fn not_iterable(c: &mut Context<'_>, value: RootId) -> Outcome {
@@ -117,7 +101,7 @@ fn not_iterable(c: &mut Context<'_>, value: RootId) -> Outcome {
 }
 
 /// The coded error `message` with `code`: a `RangeError` when `range`, else a `TypeError`.
-fn coded(c: &mut Context<'_>, message: &str, code: &'static str, range: bool) -> Outcome {
+fn coded(c: &mut Context<'_>, message: &str, code: Code, range: bool) -> Outcome {
     use crate::modules::node_errors_shared_vm::{decorate_range_error, decorate_type_error};
     if range {
         let error = c.range_error_rooted(message)?;

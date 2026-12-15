@@ -7,7 +7,9 @@ use quench_runtime::staged::flow::FlowStage;
 use quench_runtime::staged::machine::{Binary, Extend, Lane, Relation, Unary};
 use quench_runtime::staged::math::FloatUnary;
 use quench_runtime::staged::number_machine as numbers;
-use quench_runtime::staged::{Access, Domain, NumericStage, Resolve, Stage, Table};
+use quench_runtime::staged::{
+    Access, ArenaStage, Domain, LoadCell, NumericStage, Resolve, Stage, StoreCell, Table,
+};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// The specializer's stage (`quench_runtime::staged`): each operation emits its residual as Cranelift
@@ -346,19 +348,12 @@ impl NumericStage for Emit<'_, '_> {
         cond
     }
     fn guard_false(&mut self, cond: ir::Value, miss: ir::Block) -> Option<()> {
-        // A condition the stage knows false leaves nowhere: no branch (where the forced-deopt
-        // switch counts guards, every guard keeps its branch).
-        if !crate::compiled::forced_miss::ENABLED && self.known(cond) == Some(false) {
+        // A condition the stage knows false leaves nowhere: no branch.
+        if self.known(cond) == Some(false) {
             return Some(());
         }
         let passed = self.builder.create_block();
-        // The forced-deopt switch counts this guard too: both successors leave.
-        let passed_or_miss = if crate::compiled::forced_miss::next() {
-            miss
-        } else {
-            passed
-        };
-        emit_stage_rules::branch_if(self.machine(), cond, (miss, &[]), (passed_or_miss, &[]));
+        emit_stage_rules::branch_if(self.machine(), cond, (miss, &[]), (passed, &[]));
         self.builder.switch_to_block(passed);
         Some(())
     }

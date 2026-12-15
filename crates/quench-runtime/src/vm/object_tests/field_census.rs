@@ -1,6 +1,9 @@
 //! Object model tests: field census.
 
+use quench_rows::SlotIndex;
+
 use super::*;
+use quench_edge::ShapeId;
 
 #[test]
 fn warmed_field_stores_follow_descriptor_transitions() {
@@ -64,7 +67,12 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
 }
 
 /// Records the receiver's `value` slot as the site's cache and proves that slot is `INT32`.
-fn install_int32_slot_cache(vm: &mut Vm, receiver: Value, atom: u32, site: u16) -> (u32, usize) {
+fn install_int32_slot_cache(
+    vm: &mut Vm,
+    receiver: Value,
+    atom: Atom,
+    site: u16,
+) -> (u32, SlotIndex) {
     let shape = vm.heap.object(receiver).unwrap().shape();
     let slot = vm.shape_slot(shape, atom).unwrap();
     vm.record_field_cache(
@@ -72,12 +80,12 @@ fn install_int32_slot_cache(vm: &mut Vm, receiver: Value, atom: u32, site: u16) 
         FieldCache {
             receiver: shape,
             holder: NO_FIELD_HOLDER,
-            slot: slot as u16,
+            slot,
             holder_id: NO_FIELD_HOLDER_LAYOUT,
         },
     );
     vm.heap.track_slot_representations(&vm.shape_layouts());
-    assert_eq!(vm.heap.slot_type(shape, slot), crate::typed_ir::Type::INT32);
+    assert_eq!(vm.heap.slot_type(shape, slot.index()), crate::typed_ir::Type::INT32);
     (shape, slot)
 }
 
@@ -86,8 +94,8 @@ fn widen_slot_to_number(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    (atom, site): (u32, u16),
-    (shape, slot): (u32, usize),
+    (atom, site): (Atom, u16),
+    (shape, slot): (ShapeId, SlotIndex),
 ) {
     // SAFETY: the receiver remains rooted by its global binding; no allocation
     // or collection happens between obtaining this slot and the Number write.
@@ -105,12 +113,12 @@ fn widen_slot_to_number(
         "widening declines before exposing a raw writer to an active native caller"
     );
     assert_eq!(
-        vm.heap.slot_type(shape, slot),
+        vm.heap.slot_type(shape, slot.index()),
         crate::typed_ir::Type::NUMBER
     );
     assert_eq!(
         vm.heap
-            .property_get(vm.heap.object(receiver).unwrap(), slot),
+            .property_get(vm.heap.object(receiver).unwrap(), slot.index()),
         Some(Value::integer(1))
     );
 }
@@ -120,7 +128,7 @@ fn write_numbers_through_pointer(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
 ) {
     // The next admission consumes the already-widened domain.
     let pointer = unsafe {
@@ -147,7 +155,7 @@ fn check_reference_barrier(
     program: &ResidualProgram,
     receiver: Value,
     site: u16,
-    slot: usize,
+    slot: SlotIndex,
 ) {
     let hint = vm.field_cache_entry(site);
     let child = vm.object();
@@ -161,7 +169,7 @@ fn check_reference_barrier(
         !unsafe {
             vm.heap.record_property_set_flat::<false>(
                 record,
-                slot,
+                slot.index(),
                 child,
                 crate::heap::PropertyStoreLayout::Preserve,
             )
@@ -176,14 +184,14 @@ fn check_logged_reference_store(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    slot: usize,
+    slot: SlotIndex,
     child: Value,
 ) {
     let record = receiver.direct_object_index().unwrap();
     assert!(unsafe {
         vm.heap.record_property_set_flat::<true>(
             record,
-            slot,
+            slot.index(),
             child,
             crate::heap::PropertyStoreLayout::MayWiden,
         )
@@ -192,7 +200,7 @@ fn check_logged_reference_store(
     assert!(vm.heap.is_live(child));
     assert_eq!(
         vm.heap
-            .property_get(vm.heap.object(receiver).unwrap(), slot),
+            .property_get(vm.heap.object(receiver).unwrap(), slot.index()),
         Some(child)
     );
 }
@@ -242,7 +250,7 @@ fn field_cache_invalidation_resets_every_written_site() {
                 FieldCache {
                     receiver,
                     holder: NO_FIELD_HOLDER,
-                    slot: 0,
+                    slot: SlotIndex::from_word(0),
                     holder_id: NO_FIELD_HOLDER_LAYOUT,
                 },
             );

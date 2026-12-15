@@ -70,7 +70,7 @@ pub(super) fn rest_super_construct(
     construct.op().traits().has(Traits::CONSTRUCTION)
         && construct.is_super_construct()
         && construct.result_flags() == 0
-        && construct.b() == call.result_register()
+        && construct.register_b() == call.result_register()
         && matches!(
             construct.construct_arguments(),
             crate::bytecode::ConstructArguments::Array(spread) if spread == list.result_register()
@@ -80,7 +80,7 @@ pub(super) fn rest_super_construct(
 /// Whether `binds` binds `this` to the result of `construct`.
 #[inline]
 pub(super) fn binds_this(binds: &WideInstruction, construct: &WideInstruction) -> bool {
-    binds.op().traits().has(Traits::BINDS_THIS) && binds.a() == construct.result_register()
+    binds.op().traits().has(Traits::BINDS_THIS) && binds.register_a() == construct.result_register()
 }
 
 /// Whether `load` loads `undefined` from the constant pool, with no result flags.
@@ -120,13 +120,11 @@ pub(super) fn parameter_loads_forward(
             load.op().traits().has(Traits::PLAIN_LOCAL_LOAD)
                 && load.result_flags() == 0
                 && load.local_slot() == index
-                && usize::from(load.result_register()) == usize::from(window.base) + index
+                && load.result_register().index() == window.base.index() + index
         })
 }
 
-/// Whether the records `method`, `apply`, `this`, `arguments` and `call` read `this.<method>`,
-/// read `apply` from it, and make the forwarding call with `this` and the forwarded `arguments`
-/// (the binding in `arguments_slot`) loaded into its window.
+/// The two named reads and call of `this.method.apply(this, arguments)`.
 pub(super) fn forwards_this_method(
     method: &WideInstruction,
     apply: &WideInstruction,
@@ -134,25 +132,38 @@ pub(super) fn forwards_this_method(
     arguments: &WideInstruction,
     call: &WideInstruction,
     arguments_slot: u16,
-) -> bool {
-    reads_method_and_apply(method, apply)
-        && loads_this_and_arguments(this, arguments, call, arguments_slot)
+) -> Option<ForwardedThisMethod> {
+    let (method_base, method_name) = named_read(method)?;
+    let (apply_base, apply_name) = named_read(apply)?;
+    (method_base == FieldBase::THIS
+        && apply_base.register_index() == Some(method.result_register())
         && call.op() == Op::CallForwardingArguments
-        && call.b() == apply.result_register()
-        && call.c() == method.result_register()
+        && loads_this_and_arguments(this, arguments, call, arguments_slot)
+        && call.register_b() == apply.result_register()
+        && call.register_c() == method.result_register()
         && ImmediateLayout::argument_count(call.imm()) == FORWARDED_APPLY_ARGUMENTS
-        && has_plain_result(call)
+        && has_plain_result(call))
+    .then(|| ForwardedThisMethod {
+        method: method_name,
+        apply: apply_name,
+        call_pc: FORWARDED_THIS_METHOD_CALL,
+        call_result: call.a(),
+    })
 }
 
-/// Whether the records `method` and `apply` read `this.<method>`, then `apply` from it.
-#[inline]
-pub(super) fn reads_method_and_apply(method: &WideInstruction, apply: &WideInstruction) -> bool {
-    method.op() == Op::GetField
-        && method.b() == FieldBase::THIS.0
-        && has_plain_result(method)
-        && apply.op() == Op::GetField
-        && apply.b() == method.result_register()
-        && has_plain_result(apply)
+/// A nested field site has no single name to forward.
+fn named_read(read: &WideInstruction) -> Option<(FieldBase, (Atom, u16))> {
+    if read.op() != Op::GetField || !has_plain_result(read) {
+        return None;
+    }
+    match read.field_lookup()? {
+        FieldLookup::Atom {
+            atom,
+            base,
+            cache_site,
+        } => Some((base, (atom, cache_site))),
+        FieldLookup::Site(_) => None,
+    }
 }
 
 /// Whether the records `this` and `arguments` load `this` and the `arguments` binding in
@@ -169,7 +180,7 @@ pub(super) fn loads_this_and_arguments(
         && this.result_register() == window
         && arguments.op() == Op::LoadLocalPlain
         && has_plain_result(arguments)
-        && arguments.result_register() == window + 1
+        && arguments.result_register() == window.offset(1)
         && arguments.local_slot() == usize::from(arguments_slot)
 }
 

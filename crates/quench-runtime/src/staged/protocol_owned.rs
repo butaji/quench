@@ -4,7 +4,7 @@
 use super::Protocol;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{InstructionField, Op, WideInstruction};
+use crate::bytecode::{InstructionField, ProtocolOwnedRoute, WideInstruction};
 
 /// An activation-variable (local, var binding, TDZ, argument) step the host makes by the interpreter's own definition.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -49,18 +49,18 @@ fn binding_step(instruction: WideInstruction) -> Option<Row> {
     let slot = || instruction.local_slot();
     let result = || Some(instruction.result_register());
     let first = || Some(instruction.register_a());
-    let (step, destination, operands) = match instruction.op() {
-        Op::LoadLocal => (
+    let (step, destination, operands) = match instruction.op().protocol_owned_route() {
+        ProtocolOwnedRoute::LoadLocal => (
             OwnedVarStep::LoadLocal { slot: slot() },
             result(),
             [None, None],
         ),
-        Op::StoreVarBinding => (
+        ProtocolOwnedRoute::StoreVarBinding => (
             OwnedVarStep::StoreVarBinding { slot: slot() },
             None,
             [first(), None],
         ),
-        Op::StoreLocal => (
+        ProtocolOwnedRoute::StoreLocal => (
             OwnedVarStep::StoreLocal {
                 slot: slot(),
                 initialize: instruction.boolean_field(InstructionField::C),
@@ -68,7 +68,8 @@ fn binding_step(instruction: WideInstruction) -> Option<Row> {
             instruction.optional_register_b(),
             [first(), None],
         ),
-        _ => return None,
+                ProtocolOwnedRoute::InitializeTdz | ProtocolOwnedRoute::ArgumentGet |
+            ProtocolOwnedRoute::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -78,18 +79,19 @@ fn binding_step(instruction: WideInstruction) -> Option<Row> {
 #[inline]
 fn tdz_and_argument_step(instruction: WideInstruction) -> Option<Row> {
     let slot = || instruction.local_slot();
-    let (step, destination, operands) = match instruction.op() {
-        Op::InitializeTdz => (
+    let (step, destination, operands) = match instruction.op().protocol_owned_route() {
+        ProtocolOwnedRoute::InitializeTdz => (
             OwnedVarStep::InitializeTdz { slot: slot() },
             None,
             [None, None],
         ),
-        Op::ArgumentGet => (
+        ProtocolOwnedRoute::ArgumentGet => (
             OwnedVarStep::ArgumentGet { slot: slot() },
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
         ),
-        _ => return None,
+                ProtocolOwnedRoute::LoadLocal | ProtocolOwnedRoute::StoreVarBinding |
+            ProtocolOwnedRoute::StoreLocal | ProtocolOwnedRoute::None => return None,
     };
     Some((step, destination, operands))
 }

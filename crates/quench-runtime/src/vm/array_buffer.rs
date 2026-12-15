@@ -1,4 +1,5 @@
 use super::property_key::PropertyKey;
+use crate::heap::BufferState;
 use super::*;
 
 mod buffer_transfer;
@@ -18,11 +19,9 @@ impl Vm {
             return true;
         }
         let backing = |v| match self.heap.get(v) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared: true,
-                ..
-            }) => bytes.shared_backing(),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if state.shared() => {
+                bytes.shared_backing()
+            }
             _ => None,
         };
         match (backing(left), backing(right)) {
@@ -37,28 +36,14 @@ impl Vm {
         native: Native,
         this: Value,
     ) -> Result<Value, JsError> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            shared,
-            detached,
-            max_byte_length,
-            resizable,
-            immutable,
-            ..
-        }) = self.heap.get(this)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(this) else {
             return Err(self.type_error(
                 p,
                 "ArrayBuffer accessor called on incompatible receiver".into(),
             ));
         };
-        let length = bytes.len() as f64;
-        let max_length = *max_byte_length as f64;
-        let result =
-            array_buffer_length_value(native, *shared, *detached, length, max_length, *resizable)
-                .or_else(|| {
-                    array_buffer_flag_value(native, *shared, *detached, *immutable, *resizable)
-                });
+        let result = array_buffer_length_value(native, *state, bytes.len() as f64)
+            .or_else(|| array_buffer_flag_value(native, *state));
         match result {
             Some(result) => Ok(result),
             None => Err(self.type_error(
@@ -99,11 +84,7 @@ impl Vm {
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
             bytes,
-            shared,
-            detached: false,
-            max_byte_length,
-            resizable,
-            immutable: false,
+            state: BufferState::new(shared, resizable.then_some(max_byte_length)),
         });
         self.intern_atom("byteLength");
         Ok(buffer)
@@ -219,15 +200,10 @@ impl Vm {
         shared: bool,
     ) -> Value {
         let prototype = self.array_buffer_intrinsic_prototype(shared);
-        let length = bytes.len();
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(prototype)),
             bytes,
-            shared,
-            detached: false,
-            max_byte_length: length,
-            resizable: false,
-            immutable: false,
+            state: BufferState::new(shared, None),
         })
     }
 
@@ -279,47 +255,33 @@ pub(crate) fn zeroed_byte_vec(length: usize) -> Option<Vec<u8>> {
 
 /// The value of a byte-length getter of an ArrayBuffer or SharedArrayBuffer (`byteLength`,
 /// `maxByteLength`), `None` for any other native. `length` is the current byte length.
-fn array_buffer_length_value(
-    native: Native,
-    shared: bool,
-    detached: bool,
-    length: f64,
-    max_length: f64,
-    resizable: bool,
-) -> Option<Value> {
+fn array_buffer_length_value(native: Native, state: BufferState, length: f64) -> Option<Value> {
+    let max_length = state.max_byte_length().map_or(length, |max| max as f64);
     Some(match native {
-        Native::ArrayBufferByteLengthGetter if !shared => {
-            Value::number(if detached { 0.0 } else { length })
+        Native::ArrayBufferByteLengthGetter if !state.shared() => {
+            Value::number(if state.detached() { 0.0 } else { length })
         }
-        Native::SharedArrayBufferByteLengthGetter if shared => Value::number(length),
-        Native::ArrayBufferMaxByteLengthGetter if !shared => Value::number(if detached {
+        Native::SharedArrayBufferByteLengthGetter if state.shared() => Value::number(length),
+        Native::ArrayBufferMaxByteLengthGetter if !state.shared() => Value::number(if state.detached() {
             0.0
-        } else if resizable {
-            max_length
         } else {
-            length
+            max_length
         }),
-        Native::SharedArrayBufferMaxByteLengthGetter if shared => {
-            Value::number(if resizable { max_length } else { length })
-        }
+        Native::SharedArrayBufferMaxByteLengthGetter if state.shared() => Value::number(max_length),
         _ => return None,
     })
 }
 
 /// The value of a flag getter of an ArrayBuffer or SharedArrayBuffer (`detached`, `immutable`,
 /// `resizable`, `growable`), `None` for any other native.
-fn array_buffer_flag_value(
-    native: Native,
-    shared: bool,
-    detached: bool,
-    immutable: bool,
-    resizable: bool,
-) -> Option<Value> {
+fn array_buffer_flag_value(native: Native, state: BufferState) -> Option<Value> {
     let flag = match native {
-        Native::ArrayBufferDetachedGetter if !shared => detached,
-        Native::ArrayBufferImmutableGetter if !shared => immutable,
-        Native::ArrayBufferResizableGetter if !shared => resizable,
-        Native::SharedArrayBufferGrowableGetter if shared => resizable && !detached,
+        Native::ArrayBufferDetachedGetter if !state.shared() => state.detached(),
+        Native::ArrayBufferImmutableGetter if !state.shared() => state.immutable(),
+        Native::ArrayBufferResizableGetter if !state.shared() => state.resizable(),
+        Native::SharedArrayBufferGrowableGetter if state.shared() => {
+            state.resizable() && !state.detached()
+        }
         _ => return None,
     };
     Some(if flag { Value::TRUE } else { Value::FALSE })

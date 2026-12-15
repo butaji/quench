@@ -23,20 +23,6 @@ const fn option_name_order(left: &str, right: &str) -> std::cmp::Ordering {
     }
 }
 
-const fn option_index<T>(schema: &[(&str, T)], name: &str) -> usize {
-    let mut index = 0;
-    while index < schema.len() {
-        if matches!(
-            option_name_order(schema[index].0, name),
-            std::cmp::Ordering::Equal
-        ) {
-            return index;
-        }
-        index += 1;
-    }
-    panic!("option belongs to its declared schema")
-}
-
 /// Preserve the old public lexical iteration order; the declaration owns each default.
 const fn option_order<T, const N: usize>(schema: &[(&str, T)]) -> [u16; N] {
     assert!(N == schema.len() && N <= u16::MAX as usize);
@@ -71,7 +57,7 @@ macro_rules! option_schema {
         const $order: [u16; $table.len()] = option_order($table);
         #[inline(always)]
         fn $lookup(name: &str) -> Option<usize> {
-            match name { $($name => Some(const { option_index($table, $name) }),)* _ => None }
+            $table.iter().position(|(option, _)| *option == name)
         }
     };
 }

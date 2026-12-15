@@ -13,6 +13,7 @@
 //!
 //! The steps branch on what the delegate does, which only a stage that knows its words follows:
 //! another stage leaves the row before any effect, at its exact PC.
+use crate::staged::CallKind;
 use super::suspend::{SuspendEffect, Suspending, settle};
 use super::{CallFrame, Register, Stage, Step};
 use crate::Value;
@@ -175,6 +176,7 @@ fn fresh_step<S: Stage, F: CallFrame<S>>(
     if !asynchronous {
         return finish(stage, frame, delegation, result, false);
     }
+    stage.call(CallKind::Guest);
     let value = frame.promise_resolve(stage, result)?;
     let awaited = Suspending {
         effect: SuspendEffect::Await,

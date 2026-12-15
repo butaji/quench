@@ -1,5 +1,4 @@
 //! dispatch_fast: loop native runs.
-#![allow(unused_imports)]
 use super::*;
 use crate::dispatch_fast::rewrite;
 
@@ -9,7 +8,7 @@ mod jumps;
 mod lane_bodies;
 pub(super) use jumps::{count_backedge, holds_edge, take_jump};
 pub(crate) use lane_bodies::jit_lane_body;
-pub(super) use lane_bodies::specialize_in_lane;
+pub(super) use lane_bodies::{serve_keyed_demands, specialize_in_lane};
 
 /// `loop_native_in_lane`'s entry and run of `region` into `entry`: how it continues, or `None`
 /// where its code is awaited or its entry record cannot be built (the site notes the decline).
@@ -39,7 +38,7 @@ pub(super) fn loop_run_native_in_lane(
     };
     // The tier's state is borrowed only here, so the dispatch after it holds no borrow.
     let continuation = loop_run_in_lane(cx, r, site, region, entry, views, site.header);
-    count_continuation(cx, &continuation);
+    count_continuation(cx, region, &continuation);
     note_run_continuation(site, &continuation);
     Some(continuation)
 }
@@ -121,21 +120,42 @@ fn continuation_attempt(
 ) -> LoopAttempt {
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
-        LoopContinuation::Resume(pc) => LoopAttempt::At(loop_record_at(header, site, pc)),
-        LoopContinuation::Exit(pc) => exit_attempt(cx, header, site, pc),
-        LoopContinuation::Inlined { frame, pc } => {
+        LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
+        LoopContinuation::Safepoint => LoopAttempt::Leave(safepoint_at(record, header, Slot::unset())),
+        LoopContinuation::Exit(exit) => {
+            exit_attempt_of(cx, r, (record, header), (site, region, entry), exit)
+        }
+    }
+}
+
+/// How the attempt leaves after the native run left at `exit`: a guard inside the loop is executed by the general
+/// path, the jump past it resumes the lane at its record, and the other leaves continue as their own run does.
+fn exit_attempt_of(
+    cx: *mut LaneContext,
+    r: Registers,
+    (record, header): (Ip, Ip),
+    (site, region, entry): (&LoopSite, &crate::compiled::LoopRegion, &crate::compiled::LoopEntry),
+    exit: crate::compiled::LaneExit,
+) -> LoopAttempt {
+    use crate::compiled::LaneExit;
+    match exit {
+        LaneExit::At(pc) if exit.is_guard_of(region) => exit_attempt(cx, header, site, pc as u32),
+        LaneExit::At(pc) => LoopAttempt::At(loop_record_at(header, site, pc as u32)),
+        LaneExit::Inlined { frame, pc } => {
             inlined_attempt(cx, r, region, entry, header, site, frame, pc)
         }
-        LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
-        LoopContinuation::Safepoint => {
-            LoopAttempt::Leave(safepoint_at(record, header, Slot::unset()))
+        LaneExit::Retired { pc, value } => {
+            loop_body::loop_attempt(cx, record, retired_at_in_lane(cx, r, pc, value))
         }
-        LoopContinuation::Callee => pending_callee_in_lane(cx),
-        LoopContinuation::Completed(pc, value) => LoopAttempt::Resumed(
-            return_value_general_in_lane(cx, loop_record_at(header, site, pc), value),
+        LaneExit::Callee => pending_callee_in_lane(cx),
+        LaneExit::Returned { pc, value } => LoopAttempt::Resumed(
+            return_value_general_in_lane(cx, loop_record_at(header, site, pc as u32), value),
         ),
-        LoopContinuation::Threw(pc) => {
-            LoopAttempt::Leave(raised_exit_in_lane(cx, loop_record_at(header, site, pc)))
+        LaneExit::Threw { pc } => {
+            LoopAttempt::Leave(raised_exit_in_lane(cx, loop_record_at(header, site, pc as u32)))
+        }
+        LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
+            unreachable!("handled before the run paid")
         }
     }
 }
@@ -215,8 +235,8 @@ pub(super) fn loop_hold_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
     }
     // SAFETY: as `requicken_at`: the record lives in an `UnsafeCell` of the view `base` starts.
     unsafe {
-        rewrite::loop_header(site, record_row(base, header), rewrite::Rule::Install);
-        rewrite::live(base, header, lane_row!(loop_header_miss), rewrite::Rule::Install);
+        rewrite::loop_header(site, record_row(base, header), crate::dispatch_fast::rewrite::Why::INSTALL.rule());
+        rewrite::live(base, header, lane_row!(loop_header_miss), crate::dispatch_fast::rewrite::Why::INSTALL.rule());
     }
 }
 
@@ -225,7 +245,7 @@ pub(super) use quench_runtime::vm::engine_types::loop_header_site as header_site
 /// Gives a loop site that will not enter native code again its plain backward jump back,
 /// so each iteration takes the jump without the site's checks.
 pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite) {
-    if refuse_warming_loop(cx, site) {
+    if refuse_warming_loop(cx, ip, site) {
         return;
     }
     // SAFETY: as `requicken`: the record lives in an `UnsafeCell` of the running view, and
@@ -236,7 +256,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     loop_release_header_in_lane(unsafe { (*cx).base }, header, site);
     // A run of this site still on the stack (a native attempt that retired it) must not hold
     // the header again on its way out (`loop_hold_header_in_lane`).
-    rewrite::loop_header(site, RETIRED_HEADER, rewrite::Rule::Retire);
+    rewrite::loop_header(site, RETIRED_HEADER, crate::dispatch_fast::rewrite::Why::RETIRE.rule());
     // A retired loop enters no native code, so the loops inside it take their own regions (`LoopSite::inside_admitted_loop`).
     site.entering.set(false);
     // No site holds the header from now on, so its record, which linked this site alone, takes
@@ -247,7 +267,7 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
     unsafe {
         (*ip.cast_mut()).operand = LaneOperand { jump: site.jump };
     }
-    requicken(cx, ip, jump_row::<JUMP>(true), rewrite::Rule::Retire);
+    requicken(cx, ip, jump_row::<JUMP>(true), crate::dispatch_fast::rewrite::Why::RETIRE);
     // The site kept the update before the jump from fusing with it (`install_loop_sites`
     // runs before `fuse_rows`): the plain jump takes the loader's pair fusion now.
     if site.backedge > site.header {
@@ -257,10 +277,9 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
 
 /// Retires a hot loop no region runs, when its function is worth a body past the entry warm-up: its calls have run,
 /// so their sites have linked, and its next entry runs the loop natively. A body still warming after the loop's
-/// trips asked for it is refused under the body's epoch (`LoopSite::refuse_warming`): its back edges are plain jumps
-/// until the epoch moves or the wait runs out, so a function whose entries do not advance costs no per-edge checks.
-/// `true` where the site refused them.
-fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
+/// trips asked for it is refused under the body's epoch (`refuse_jump_in_lane`): its back edge is a plain jump until
+/// the body's state moves (`relink_refused_jumps`), so a refused site costs no per-edge check. `true` where the site refused.
+fn refuse_warming_loop(cx: *mut LaneContext, ip: Ip, site: &LoopSite) -> bool {
     // SAFETY: the program's views outlive the lane run.
     if !unsafe { vm(cx) }.programs.js_jit_lane_methods_enabled() {
         return false;
@@ -271,21 +290,35 @@ fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
     else {
         return false;
     };
-    specialize_in_lane(
-        cx,
-        own,
-        site.function,
-        true,
-        &[],
-        Some((site.span(), site.body_iterations())),
-    );
+    specialize_in_lane(cx, own, site.function, &[], true);
     // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
     // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
     if own.warming() && !own.body_unpaid() {
-        site.refuse_warming(own, site.tiers.loops.warmup_taken);
+        refuse_jump_in_lane(cx, ip, site, own);
         return true;
     }
     false
+}
+
+/// Refuses `site`'s compile under the body's current epoch: its back edge at `ip` becomes the plain jump, and the
+/// view keeps the edge so `relink_refused_jumps` restores the loop row once the body's state moves.
+fn refuse_jump_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite, own: &LaneView) {
+    // SAFETY: `cx` is the running lane's context, whose base is the first record of the view holding `ip`.
+    let base = unsafe { (*cx).base };
+    own.tier().refused_jumps.borrow_mut().push((base, ip));
+    // SAFETY: `ip` is the site's backward jump record of the running view; its operand is the jump's distance.
+    unsafe { (*ip.cast_mut()).operand = LaneOperand { jump: site.jump } };
+    // SAFETY: as `requicken_at`: `base` starts the view that holds `ip`.
+    unsafe { requicken_at(base, ip, jump_row::<JUMP>(true), crate::dispatch_fast::rewrite::Why::RETIRE) };
+}
+
+/// Relinks each refused back edge of a view, whose body state moved, to its loop row, so its site asks the compile
+/// again (`refuse_jump_in_lane`). Called where the view's epoch moves (`LaneView::bump_body_epoch`).
+pub(crate) fn relink_refused_jumps(jumps: Vec<(Ip, Ip)>) {
+    for (base, ip) in jumps {
+        // SAFETY: each pair is a back edge of the view whose first record is `base`, which holds the site's records.
+        unsafe { requicken_at(base, ip, loop_jump_row(), crate::dispatch_fast::rewrite::Why::INSTALL) };
+    }
 }
 
 /// Retires the fusion of a retired loop's forward-written back edge at `ip` to its header at `header`:
@@ -298,14 +331,14 @@ fn refuse_fused_back_edge(cx: *mut LaneContext, ip: Ip, header: Ip) {
     let kind = unsafe { record_kind((*cx).base, header) };
     if let Some(plain) = lane_frame::unformed_compare_jump(kind) {
         unsafe { (*header.cast_mut()).mode = 0 };
-        requicken(cx, header, plain, rewrite::Rule::Retire);
+        requicken(cx, header, plain, crate::dispatch_fast::rewrite::Why::RETIRE);
     }
     // SAFETY: the record before the backedge is the loop body's, in the same view as the jump.
     let update = unsafe { ip.sub(1) };
     if let Some((fused, mode)) = update_fusion(unsafe { (*cx).base }, unsafe { &*update }, unsafe { &*ip }) {
         // SAFETY: the record is the running view's, on this thread; its handler is requickened next.
         unsafe { (*update.cast_mut()).mode = mode };
-        requicken(cx, update, fused, rewrite::Rule::Fuse);
+        requicken(cx, update, fused, crate::dispatch_fast::rewrite::Why::FUSE);
     }
 }
 
@@ -330,8 +363,8 @@ pub(super) fn update_fusion(
         _ => return None,
     };
     let pair = lane_frame::fused_row::<
-        { quench_runtime::staged::INC_DEC_ROW },
-        { quench_runtime::staged::JUMP_ROW },
+        { quench_runtime::bytecode::index::INC_DEC },
+        { quench_runtime::bytecode::index::JUMP },
         { quench_runtime::staged::FUSED_PLAIN },
     >(backward);
     Some((pair, target_word(jump)))
@@ -352,33 +385,34 @@ fn target_word(jump: &LaneInstruction) -> u64 {
 fn update_direction(base: Ip, record: &LaneInstruction) -> Option<bool> {
     // SAFETY: `record` is a record of the view whose first record is `base`.
     let kind = unsafe { record_kind(base, record) };
-    is_row::<{ quench_runtime::staged::INC_DEC_ROW }>(kind).then(|| record.imm() != 0)
+    is_row::<{ quench_runtime::bytecode::index::INC_DEC }>(kind).then(|| record.imm() != 0)
 }
 
 pub(super) fn loop_release_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
-    let held = rewrite::loop_header_take(site, rewrite::Rule::Retire);
+    let held = rewrite::loop_header_take(site, crate::dispatch_fast::rewrite::Why::RETIRE.rule());
     if held.kind() != RowKind::NONE && held.kind() != RETIRED_HEADER.kind() {
         // SAFETY: the validated site owns this record on the view `base` starts, on this thread.
-        unsafe { rewrite::live(base, header, held, rewrite::Rule::Retire) };
+        unsafe { rewrite::live(base, header, held, crate::dispatch_fast::rewrite::Why::RETIRE.rule()) };
     }
 }
 
 /// Counts what a loop run came to: in the VM's tier events, and under `QUENCH_TRACE=js-jit` in the report's.
-pub(super) fn count_continuation(cx: *mut LaneContext, continuation: &LoopContinuation) {
+pub(super) fn count_continuation(
+    cx: *mut LaneContext,
+    region: &crate::compiled::LoopRegion,
+    continuation: &LoopContinuation,
+) {
     use crate::compiled::base_region::{Event as Region, count};
-    let (region, tier) = match continuation {
+    let (event, tier) = match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => (Region::Declined, None),
-        LoopContinuation::Exit(_)
-        | LoopContinuation::Inlined { .. }
-        | LoopContinuation::Recovered(_)
-        | LoopContinuation::Safepoint
-        | LoopContinuation::Callee
-        | LoopContinuation::Threw(_) => (Region::Left, Some(Event::OsrLeft)),
-        LoopContinuation::Resume(_) | LoopContinuation::Completed(..) => {
+        LoopContinuation::Exit(exit) if exit.resumes_past(region) => {
             (Region::Entered, Some(Event::OsrEntered))
         }
+        LoopContinuation::Exit(_) | LoopContinuation::Recovered(_) | LoopContinuation::Safepoint => {
+            (Region::Left, Some(Event::OsrLeft))
+        }
     };
-    count(region);
+    count(event);
     if let Some(event) = tier {
         unsafe { vm(cx) }.programs.tier_events().record(event);
     }

@@ -37,8 +37,8 @@ miss_projection! {
     pub(super) fn check_private_miss<>(cx, r, ip, i, view) => {
         // SAFETY: the context's program outlives the lane run.
         let code = unsafe { &*(*cx).code };
-        private_brand_in_lane(cx, ip, code, i.imm())
-            .is_some_and(|brand| unsafe { vm(cx) }.has_private_name(r.get(i.a), brand))
+        private_brand_in_lane(cx, ip, code, quench_runtime::bytecode::Atom::from_raw(i.imm()))
+            .is_some_and(|brand| unsafe { vm(cx) }.has_private_name(r.get(Register::from_raw(i.a)), brand))
     }
 }
 
@@ -46,7 +46,7 @@ miss_projection! {
     /// `MarkPrivateName` of the object in `b` under the home in `c` (`Vm::marked_private_name`), which brands it or
     /// writes nothing; a refused brand takes the general step, which raises.
     #[inline(never)]
-    pub(super) fn mark_private_name_miss<>(cx, r, ip, i, view) => unsafe { vm(cx) }.marked_private_name(r.get(i.b), r.get(i.c), i.imm())
+    pub(super) fn mark_private_name_miss<>(cx, r, ip, i, view) => unsafe { vm(cx) }.marked_private_name(r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)), quench_runtime::bytecode::Atom::from_raw(i.imm()))
 }
 
 miss_projection! {
@@ -54,5 +54,5 @@ miss_projection! {
     /// (`Vm::defined_private_field`), which defines it or writes nothing; a refused definition takes the general
     /// step, which raises.
     #[inline(never)]
-    pub(super) fn define_private_field_miss<>(cx, r, ip, i, view) => unsafe { vm(cx) }.defined_private_field(r.get(i.b), r.get(i.c), i.imm(), r.get(i.a))
+    pub(super) fn define_private_field_miss<>(cx, r, ip, i, view) => unsafe { vm(cx) }.defined_private_field(r.get(Register::from_raw(i.b)), r.get(Register::from_raw(i.c)), quench_runtime::bytecode::Atom::from_raw(i.imm()), r.get(Register::from_raw(i.a)))
 }

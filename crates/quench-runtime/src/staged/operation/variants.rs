@@ -1,9 +1,11 @@
 //! The `Operation` enum: one variant per staged operation, with the operands a tier decodes for it.
 
+use crate::bytecode::Atom;
 use super::*;
 
 /// An instruction `step` runs, with the operands a tier decoded.
 #[derive(Clone, Copy)]
+#[quench_macros::operation_kinds]
 pub enum Operation<W, P> {
     /// Copy register `source` into `destination` with its facts.
     Move {
@@ -92,11 +94,10 @@ pub enum Operation<W, P> {
     },
     /// Store `value` at dense array element `index`, under `proof`.
     IndexWrite { index: W, value: W, proof: P },
-    /// A property add of `value` to the object at the record table `records`, through a site's transition `edge` (and the
+    /// A property add of `value` to the object, through a site's transition `edge` (and the
     /// prototype `link` a chained site must hold), storing it in `form` (`add::site_add`). The tier names the object and
     /// site words, so one variant serves both add rows. Leaves at the miss edge where the add declines.
     AddSite {
-        records: W,
         object: W,
         edge: add::Edge<W>,
         link: Option<W>,
@@ -106,7 +107,6 @@ pub enum Operation<W, P> {
     /// A function's inferred name `name` written to the empty name slot of function word `function`, through a site's
     /// naming edge (`naming::site_name`, the `(edge, empty)` pair). Leaves at the miss edge where the naming declines.
     NamingSite {
-        records: W,
         function: W,
         naming: (add::Edge<W>, W),
         form: Form,
@@ -156,26 +156,22 @@ pub enum Operation<W, P> {
     Safepoint { proof: P },
     /// Continue where the word `source` holds exactly `expected`, bit for bit (`guard::identity`).
     GuardIdentity { source: W, expected: u64 },
-    /// Continue where the code's invalidation word is zero (`guard::live`, `Frame::invalidation`).
-    GuardLive,
     /// Continue where the active realm's global object word is `expected` (`guard::realm`).
     GuardRealm { expected: u64 },
     /// Continue where the language bits the tag of `source` decides meet `mask` (`guard::declared`).
     GuardDeclared { source: W, mask: u64 },
     /// Continue where `source` is a direct object of exact `shape` whose prototype link is `link`, its record found in
-    /// the object record table `records` (`guard::prototype`, `entry::shape_link_matches`).
+    /// the object records (`guard::prototype`, `entry::shape_link_matches`).
     GuardPrototype {
         source: W,
-        records: W,
         shape: u64,
         link: u64,
     },
-    /// Continue where `source` is a direct object of exact `shape`, its record found in the object record table `records`,
+    /// Continue where `source` is a direct object of exact `shape`, its record found in the object records,
     /// in the storage `form` the entry expects (`guard::shape`): a region's entry test of a loop-invariant receiver whose
     /// shape and form its accesses keep (`base_region::proofs`).
     GuardShape {
         source: W,
-        records: W,
         shape: u64,
         form: object::Form,
     },
@@ -191,7 +187,7 @@ pub enum Operation<W, P> {
     /// A call's receiver is the VM's where a `with` scope may bind the name, so an unresolved read leaves.
     LoadName {
         destination: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
         receiver: Option<Register>,
         proof: P,
@@ -254,21 +250,21 @@ pub enum Operation<W, P> {
     /// (the lane's own read); an unresolvable name is `undefined`, not an error.
     GlobalTypeof {
         destination: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
     },
     /// SetFunctionName of the function in register `function` to the program atom `name` through cache `site`: the frame's
     /// own naming (`Frame::set_function_name`); a frame that holds none leaves at the miss edge. Defines no register.
     SetFunctionName {
         function: Register,
-        name: u32,
+        name: Atom,
         site: u16,
     },
     /// The global-name store of `source` to `atom` through cache `site`, an initialization
     /// where `initialize`; a binding the lane's store does not take leaves at the miss edge.
     GlobalWrite {
         source: Register,
-        atom: u32,
+        atom: Atom,
         site: u16,
         initialize: bool,
     },
@@ -311,7 +307,7 @@ pub enum Operation<W, P> {
     /// The VM field-store helper for `object.atom = value` through cache `site`.
     FieldStoreMiss {
         object: W,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: W,
         proof: P,
@@ -349,7 +345,7 @@ pub enum Operation<W, P> {
     SetField {
         value: Register,
         base: Option<Register>,
-        atom: u32,
+        atom: Atom,
         site: u16,
         strict: bool,
     },
@@ -359,15 +355,15 @@ pub enum Operation<W, P> {
         base: Option<Register>,
         value: W,
         fact: Type,
-        atom: u32,
+        atom: Atom,
         site: u16,
     },
     /// The VM's read of `atom` of `object`, a value no register names, through `site` (`PropertyFrame::field_probe`).
-    FieldGetHost { object: W, atom: u32, site: u16 },
+    FieldGetHost { object: W, atom: Atom, site: u16 },
     /// The VM's adding store of `value` to `atom` of `object` (`PropertyFrame::field_add`).
     FieldAdd {
         object: W,
-        atom: u32,
+        atom: Atom,
         site: u16,
         value: W,
     },
@@ -475,12 +471,8 @@ pub enum Operation<W, P> {
     /// A Wasm SIMD operator or byte shuffle on the lane's vector registers (`wasm_simd`).
     #[cfg(not(stencil_build))]
     WasmVector(wasm_simd::VectorOperation),
-    /// A numeric loop over one validated window. Preparation carries the
-    /// range proof and advancement carries the visible register.
-    CountedLoop {
-        phase: crate::staged::counted_loop::LoopPhase,
-        window: crate::bytecode::LoopWindow,
-    },
+    /// A numeric loop edge with its window and phase-specific operands.
+    CountedLoop(crate::staged::counted_loop::CountedLoop),
     /// The tier prologue of a frameless activation of `function` with `parameters` parameters (`TierPrologue`, a lane's
     /// synthetic record): the JavaScript tier enters it, and the activation continues where that completes it.
     Prologue { function: u32, parameters: u16 },

@@ -27,13 +27,15 @@ use quench_runtime::bytecode::{
     Atom, FieldBase, FieldLookup, Register, ResidualProgram, WideInstruction,
 };
 use quench_runtime::code_dependencies::InstanceofFact;
-use quench_runtime::typed_ir::{Representation, Type};
+use quench_runtime::typed_ir::{Rep, Type};
 use quench_runtime::value::Value;
 use quench_runtime::vm::in_presence::InPresence;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 pub mod adds;
+pub mod arg_facts;
+pub mod keyed_calls;
 pub mod call_args;
 pub mod call_plan;
 pub mod callees;
@@ -49,6 +51,7 @@ pub use function::inlined_exit_key;
 pub mod globals;
 pub mod link;
 pub mod locals;
+mod entry_liveness;
 pub mod numbers;
 pub mod plan;
 pub mod proofs;
@@ -93,7 +96,7 @@ pub struct Known<'a> {
     /// prototype chain holds folds to the value the holder holds now (`folded_read`), which a change of the
     /// holder's values or of a layout on the way retires the code over (`Body::holders`, `Body::chains`). `None`
     /// where no fact may be held.
-    pub reads: Option<&'a dyn Fn(u16) -> Vec<NativeFieldLoad>>,
+    pub reads: Option<&'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>>,
     /// The add a cache site recorded for an atom, as a define's (`false`) or an adding store's (`true`,
     /// whose proved prototype chain is then a Stable fact) transition (`Vm::native_field_add`): a
     /// `DefineField` or an adding `SetField` runs it as `staged::add`'s row. `None` where no fact may be held.
@@ -104,9 +107,6 @@ pub struct Known<'a> {
     pub names: Option<
         &'a dyn Fn(u16, Atom) -> Option<(quench_runtime::staged::add_plan::Transition, u64)>,
     >,
-    /// The address of the code's invalidation word (`code_dependencies::Invalidation`), which code that
-    /// holds a Stable fact and makes a call reads before the rows that hold it.
-    pub invalidation: Option<usize>,
     /// The program's constants as the compiling VM materialized them (a string or BigInt is a heap
     /// value there, which lives as long as the program), where it has them; none for a region.
     pub constants: &'a [Value],
@@ -133,8 +133,11 @@ pub struct Known<'a> {
     pub globals: Option<&'a quench_runtime::vm::global_facts::GlobalReads>,
     /// The prototypes the class-typed parameters entered with, as the compiling VM observed them (`VM::class_prototypes`):
     /// a named read of such a parameter folds to its prototype's own value (`declared::class_member_read`), and the entry
-    /// checks each (`declared::class_prototypes`). Empty where none was observed.
+    /// seeds each the caller guarantees (`declared::class_prototypes`). Empty where none was observed.
     pub classes: &'a [function::ClassProto],
+    /// The declared parameters' language sets the caller guarantees (`declared::entry_guards`), which the folds read
+    /// (`declared::typeof_fold`, `declared::branch_fold`) and the entry seeds. Empty for the generic body.
+    pub guards: &'a [declared::EntryGuard],
     /// The exact shapes the region's field accesses of each loop-invariant receiver saw at entry (`osr_compile::loop_shapes`):
     /// the entry checks each (`Heap::Shape`). Empty for a body, whose parameters are `classes`.
     pub shapes: &'a [function::ShapeProto],
@@ -143,10 +146,21 @@ pub struct Known<'a> {
 /// The realm a body's inlined callees were found in: where the active realm's global object sits in
 /// the VM (`Vm::realm_globals_offset`) and the global object itself. A body that inlines code runs
 /// it under its own realm's globals, so its entry proves this realm active (`Heap::Realm`).
-#[derive(Clone, Copy, Default)]
+#[derive(Default)]
 pub struct RealmProof {
     pub offset: u64,
     pub global: u64,
+}
+
+impl RealmProof {
+    /// A second holder of the same realm: a body keeps its spec's proof and its entry facts' copy,
+    /// both naming the one realm, so the duplicate is intended.
+    pub fn share(&self) -> Self {
+        Self {
+            offset: self.offset,
+            global: self.global,
+        }
+    }
 }
 
 impl Known<'_> {
@@ -155,6 +169,8 @@ impl Known<'_> {
         super::names_length(self.program, atom)
     }
 }
+
+use call_plan::parts::slot as frame_slot;
 
 /// Bytes of a register slot in the activation's register file: the shared word (`call_record::REGISTER_BYTES`,
 /// which the call rows read the same slots by; a test pins it to `size_of::<Value>()`).
@@ -262,7 +278,7 @@ static EVENTS: [std::sync::atomic::AtomicU64; EVENT_COUNT] =
 /// Whether regions and events are counted: the js-jit report that reads them is on (`report`).
 fn counted() -> bool {
     static COUNTED: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        quench_runtime::trace::Channel::JsJit.on()
+        quench_runtime::trace::Trace::JsJit.on()
     });
     *COUNTED
 }
@@ -280,7 +296,7 @@ pub fn count(event: Event) {
 }
 
 extern "C" fn report() {
-    if !quench_runtime::trace::Channel::JsJit.on() {
+    if !quench_runtime::trace::Trace::JsJit.on() {
         return;
     }
     let (Ok(totals), Ok(rejects)) = (TOTALS.lock(), REJECTS.lock()) else {
@@ -385,22 +401,22 @@ fn analyze(
         let (webs, renamed) = Webs::split(span, decoded, &merged);
         let reprs = representations(span, &renamed, widened, seen, &webs);
         let homes = Homes::of(
-            &ranked(&renamed, &reprs, Some(Representation::Int32)),
-            &ranked(&renamed, &reprs, Some(Representation::Float64)),
+            &ranked(&renamed, &reprs, Some(Rep::Int32)),
+            &ranked(&renamed, &reprs, Some(Rep::Float64)),
             webs.orig.clone(),
             &webs.clashes(span, &renamed),
         );
         let split: Vec<Register> = homes
             .slots
             .iter()
-            .map(|web| webs.orig[usize::from(*web)])
+            .map(|web| webs.orig[web.index()])
             .filter(|register| webs.count(*register) > 1)
             .collect();
         if split.is_empty() {
             return (reprs, homes, webs, renamed);
         }
         for register in split {
-            merged.insert(usize::from(register));
+            merged.insert(register.index());
         }
     }
 }

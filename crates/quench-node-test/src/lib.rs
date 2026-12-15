@@ -14,10 +14,8 @@ pub mod compat_cli;
 mod fixture_metadata;
 pub mod inventory;
 pub(crate) mod node_observations;
-mod outcome;
 pub mod parallel_profile;
 pub mod shared_runner;
 pub mod stages;
 
-pub use outcome::NodeOutcome;
 pub use stages::{list_stages, resolve_stages, NodeStage, ResolvedStage};

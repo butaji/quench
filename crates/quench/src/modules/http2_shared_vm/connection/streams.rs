@@ -15,8 +15,9 @@ impl Connection {
         Some(stream)
     }
 
-    pub(super) fn open_stream(&self) -> Stream {
+    pub(super) fn open_stream(&self, state: StreamPhase) -> Stream {
         Stream {
+            state,
             send_window: i64::from(self.remote.initial_window_size),
             ..Stream::default()
         }
@@ -39,8 +40,8 @@ impl Connection {
         want_trailers: bool,
     ) -> Result<u32, Refusal> {
         let id = self.allocate_stream_id()?;
-        let mut stream = self.open_stream();
-        stream.want_trailers = want_trailers;
+        let mut stream = self.open_stream(StreamPhase::Idle);
+        stream.trailers = Trailers::expected(want_trailers);
         self.insert_stream(id, stream);
         self.submit_headers(id, fields, end_stream)?;
         Ok(id)
@@ -56,10 +57,12 @@ impl Connection {
         let stream = self
             .streams
             .get_mut(&id)
-            .filter(|stream| !stream.close.is_local_closed())
+            .filter(|stream| !stream.state.is_local_closed())
             .ok_or(Refusal::StreamClosed)?;
-        stream.reserved_local = false;
-        stream.head_sent |= !is_informational(fields);
+        stream.state = stream.state.send_head();
+        if !is_informational(fields) {
+            stream.head = SentHead::Sent;
+        }
         self.send_block(Kind::Headers, id, &[], fields, end_stream);
         if end_stream {
             self.close_local(id);
@@ -70,7 +73,7 @@ impl Connection {
     /// Mark a stream as awaiting trailers once its data drains (`waitForTrailers`).
     pub(in crate::modules::http2_shared_vm) fn want_trailers(&mut self, id: u32) {
         if let Some(stream) = self.streams.get_mut(&id) {
-            stream.want_trailers = true;
+            stream.trailers = Trailers::Wanted;
         }
     }
 
@@ -83,9 +86,9 @@ impl Connection {
         let stream = self
             .streams
             .get_mut(&id)
-            .filter(|stream| !stream.close.is_local_closed())
+            .filter(|stream| !stream.state.is_local_closed())
             .ok_or(Refusal::StreamClosed)?;
-        stream.want_trailers = false;
+        stream.trailers = Trailers::Unwanted;
         if fields.is_empty() {
             frame::write(&mut self.output, Kind::Data, flags::END_STREAM, id, &[]);
         } else {
@@ -105,14 +108,12 @@ impl Connection {
         if !self
             .streams
             .get(&parent)
-            .is_some_and(|stream| !stream.close.is_local_closed())
+            .is_some_and(|stream| !stream.state.is_local_closed())
         {
             return Err(Refusal::StreamClosed);
         }
         let id = self.allocate_stream_id()?;
-        let mut stream = self.open_stream();
-        stream.close = stream.close.close_remote();
-        stream.reserved_local = true;
+        let stream = self.open_stream(StreamPhase::ReservedLocal);
         self.insert_stream(id, stream);
         self.send_block(Kind::PushPromise, parent, &id.to_be_bytes(), fields, false);
         Ok(id)
@@ -160,7 +161,7 @@ impl Connection {
         match self
             .streams
             .get_mut(&id)
-            .filter(|stream| !stream.close.is_local_closed() && !stream.end_requested)
+            .filter(|stream| !stream.state.is_local_closed() && stream.ending == Ending::Streaming)
         {
             Some(stream) => stream.queue.push_back(bytes),
             None => self.events.push(Event::WriteDone { stream: id }),
@@ -170,7 +171,7 @@ impl Connection {
     /// End a stream's sending side once its queued data is framed.
     pub(in crate::modules::http2_shared_vm) fn shutdown(&mut self, id: u32) {
         if let Some(stream) = self.streams.get_mut(&id) {
-            stream.end_requested = true;
+            stream.ending = Ending::Requested;
         }
     }
 
@@ -200,7 +201,7 @@ impl Connection {
 
     pub(in crate::modules::http2_shared_vm) fn close_local(&mut self, id: u32) {
         if let Some(stream) = self.streams.get_mut(&id) {
-            stream.close = stream.close.close_local();
+            stream.state = stream.state.close_local();
         }
         self.close_if_done(id);
     }
@@ -209,7 +210,7 @@ impl Connection {
         if self
             .streams
             .get(&id)
-            .is_some_and(|stream| stream.close == HalfClose::Closed)
+            .is_some_and(|stream| stream.state == StreamPhase::Closed)
         {
             self.remove_stream(id);
             self.events.push(Event::StreamClosed {

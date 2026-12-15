@@ -227,7 +227,7 @@ fn a_specialized_body_reports_initialization_to_its_caller() {
 
 #[test]
 fn equal_return_values_do_not_hide_a_new_path_without_a_write() {
-    use quench_runtime::{ValueType, typed_ir::Type};
+    use quench_runtime::{ValueType, typed_ir::{Type, TypeOfValue}};
     let bodies = project(
         "var value; function init(flag) { if (flag) value = 42; return 0; }
          function run(flag) { init(flag); return value; } run(true); run(false);",

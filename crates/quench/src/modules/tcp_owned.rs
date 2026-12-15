@@ -8,7 +8,6 @@ pub(crate) const REUSE_PORT: u32 = 2;
 pub(crate) struct TcpOwned {
     socket: socket2::Socket,
     phase: Phase,
-    pub(crate) referenced: bool,
 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
@@ -20,7 +19,6 @@ impl TcpOwned {
         Ok(Self {
             socket: Self::socket(false)?,
             phase: Phase::Unbound,
-            referenced: true,
         })
     }
     #[cfg(unix)]
@@ -39,7 +37,6 @@ impl TcpOwned {
         Ok(Self {
             socket,
             phase,
-            referenced: true,
         })
     }
     fn socket(ipv6: bool) -> io::Result<socket2::Socket> {

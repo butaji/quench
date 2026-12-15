@@ -61,8 +61,8 @@ impl LiteralWalk {
 
 /// The longest run of literal units every match consumes contiguously, with the reach of the
 /// literal. Empty for case-insensitive patterns, whose literals match more than their own value.
-pub(super) fn required_literal(program: &Expr, flags: Flags) -> RequiredLiteral {
-    if flags.ignore_case {
+pub(super) fn required_literal(program: &Expr, flags: RegExpFlags) -> RequiredLiteral {
+    if flags.contains(RegExpFlags::IGNORE_CASE) {
         return RequiredLiteral::default();
     }
     let mut walk = LiteralWalk {

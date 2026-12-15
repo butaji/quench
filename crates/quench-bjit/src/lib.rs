@@ -121,19 +121,21 @@ pub struct Row<'a> {
 
 /// Where a row's parts go: the hot parts back to back (a jump to the next row dropped where the
 /// next row follows), then every cold part.
-struct Layout {
+pub struct Layout<'a> {
+    rows: &'a [Row<'a>],
     hot: Vec<usize>,
     hot_sizes: Vec<usize>,
     cold: Vec<usize>,
     len: usize,
 }
 
-fn layout(rows: &[Row]) -> Layout {
+/// Bind every offset to the rows whose order and successors determine it.
+pub fn layout<'a>(rows: &'a [Row<'a>]) -> Layout<'a> {
     let n = rows.len();
-    let order: Vec<usize> = (0..n)
-        .filter(|&k| !rows[k].cold)
-        .chain((0..n).filter(|&k| rows[k].cold))
-        .collect();
+    let mut order = Vec::with_capacity(n);
+    for cold in [false, true] {
+        order.extend((0..n).filter(|&k| rows[k].cold == cold));
+    }
     let (mut hot, mut hot_sizes, mut len) = (vec![0; n], vec![0; n], 0);
     for (position, &k) in order.iter().enumerate() {
         hot[k] = len;
@@ -152,6 +154,7 @@ fn layout(rows: &[Row]) -> Layout {
         len += rows[k].stencil.code.len() - rows[k].stencil.hot_len;
     }
     Layout {
+        rows,
         hot,
         hot_sizes,
         cold,
@@ -190,11 +193,11 @@ fn trailing_jump(code: &[u8], relocs: &[Reloc], hot_len: usize) -> Option<(u32, 
         })
 }
 
-impl Layout {
+impl Layout<'_> {
     /// The part of row `k` holding offset `at`: its start in the output, its copied size, and the
     /// offset of the part's first byte in the row's code.
-    fn part(&self, rows: &[Row], k: usize, at: usize) -> (usize, usize, usize) {
-        let stencil = rows[k].stencil;
+    fn part(&self, k: usize, at: usize) -> (usize, usize, usize) {
+        let stencil = self.rows[k].stencil;
         if at < stencil.hot_len {
             (self.hot[k], self.hot_sizes[k], 0)
         } else {
@@ -208,14 +211,14 @@ impl Layout {
 
     /// Where offset `at` of row `k`'s code lands: in its hot part (an offset in a dropped jump
     /// lands on the next row, which follows) or its cold part.
-    fn address(&self, rows: &[Row], k: usize, at: usize) -> usize {
-        let (start, _, base) = self.part(rows, k, at);
+    fn address(&self, k: usize, at: usize) -> usize {
+        let (start, _, base) = self.part(k, at);
         start + at - base
     }
 
     /// Whether the offset `at` of row `k` is copied: not inside a dropped tail.
-    fn kept(&self, rows: &[Row], k: usize, at: usize) -> bool {
-        at >= rows[k].stencil.hot_len || at < self.hot_sizes[k]
+    fn kept(&self, k: usize, at: usize) -> bool {
+        at >= self.rows[k].stencil.hot_len || at < self.hot_sizes[k]
     }
 }
 
@@ -250,8 +253,7 @@ const fn reloc_width(class: u8) -> usize {
 
 /// The address a pc-relative relocation of row `k` names, and the addend its displacement takes.
 fn successor_target(
-    layout: &Layout,
-    rows: &[Row],
+    layout: &Layout<'_>,
     out: usize,
     k: usize,
     r: &Reloc,
@@ -260,11 +262,11 @@ fn successor_target(
     match r.index {
         NEXT => (out + layout.hot[k + 1], r.addend),
         // A row that names no target never takes this edge (a helper row whose step cannot branch): it falls through.
-        TAKEN => (out + layout.hot[rows[k].taken.unwrap_or(k + 1)], r.addend),
-        LOCAL => (
-            out + layout.address(rows, k, r.addend as usize),
-            REL32_ADDEND,
+        TAKEN => (
+            out + layout.hot[layout.rows[k].taken.unwrap_or(k + 1)],
+            r.addend,
         ),
+        LOCAL => (out + layout.address(k, r.addend as usize), REL32_ADDEND),
         index => (exit(k, index - EXIT), r.addend),
     }
 }
@@ -273,7 +275,7 @@ fn successor_target(
 ///
 /// # Safety
 /// `out` must hold `layout`, whose parts' spans are disjoint.
-unsafe fn copy_parts(layout: &Layout, stencil: &Stencil, k: usize, out: *mut u8) {
+unsafe fn copy_parts(layout: &Layout<'_>, stencil: &Stencil, k: usize, out: *mut u8) {
     // SAFETY: as the caller guarantees.
     unsafe {
         std::ptr::copy_nonoverlapping(
@@ -294,13 +296,12 @@ unsafe fn copy_parts(layout: &Layout, stencil: &Stencil, k: usize, out: *mut u8)
 /// # Safety
 /// `out` must hold `layout`, as [`copy_parts`] requires.
 unsafe fn patch_part<'a>(
-    layout: &Layout,
-    rows: &[Row],
+    layout: &Layout<'_>,
     k: usize,
     out: *mut u8,
     offset: usize,
 ) -> (&'a mut [u8], usize) {
-    let (start, size, base) = layout.part(rows, k, offset);
+    let (start, size, base) = layout.part(k, offset);
     // SAFETY: as the caller guarantees; the part is `size` bytes at `start`.
     (
         unsafe { std::slice::from_raw_parts_mut(out.add(start), size) },
@@ -312,16 +313,16 @@ unsafe fn patch_part<'a>(
 ///
 /// # Safety
 /// `out` must hold `layout`, as [`copy_parts`] requires.
-unsafe fn patch_immediates(layout: &Layout, rows: &[Row], k: usize, out: *mut u8) {
-    let row = &rows[k];
+unsafe fn patch_immediates(layout: &Layout<'_>, k: usize, out: *mut u8) {
+    let row = &layout.rows[k];
     for field in row
         .stencil
         .imm32
         .iter()
-        .filter(|f| layout.kept(rows, k, f.offset as usize))
+        .filter(|f| layout.kept(k, f.offset as usize))
     {
         // SAFETY: as the caller guarantees.
-        let (code, base) = unsafe { patch_part(layout, rows, k, out, field.offset as usize) };
+        let (code, base) = unsafe { patch_part(layout, k, out, field.offset as usize) };
         let at = field.offset as usize - base;
         patch_ends_inside(at as u32, IMM32_WIDTH, code.len(), "an immediate");
         code[at..at + IMM32_WIDTH].copy_from_slice(
@@ -338,66 +339,35 @@ unsafe fn patch_immediates(layout: &Layout, rows: &[Row], k: usize, out: *mut u8
 /// # Safety
 /// `out` must hold `layout`, as [`copy_parts`] requires.
 unsafe fn patch_relocations(
-    layout: &Layout,
-    rows: &[Row],
+    layout: &Layout<'_>,
     k: usize,
     out: *mut u8,
     exit: &impl Fn(usize, u32) -> usize,
 ) {
-    let row = &rows[k];
+    let row = &layout.rows[k];
     for r in row
         .stencil
         .relocs
         .iter()
-        .filter(|r| layout.kept(rows, k, r.offset as usize))
+        .filter(|r| layout.kept(k, r.offset as usize))
     {
         // SAFETY: as the caller guarantees.
-        let (code, base) = unsafe { patch_part(layout, rows, k, out, r.offset as usize) };
+        let (code, base) = unsafe { patch_part(layout, k, out, r.offset as usize) };
         let at = r.offset as usize - base;
         patch_ends_inside(at as u32, reloc_width(r.class), code.len(), "a relocation");
         if !class::is_successor(r.class) {
             patch_value(code, at, r.class, row.hole[r.index as usize]);
             continue;
         }
-        let place = out as usize + layout.address(rows, k, r.offset as usize);
-        let (target, addend) = successor_target(layout, rows, out as usize, k, r, exit);
+        let place = out as usize + layout.address(k, r.offset as usize);
+        let (target, addend) = successor_target(layout, out as usize, k, r, exit);
         patch_successor(code, at, r.class, target as i64 + addend - place as i64)
             .expect("a successor within branch reach");
     }
 }
 
-/// Copy `rows` into `out`, every hot part back to back and then every cold part, and patch
-/// their holes; `exit` gives each row's exit stub address for an exit kind. Returns the code
-/// length and each row's start offset.
-///
-/// # Safety
-/// `out` must be writable for the whole code.
-pub unsafe fn copy_patch(
-    rows: &[Row],
-    out: *mut u8,
-    exit: impl Fn(usize, u32) -> usize,
-) -> (usize, Vec<usize>) {
-    let layout = layout(rows);
-    for (k, row) in rows.iter().enumerate() {
-        // SAFETY: the caller guarantees `out` holds the layout computed above.
-        unsafe { copy_parts(&layout, row.stencil, k, out) };
-        // SAFETY: as above.
-        unsafe { patch_immediates(&layout, rows, k, out) };
-        // SAFETY: as above.
-        unsafe { patch_relocations(&layout, rows, k, out, &exit) };
-    }
-    (layout.len, layout.hot)
-}
-
-/// The code length and each row's start offset that [`copy_patch`] gives `rows`, without copying or
-/// patching anything. Sound because `copy_patch` places its rows by the same [`layout`], which reads
-/// only each row's stencil, its `cold` flag and its `taken` target, never its hole values or exit
-/// addresses; so a caller may size and lay out the buffer's tail before copying, and check the
-/// starts `copy_patch` returns against these.
-pub fn placement(rows: &[Row]) -> (usize, Vec<usize>) {
-    let layout = layout(rows);
-    (layout.len, layout.hot)
-}
+mod placement;
+pub use placement::{copy_patch, placement, symbolic_fields};
 
 /// A value field `symbolic_fields` names: the row and hole it takes, the offset of the field in the
 /// code `copy_patch` writes (from its `out`), and the relocation class.
@@ -409,34 +379,6 @@ pub struct SymbolicField {
     pub class: u8,
     /// The relocation's addend: a PC-relative field (`REL32`) is the symbol's address plus it, less the field's.
     pub addend: i64,
-}
-
-/// The value fields of `rows` whose hole `symbolic` names, at the offsets `copy_patch` places them: a
-/// relocatable image writes no value there and records the field for its loader instead.
-pub fn symbolic_fields(rows: &[Row], symbolic: impl Fn(usize, u32) -> bool) -> Vec<SymbolicField> {
-    let layout = layout(rows);
-    let mut fields = Vec::new();
-    for (k, row) in rows.iter().enumerate() {
-        let relocs = row.stencil.relocs.iter();
-        for r in relocs.filter(|r| {
-            !class::is_successor(r.class)
-                && layout.kept(rows, k, r.offset as usize)
-                && symbolic(k, r.index)
-        }) {
-            fields.push(SymbolicField {
-                row: k,
-                hole: r.index,
-                offset: layout.address(rows, k, r.offset as usize),
-                class: if r.class == class::CALL26 {
-                    BRANCH26
-                } else {
-                    r.class
-                },
-                addend: r.addend,
-            });
-        }
-    }
-    fields
 }
 
 /// The symbolic fields of `rows` (`symbolic_fields`) where each is an absolute word a loader fills

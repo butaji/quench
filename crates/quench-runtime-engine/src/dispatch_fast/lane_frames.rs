@@ -269,7 +269,7 @@ impl LaneStack {
         debug_assert!(self.plain.depth.get() != 0, "a plain activation runs");
         let window = Registers(self.plain.registers.get());
         let packed = quench_runtime::staged::call_complete::frame_packed(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             window.0.expose_provenance() as u64,
         );
         let side = quench_runtime::staged::call_complete::concrete_side_completion(packed);
@@ -282,13 +282,14 @@ impl LaneStack {
         });
         let returned = self.plain_frame(window, side, self.plain.program.get());
         quench_runtime::staged::protocol::pop_plain(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             self.plain_frames_word() as u64,
             window.0.expose_provenance() as u64,
         );
         // The row named the header's caller window; a trampoline's header names its scratch
         // window, its record the real one, which the next plain activation's walk starts from.
         self.plain.registers.set(returned.caller_registers().0);
+        self.clear_top_invalidation();
         self.pop_plain_side(side);
         returned
     }
@@ -391,6 +392,7 @@ impl LaneStack {
         // SAFETY: the caller's contract: the records hold the innermost activation.
         unsafe { records.discard_top() };
         let _ = self.pop_record_side(&top);
+        self.clear_top_invalidation();
         self.unseal_plain();
     }
 

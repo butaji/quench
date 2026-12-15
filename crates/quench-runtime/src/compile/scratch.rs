@@ -43,8 +43,10 @@ pub(crate) struct CompileScratch {
     /// The successor table of the code being analysed (`Successors::refill`).
     pub(in crate::compile) successors: Successors,
     /// The transfers narrowed to one word, and to two, for a solve at that width (`analyze_narrowed`).
-    pub(in crate::compile) narrowed_word: Vec<(u64, u64)>,
-    pub(in crate::compile) narrowed_pair: Vec<(u128, u128)>,
+    pub(in crate::compile) narrowed_word:
+        Vec<(super::liveness::Narrow<u64>, super::liveness::Narrow<u64>)>,
+    pub(in crate::compile) narrowed_pair:
+        Vec<(super::liveness::Narrow<u128>, super::liveness::Narrow<u128>)>,
     /// The reads one `Move`'s copy-propagation scan rewrites (`copies::scan_move`).
     pub(in crate::compile) readers: Vec<(usize, Instr)>,
     /// The pcs a copy-propagation pass rewrote, and the readers it already forwarded.
@@ -53,7 +55,7 @@ pub(crate) struct CompileScratch {
     /// The alias facts of each pc, which object promotion solves (`object_registers::replacement`).
     pub(in crate::compile) incoming: Vec<Option<Aliases>>,
     /// The atoms a function's by-name accesses resolve (`frame_registers::promote`).
-    pub(in crate::compile) by_name: Vec<u32>,
+    pub(in crate::compile) by_name: Vec<crate::bytecode::Atom>,
     /// The local slots a function's code accesses (`frame_registers::promote`).
     pub(in crate::compile) accessed: BitSet,
     /// The register each promoted local slot takes (`frame_registers::promote`).

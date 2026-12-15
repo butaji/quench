@@ -151,4 +151,4 @@ pub(crate) struct Intrinsics {
     pub(super) classes: [RootId; Class::COUNT],
 }
 
-crate::host::startup_snapshot::host_snap_struct!(Intrinsics { slots, classes });
+quench_runtime::snap_struct!(Intrinsics { slots, classes });

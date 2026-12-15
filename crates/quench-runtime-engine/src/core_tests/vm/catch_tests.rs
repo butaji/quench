@@ -4,11 +4,11 @@
 //! interpreter's.
 use super::*;
 use crate::compiled::entry_cell::EntryCellOps1 as _;
-use crate::dispatch_fast::lane_body_stats::LaneBodyStatsOps1 as _;
 use crate::ext_traits::*;
 use crate::test_oracle::{Expect, Tier, assert_tier_agrees};
 use quench_runtime::Engine;
 use quench_runtime::test_host::TestHost;
+use quench_runtime::vm::tier_events::Event;
 use std::{cell::RefCell, rc::Rc};
 
 /// The compiled run's output, which the oracle holds to the interpreter's, and its loop regions' runs.
@@ -106,10 +106,11 @@ fn an_uncaught_throw_in_a_hot_loop_reaches_the_outer_handler() {
     matches_interpreter(&format!("(function(){{{source}}})();"));
 }
 
-/// The runs of a function's lane body: those a Rust entry ended and those it left to the lane
-/// (`LaneBodyStats::runs`), and those a native caller saw end by an exception
-/// (`EntryCell::raised_runs`), which only direct calls make.
-pub(super) type BodyRuns = (u32, u32, u32);
+/// The runs of a compiled program the tests read, as the VM's tier events (`TierEvents`) give them: the
+/// lane body runs that completed, and those that left a body at a PC or inside an inlined call, over
+/// the whole VM; then the completions a function's entry cell counted (`EntryCell::raised_runs`),
+/// which a native caller's credit makes.
+pub(super) type BodyRuns = (u64, u64, u32);
 
 /// Runs `source` compiled and returns the `BodyRuns` of each function of `names`: a throw that
 /// crossed native frames made no frame, so no run left.
@@ -121,6 +122,9 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
     vm.programs.enable_js_jit_diagnostics();
     vm.programs.enable_js_lane_methods();
     vm.execute(&program).unwrap();
+    let events = vm.tier_events();
+    let completed = events.count(Event::Completed);
+    let left = events.count(Event::LeftAt) + events.count(Event::LeftInlined);
     let views = vm
         .programs
         .views_in_lane(super::program_store::ProgramId::MAIN)
@@ -133,13 +137,12 @@ fn body_runs(source: &str, names: &[&str]) -> Vec<BodyRuns> {
                 .get(id)
                 .and_then(super::program_store::derived_lane_view)
                 .expect("lane view");
-            let (ended, left) = view.tier().body_stats.ended_runs();
             // SAFETY: the view owns its entry cell, which lives as long as the view.
             let raised = unsafe {
                 &*(view.entry_cell() as *const quench_runtime::vm::engine_types::EntryCell)
             }
             .raised_runs();
-            (ended, left, raised)
+            (completed, left, raised)
         })
         .collect()
 }

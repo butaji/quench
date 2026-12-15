@@ -3,6 +3,7 @@
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
 use quench_runtime::vm::engine_types::EntryFacts;
+use quench_facts::call_facts::{Forget, ReturnFact};
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -12,11 +13,21 @@ use self::data::*;
 mod class_protos;
 use self::class_protos::*;
 
+#[path = "lane_methods/linked.rs"]
+mod linked;
+pub use self::linked::LaneMethodOps3;
+
 #[cfg(feature = "jit")]
 #[path = "lane_methods/folded.rs"]
 mod folded;
 #[cfg(feature = "jit")]
 use self::folded::*;
+
+#[path = "lane_methods/keyed.rs"]
+mod keyed;
+use self::keyed::*;
+use self::keyed::Slot;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 
 #[quench_macros::ext(LaneMethodOps2)]
 impl LaneMethod {
@@ -36,6 +47,7 @@ impl LaneMethod {
         (closed, realm_bound): (bool, bool),
         invalidation: Invalidation,
         entry: EntryFacts,
+        exits: ExitTable,
         view: &crate::compiled::lane_interface::LaneView,
     ) -> Option<Self> {
         let placed = place_base_body(function, &body)?;
@@ -49,6 +61,7 @@ impl LaneMethod {
             (closed, realm_bound),
             invalidation,
             entry,
+            exits,
         ))
     }
 }
@@ -63,20 +76,23 @@ fn base_lane_method(
     (closed, realm_bound): (bool, bool),
     invalidation: Invalidation,
     entry_facts: EntryFacts,
+    exits: ExitTable,
 ) -> LaneMethod {
     let (memory, entry, rows) = placed;
     LaneMethod {
         entry_facts,
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
         stable: body.take_stable(),
+        certificate: body.certificate,
         invalidation,
+        returns: body.returns,
         _code: Some(memory),
         entry,
         resumes: body.resumes,
         recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&body.frames), body.scratch),
         fault_poll: base_fault_poll(&direct),
         names_shapes: body.names_shapes || !direct.is_empty(),
-        exits: ExitTable::default(),
+        exits,
         scratch_width: window_width(&body.frames, registers),
         framed: true,
         caller_registers: registers,
@@ -151,56 +167,7 @@ fn base_fault_poll(direct: &[DirectCallee]) -> bool {
         .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll))
 }
 
-#[quench_macros::ext(LaneMethodOps3)]
-impl LaneMethod {
-    /// The base body of an AOT image the system linker placed at `entry` (`aot_image::object`), of
-    /// the lane body ABI as a b-jit body's (`base_region::function`), for a function of `registers`
-    /// registers whose rows reach `scratch` past them. It inlines nothing and folds no Stable fact;
-    /// its proven calls read the image's records (`BoundCalls`), and `invalidation` is the image's word.
-    pub fn of_linked_base(
-        entry: usize,
-        registers: u16,
-        scratch: usize,
-        invalidation: Invalidation,
-    ) -> Self {
-        let entry = Self::linked_entry(entry);
-        Self {
-            entry_facts: EntryFacts::of(true),
-            dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &[]),
-            stable: StableFacts::default(),
-            invalidation,
-            _code: None,
-            entry,
-            resumes: crate::compiled::base_region::ResumeTable::empty(),
-            recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&[]), scratch),
-            fault_poll: false,
-            names_shapes: false,
-            exits: ExitTable::default(),
-            scratch_width: 0,
-            framed: true,
-            caller_registers: registers,
-            frame_reach: scratch,
-            amortizes: true,
-            calls: quench_runtime::vm::engine_types::BodyCalls::None,
-            closed: false,
-            _records: Vec::new(),
-            constructors: Box::default(),
-            inlined: Vec::new(),
-            scalar: None,
-            rows: None,
-            realm_bound: false,
-            proven: None,
-            summary: None,
-            withdrawn: Default::default(),
-        }
-    }
 
-    /// The lane body entry of a base body placed behind `entry_body` in the object image.
-    fn linked_entry(entry: usize) -> BodyEntry {
-        // SAFETY: the object linker places the base body behind `entry_body`, of the lane body ABI.
-        unsafe { std::mem::transmute::<usize, BodyEntry>(entry) }
-    }
-}
 
 /// The facts of a program's sites that its code folds (`Vm::site_facts`).
 pub(super) struct SiteFacts {
@@ -278,7 +245,16 @@ impl Vm {
         let inline_body = |callee: &DirectCallee| {
             self.inlinable_callee(program, callee.callee, callee.target.function)
         };
-        Callees::of(code, candidates, &inline_body, stable, natives)
+        let effects_of = |callee: &DirectCallee| program.call_effects(callee.target.function);
+        // A callee's return facts are its published body's: none until it publishes one (`DirectCallee::method`).
+        let returns_of = |callee: &DirectCallee| {
+            callee
+                .method
+                .as_ref()
+                .and_then(|method| method.lease())
+                .map_or(ReturnFact::forget(Forget::Unpublished), |lane| lane.returns)
+        };
+        Callees::of(code, candidates, &inline_body, &effects_of, &returns_of, stable, natives)
     }
 
     /// The realm a stitch finds its inlined callees in: the active one, which its entry proves active.
@@ -319,12 +295,13 @@ impl Vm {
         }
     }
 
-    /// Publishes the built body of `function` once its entry pays, binding the callees it names to `caller`.
+    /// Publishes the built body of `function`, compiled for the argument facts `key`, once its entry pays, binding the
+    /// callees it names to `caller` (the view of `function`). Its keyed callees and demands are adopted once it publishes.
     fn publish_base_body(
         &mut self,
         built: Body,
-        (function, registers): (u32, u16),
-        callees: Callees,
+        (function, registers, key): (u32, u16, ArgFacts),
+        mut callees: Callees,
         (code, invalidation): (&[WideInstruction], Invalidation),
         caller: &crate::compiled::lane_interface::LaneView,
         entry: EntryFacts,
@@ -338,6 +315,8 @@ impl Vm {
             .owned
             .iter()
             .all(|callee| self.same_realm_user_target(callee.callee).is_some());
+        let keyed = std::mem::take(&mut callees.keyed);
+        let exits = ExitTable::of_code(code, &built.leaves);
         let Some(method) = LaneMethod::of_base_body(
             self.programs.tiers(),
             built,
@@ -347,18 +326,23 @@ impl Vm {
             (closed, realm_bound),
             invalidation,
             entry,
+            exits,
             caller,
         ) else {
             return LaneBodyOutcome::Declined;
         };
-        self.install_base_method(method, code, caller)
+        let outcome = self.install_base_method(method, caller, Slot::of(key));
+        if matches!(outcome, LaneBodyOutcome::Published(_)) {
+            adopt_keyed(caller, keyed);
+        }
+        outcome
     }
 
     fn install_base_method(
         &mut self,
-        mut method: LaneMethod,
-        code: &[WideInstruction],
+        method: LaneMethod,
         caller: &crate::compiled::lane_interface::LaneView,
+        slot: Slot,
     ) -> LaneBodyOutcome {
         // A body native callers call by its entry (`bind_callees`) pays for itself whatever its
         // length, as a Cranelift body does (`start_lane_method`).
@@ -366,12 +350,11 @@ impl Vm {
             refuse(self, Refusal::NotAmortized);
             return LaneBodyOutcome::Short;
         }
-        // Recovery uses the exit word itself. Only the trace reads per-PC descriptions.
-        if self.programs.js_jit_diagnostics_enabled() {
-            method.exits = ExitTable::of_code(code);
-        }
         bind_callees(method.calls.callees(), caller);
-        self.publish_lane_method_outcome(method)
+        match slot {
+            Slot::Generic => self.publish_lane_method_outcome(method),
+            Slot::Keyed(key) => self.publish_keyed_outcome(method, caller, key),
+        }
     }
 
     fn publish_lane_method_outcome(&mut self, method: LaneMethod) -> LaneBodyOutcome {
@@ -380,6 +363,22 @@ impl Vm {
             programs.publish_lane_method(method, &mut facts)
         }
         .map_or(LaneBodyOutcome::Declined, LaneBodyOutcome::Published)
+    }
+
+    /// Publishes `method` as the keyed body of `key` on `caller`'s view (`LaneView::publish_keyed`).
+    fn publish_keyed_outcome(
+        &mut self,
+        method: LaneMethod,
+        caller: &crate::compiled::lane_interface::LaneView,
+        key: ArgFacts,
+    ) -> LaneBodyOutcome {
+        match self.publish_lane_method_outcome(method) {
+            LaneBodyOutcome::Published(published) => {
+                publish_keyed(caller, key, published.clone());
+                LaneBodyOutcome::Published(published)
+            }
+            _ => LaneBodyOutcome::Declined,
+        }
     }
 
     /// Admit the same decoded instructions that the region will own.
@@ -402,7 +401,7 @@ impl Vm {
             called_by_bodies: caller.called_by_bodies(),
             indexes_typed: indexes_typed_parameter(code, |register| {
                 parameters
-                    .get(usize::from(register))
+                    .get(register.index())
                     .is_some_and(|value| self.is_typed_array(*value))
             }),
             ..Default::default()
@@ -422,6 +421,8 @@ impl Vm {
     }
 
     /// Decode the body once. Admission inspects the same rows the region takes ownership of.
+    /// The base body of `function` compiled for the argument facts `key` its callers prove (`ArgFacts::UNKNOWN` for the
+    /// generic body): published to `caller`'s generic or keyed slot (`Slot`).
     pub fn base_body_work(
         &mut self,
         program: &ResidualProgram,
@@ -429,15 +430,16 @@ impl Vm {
         parameters: &[Value],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
+        key: ArgFacts,
     ) -> LaneBodyOutcome {
         // An execution-only build (no `jit`) stitches no stencil body.
         #[cfg(not(feature = "jit"))]
         {
-            let _ = (program, function, parameters, caller, direct);
+            let _ = (program, function, parameters, caller, direct, key);
             return LaneBodyOutcome::Declined;
         }
         #[cfg(feature = "jit")]
-        self.base_body_work_compiled(program, function, parameters, caller, direct)
+        self.base_body_work_compiled(program, function, parameters, caller, direct, key)
     }
 
     #[cfg(feature = "jit")]
@@ -448,6 +450,7 @@ impl Vm {
         parameters: &[Value],
         caller: &crate::compiled::lane_interface::LaneView,
         direct: &dyn Fn(&Self) -> Vec<DirectCandidates>,
+        key: ArgFacts,
     ) -> LaneBodyOutcome {
         let Some(body) = program.function_get(function as usize) else {
             return LaneBodyOutcome::Declined;
@@ -457,7 +460,7 @@ impl Vm {
             return outcome;
         }
         let _mark = quench_runtime::trace::CompileMark::begin("b-jit", "body", function, 0, || code.len());
-        let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, direct) else {
+        let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, direct, key) else {
             return LaneBodyOutcome::Declined;
         };
         let Ok(built) =
@@ -467,7 +470,7 @@ impl Vm {
         };
         self.publish_base_body(
             built,
-            (function, body.registers),
+            (function, body.registers, key),
             inputs.callees,
             (inputs.region.instructions(), inputs.invalidation),
             caller,

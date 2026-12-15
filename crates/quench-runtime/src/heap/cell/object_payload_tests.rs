@@ -4,6 +4,7 @@ use super::{ElementArena, Object};
 use crate::heap::extras_arena::ExtrasArena;
 use crate::value::Value;
 use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueVec};
+use quench_edge::ShapeId;
 
 #[test]
 fn out_of_line_extras_preserve_inline_values_across_independent_heaps() {
@@ -11,7 +12,7 @@ fn out_of_line_extras_preserve_inline_values_across_independent_heaps() {
     let inline = std::array::from_fn(|slot| Value::integer(11 + 2 * slot as i32));
     let (extras, arena) = heap.arenas_mut();
     let mut object = Object::with_property_storage(
-        Value::NULL, ValueVec::inline_property_storage(7), inline, extras, arena,
+        Value::NULL, ValueVec::inline_property_storage(ShapeId::from_raw(7)), inline, extras, arena,
     );
     object.set_arguments_object(extras, arena);
     assert!(object.is_arguments_object(extras));

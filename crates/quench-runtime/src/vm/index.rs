@@ -1,4 +1,5 @@
 use super::*;
+use crate::staged::Sloppy;
 
 mod array_literals;
 mod dense_storage;
@@ -6,47 +7,6 @@ mod element;
 mod element_reads;
 mod element_writes;
 mod keys;
-
-/// The array length the MUTABLE-ARRAY trace reports, when the trace is on.
-const TRACED_ARRAY_LENGTH: usize = 16900;
-
-#[inline(always)]
-#[track_caller]
-pub fn mutable_array_elements<'a>(
-    elements: &'a mut crate::heap::ArrayElements,
-    arena: &mut crate::heap::ElementArena,
-) -> &'a mut crate::heap::UniqueElements {
-    if quench_runtime_trace_on() && elements.len(arena) == TRACED_ARRAY_LENGTH {
-        let caller = std::panic::Location::caller();
-        eprintln!(
-            "MUTABLE-ARRAY double={} at {}:{}",
-            elements.is_double(arena),
-            caller.file(),
-            caller.line()
-        );
-    }
-    elements.make_mut(arena)
-}
-
-fn quench_runtime_trace_on() -> bool {
-    crate::trace::Channel::JsJit.on()
-}
-
-/// `elements`' value at `index`, below its length, set in place where the backing takes it —
-/// a Number into a double one (`replace_in_place`), which keeps it double — and by a copy
-/// otherwise. A double backing that copies here would lose the kind for good (`KEEP_WIDE`),
-/// so every dense store takes this path, not only the one that replaces a present element.
-#[inline(always)]
-pub fn set_dense_element(
-    elements: &mut crate::heap::ArrayElements,
-    arena: &mut crate::heap::ElementArena,
-    index: usize,
-    value: Value,
-) {
-    if !elements.replace_in_place(arena, index, value) {
-        mutable_array_elements(elements, arena).set(arena, index, value);
-    }
-}
 
 impl Vm {
     pub fn get_index(
@@ -82,7 +42,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        self.set_index_mode(p, object, key, value, false)
+        self.set_index_mode::<Sloppy>(p, object, key, value)
     }
 }
 
@@ -201,7 +161,7 @@ mod tests {
                 let atom = vm.intern_atom(name);
                 let index = matches!(name, "0" | "4294967294");
                 assert_eq!(vm.is_array_index_atom(atom), index);
-                assert_eq!(vm.atom.classes[atom as usize].get().is_some(), index);
+                assert_eq!(vm.atom.classes[atom.index()].get().is_some(), index);
                 let class = vm.atom_class(atom);
                 assert_eq!(class.contains(AtomClass::ARRAY_INDEX), index);
                 let numeric = index || matches!(name, "-0" | "4294967295");
@@ -226,7 +186,7 @@ mod tests {
         let mut arena = crate::heap::ElementArena::default();
         let mut elements = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::FALSE]);
         let allocation = elements.run();
-        mutable_array_elements(&mut elements, &mut arena).set(&mut arena, 0, Value::TRUE);
+        elements.make_mut(&mut arena).set(&mut arena, 0, Value::TRUE);
         assert_eq!(elements.run(), allocation);
         assert_eq!(elements.get(&arena, 0).unwrap(), Value::TRUE);
     }
@@ -236,7 +196,7 @@ mod tests {
         let mut arena = crate::heap::ElementArena::default();
         let template = crate::heap::ArrayElements::from_slice(&mut arena, &[Value::FALSE]);
         let mut elements = template.retain(&mut arena);
-        mutable_array_elements(&mut elements, &mut arena).set(&mut arena, 0, Value::TRUE);
+        elements.make_mut(&mut arena).set(&mut arena, 0, Value::TRUE);
         assert_eq!(template.get(&arena, 0).unwrap(), Value::FALSE);
         assert_eq!(elements.get(&arena, 0).unwrap(), Value::TRUE);
         assert_ne!(template.run(), elements.run());

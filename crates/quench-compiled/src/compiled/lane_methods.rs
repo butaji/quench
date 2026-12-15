@@ -1,6 +1,7 @@
 //! Lane methods the compiled tiers call that use only the runtime's types and the compiled tiers' own plain data, so they
 //! sit below the lane: the lane re-exports each trait at its old path, and the compiled tiers name it here
 //! (`compiled_ext_traits`).
+use quench_rows::Lattice;
 use quench_runtime::Value;
 use quench_runtime::staged::call_leaf::{CAPTURE_LEAF, CONTEXT_LEAF, NOT_LEAF, PLAIN_LEAF, THIS_LEAF};
 use quench_runtime::vm::Vm;
@@ -42,7 +43,7 @@ impl Admission {
     }
 
     /// Whether an entry made under `self` admits a call under the lane's `lane`, proved or
-    /// not: every unproved path's test (`Vm::script_call_holds`, the relinks). The proved
+    /// not: every unproved path's test (`Vm::script_call_admits`, the relinks). The proved
     /// call compares the words whole.
     #[inline(always)]
     const fn admits(self, lane: Admission) -> bool {
@@ -69,11 +70,6 @@ impl OperandKinds {
     const BEYOND_NUMBER: Self = Self(Self::STRING.0 | Self::BIGINT.0 | Self::OTHER.0);
     /// The kinds that make a Number site's int32 step fail.
     const WIDER_NUMBER: Self = Self(Self::DOUBLE.0 | Self::WIDENED.0);
-
-    #[inline]
-    pub const fn union(self, other: Self) -> Self {
-        Self(self.0 | other.0)
-    }
 
     #[inline]
     pub const fn contains(self, other: Self) -> bool {
@@ -120,7 +116,11 @@ impl OperandKinds {
     pub(super) fn of(heap: quench_runtime::vm::tier_queries::HeapReads<'_>, value: Value) -> Self {
         match Self::of_word(value) {
             Some(kind) => kind,
-            None if value.direct_string_index().is_some() => Self::STRING,
+            None if quench_edge::direct_index(value.to_bits(), quench_edge::Family::String)
+                .is_some() =>
+            {
+                Self::STRING
+            }
             None => Self::of_cell(heap, value),
         }
     }
@@ -132,7 +132,7 @@ impl OperandKinds {
     pub(super) fn of_word(value: Value) -> Option<Self> {
         if value.as_int().is_some() {
             Some(Self::INT32)
-        } else if value.is_double() {
+        } else if quench_edge::is_double(value.to_bits()) {
             Some(Self::DOUBLE)
         } else if value.is_record() || !value.is_heap() {
             Some(Self::OTHER)
@@ -162,9 +162,9 @@ impl OperandKinds {
         left: Value,
         right: Value,
     ) -> Self {
-        let kinds = Self::of(heap, left).union(Self::of(heap, right));
+        let kinds = Self::of(heap, left).join(Self::of(heap, right));
         if kinds == Self::INT32 {
-            kinds.union(Self::WIDENED)
+            kinds.join(Self::WIDENED)
         } else {
             kinds
         }
@@ -227,17 +227,17 @@ impl Vm {
         // The set's two ways, tested in turn: an array iterator here compiled to an
         // out-of-line search on every call.
         let other = set | 1;
-        if self.script_call_holds(set, callee) {
+        if self.script_call_admits(set, callee) {
             Some(set)
         } else {
-            self.script_call_holds(other, callee).then_some(other)
+            self.script_call_admits(other, callee).then_some(other)
         }
     }
 
     /// Whether `LaneStack::resolved.script_targets` entry `index` holds `callee`'s target for this
-    /// generation and the running program.
+    /// generation and the running program: the search's test, which a link makes once.
     #[inline(always)]
-    fn script_call_holds(&self, index: usize, callee: Value) -> bool {
+    fn script_call_admits(&self, index: usize, callee: Value) -> bool {
         self.lane_stack
             .resolved
             .script_targets
@@ -246,6 +246,19 @@ impl Vm {
             .is_some_and(|cached| {
                 cached.callee == callee && cached.admission.admits(self.lane_stack.admission)
             })
+    }
+
+    /// Whether entry `index` holds `callee`'s target: the one identity compare a linked call makes. Every
+    /// entry is a fact of its callee's identity (program included), and the event that breaks a fact
+    /// empties the cache (`LaneStack::clear_script_targets`), so no admission compare is needed here.
+    #[inline(always)]
+    fn script_call_holds(&self, index: usize, callee: Value) -> bool {
+        self.lane_stack
+            .resolved
+            .script_targets
+            .entries
+            .get(index)
+            .is_some_and(|cached| cached.callee == callee)
     }
 }
 

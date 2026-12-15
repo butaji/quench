@@ -1,6 +1,7 @@
 //! Atomics builtins: atomic validation.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(super) fn atomic_array_kind(
@@ -9,7 +10,7 @@ impl Vm {
         view: Value,
     ) -> Result<TypedArrayKind, JsError> {
         let Some(kind) = self.typed_array_kind(view) else {
-            return Err(self.type_error(p, "Atomics requires an integer typed array".into()));
+            return Err(self.expected_error(p, Expected::AtomicsRequiresAnIntegerTypedArray));
         };
         if !matches!(
             kind,
@@ -24,7 +25,7 @@ impl Vm {
         ) || self.typed_array_out_of_bounds(view)
         {
             return Err(
-                self.type_error(p, "Atomics requires an attached integer typed array".into())
+                self.expected_error(p, Expected::AtomicsRequiresAnAttachedIntegerTypedArray)
             );
         }
         Ok(kind)
@@ -61,12 +62,12 @@ impl Vm {
             && matches!(
                 self.heap.get(*buffer),
                 Some(Cell::ArrayBuffer {
-                    immutable: true,
+                    state: BufferState::Immutable,
                     ..
                 })
             )
         {
-            return Err(self.type_error(p, "Atomics operation requires a writable buffer".into()));
+            return Err(self.expected_error(p, Expected::AtomicsOperationRequiresAWritableBuffer));
         }
         Ok(())
     }

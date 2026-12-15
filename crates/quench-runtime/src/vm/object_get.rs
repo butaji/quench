@@ -1,8 +1,11 @@
+
 use super::property_key::PropertyKey;
 use super::*;
 use crate::heap::PrivateBrand;
 use crate::vm::private_slots::refusals::PrivateAccess;
 use std::ops::ControlFlow;
+use quench_edge::ShapeId;
+use quench_rows::SlotIndex;
 
 mod chain_steps;
 mod function_reflection;
@@ -23,10 +26,10 @@ mod species_diagnostics;
 /// reads the slot. It reads no prototype, so it keeps the global epoch, which only the events
 /// every proof shares advance (a compaction, a collection reusing a prototype's record), rather
 /// than a chain's cell.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(PartialEq, Eq)]
 pub(super) struct SpeciesSlotProof {
-    shape: u32,
-    slot: usize,
+    shape: ShapeId,
+    slot: SlotIndex,
 }
 
 pub(super) enum DiagnosticProperty {
@@ -209,7 +212,7 @@ impl Vm {
             let key = self.atom_string(atom);
             return Some(self.invoke_meta_index(p, object, key));
         }
-        Some(Err(self.type_error(p, "attempt to index a non-object value".into())))
+        Some(Err(self.expected_error(p, Expected::AttemptToIndexANonObjectValue)))
     }
 
     /// The walk of `get_property_with_receiver` up the chain from `object`: each link answers the
@@ -330,7 +333,7 @@ impl Vm {
         &mut self,
         object: Value,
         atom: Atom,
-        own_slot: Option<usize>,
+        own_slot: Option<SlotIndex>,
     ) -> Option<Value> {
         let hidden_retained_nil = self.proto_mutated_after_nil()
             && self.object_data(object).is_some_and(|data| self.has_metatable(data));
@@ -346,7 +349,7 @@ impl Vm {
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
-        own_slot: Option<usize>,
+        own_slot: Option<SlotIndex>,
         receiver: Value,
         private_name: bool,
     ) -> Option<Result<Value, JsError>> {

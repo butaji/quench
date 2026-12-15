@@ -17,7 +17,7 @@ pub enum WasmTierChoice<'s, 'a> {
         isa: &'s dyn cranelift_codegen::isa::TargetIsa,
         guarded: bool,
         fixed_base: Option<i32>,
-        diagnostics_enabled: bool,
+        diagnostics: Diagnostics,
     },
     /// The b-jit: the function's stitched rows, which are its entry (`stitched_entry`).
     Baseline {
@@ -71,12 +71,12 @@ impl Specializer for WasmSpecializer<'_, '_> {
                 isa,
                 guarded,
                 fixed_base,
-                diagnostics_enabled,
+                diagnostics,
             } => optimizing_residual(
                 analysis,
                 isa,
                 (index, plans, full_plan),
-                (guarded, fixed_base, diagnostics_enabled),
+                (guarded, fixed_base, diagnostics),
                 reference_site_ids,
             ),
             WasmTierChoice::Baseline {
@@ -101,7 +101,7 @@ fn optimizing_residual(
     analysis: &Analysis<'_>,
     isa: &dyn cranelift_codegen::isa::TargetIsa,
     (index, plans, full_plan): (usize, &[Option<Plan>], &Plan),
-    (guarded, fixed_base, diagnostics_enabled): (bool, Option<i32>, bool),
+    (guarded, fixed_base, diagnostics): (bool, Option<i32>, Diagnostics),
     reference_site_ids: &[(usize, usize)],
 ) -> Result<WasmResidual, String> {
     let body = analysis.build_function(
@@ -112,7 +112,7 @@ fn optimizing_residual(
         guarded,
         fixed_base,
         reference_site_ids,
-        diagnostics_enabled,
+        diagnostics,
     );
     let plan = plans
         .get(index)

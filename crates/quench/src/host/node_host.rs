@@ -24,7 +24,8 @@ pub(crate) use state_groups::{CachedApis, LoaderState, ModuleStates};
 pub use capabilities::{HostCapabilities, HostPoller, HostPollers, unlinked_operation};
 pub(crate) use entry::{CommonJsCache, CommonJsEntry, InlineSource};
 pub(crate) use handles::{
-    ChildHandlePhase, ChildProcessEvent, ExitFact, LazyState, NetSocket, SharedChildProcess,
+    ChildHandlePhase, ChildProcessEvent, CloseEvent, ExitFact, LazyState, NetSocket,
+    SharedChildProcess,
 };
 pub(crate) use poll::{POLL_SLOTS, PollSlot, PollSource};
 
@@ -147,6 +148,7 @@ pub(crate) struct SharedNodeState {
     pub(crate) stream_high_water_marks:
         crate::modules::stream_shared_vm::state::DefaultHighWaterMarks,
     pub(crate) timer_duration_warnings: crate::modules::timers_shared_vm::TimerDurationWarnings,
+    pub(crate) timer_handles: crate::modules::timers_shared_vm::HandleRefs,
     /// Invocation flags supplied by the embedder for this logical process.
     pub(crate) exec_argv: Vec<String>,
     pub(crate) config: Config,
@@ -290,6 +292,7 @@ impl SharedNodeState {
             collected_pruned_epoch: None,
             stream_high_water_marks: Default::default(),
             timer_duration_warnings: Default::default(),
+            timer_handles: Default::default(),
             exec_argv: Vec::new(),
             config: Config::from_environment(),
             http: crate::modules::http_shared_vm::State::new(),

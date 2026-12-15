@@ -342,7 +342,15 @@ impl Parser {
             }
             State::Head if self.unread().is_empty() => Ok(None),
             State::Upgraded | State::Failed => Ok(None),
-            _ => {
+            State::Head
+            | State::AwaitingOutcome(..)
+            | State::Fixed(..)
+            | State::BodyEnd
+            | State::ChunkSize
+            | State::ChunkData(..)
+            | State::ChunkDataEnd
+            | State::Trailers
+            | State::Rejected(..) => {
                 let position = self.unread().len();
                 Err(self.fail(failure::INVALID_EOF, position))
             }

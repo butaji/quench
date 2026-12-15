@@ -26,24 +26,24 @@ use quench_runtime::bytecode::{Op, Operand, RETURN_REGISTER};
 use quench_runtime::code_dependencies::{DependentCode, PublishedCode};
 use quench_runtime::staged::call::{CellFacts, ENTRY_ACTIVATES};
 use quench_runtime::tier_surface::{
-    GlobalCell, global_value_fact, note_global_write, subscribe_global_value,
+    GlobalCell, global_value_fact, note_global_write, record_global_value, subscribe_stamps,
 };
 use quench_runtime::vm::tier_policy::TierRows;
 
 const SHAPE: CallShape = CallShape {
     call_pc: 9,
-    callee: 1,
-    this: 2,
-    window: 3,
+    callee: Register::from_raw(1),
+    this: Register::from_raw(2),
+    window: Register::from_raw(3),
     argc: 2,
-    result: 6,
+    result: Register::from_raw(6),
     returning: false,
     form: crate::compiled::base_region::call_plan::CallForm::Plain,
     method: None,
     op: quench_runtime::bytecode::Op::Call,
 };
 /// The caller's registers: the callee's window starts here.
-const BASE: Register = 8;
+const BASE: Register = Register::from_raw(8);
 const IDENTITY: u64 = 7;
 const CALLER: u32 = 100;
 const CALLEE: u32 = 101;
@@ -414,6 +414,11 @@ fn a_global_callee_is_held_by_its_fact_and_a_redefinition_retires_the_code() {
         !subscribe_global_value(first, &reader),
         "the old identity cannot be subscribed again"
     );
+}
+
+/// Subscribes `reader` to the global cell `fact` as a publication does: its record, then the subscription.
+fn subscribe_global_value(fact: GlobalFact, reader: &Rc<dyn DependentCode>) -> bool {
+    record_global_value(fact).is_some_and(|stamp| subscribe_stamps(&[stamp], reader))
 }
 
 #[test]

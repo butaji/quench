@@ -1,7 +1,6 @@
 //! dispatch_fast: body targets and rooms.
 #![allow(unused_imports)]
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call::room_fits;
 use quench_runtime::staged::call_activation::step_entry_of;
 use quench_runtime::vm::engine_types::{FrameMap, Home, frame_lens};
@@ -149,14 +148,16 @@ pub(super) fn note_construct_site(
 
 /// Whether a lane body's run may call bodies by their compiled entries: the lane may make
 /// their activations should it leave inside one (`body_call_helper`'s own conditions).
-pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
+pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> crate::compiled::region_lend::CalleeEntries {
+    use crate::compiled::region_lend::CalleeEntries;
     let vm = unsafe { vm(cx) };
     let hosts_script_calls = vm.lane_stack.hosts_script_calls_allowed();
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
-    hosts_script_calls
+    let direct = hosts_script_calls
         && vm.call.construct_target.is_none()
-        && !unsafe { context_locals_in_window_in_lane(cx as usize) }
+        && !unsafe { context_locals_in_window_in_lane(cx as usize) };
+    if direct { CalleeEntries::Direct } else { CalleeEntries::Lane }
 }
 
 /// Whether a run of `own`'s specialized body may start: the one thing per run it cannot
@@ -184,7 +185,7 @@ pub(super) fn room_admits_in_lane(
     // The values past the stack's top hold the frame slots the rows write past a lane activation's
     // registers (`LaneRecoverySpace::reaching`), whether or not the code inlines an activation.
     room_fits(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         lane_room_in_lane(cx, room, pending),
     )
 }
@@ -316,7 +317,7 @@ fn enter_inlined_frame(
     let callee = call
         .target
         .identity()
-        .unwrap_or_else(|| registers.get(call.callee_register - parent));
+        .unwrap_or_else(|| registers.get(rebased(call.callee_register, parent)));
     let target = resolve_inlined_target(vm, code, callee, index, parent, call, frames);
     // SAFETY: the record is the call's in its parent's view.
     let record = unsafe { records.add(call.call as usize) };
@@ -343,9 +344,9 @@ fn push_inlined_callee(
     record: Ip,
     target: &ScriptCallTarget,
     call: crate::compiled::InlinedCall,
-    parent: u16,
+    parent: Register,
 ) -> Registers {
-    let this = call_this_in_lane(vm, target, registers.get(call.receiver - parent))
+    let this = call_this_in_lane(vm, target, registers.get(rebased(call.receiver, parent)))
         .expect("a direct-object receiver binds itself");
     // The frame's own window and count: a call through `call` passes past its receiver
     // (`lane_unit::InlinedCall::function_call`).
@@ -353,7 +354,7 @@ fn push_inlined_callee(
     let passed = unsafe {
         registers
             .0
-            .add(usize::from(call.window - parent))
+            .add(rebased(call.window, parent).index())
             .cast_const()
     };
     let (callee, _) = LanePlainEntry::<false, false>::new(cx, (registers, record), target, passed, (this, false))
@@ -368,7 +369,7 @@ fn resolve_inlined_target(
     code: &ResidualProgram,
     callee: Value,
     index: usize,
-    parent: u16,
+    parent: Register,
     call: crate::compiled::InlinedCall,
     frames: &[crate::compiled::InlinedCall],
 ) -> ScriptCallTarget {
@@ -376,7 +377,7 @@ fn resolve_inlined_target(
         // SAFETY: copy the current cache row before any cache mutation.
         .map(|target| unsafe { *target })
         .or_else(|| vm.resolve_call_target_in_lane(code, callee, true))
-        .unwrap_or_else(|| panic!("an inlined callee resolves: {:#x} (frame {index} of {}, callee register {}, parent {parent}, function {}, call {})",
+        .unwrap_or_else(|| panic!("an inlined callee resolves: {:#x} (frame {index} of {}, callee register {:?}, parent {parent:?}, function {}, call {})",
             callee.to_bits(), frames.len(), call.callee_register, call.target.function, call.call))
 }
 
@@ -390,7 +391,7 @@ fn restore_frame_registers(
     callee: Registers,
 ) {
     let map = inlined_frame_map(code, call, at, caller_registers);
-    let start = call.base - caller_registers;
+    let start = call.base.raw() - caller_registers;
     let mut window = Vec::with_capacity(usize::from(call.registers));
     Vm::scratch_in_lane(usize::from(start), usize::from(call.registers), |_, value| {
         window.push(value);
@@ -418,16 +419,21 @@ fn inlined_frame_map(
     caller_registers: u16,
 ) -> FrameMap {
     let live = code.register_root_masks(call.target.function);
-    let start = call.base - caller_registers;
+    let start = call.base.raw() - caller_registers;
     let live = (0..call.registers)
-        .filter(|&register| live.is_none_or(|live| live.is_live(at as usize, register)))
-        .map(|register| (register, Home::Scratch(start + register)))
+        .filter(|&register| live.is_none_or(|live| live.is_live(at as usize, Register::from_raw(register))))
+        .map(|register| (Register::from_raw(register), Home::Scratch(start + register)))
         .collect();
     FrameMap { live }
 }
 
 /// What an activation carries into the record at `pc` of its function's `view`: the script
 /// state, and the accumulator where the record reads one.
+/// The register `register` of a window whose first register is `base` (a callee's register of its parent's file).
+pub(super) fn rebased(register: Register, base: Register) -> Register {
+    Register::from_raw(register.raw() - base.raw())
+}
+
 pub(super) fn carried_at_in_lane(
     cx: *mut LaneContext,
     view: *const LaneView,
@@ -439,7 +445,7 @@ pub(super) fn carried_at_in_lane(
     if let Some(&register) = unsafe { &*view }.accumulator_registers.get(pc as usize)
         && register != NO_ACCUMULATOR
     {
-        carried.acc = Slot::of(registers.get(register));
+        carried.acc = Slot::of(registers.get(Register::from_raw(register)));
     }
     carried
 }

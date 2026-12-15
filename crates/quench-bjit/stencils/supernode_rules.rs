@@ -33,15 +33,12 @@ use library::*;
 pub use library::{Code, HeapCode};
 use std::collections::BTreeSet;
 
-/// The runtime's Number operator tables (`vm/operations/number_rows.rs`): each relation, arithmetic and bitwise row names
-/// the operator symbols that denote it, which `operator_kinds` reads, so the symbols and the kinds have one definition.
+/// The runtime's Number operator families (`vm/operations/number_rows.rs`): each operation's enum names the operator
+/// symbols that denote it, which `operator_kinds` reads, so the symbols and the kinds have one definition.
 #[allow(unused_imports, dead_code)] // The build reads the operator tables alone.
 #[path = "../../quench-runtime/src/vm/operations/number_rows.rs"]
 mod number_rows;
-use number_rows::{
-    NumberArithmetic, NumberBitwise, NumberRelation, number_arithmetic_rows, number_bitwise_rows,
-    number_relation_rows, number_row_kinds,
-};
+use number_rows::{NumberArithmetic, NumberBitwise, NumberRelation, number_row_kinds};
 
 /// Rows a supernode fuses (a chain: each row feeds the next).
 pub const NODES: usize = 2;
@@ -86,32 +83,22 @@ impl Family {
     }
 }
 
-macro_rules! relation_operator_kinds {
-    ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {{
-        let mut kinds: Vec<(&'static str, u8)> = Vec::new();
-        $( kinds.extend([$($symbol),+].map(|symbol| (symbol, NumberRelation::$relation.row_kind()))); )+
-        kinds
-    }};
-}
-
-macro_rules! arithmetic_operator_kinds {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        vec![$((stringify!($symbol), NumberArithmetic::$operation.row_kind())),+]
-    };
-}
-
-macro_rules! bitwise_operator_kinds {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        vec![$(($symbol, NumberBitwise::$operation.row_kind())),+]
-    };
+/// The kinds of one family: each operation's kind, paired with each symbol its operator codes are written as.
+fn kinds_of<F: RowKind + Copy>(
+    all: &'static [F],
+    symbols: fn(F) -> &'static [&'static str],
+) -> impl Iterator<Item = (&'static str, u8)> {
+    all.iter().flat_map(move |&operation| {
+        symbols(operation).iter().map(move |&symbol| (symbol, operation.row_kind()))
+    })
 }
 
 /// JavaScript operator symbols and the kind that computes them: each operation's kind, over the symbols its runtime row names.
 fn operator_kinds() -> Vec<(&'static str, u8)> {
-    let mut kinds = number_relation_rows!(relation_operator_kinds);
-    kinds.extend(number_arithmetic_rows!(arithmetic_operator_kinds));
-    kinds.extend(number_bitwise_rows!(bitwise_operator_kinds));
-    kinds
+    kinds_of(NumberRelation::ALL, NumberRelation::symbols)
+        .chain(kinds_of(NumberArithmetic::ALL, NumberArithmetic::symbols))
+        .chain(kinds_of(NumberBitwise::ALL, NumberBitwise::symbols))
+        .collect()
 }
 
 /// The library code of the row a Number operation computes (`number_row_kinds!`).
@@ -434,16 +421,4 @@ pub fn name(nodes: &[Node]) -> String {
         "s__{}",
         nodes.iter().map(node_name).collect::<Vec<_>>().join("__")
     )
-}
-
-/// A staged row specialized to its operation, places and entry facts.
-pub fn constituent(node: &Node) -> String {
-    match node {
-        Node::Number((kind, dst, a, b, spec)) => {
-            format!("numeric::run::<{kind}, {dst}, {a}, {b}, {spec}>")
-        }
-        Node::Heap((heap, entry, dst, a, b)) => {
-            format!("heap_rows::run::<{heap}, {entry}, {dst}, {a}, {b}>")
-        }
-    }
 }

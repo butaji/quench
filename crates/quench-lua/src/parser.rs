@@ -4,10 +4,11 @@ mod expr;
 mod stmt;
 
 use crate::ast::{Block, Span};
+use crate::error::{LuaError, LuaErrorKind};
 use crate::lexer::{Keyword, Punct, Token, TokenKind, tokenize};
 
 /// Parses a complete Lua 5.4 chunk from raw source bytes.
-pub fn parse_chunk(input: &[u8]) -> Result<Block, String> {
+pub fn parse_chunk(input: &[u8]) -> Result<Block, LuaError> {
     let tokens = tokenize(input)?;
     let mut parser = Parser { tokens, pos: 0 };
     let block = parser.parse_block()?;
@@ -69,27 +70,27 @@ impl Parser {
         }
     }
 
-    pub(super) fn expect_keyword(&mut self, kw: Keyword, what: &str) -> Result<Span, String> {
+    pub(super) fn expect_keyword(&mut self, kw: Keyword) -> Result<Span, LuaError> {
         if self.at_keyword(kw) {
             let s = self.span();
             self.pos += 1;
             Ok(s)
         } else {
-            Err(self.error_here(&format!("expected {what}")))
+            Err(self.error_here(LuaErrorKind::ExpectedKeyword(kw)))
         }
     }
 
-    pub(super) fn expect_punct(&mut self, p: Punct, what: &str) -> Result<Span, String> {
+    pub(super) fn expect_punct(&mut self, p: Punct) -> Result<Span, LuaError> {
         if self.at_punct(p) {
             let s = self.span();
             self.pos += 1;
             Ok(s)
         } else {
-            Err(self.error_here(&format!("expected {what}")))
+            Err(self.error_here(LuaErrorKind::ExpectedPunct(p)))
         }
     }
 
-    pub(super) fn expect_ident(&mut self) -> Result<(String, Span), String> {
+    pub(super) fn expect_ident(&mut self) -> Result<(String, Span), LuaError> {
         let span = self.span();
         match &self.peek().kind {
             TokenKind::Ident(name) => {
@@ -97,15 +98,20 @@ impl Parser {
                 self.pos += 1;
                 Ok((name, span))
             }
-            _ => Err(self.error_here("expected identifier")),
+            TokenKind::Keyword(..)
+            | TokenKind::Int(..)
+            | TokenKind::Float(..)
+            | TokenKind::Str(..)
+            | TokenKind::Punct(..)
+            | TokenKind::Eof => Err(self.error_here(LuaErrorKind::ExpectedIdentifier)),
         }
     }
 
-    pub(super) fn expect_eof(&self) -> Result<(), String> {
+    pub(super) fn expect_eof(&self) -> Result<(), LuaError> {
         if matches!(self.peek().kind, TokenKind::Eof) {
             Ok(())
         } else {
-            Err(self.error_here("unexpected token near end of chunk"))
+            Err(self.error_here(LuaErrorKind::UnexpectedAfterChunk))
         }
     }
 
@@ -119,8 +125,8 @@ impl Parser {
         )
     }
 
-    pub(super) fn error_here(&self, msg: &str) -> String {
-        let tok = self.peek();
-        format!("{}:{}: {msg}", tok.span.line, tok.span.col)
+    /// An error at the current token.
+    pub(super) fn error_here(&self, kind: LuaErrorKind) -> LuaError {
+        LuaError::at(self.span(), kind)
     }
 }

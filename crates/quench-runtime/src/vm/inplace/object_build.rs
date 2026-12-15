@@ -2,6 +2,7 @@
 //! the call with no guest code and no raised error, or answers `None` so the general path runs.
 use super::super::object_symbols::{PLAIN_COPY_INLINE_PROPERTIES, PropertyCopyKind};
 use super::super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `Object.keys(object)` of a plain object whose shape lists its enumerable string keys
@@ -23,13 +24,13 @@ impl Vm {
     /// is no dictionary. A memo entry for that shape was made from such an object, so it
     /// answers for this one too.
     #[inline(always)]
-    fn enum_cache_shape(&self, object: Value) -> Option<u32> {
+    fn enum_cache_shape(&self, object: Value) -> Option<ShapeId> {
         self.enum_cache_shape_of(self.heap.object_record(object)?)
     }
 
     /// `enum_cache_shape` of the ordinary object record `data`, for a caller that holds it.
     #[inline(always)]
-    fn enum_cache_shape_of(&self, data: &Object) -> Option<u32> {
+    fn enum_cache_shape_of(&self, data: &Object) -> Option<ShapeId> {
         if data.has_exotic_access()
             || data.has_side_descriptors(&self.heap.extras_arena)
             || data.boxed_primitive(&self.heap.extras_arena).is_some()
@@ -63,8 +64,11 @@ impl Vm {
         let memoized = self
             .shape
             .plain_assign
-            .get(target_shape, (source_shape, target_proto))
-            .filter(|entry| entry.cell.holds());
+            .get(shape_memo::CopySite {
+                target: target_shape,
+                source: source_shape,
+                prototype: target_proto,
+            });
         let (Some(entry), Some(slots)) = (memoized, self.shape.enumerable_keys.get(source_shape))
         else {
             return false;
@@ -86,7 +90,7 @@ impl Vm {
         &mut self,
         target: Value,
         source: Value,
-        shape: u32,
+        shape: ShapeId,
         slots: &super::super::enumerable_key_memo::EnumerableSlots,
     ) -> bool {
         let Some(source_data) = self.heap.object_record(source) else {
@@ -112,7 +116,7 @@ impl Vm {
             && !data.has_side_descriptors(&self.heap.extras_arena)
             && !data.was_used_as_prototype(&self.heap.extras_arena)
             && !self.shape_is_dictionary(data.shape())
-            && self.shapes[data.shape() as usize].storage_len() == 0
+            && self.shapes[data.shape().index()].storage_len() == 0
     }
 
     /// `Object.assign(target, ...sources)` where every copy is a plain one

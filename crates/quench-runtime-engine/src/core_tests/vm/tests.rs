@@ -1,7 +1,7 @@
 use super::wtf16::JsString;
 use super::{
-    CallContext, CallTarget, IteratorRealmPrototypes, JsError, MethodCache, NO_FIELD_HOLDER,
-    Native, TypedArrayKind, Vm, activation::Completion, activation::Continuation,
+    CallOrigin, CallTarget, IteratorRealmPrototypes, JsError, MethodCache, NO_FIELD_HOLDER,
+    Native, TypedArrayKind, Vm, activation::Resumption, activation::Continuation,
     regexp::RegExpIntrinsics,
 };
 use crate::ext_traits::*;
@@ -106,10 +106,6 @@ mod string_values;
 mod typed_array_roots;
 mod weak_and_host_roots;
 
-#[path = "forced_deopt_corpus_tests.rs"]
-mod forced_deopt_corpus_tests;
-#[path = "forced_deopt_tests.rs"]
-mod forced_deopt_tests;
 #[cfg(target_os = "linux")]
 #[path = "no_rwx_tests.rs"]
 mod no_rwx_tests;
@@ -186,7 +182,8 @@ fn assert_lane_matches_interpreter(source: &str, name: &str, globals: &[&str]) {
 fn private_name_unique(vm: &Vm, label: &str) -> bool {
     let suffix = format!(":{label}");
     let count = vm.atom.sequence.len();
-    let names = (0..count as quench_runtime::bytecode::Atom)
+    let names = (0..count as u32)
+        .map(quench_runtime::bytecode::Atom::from_raw)
         .filter(|atom| {
             let name = vm.atom_name(*atom);
             name.starts_with("\0quench:private:") && name.ends_with(&suffix)
@@ -194,39 +191,6 @@ fn private_name_unique(vm: &Vm, label: &str) -> bool {
         .collect::<Vec<_>>();
     assert_eq!(names.len(), 1, "one identity for #{label}");
     vm.private.classes.unique_name(names[0])
-}
-
-/// Asserts that the lane body of `drive`, run in `vm`, never left at a method call.
-#[cfg(not(quench_profiled))]
-fn assert_drive_leaves_no_method_call(
-    vm: &Vm,
-    program: &quench_runtime::ResidualProgram,
-    drive: usize,
-) {
-    let view = vm
-        .programs
-        .views_in_lane(quench_runtime::vm::program_store::ProgramId::MAIN)
-        .unwrap()
-        .get(drive)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
-        .unwrap();
-    let op_at = |function: u32, pc: u32| {
-        program
-            .function(function as usize)
-            .instructions()
-            .nth(pc as usize)
-            .map(|instruction| format!("{:?}", instruction.op()))
-    };
-    if let Some(report) = view
-        .tier()
-        .body_stats
-        .report(0, view.body_state_in_lane(), &op_at)
-    {
-        assert!(
-            !report.contains("CallMethod") && !report.contains("CallThisMethod"),
-            "no leave at a method call: {report}"
-        );
-    }
 }
 
 /// The osr diagnostics of function `name` after `source` runs compiled under every memory

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::compiled::Refusal;
+use crate::compiled::base_region::arg_facts::{ArgFacts, Forget};
 
 /// The loop region's compile from the facts it starts with (`LoopFacts`), as BaseJIT's rows.
 pub fn loop_pending(mut input: LoopCompile<'_>) -> Result<PendingOsrRegion, Refusal> {
@@ -19,7 +20,7 @@ struct LoopFacts {
     invalidation: Invalidation,
     globals: Option<quench_runtime::vm::global_facts::GlobalReads>,
     /// The field sites' loads (`loop_fields`), with the stores that follow a read's loads.
-    fields: Vec<Option<Vec<NativeFieldLoad>>>,
+    fields: Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>>,
     shapes: Vec<super::super::base_region::function::ShapeProto>,
     constants: Vec<quench_runtime::value::Value>,
 }
@@ -67,14 +68,13 @@ fn known_pending(
     let filled = |site: u16| !reads(site).is_empty();
     let stored = input.stores;
     let filled = stored.then_some(&filled as &dyn Fn(u16) -> bool);
-    let reads = stored.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>);
+    let reads = stored.then_some(&reads as &dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>);
     let known = super::super::base_region::Known {
         program: input.program,
         stores: input.stores,
         reads,
         adds: None,
         names: None,
-        invalidation: Some(facts.invalidation.address()),
         constants: &facts.constants,
         typeof_names: &[],
         instanceofs: None,
@@ -83,6 +83,7 @@ fn known_pending(
         globals: facts.globals.as_ref(),
         stitch: &input.tiers.stitch,
         classes: &[],
+        guards: &[],
         shapes: &facts.shapes,
     };
     let _unit_calls = std::mem::take(&mut input.calls.direct);
@@ -98,8 +99,8 @@ fn known_pending(
 
 /// The loads a field site's read holds, by site: the cached loads `fields` keeps, empty where it keeps none.
 fn field_reads(
-    fields: &[Option<Vec<NativeFieldLoad>>],
-) -> impl Fn(u16) -> Vec<NativeFieldLoad> + '_ {
+    fields: &[Option<Vec<std::rc::Rc<NativeFieldLoad>>>],
+) -> impl Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>> + '_ {
     move |site| {
         fields
             .get(usize::from(site))
@@ -158,12 +159,16 @@ fn base_body(
         function,
         registers,
         known,
-        realm: Some(calls.realm),
+        realm: Some(calls.realm.share()),
+        // A loop region is no function's entry: no caller's proof keys it, so it is always the generic body.
+        key: ArgFacts::forget(Forget::Entry),
         // A loop's int32 failures are its feedback (`kinds`), which `row_widened` reads; no leave list.
         widened: &[],
         seen: &observation.entry_types,
         kinds: &observation.operand_specializations,
         typed: &observation.typed_rows,
+        observed_args: &[],
+        param_registers: &[],
     };
     // SAFETY: `calls` was made of the call sites' records this compile (`Vm::region_calls`), whose entry cells are live.
     unsafe { build_region(region, &spec, views, &calls.callees, helpers) }
@@ -194,7 +199,7 @@ fn base_pending(
     };
     let facts = base_facts(observation, &mut body, &calls);
     PendingOsrRegion {
-        code: ready_lowered(body.rows, body.code),
+        code: ready_lowered(body.rows, body.code, body.certificate),
         watch: Rc::new(quench_runtime::code_dependencies::PublishedCode::new(())),
         header: region.header,
         crossing: if body.bare {
@@ -203,6 +208,8 @@ fn base_pending(
             super::super::Crossing::Lean
         },
         resumes: body.resumes,
+        entry_facts: body.entry,
+        proven_entry: body.proven_entry,
         facts,
         call_frame: (registers, calls.invalidation.clone()),
         calls: Some(calls),
@@ -223,6 +230,7 @@ fn base_facts(observation: &Observation, body: &mut Body, calls: &CallCode) -> O
 fn ready_lowered(
     rows: String,
     code: Vec<u8>,
+    certificate: quench_rows::residual::Certificate,
 ) -> quench_runtime::vm::native_code::OffThread<Option<LoopLowered>> {
     quench_runtime::vm::native_code::OffThread::ready(Some(LoopLowered {
         plan: 0,
@@ -230,6 +238,7 @@ fn ready_lowered(
         roots: Default::default(),
         clif: None,
         rows,
+        certificate,
         code: Ok(code),
     }))
 }
@@ -239,7 +248,7 @@ fn ready_lowered(
 fn loop_fields(
     region: &LoopRegion,
     observation: &Observation,
-) -> Vec<Option<Vec<NativeFieldLoad>>> {
+) -> Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>> {
     let reads = region.field_reads().filter_map(|(offset, index)| {
         let Some(FieldLookup::Atom { cache_site, .. }) =
             region.instructions()[offset as usize].field_lookup()

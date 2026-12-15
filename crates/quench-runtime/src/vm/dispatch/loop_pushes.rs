@@ -1,6 +1,7 @@
 //! Vm dispatch: loop pushes.
 
 use super::*;
+use crate::vm::dispatch_frame::{FrameHandle, Live};
 
 impl Vm {
     /// Pushes `callee`, resolved by `in_loop_call_target` to `(program, function, env)`, as
@@ -93,17 +94,17 @@ impl Vm {
         if callee_residual.is_some() {
             self.set_active_program(program);
         }
-        let call_guard = self.with_construction_target(new_target, callee, |vm| {
+        let pushed = self.with_construction_target(new_target, callee, |vm| {
             vm.push_general_user_frame(
                 callee_residual.as_deref().unwrap_or(p),
                 id,
                 env,
                 this,
                 arguments,
-                CallContext::user_function(id, callee),
+                CallOrigin::user_function(id, callee),
             )
         });
-        self.finish_in_loop_push(caller_program, call_guard, destination, completion)
+        self.finish_in_loop_push(caller_program, pushed, destination, completion)
     }
 
     /// Binds `new_target`'s construction target (`set_construct_target`) while `push` pushes the callee's frame; a
@@ -130,15 +131,16 @@ impl Vm {
     fn finish_in_loop_push(
         &mut self,
         caller_program: ProgramId,
-        call_guard: Result<crate::stack::GuestCallGuard, JsError>,
+        pushed: Result<(FrameHandle<Live>, crate::stack::GuestCallGuard), JsError>,
         destination: crate::bytecode::Register,
         completion: CallCompletion,
     ) -> Option<Result<StepResult, JsError>> {
-        if call_guard.is_err() {
+        if pushed.is_err() {
             self.set_active_program(caller_program);
         }
-        Some(call_guard.map(|call_guard| StepResult::PushFrame {
+        Some(pushed.map(|(callee, call_guard)| StepResult::PushFrame {
             destination,
+            callee,
             call_guard,
             completion,
         }))

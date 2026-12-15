@@ -13,8 +13,8 @@ impl Vm {
         id: u32,
     ) -> *const crate::vm::engine_types::LaneView {
         let program = self.active.program;
-        let runs_in_lane = Self::FRAME_ENTRY_LANE_RUNS
-            || self.programs.ahead_images(program, p).is_some();
+        let runs_in_lane =
+            Self::FRAME_ENTRY_LANE_RUNS || self.programs.ahead_images(program, p).is_some();
         if !runs_in_lane
             || !self.call.coroutines.active.is_empty()
             || p.kind == crate::bytecode::ProgramKind::Wasm
@@ -111,7 +111,7 @@ impl Vm {
         outcome
     }
 
-    /// Finish the frames a lane run left at frame `frame`'s PC (`LaneExit`), the calls pending
+    /// Finish the frames a lane run left at frame `frame`'s PC (`LaneStop`), the calls pending
     /// above the loop's entry frame in `pending_calls`: the general loop runs from there as it
     /// runs after its own lane run, until the entry frame returns.
     pub fn run_frames_after_lane_exit(
@@ -119,7 +119,7 @@ impl Vm {
         entry_program: &ResidualProgram,
         frame: usize,
         pending_calls: &mut Vec<PendingGeneralCall>,
-        exit: LaneExit,
+        exit: LaneStop,
     ) -> Result<FrameOutcome, JsError> {
         let previous_global = self.realm.globals;
         let caller_registers = self.active.registers;
@@ -200,6 +200,7 @@ impl Vm {
                 true,
             )
         };
+        self.publish_placements();
         self.finish_lane_run(p, frame, cursor, pc, running, executing, pending_calls)
     }
 
@@ -224,14 +225,19 @@ impl Vm {
             && !self.lane.completion.is_raised()
             && pc < body.code.len();
         if stops_here
-            && let Some(outcome) =
-                self.stop_outcome_in_lane(p, frame, cursor.instruction(pc), pc, body.is_async)
+            && let Some(outcome) = self.stop_outcome_in_lane(
+                p,
+                frame,
+                cursor.instruction(pc),
+                pc,
+                body.kind.is_async(),
+            )
         {
             return Ok(outcome);
         }
         self.frames[running].pc = pc;
         let raised = self.lane.completion.take_raised();
-        self.run_frames_after_lane_exit(p, running, pending_calls, LaneExit { executing, raised })
+        self.run_frames_after_lane_exit(p, running, pending_calls, LaneStop { executing, raised })
     }
 
     /// The outcome of frame `frame`, whose lane run stopped in it at `instruction` at `pc`
@@ -337,8 +343,8 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         frame: usize,
-        awaited: u16,
-        destination: u16,
+        awaited: Register,
+        destination: Register,
         pc: usize,
     ) -> Option<Value> {
         let _ = destination;

@@ -1,6 +1,7 @@
 //! Memory policy, promotion age, test probes, and the walks over cells and prototypes.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Selects the memory policy at startup, before the first collection: the next
@@ -209,7 +210,7 @@ impl Heap {
 
     /// The registered prototypes, direct objects, of exact shape `shape`; none where the
     /// registry does not know every prototype.
-    pub(crate) fn prototypes_of_shape(&self, shape: u32) -> impl Iterator<Item = Value> + '_ {
+    pub(crate) fn prototypes_of_shape(&self, shape: ShapeId) -> impl Iterator<Item = Value> + '_ {
         self.prototypes
             .iter()
             .map(|(prototype, _)| *prototype)

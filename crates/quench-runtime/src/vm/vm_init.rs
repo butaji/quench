@@ -72,11 +72,13 @@ impl Vm {
     }
 
     fn with_statics<T: Host>(host: T, interrupt: ExecutionInterrupt, statics: HostStatics) -> Self {
+        let (shapes, shape_ids) = Shape::table_and_ids();
         Self {
             native: NativeState::new(),
             job: JobState::new(),
             call: CallState::new(),
-            execution: ExecutionState::new(interrupt, statics, &host),
+            execution: ExecutionState::new(interrupt, statics),
+            profile: host.profile(),
             host: Box::new(host),
             builtins: &BuiltinTable::ALL,
             specialized: true,
@@ -85,6 +87,8 @@ impl Vm {
             proto: Prototypes::UNSET,
             frames: vec![],
             with_stack: vec![],
+            placements: Default::default(),
+            unpublished_placements: Default::default(),
             region_records: Default::default(),
             reuse: ReuseSlots::new(),
             specializations: Default::default(),
@@ -97,8 +101,8 @@ impl Vm {
             startup_intrinsics: Default::default(),
             programs: ProgramStore::default(),
             module: ModuleState::default(),
-            cache_epochs: Default::default(),
-            shapes: Shape::table(),
+            shapes,
+            shape_ids,
             shape: ShapeLayouts::new(),
             well_known_symbols: WellKnownSymbols::default(),
             private: PrivateState::default(),
@@ -123,10 +127,10 @@ impl Vm {
             dynamic_strings: None,
             typeof_names: [Value::UNDEFINED; TYPEOF_NAMES],
             symbol_registry: FxHashMap::default(),
-            length: u32::MAX,
+            length: builtins::NO_CACHED_ATOM,
             prototype: builtins::NO_CACHED_ATOM,
-            to_fixed: u32::MAX,
-            to_precision: u32::MAX,
+            to_fixed: builtins::NO_CACHED_ATOM,
+            to_precision: builtins::NO_CACHED_ATOM,
             runtime: RuntimeAtoms::default(),
             meta_hooks: meta_hooks::MetaHookState::default(),
         }

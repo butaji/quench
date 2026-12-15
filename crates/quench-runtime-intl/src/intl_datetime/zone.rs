@@ -157,7 +157,7 @@ pub(crate) fn date_time_fields_at_time_clip(
     let local_milliseconds = (milliseconds.trunc() as i64).checked_add(offset_milliseconds)?;
     let days = local_milliseconds.div_euclid(MILLISECONDS_PER_DAY);
     let within_day = local_milliseconds.rem_euclid(MILLISECONDS_PER_DAY);
-    let date: crate::temporal_date::IsoDate = quench_temporal::civil_from_days(days)?.into();
+    let date = quench_temporal::civil_from_days(days)?;
     let hour = within_day / MILLISECONDS_PER_HOUR;
     let within_hour = within_day % MILLISECONDS_PER_HOUR;
     let minute = within_hour / (i64::from(SECONDS_PER_MINUTE) * MILLISECONDS_PER_SECOND);

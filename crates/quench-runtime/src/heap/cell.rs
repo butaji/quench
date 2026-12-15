@@ -1,11 +1,19 @@
 use super::element_arena::{ElementArena, ElementRead};
 use super::root::WeakHandle;
 use super::{
-    ArrayElements, BufferBytes, PromiseCell, array_elements, array_proofs, dependencies, layouts,
+    ArrayElements, BufferBytes, BufferState, PromiseCell, array_elements, array_proofs, dependencies, layouts,
 };
 use super::{WeakMapEntries, WeakSetEntries};
 use crate::bytecode::Atom;
-use crate::staged::record_heads::ObjectHead;
+// The stored layout word is a shape-independent identity in the interpreter.
+// Only the byte layout is needed when computing offsets in the stencil build.
+type ObjectHead = crate::staged::record_heads::ObjectHead<quench_edge::LayoutId>;
+const _: () = {
+    type Stored = crate::staged::record_heads::ObjectHead;
+    assert!(size_of::<ObjectHead>() == size_of::<Stored>());
+    assert!(align_of::<ObjectHead>() == align_of::<Stored>());
+    assert!(core::mem::offset_of!(ObjectHead, layout) == core::mem::offset_of!(Stored, layout));
+};
 use crate::value::{HeapReference, Value};
 use crate::value_vec::{
     INLINE_PROPERTY_COUNT, VALUE_VEC_INTEGRITY_BITS, VALUE_VEC_START_BITS, ValueArena, ValueVec,
@@ -44,18 +52,13 @@ pub(crate) use object_storage::release_extras_record;
 pub use await_state::{AwaitKind, AwaitRole, AwaitState};
 #[cfg(feature = "test-support")]
 pub use global_values::new_table;
-#[allow(unused_imports)]
 pub use global_values::{
     GlobalCell, GlobalFact, GlobalLayoutFact, global_layout_fact, global_value_fact,
-    note_global_reset, note_global_shadowed, note_global_write, subscribe_global_layout,
-    subscribe_global_value,
+    note_global_reset, note_global_shadowed, note_global_write, record_global_layout,
+    record_global_value,
 };
 pub(crate) use modes::{ElementFacts, HelperPhase, ObjectBrand, ViewLength};
-#[allow(unused_imports)]
-pub use prototype_values::{
-    PrototypeValueWatch, subscribe_prototype_layouts, subscribe_prototype_values,
-    watch_prototype_values,
-};
+pub use prototype_values::{record_prototype_layouts, record_prototype_values};
 pub(crate) use typed_array_kind::for_each_typed_array;
 pub use typed_array_kind::{TYPED_ARRAYS, TypedArrayKind, TypedArrayRow};
 pub use wasm_fields::{TableTarget, TableWords, WasmGcFields, WasmGcRecord, WasmTableElements};
@@ -127,8 +130,6 @@ pub(super) use object_record::NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET;
 pub(super) use object_record::NATIVE_ARRAY_OBJECT_OFFSET;
 pub(super) use object_record::NATIVE_ARRAY_RECORD_ALIGN;
 pub(super) use object_record::NATIVE_ARRAY_RECORD_SIZE;
-pub(super) use object_record::NATIVE_COLLECTION_OBJECT_OFFSET;
-pub(super) use object_record::NATIVE_COLLECTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_FUNCTION_OBJECT_OFFSET;
 pub(super) use object_record::NATIVE_FUNCTION_RECORD_SIZE;
 pub(super) use object_record::NATIVE_OBJECT_ARRAY_MASK;
@@ -180,7 +181,8 @@ pub(crate) use wasm_cells::WasmObjectSlot;
 
 /// Retires all code and watches that hold a prototype's value as a constant at a shared
 /// prototype-layout event (collection freeing a prototype, shape compaction, or an unwatched
-/// prototype changing layout): a layout change moves what a slot holds.
+/// prototype changing layout): a layout change moves what a slot holds. The interpreter's hint
+/// records rest on the prototype dependencies, which the same event takes (`prototype_values::reset`).
 pub(crate) fn advance_prototype_layout_epoch() {
     prototype_values::reset();
 }

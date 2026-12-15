@@ -37,11 +37,8 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        if matches!(
-            i.op(),
-            crate::bytecode::Op::CountedLoopPrep | crate::bytecode::Op::CountedLoopStep
-        ) {
-            self.run_declined_counted_loop(p, f, i, pc)?;
+        if let Some(edge) = crate::staged::CountedLoop::decode(i) {
+            self.run_declined_counted_loop(p, f, edge, pc)?;
             return Ok(StepResult::Continue);
         }
         // A unary's row leaves where its words decide nothing the frame proves (an immediate no tag class
@@ -74,16 +71,16 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         f: usize,
-        i: WideInstruction,
+        edge: crate::staged::CountedLoop,
         pc: &mut usize,
     ) -> Result<(), JsError> {
-        use crate::bytecode::{LoopWindow, Op};
-        let jump = match i.op() {
-            Op::CountedLoopPrep => self.counted_loop_prepare(p, f, LoopWindow::from_base(i.a()))?,
-            _ => self.counted_loop_advance(f, i.a(), LoopWindow::from_base(i.b())),
+        use crate::staged::LoopPhase;
+        let jump = match edge.phase {
+            LoopPhase::Prep { .. } => self.counted_loop_prepare(p, f, edge.window)?,
+            LoopPhase::Step { register } => self.counted_loop_advance(f, register, edge.window),
         };
         if jump {
-            *pc = i.jump_target() as usize;
+            *pc = edge.target as usize;
             self.collect_at_target(p, f, *pc);
         }
         Ok(())
@@ -189,7 +186,7 @@ impl Vm {
         let parts = crate::staged::super_const_array_family(i.op())
             .then(|| p.superinstructions[i.superinstruction_index()].wide);
         let (operation, completes) =
-            crate::staged::Operation::<u64, ()>::decode_literal_completed_with(i, parts, ())
+            crate::staged::Operation::<u64, ()>::decode_literal_completed_with(i, parts, || ())
                 .expect("a literal row decodes");
         match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes) {
             RowRun::Done(_) => Ok(StepResult::Continue),

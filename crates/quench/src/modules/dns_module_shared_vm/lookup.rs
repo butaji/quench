@@ -1,14 +1,13 @@
 //! `lookup` (`dns.lookup` and `dns/promises.lookup`): the options it reads, the outcomes it
 //! knows without a lookup, and the `getaddrinfo` request for the rest.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::delivery::{ip_family, number, Delivery};
 use super::errors::dns_exception;
 use super::intrinsics::{intrinsic, intrinsics};
 use super::request::{deliver, deliver_failure, refuse, request};
 use super::tables::{FAMILIES, FAMILY_LIST, IPV4, IPV6, ORDERS, ORDER_LIST, THIRD_ARG};
-use crate::modules::js::{
-    arg, call_method, define_method, get, is_nullish, is_undefined, put, Context, Outcome,
-};
+use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::{validate_boolean, validate_function};
 use quench_runtime::{RootId, RootedError};
 
@@ -377,7 +376,15 @@ fn getaddrinfo_request(
     put(c, request, "family", family)?;
     put(c, request, "hostname", hostname)?;
     let all = c.boolean(settings.all);
-    define_method(c, request, "all", all)?;
+    install_members(
+        c,
+        request,
+        &[
+            Member::Data(Key::Name("all"), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[all],
+    )?;
     let complete = c.host_function_named(
         crate::host::shared_vm::operation!("dnsOnLookup"),
         if settings.all {
@@ -394,7 +401,7 @@ fn getaddrinfo_request(
 struct Completion {
     family: f64,
     all: bool,
-    promised: bool,
+    delivery: Delivery,
 }
 
 fn completion(c: &mut Context<'_>, this: RootId) -> Result<Completion, RootedError> {
@@ -404,7 +411,11 @@ fn completion(c: &mut Context<'_>, this: RootId) -> Result<Completion, RootedErr
     Ok(Completion {
         family: number(c, family).unwrap_or(0.0),
         all: c.truthy_rooted(all)?,
-        promised: !is_undefined(c, promise),
+        delivery: if is_undefined(c, promise) {
+            Delivery::Callback
+        } else {
+            Delivery::Promise
+        },
     })
 }
 
@@ -457,7 +468,7 @@ fn deliver_first_address(
 ) -> Result<(), RootedError> {
     let address = entries.first().copied().unwrap_or_else(|| c.undefined());
     let resolved_family = family_of(c, fields.family, address)?;
-    if fields.promised {
+    if fields.delivery == Delivery::Promise {
         let record = address_record(c, address, resolved_family)?;
         deliver(c, this, Ok(&[record]))
     } else {

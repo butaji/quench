@@ -1,5 +1,6 @@
 use super::*;
 use crate::intl_datetime_parts::{DateTimeFields, TemporalKind};
+use quench_intl::CalendarId;
 
 /// The year a Temporal value without one is formatted in.
 const TEMPORAL_REFERENCE_YEAR: i32 = 1970;
@@ -59,7 +60,7 @@ fn set_calendar_date_fields(fields: &mut DateTimeFields, cell: &Cell) {
             *year,
             *month,
             *day,
-            calendar.as_str(),
+            Some(*calendar),
             TemporalKind::PlainDate,
         ),
         Cell::TemporalPlainMonthDay {
@@ -73,7 +74,7 @@ fn set_calendar_date_fields(fields: &mut DateTimeFields, cell: &Cell) {
             *reference_iso_year,
             *month,
             *day,
-            calendar.as_str(),
+            Some(*calendar),
             TemporalKind::PlainMonthDay,
         ),
         _ => set_year_month_calendar_fields(fields, cell),
@@ -95,7 +96,7 @@ fn set_year_month_calendar_fields(fields: &mut DateTimeFields, cell: &Cell) {
             *year,
             *month,
             *reference_iso_day,
-            calendar.as_str(),
+            Some(*calendar),
             TemporalKind::PlainYearMonth,
         )
     }
@@ -106,14 +107,14 @@ fn set_calendar_fields(
     year: i32,
     month: u32,
     day: u32,
-    calendar: &str,
+    calendar: Option<CalendarId>,
     kind: TemporalKind,
 ) {
     fields.year = year;
     fields.month = month;
     fields.day = day;
     fields.temporal_kind = Some(kind);
-    fields.calendar = Some(calendar.to_owned());
+    fields.calendar = calendar;
 }
 
 fn set_date_time_fields(fields: &mut DateTimeFields, cell: &Cell) {
@@ -134,7 +135,7 @@ fn set_date_time_fields(fields: &mut DateTimeFields, cell: &Cell) {
         ) = (hour, minute, second, millisecond);
         fields.has_time = true;
         fields.temporal_kind = Some(TemporalKind::PlainDateTime);
-        fields.calendar = Some(calendar.as_str().to_owned());
+        fields.calendar = Some(*calendar);
     }
 }
 
@@ -292,9 +293,10 @@ impl Vm {
         let calendar = self
             .date_time_option(resolved, "calendar")
             .and_then(|value| self.string_value(value))
-            .unwrap_or_else(|| "gregory".into());
+            .and_then(|name| quench_intl::calendar_id(&name))
+            .unwrap_or(CalendarId::Gregory);
         let Some(date) =
-            quench_intl::calendar_fields_from_iso(fields.year, fields.month, fields.day, &calendar)
+            quench_intl::calendar_fields_from_iso(fields.year, fields.month, fields.day, calendar)
         else {
             return;
         };
@@ -420,22 +422,22 @@ impl Vm {
         resolved: Value,
         fields: &DateTimeFields,
     ) -> Result<(), JsError> {
-        let Some(calendar) = fields.calendar.as_deref() else {
+        let Some(calendar) = fields.calendar else {
             return Ok(());
         };
         let format_calendar = self
             .date_time_option(resolved, "calendar")
             .and_then(|value| self.string_value(value))
-            .unwrap_or_else(|| "gregory".into());
-        let calendar = quench_intl::calendar_alias(calendar);
-        let format_calendar = quench_intl::calendar_alias(&format_calendar);
+            .and_then(|name| quench_intl::calendar_id(&name))
+            .unwrap_or(CalendarId::Gregory);
         let compatible = if matches!(
             fields.temporal_kind,
             Some(TemporalKind::PlainMonthDay | TemporalKind::PlainYearMonth)
         ) {
             calendar == format_calendar
         } else {
-            matches!(calendar.as_str(), "iso8601" | "gregory") || calendar == format_calendar
+            matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory)
+                || calendar == format_calendar
         };
         if !compatible {
             return Err(self.range_error(

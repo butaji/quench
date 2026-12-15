@@ -60,7 +60,7 @@ impl Vm {
         let mut depth = DEFAULT_FLAT_DEPTH;
         let mapper = if native == Native::ArrayFlatMap {
             if !self.is_function(argument) {
-                return Err(self.type_error(p, "flatMap callback is not callable".into()));
+                return Err(self.expected_error(p, Expected::FlatMapCallbackIsNotCallable));
             }
             Some((argument, receiver))
         } else {
@@ -132,7 +132,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         if target_index as f64 >= MAX_SAFE_INTEGER {
-            return Err(self.type_error(p, "flattened array index exceeds safe integer".into()));
+            return Err(self.expected_error(p, Expected::FlattenedArrayIndexExceedsSafeInteger));
         }
         self.create_data_property_or_throw(p, target, target_index, value)?;
         self.active.call_roots.pop();

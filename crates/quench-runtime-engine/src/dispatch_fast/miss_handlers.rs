@@ -41,10 +41,10 @@ miss_projection! {
     /// reads `undefined` under the prototypes' index proof), before the general step, which beside
     /// activations would make them frames, every return into them leaving the lane again.
     #[inline(never)]
-    pub(crate) fn get_index_miss_in_lane<>(cx, r, ip, i, view)
+    pub(crate) fn get_index_miss_in_lane<TYPED: bool>(cx, r, ip, i, view)
         let base = operand_value_in_lane(cx, r, i.b);
         let key = operand_value_in_lane(cx, r, i.c);
-        => let Some(value) = base.zip(key).and_then(|(base, key)| indexed_rows::read_indexed_element(cx, unsafe { vm(cx) }, ip, i, base, key)), carry
+        => let Some(value) = base.zip(key).and_then(|(base, key)| indexed_rows::read_indexed_element::<TYPED>(cx, unsafe { vm(cx) }, ip, i, base, key)), carry
 }
 
 /// The record at `ip` run by its staged row on `Concrete` (`Vm::step`) in the frame's own run
@@ -148,8 +148,8 @@ pub(super) enum InPlaceMade {
 /// The requicken of a capture load whose walk settles on a root binding: its record takes the root row
 /// (`FLAG_ROOT`), which reads the binding through the same reads the walk takes.
 fn requicken_capture_root(cx: *mut LaneContext, ip: Ip, depth: u16) {
-    if capture_settles_on_root(cx, depth) {
-        requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT), rewrite::Rule::Quicken);
+    if let Some(proof) = crate::dispatch_fast::proof::sites::prove_capture_root(cx, depth) {
+        requicken(cx, ip, lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_CAPTURE, ACC_NONE, FLAG_ROOT, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
 }
 
@@ -162,7 +162,7 @@ miss_projection! { @raw
         let depth = ImmediateLayout::capture_depth(i.imm());
         let Some(value) = read_capture_value::<true>(cx, depth, ImmediateLayout::capture_slot(i.imm())), else general;
         step requicken_capture_root(cx, ip, depth);
-        step r.set(i.a, value);
+        step r.set(Register::from_raw(i.a), value);
         resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
     ]
 }
@@ -176,7 +176,7 @@ fn own_hit<const THIS: bool>(cx: *mut LaneContext, r: Registers, i: &LaneInstruc
     // A receiver outside the object records (a Lua table made empty, an array record) is the
     // miss's to place: the own-field rows address object records only, so a formed row would
     // miss it on every read.
-    (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) }).and_then(|object| {
+    (unsafe { known_field_base_in_lane::<THIS>(cx, r, FieldBase(i.b)) }).and_then(|object| {
         let id = object.direct_object_index()?;
         Some((object, id, own_entry_hit(vm, code, object, i.c)?))
     })
@@ -191,46 +191,44 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     // The formed row already holds this hint and missed this object (a storage form it does
     // not read, as a Lua table's array part): the hit is the read's value, with no step.
     if i.field_hint().receiver == hint.receiver {
-        r.set(i.a, value);
+        r.set(Register::from_raw(i.a), value);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     // The hit is the read's value: the record only moves to the receiver's layout, with no
     // step (receivers of one shape under two prototypes alternate layouts at one site).
-    set_field_hint(cx, ip, hint);
-    requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)), rewrite::Rule::Quicken);
+    crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, hint);
+    requicken(cx, ip, own_formed_handler::<THIS>(Some(quench_edge::LayoutId::from_raw(hint.receiver))), crate::dispatch_fast::rewrite::Why::INSTALL);
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
 
 /// The own-field row past its hit (`row_get_field_own_refresh`): the probe's own constant row, the general
 /// row for a receiver with no object record, or the hint the hit proves.
-fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
+fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
     let (object, id, value) = hit;
     let vm = unsafe { vm(cx) };
-    if !BOUND {
-        // SAFETY: a successful direct-object lookup proves the range is reserved.
-        unsafe { (*cx).binding.object_base = vm.heap_reads().object_record_base().unwrap_unchecked() };
-    }
     // The own hit already produced the value. The probe selects only the next row.
     if !THIS && !holds_loop_site(ip) {
         use quench_runtime::vm::OwnConstantProbe;
-        let probe = vm.probe_own_constant(i.c, i.imm(), id, value, NO_CALL_LINK);
+        let probe = vm.probe_own_constant(i.c, quench_runtime::bytecode::Atom::from_raw(i.imm()), id, value, NO_CALL_LINK);
         if !matches!(probe, OwnConstantProbe::Ordinary) {
-            if let OwnConstantProbe::Constant(index) = probe {
-                set_record_hint(cx, ip, OWN_CONSTANT_HINT, index);
-                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER), rewrite::Rule::Quicken);
+            if let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_own_constant(probe) {
+                if let Some(dependency) = vm.own_constant_dependency(index) {
+                    set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(OWN_CONSTANT_HINT), index, dependency);
+                }
+                requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
             }
-            r.set(i.a, value);
+            r.set(Register::from_raw(i.a), value);
             return Resumed::At(r, following(ip), Carried::script_in(cx, view));
         }
     }
     if vm.heap_reads().record_object_value(object).is_none() {
         let general = if THIS {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS)
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_THIS, false)
         } else {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER)
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GENERAL_REGISTER, false)
         };
-        requicken(cx, ip, general, rewrite::Rule::Widen);
-        r.set(i.a, value);
+        requicken(cx, ip, general, crate::dispatch_fast::rewrite::Why::WIDEN);
+        r.set(Register::from_raw(i.a), value);
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
     own_hint_resumed::<THIS>(cx, r, ip, i, view, object, value)
@@ -240,8 +238,8 @@ miss_projection! {
     /// the own-field row (`own_formed_handler`) past its record's hint: the site's primary own entry, whose hit
     /// becomes the hint; any other read goes through `row_get_field_miss`.
     #[inline(never)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express this row_get_field_* miss as a staged miss plan generated with generated_row!, not a hand-written handler.
-    pub(super) fn row_get_field_own_refresh<THIS: bool, BOUND: bool>(cx, r, ip, i, view) chain [
+    pub(super) fn row_get_field_own_refresh<THIS: bool>(cx, r, ip, i, view) chain [
         let Some(hit) = own_hit::<THIS>(cx, r, i), else sibling!(row_get_field_miss);
-        resume own_refresh_resumed::<THIS, BOUND>(cx, r, ip, i, view, hit)
+        resume own_refresh_resumed::<THIS>(cx, r, ip, i, view, hit)
     ]
 }

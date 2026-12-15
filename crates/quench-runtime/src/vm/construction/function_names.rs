@@ -1,5 +1,7 @@
 //! Function construction: function names.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 
 impl Vm {
@@ -29,7 +31,7 @@ impl Vm {
         function: Value,
         (name, site): (Atom, u16),
     ) -> Result<(), JsError> {
-        if (name as usize) >= p.atoms.len() {
+        if name.index() >= p.atoms.len() {
             return Err(JsError("function name atom is invalid".into()));
         }
         if self.named_by_transition(function, name, site) {
@@ -43,7 +45,7 @@ impl Vm {
             .inferred_function_name_slot(function)
             .map(|slot| (slot, self.atom_string(name)));
         if let (Some((slot, value)), Some(before)) = (value, before) {
-            self.heap.property_set(function, slot, value);
+            self.heap.property_set(function, slot.index(), value);
             self.capture_function_name_for_atom(function, name);
             self.record_function_name_edge(site, function, name, (before, slot));
         }
@@ -61,7 +63,7 @@ impl Vm {
     /// The string value spelling `atom`, shared for program atoms and the anonymous name.
     /// Other dynamic atoms grow with guest input, so their strings stay collectable.
     pub fn atom_string(&mut self, atom: Atom) -> Value {
-        let keep = (atom as usize) < self.atom.sequence.base().len() || atom == self.atom.runtime.empty;
+        let keep = atom.index() < self.atom.sequence.base().len() || atom == self.atom.runtime.empty;
         self.atom_string_kept(atom, keep)
     }
 
@@ -83,7 +85,7 @@ impl Vm {
         // record instead of copying its text into a new one for every closure made with it.
         if prefix == crate::bytecode::FUNCTION_NAME_PREFIX_NONE && self.heap.is_string(key) {
             if let Some(slot) = self.inferred_function_name_slot(function) {
-                self.heap.property_set(function, slot, key);
+                self.heap.property_set(function, slot.index(), key);
                 self.capture_function_name(function, key);
             }
             return;
@@ -108,14 +110,14 @@ impl Vm {
             return;
         };
         let value = self.heap.alloc_string(text.into());
-        self.heap.property_set(function, slot, value);
+        self.heap.property_set(function, slot.index(), value);
         self.capture_function_name(function, value);
     }
 
     /// The slot of a function's own `name` while it still holds the empty name an anonymous
     /// function definition starts with, which SetFunctionName replaces; `None` for anything
     /// else, which keeps its name.
-    pub(super) fn inferred_function_name_slot(&self, function: Value) -> Option<usize> {
+    pub(super) fn inferred_function_name_slot(&self, function: Value) -> Option<SlotIndex> {
         if !self.heap.is_function_value(function) {
             return None;
         }

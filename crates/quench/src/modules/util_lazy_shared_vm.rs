@@ -1,5 +1,6 @@
 //! Node's lazy data properties: a property that reads a library module's export on first
 //! access (SetLazyDataProperty), and the globals the bootstrap defines that way.
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::get;
 use quench_runtime::{HostClosure, NativeContext, RootId, RootedError};
 
@@ -103,6 +104,17 @@ pub(crate) fn initialize_lazy_export(
     let id = context.to_string(id)?;
     let module = crate::host::shared_vm::commonjs::builtin_require(context, &id)?;
     let value = context.get_property_rooted(module, export)?;
-    context.define_data_property_rooted(target, key, value, true, enumerable, true)?;
+    let attrs = if enumerable {
+        Attrs::ENUMERABLE
+    } else {
+        Attrs::HIDDEN
+    };
+    install_members(
+        context,
+        target,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        attrs,
+        &[value],
+    )?;
     Ok(context.undefined())
 }

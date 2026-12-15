@@ -1,6 +1,10 @@
 //! `timerify`: wrapping a function so each call or construction is timed as a `function`
 //! entry and recorded in an optional histogram.
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attr, Attrs, DataValue, Key, Member,
+};
+use crate::modules::util_shared_vm::validate_object;
 
 /// `timerify(fn, options)`: `fn` wrapped to time each call or construction as a `function`
 /// entry, recording the nanoseconds in `options.histogram` when given.
@@ -54,11 +58,23 @@ fn mirror_identity(
     function: RootId,
 ) -> Result<(), RootedError> {
     let length = get(c, function, "length")?;
-    c.define_named_data_property_rooted(timerified, "length", length, false, true, false)?;
+    install_members(
+        c,
+        timerified,
+        &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable]),
+        &[length],
+    )?;
     let name = get(c, function, "name")?;
     let name = c.to_string(name)?;
     let name = c.string_rooted(&format!("timerified {name}"));
-    c.define_named_data_property_rooted(timerified, "name", name, false, true, false)?;
+    install_members(
+        c,
+        timerified,
+        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable]),
+        &[name],
+    )?;
     Ok(())
 }
 

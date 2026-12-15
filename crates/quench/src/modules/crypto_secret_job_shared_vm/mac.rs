@@ -21,7 +21,7 @@ pub(crate) fn create_hmac(
         job,
         &[("mode", mode_arg)],
         "SIGNREQUEST",
-        Some(NativeRequest::Hmac(request)),
+        Some(PlainRequest::Hmac(request).into()),
     )
 }
 /// The validated HMAC request: its digest, key, data and, when verifying, its signature.
@@ -68,7 +68,7 @@ pub(crate) fn create_kmac(
         job,
         &[("mode", mode_arg)],
         "SIGNREQUEST",
-        Some(NativeRequest::Kmac(request)),
+        Some(PlainRequest::Kmac(request).into()),
     )
 }
 /// The validated KMAC request: its key, variant, customization, output length and data.

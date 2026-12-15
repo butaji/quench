@@ -14,7 +14,6 @@ pub(super) struct Exec<'a> {
     memory: MemoryView,
     integers: IntegerEncoding,
     bank: Bank,
-    stage: staged::Concrete,
     /// Whether this is a repeated iteration of the run's own loop (`RegionLoop`).
     repeated: bool,
 }
@@ -34,7 +33,6 @@ impl<'a> Exec<'a> {
             memory,
             integers,
             bank: [std::mem::MaybeUninit::uninit(); BANK_REGISTERS],
-            stage: staged::Concrete::new(std::ptr::null()),
             repeated: false,
         }
     }
@@ -94,13 +92,13 @@ impl<'a> Exec<'a> {
                 let left = self.place(b);
                 let right = c.map_or(0, |c| self.place(c));
                 let bits = kernel.apply_bits(left, right, lane);
-                self.r.set(a, self.integers.encode(bits as u32 as i32));
+                self.r.set(Register::from_raw(a), self.integers.encode(bits as u32 as i32));
             }
             Step::VectorMove { a, b } => {
                 let bits = self.read_bank(b);
                 self.write_bank(a, bits);
             }
-            Step::Constant { a, value } => self.r.set(a, value),
+            Step::Constant { a, value } => self.r.set(Register::from_raw(a), value),
             Step::VectorConstant { a, bits } => self.write_bank(a, bits),
             _ => unreachable!("a compute step is a lane operator, a move or a constant"),
         }
@@ -110,7 +108,7 @@ impl<'a> Exec<'a> {
     fn place(&self, place: Place) -> u128 {
         match place {
             Place::Bank(register) => self.read_bank(register),
-            Place::I32(register) => u128::from(self.r.i32(register) as u32),
+            Place::I32(register) => u128::from(self.r.i32(Register::from_raw(register)) as u32),
         }
     }
 
@@ -130,11 +128,11 @@ impl<'a> Exec<'a> {
     }
 
     /// A register's vector enters the bank, or the run leaves where its heap cell is no vector.
-    fn unbox(&mut self, register: u16, at: u32, leave: Leave) -> Result<(), u32> {
+    fn unbox(&mut self, register: Register, at: u32, leave: Leave) -> Result<(), u32> {
         let bytes = self.vm.heap_reads().v128(self.r.get(register));
         match bytes {
             Some(bytes) => {
-                self.write_bank(register, u128::from_le_bytes(bytes));
+                self.write_bank(register.raw(), u128::from_le_bytes(bytes));
                 Ok(())
             }
             None => self.leave(leave, at),
@@ -144,6 +142,8 @@ impl<'a> Exec<'a> {
     /// The staged row of the record `op` computes on the run's frame; the run leaves where no
     /// row answers.
     fn row(&mut self, op: u32, at: u32, leave: Leave) -> Result<(), u32> {
+        // A read stage of the heap as it stands for this row: a row may grow an arena between rows.
+        let mut stage = self.vm.heap_reads().reading_stage();
         let outcome = {
             let mut frame = RegionFrame {
                 bank: &mut self.bank,
@@ -152,7 +152,7 @@ impl<'a> Exec<'a> {
                 memory: self.memory,
                 integers: self.integers,
             };
-            run_row(&mut self.stage, &mut frame, self.region.rows[op as usize])
+            run_row(&mut stage, &mut frame, self.region.rows[op as usize])
         };
         match outcome {
             staged::Step::Value(_) => Ok(()),
@@ -191,7 +191,7 @@ impl<'a> Exec<'a> {
     /// The vector at the address register `address` holds, when its bytes lie in the memory.
     fn admitted_vector(&self, address: u16) -> Option<*mut [u8; quench_runtime::wasm::V128_BYTES]> {
         self.r
-            .get(address)
+            .get(Register::from_raw(address))
             .bits64()
             .and_then(|address| vector_bytes(self.memory, address))
     }

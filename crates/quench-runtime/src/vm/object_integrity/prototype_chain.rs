@@ -43,7 +43,7 @@ impl Vm {
             );
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy setPrototypeOf trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxySetPrototypeOfTrapIsNotCallable));
         }
         let result = self.call_value(
             p,
@@ -76,10 +76,7 @@ impl Vm {
         }
         let current = self.object_get_prototype_of(p, self.heap.root_value(underlying).unwrap())?;
         if !self.same_value(current, self.heap.root_value(proto).unwrap()) {
-            return Err(self.type_error(
-                p,
-                "proxy setPrototypeOf trap changed a non-extensible target".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxySetPrototypeOfTrapChangedANonExtensibleTarget));
         }
         Ok(())
     }

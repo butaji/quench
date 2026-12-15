@@ -3,7 +3,7 @@
 //! image). Every other program is refused, and the reason names what the compiler could not lower.
 #[path = "projection/residual_report.rs"]
 pub(super) mod residual_report;
-use super::{DependencyGraph, GraphRequirement, projection as residual};
+use super::{DependencyGraph, GraphRequirement, closed_world, projection as residual};
 use quench_runtime::NativeTarget;
 use serde_json::{Value, json};
 use std::{any::Any, path::Path};
@@ -27,13 +27,20 @@ pub(super) fn decide(
     if let Some(reason) = refused_before_running(graph, target) {
         return Ok(Verdict::Refused(reason));
     }
-    if graph.files.len() != 1 {
-        return Ok(Verdict::Refused(format!(
-            "{} source files: a residual image compiles one entry file",
-            graph.files.len()
-        )));
-    }
-    let built = residual::project(entry, target, residual::ProjectionScope::Offline)?.join();
+    let order = match closed_world::initialization_order(
+        &entry.canonicalize().map_err(|error| error.to_string())?,
+        graph,
+    ) {
+        Ok(order) => order,
+        Err(gap) => return Ok(Verdict::Refused(gap.to_string())),
+    };
+    let built = match graph.files.len() {
+        1 => residual::project(entry, target, residual::ProjectionScope::Offline)?.join(),
+        _ => {
+            report["closed_world"] = json!({"initialization_order": &order});
+            residual::project_graph(&order, graph, target, residual::ProjectionScope::Offline)?.join()
+        }
+    };
     residual_verdict(built, staged, work, report)
 }
 

@@ -1,6 +1,8 @@
 //! Array and literal construction, prototype-free property reads and length reads.
 
+use quench_rows::SlotIndex;
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// A fresh array of the active realm holding `length` holes: `MakeArray`'s result.
@@ -126,7 +128,7 @@ impl Vm {
             .alloc_object_pair(self.proto.object, shape, first, second)
     }
     #[inline(always)]
-    pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
+    pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> ShapeId {
         self.object_site_header(program, site).shape()
     }
 
@@ -233,7 +235,7 @@ impl Vm {
     }
     /// The shape an empty object reaches by adding `atoms` as data properties in order: the
     /// transitions an object literal with those keys walks.
-    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> u32 {
+    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> ShapeId {
         atoms.iter().fold(EMPTY_SHAPE, |shape, atom| {
             self.transition_shape(shape, *atom)
         })
@@ -251,13 +253,13 @@ impl Vm {
         }
         let object = self.object_data(value)?;
         if object.has_side_descriptors(&self.heap.extras_arena)
-            || self.shapes[object.shape() as usize].facts.slot_getters()
+            || self.shapes[object.shape().index()].facts.slot_getters()
         {
             return None;
         }
         let slot = self.shape_slot(object.shape(), self.atom.length)?;
         self.heap
-            .property_get(object, slot)
+            .property_get(object, slot.index())
             .filter(|value| !self.is_accessor_pair(object.shape(), *value))
     }
 
@@ -279,7 +281,7 @@ impl Vm {
         &self,
         object: Value,
         atom: Atom,
-        slot: Option<usize>,
+        slot: Option<SlotIndex>,
     ) -> Option<Value> {
         if atom == self.atom.length
             && let Some(length) = self.own_array_length(object)
@@ -375,10 +377,6 @@ impl Vm {
     /// tables (`staged::string_length::length_of`); any other form is the general read's.
     #[inline(always)]
     pub fn direct_array_or_string_length(&self, object: Value) -> Option<Value> {
-        let (arrays, strings) = (
-            self.heap.array_record_base()?,
-            self.heap.string_bases()?,
-        );
-        crate::staged::string_length::concrete_length_of(arrays, strings, object)
+        crate::staged::string_length::concrete_length_of(&self.heap, object)
     }
 }

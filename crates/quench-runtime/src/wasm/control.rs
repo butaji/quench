@@ -70,7 +70,7 @@ pub(super) enum Condition {
 struct BranchTarget {
     index: usize,
     base: Register,
-    arity: Register,
+    arity: u16,
     head: Option<usize>,
     values: Register,
 }
@@ -78,8 +78,8 @@ struct BranchTarget {
 pub(super) struct Control {
     kind: Kind,
     base: Register,
-    params: Register,
-    results: Register,
+    params: u16,
+    results: u16,
     saved_inputs: Option<Register>,
     delegation: Option<Delegation>,
     entered: Reachability,
@@ -95,7 +95,7 @@ struct Delegation {
 
 impl Control {
     /// The function's operand stack starts above its prologue binding registers.
-    pub(super) fn function(base: Register, results: Register) -> Self {
+    pub(super) fn function(base: Register, results: u16) -> Self {
         Self {
             kind: Kind::Function,
             base,
@@ -281,7 +281,7 @@ impl Lowering<'_> {
         Ok(())
     }
 
-    fn block_arity(&self, block_type: BlockType) -> Result<(Register, Register), Diagnostic> {
+    fn block_arity(&self, block_type: BlockType) -> Result<(u16, u16), Diagnostic> {
         Ok(match block_type {
             BlockType::Empty => (0, 0),
             BlockType::Type(_) => (0, 1),
@@ -307,7 +307,7 @@ impl Lowering<'_> {
         let base = if self.path == Reachability::Live {
             self.depth
                 .checked_sub(params)
-                .filter(|base| *base >= self.control_base())
+                .filter(|base| *base >= self.control_base().raw())
                 .ok_or_else(|| self.control_error("missing Wasm block parameters"))?
         } else {
             self.depth
@@ -324,7 +324,7 @@ impl Lowering<'_> {
         // Then and else consume the same input values, even when then rewrites
         // their operand registers. Hidden frame locals preserve those inputs.
         let saved_inputs = if matches!(kind, Kind::If(_)) && params != 0 {
-            self.save_if_inputs(base, params)?
+            self.save_if_inputs(Register::from_raw(base), params)?
         } else {
             None
         };
@@ -332,7 +332,7 @@ impl Lowering<'_> {
         self.registers = self.registers.max(input_end.max(result_end));
         self.controls.push(Control {
             kind,
-            base,
+            base: Register::from_raw(base),
             params,
             results,
             saved_inputs,
@@ -347,7 +347,7 @@ impl Lowering<'_> {
     fn save_if_inputs(
         &mut self,
         base: Register,
-        params: Register,
+        params: u16,
     ) -> Result<Option<Register>, Diagnostic> {
         if self.path != Reachability::Live {
             return Ok(None);
@@ -358,9 +358,9 @@ impl Lowering<'_> {
             .ok_or_else(|| self.control_error("too many Wasm locals"))?;
         self.temporary_locals += params;
         for offset in 0..params {
-            self.emit_emission(wasm_emit::store_local(base + offset, first + offset))?;
+            self.emit_emission(wasm_emit::store_local(base.offset(offset), first + offset))?;
         }
-        Ok(Some(first))
+        Ok(Some(Register::from_raw(first)))
     }
 
     fn else_arm(&mut self) -> Result<(), Diagnostic> {
@@ -378,12 +378,12 @@ impl Lowering<'_> {
         }
         let control = self.controls.last_mut().unwrap();
         control.kind = Kind::If(IfArm::Else);
-        self.depth = control.base + control.params;
+        self.depth = control.base.raw() + control.params;
         self.path = control.entered;
         let (base, params, saved_inputs) = (control.base, control.params, control.saved_inputs);
         if let Some(first) = saved_inputs {
             for offset in 0..params {
-                self.emit_emission(wasm_emit::load_local(base + offset, first + offset))?;
+                self.emit_emission(wasm_emit::load_local(base.offset(offset), first.offset(offset).raw()))?;
             }
         }
         Ok(())
@@ -416,7 +416,7 @@ impl Lowering<'_> {
         for &exit in &control.exits {
             self.patch_jump(exit, self.code.len())?;
         }
-        self.depth = control.base + control.results;
+        self.depth = control.base.raw() + control.results;
         self.registers = self.registers.max(self.depth);
         self.path = if live {
             Reachability::Live
@@ -444,7 +444,7 @@ impl Lowering<'_> {
             self.emit_emission(wasm_emit::define_array_element(bundle, bundle, 0))?;
             for offset in 0..control.results {
                 self.emit_emission(wasm_emit::define_array_element(
-                    control.base + offset,
+                    control.base.offset(offset),
                     bundle,
                     offset,
                 ))?;
@@ -457,12 +457,12 @@ impl Lowering<'_> {
     }
 
     pub(super) fn control_base(&self) -> Register {
-        self.controls.last().map_or(0, |control| control.base)
+        self.controls.last().map_or(Register::from_raw(0), |control| control.base)
     }
 
     pub(super) fn make_dead(&mut self) {
         self.path = Reachability::Dead;
-        self.depth = self.control_base();
+        self.depth = self.control_base().raw();
     }
 
     fn jump(&mut self) -> Result<usize, Diagnostic> {

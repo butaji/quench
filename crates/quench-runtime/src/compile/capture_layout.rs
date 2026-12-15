@@ -70,7 +70,7 @@ impl FunctionFacts {
         let stores = local_and_capture_stores(function);
         Self {
             parent: function.parent,
-            is_arrow: function.is_arrow,
+            is_arrow: function.kind.is_arrow(),
             locals: function.locals,
             dynamic_access: function.has_dynamic_scope_access(),
             contains_with: function.contains_with_statement(is_with_enter),
@@ -324,8 +324,8 @@ fn selective_layout_is_safe(
     inputs: &LayoutInputs,
     atoms: &CompilerAtoms<'_>,
 ) -> bool {
-    !function.is_async
-        && !function.is_generator
+    !function.kind.is_async()
+        && !function.kind.is_generator()
         && clones_are_unobservable(function, id, inputs, atoms)
 }
 

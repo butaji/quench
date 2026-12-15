@@ -9,6 +9,8 @@ mod pools;
 #[path = "agent/sockets.rs"]
 mod sockets;
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{arguments, current, function, Class};
 use crate::modules::https_shared_vm::GLOBAL_TIMEOUT;
 use crate::modules::js::{arg, get, put, Context, Outcome};
@@ -18,34 +20,33 @@ use quench_runtime::RootId;
 crate::modules::host_members::members!(
     Member,
     "httpAgent",
-    [
-        Construct,
-        GetName,
-        AddRequest,
-        CreateSocket,
-        RemoveSocket,
-        KeepSocketAlive,
-        ReuseSocket,
-        Destroy,
-        /// The agent's own `free` listener.
-        OnFree,
-        /// `freeSocketErrorListener`, on an idle socket.
-        FreeSocketError,
-        /// `createSocket`'s `oncreate`, called at most once.
-        SocketCreated,
-        /// `addRequest`'s and `removeSocket`'s callbacks of `createSocket`.
-        AssignCreated,
-        FreeCreated,
-        /// The socket listeners `installListeners` adds.
-        SocketFree,
-        SocketClose,
-        SocketTimeout,
-        SocketRemove,
-        /// `maybeEnableKeylog`, the agent's `newListener` listener, which acts on the first
-        /// `keylog` listener, and the `onkeylog` forwarder it then gives each socket.
-        MaybeEnableKeylog,
-        OnKeylog,
-    ]
+    AgentRoute,
+    {
+        Own(OwnMember) [Construct, GetName],
+        Method(MethodMember) [AddRequest, CreateSocket, RemoveSocket, KeepSocketAlive, ReuseSocket, Destroy],
+        Listener(ListenerMember) [
+            /// The agent's own `free` listener.
+            OnFree,
+            /// `freeSocketErrorListener`, on an idle socket.
+            FreeSocketError,
+            /// `createSocket`'s `oncreate`, called at most once.
+            SocketCreated,
+            /// `addRequest`'s and `removeSocket`'s callbacks of `createSocket`.
+            AssignCreated,
+            FreeCreated,
+        ],
+        Socket(SocketMember) [
+            /// The socket listeners `installListeners` adds.
+            SocketFree,
+            SocketClose,
+            SocketTimeout,
+            SocketRemove,
+            /// `maybeEnableKeylog`, the agent's `newListener` listener, which acts on the first
+            /// `keylog` listener, and the `onkeylog` forwarder it then gives each socket.
+            MaybeEnableKeylog,
+            OnKeylog,
+        ],
+    }
 );
 
 /// Node's `Agent` option defaults.
@@ -64,7 +65,7 @@ pub(crate) fn build(c: &mut Context<'_>) -> Outcome {
     let net = super::class(c, Class::Net)?;
     let create_connection = get(c, net, "createConnection")?;
     let key = c.string_rooted("createConnection");
-    c.define_data_property_rooted(prototype, key, create_connection, true, true, true)?;
+    define_data(c, prototype, &[(Key::Rooted(key), create_connection)], Attrs::ENUMERABLE)?;
     super::methods(
         c,
         prototype,
@@ -96,92 +97,82 @@ pub(crate) fn global(c: &mut Context<'_>, agent: RootId) -> Outcome {
 }
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match current::<Member>(c)? {
-        Member::Construct => {
+    match current::<Member>(c)?.route() {
+        AgentRoute::Own(member) => own_member(c, this, args, member),
+        AgentRoute::Method(member) => method_member(c, member, this, args),
+        AgentRoute::Listener(member) => listener_member(c, member, this, args),
+        AgentRoute::Socket(member) => socket_member(c, member, this, args),
+    }
+}
+
+/// The agent's constructor and its `name` getter.
+fn own_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: OwnMember) -> Outcome {
+    match member {
+        OwnMember::Construct => {
             let value = arg(c, args, 0);
             construct::construct(c, this, value)
         }
-        Member::GetName => {
+        OwnMember::GetName => {
             let value = arg(c, args, 0);
             let name = pools::name_of(c, value)?;
             Ok(c.string_rooted(&name))
         }
-        member @ (Member::AddRequest
-        | Member::CreateSocket
-        | Member::RemoveSocket
-        | Member::KeepSocketAlive
-        | Member::ReuseSocket
-        | Member::Destroy) => method_member(c, member, this, args),
-        member @ (Member::OnFree
-        | Member::FreeSocketError
-        | Member::SocketCreated
-        | Member::AssignCreated
-        | Member::FreeCreated) => listener_member(c, member, this, args),
-        member @ (Member::SocketFree
-        | Member::SocketClose
-        | Member::SocketTimeout
-        | Member::SocketRemove
-        | Member::MaybeEnableKeylog
-        | Member::OnKeylog) => socket_member(c, member, this, args),
     }
 }
 
 /// The agent's prototype methods.
-fn method_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId]) -> Outcome {
+fn method_member(c: &mut Context<'_>, member: MethodMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
-        Member::AddRequest => {
+        MethodMember::AddRequest => {
             pools::add_request(c, this, args)?;
             Ok(c.undefined())
         }
-        Member::CreateSocket => {
+        MethodMember::CreateSocket => {
             let [request, options, callback] = arguments(c, args);
             pools::create_socket(c, this, request, options, callback)?;
             Ok(c.undefined())
         }
-        Member::RemoveSocket => {
+        MethodMember::RemoveSocket => {
             let [socket, options] = arguments(c, args);
             pools::remove_socket(c, this, socket, options)?;
             Ok(c.undefined())
         }
-        Member::KeepSocketAlive => {
+        MethodMember::KeepSocketAlive => {
             let value = arg(c, args, 0);
             let alive = sockets::keep_socket_alive(c, this, value)?;
             Ok(c.boolean(alive))
         }
-        Member::ReuseSocket => {
+        MethodMember::ReuseSocket => {
             let (first, second) = (arg(c, args, 0), arg(c, args, 1));
             sockets::reuse_socket(c, first, second)
         }
-        Member::Destroy => pools::destroy_sockets(c, this),
-        _ => unreachable!("only the agent methods route to method_member"),
+        MethodMember::Destroy => pools::destroy_sockets(c, this),
     }
 }
 
 /// The agent's own listeners: the `free` listener and the create-socket callbacks.
-fn listener_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId]) -> Outcome {
+fn listener_member(c: &mut Context<'_>, member: ListenerMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
-        Member::OnFree => sockets::on_free(c, this, args),
-        Member::FreeSocketError => sockets::free_socket_error(c, this),
-        Member::SocketCreated => sockets::socket_created(c, args),
-        Member::AssignCreated => sockets::assign_created(c, args),
-        Member::FreeCreated => sockets::free_created(c, args),
-        _ => unreachable!("only the agent listeners route to listener_member"),
+        ListenerMember::OnFree => sockets::on_free(c, this, args),
+        ListenerMember::FreeSocketError => sockets::free_socket_error(c, this),
+        ListenerMember::SocketCreated => sockets::socket_created(c, args),
+        ListenerMember::AssignCreated => sockets::assign_created(c, args),
+        ListenerMember::FreeCreated => sockets::free_created(c, args),
     }
 }
 
 /// The listeners of a pooled socket and the agent's keylog forwarding.
-fn socket_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId]) -> Outcome {
+fn socket_member(c: &mut Context<'_>, member: SocketMember, this: RootId, args: &[RootId]) -> Outcome {
     match member {
-        Member::SocketFree => sockets::socket_free(c),
-        Member::SocketClose => sockets::socket_close(c),
-        Member::SocketTimeout => sockets::socket_timeout(c),
-        Member::SocketRemove => sockets::socket_remove(c),
-        Member::MaybeEnableKeylog => {
+        SocketMember::SocketFree => sockets::socket_free(c),
+        SocketMember::SocketClose => sockets::socket_close(c),
+        SocketMember::SocketTimeout => sockets::socket_timeout(c),
+        SocketMember::SocketRemove => sockets::socket_remove(c),
+        SocketMember::MaybeEnableKeylog => {
             let value = arg(c, args, 0);
             sockets::maybe_enable_keylog(c, this, value)?;
             Ok(c.undefined())
         }
-        Member::OnKeylog => sockets::on_keylog(c, this, args),
-        _ => unreachable!("only the socket listeners route to socket_member"),
+        SocketMember::OnKeylog => sockets::on_keylog(c, this, args),
     }
 }

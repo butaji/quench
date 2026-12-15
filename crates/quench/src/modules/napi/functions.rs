@@ -1,5 +1,6 @@
 //! Native functions, classes, calls and property definition.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::abi::{
     CONFIGURABLE, Callback, ENUMERABLE, PropertyDescriptor, STATIC, WRITABLE, node_api,
 };
@@ -130,7 +131,13 @@ fn property_key(
         .map_err(|_| Status::NameExpected)?;
     match value_type(c, name)? {
         ValueType::String | ValueType::Symbol => Ok(name),
-        _ => Err(Status::NameExpected),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Boolean
+        | ValueType::Number
+        | ValueType::BigInt
+        | ValueType::Object
+        | ValueType::Function => Err(Status::NameExpected),
     }
 }
 
@@ -177,9 +184,14 @@ fn put_field(
     value: RootId,
 ) -> Result<(), Status> {
     let field = c.string_rooted(field);
-    c.define_data_property_rooted(descriptor, field, value, true, true, true)
-        .napi(env, c)
-        .map(drop)
+    install_members(
+        c,
+        descriptor,
+        &[Member::Data(Key::Rooted(field), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )
+    .napi(env, c)
 }
 
 fn define_accessors(
@@ -246,7 +258,14 @@ fn arguments(env: &Env, argc: usize, argv: *const NapiValue) -> Result<Vec<RootI
 pub(super) fn callable(c: &mut Context<'_>, value: RootId) -> Result<RootId, Status> {
     match value_type(c, value)? {
         ValueType::Function => Ok(value),
-        _ => Err(Status::FunctionExpected),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Boolean
+        | ValueType::Number
+        | ValueType::String
+        | ValueType::Symbol
+        | ValueType::BigInt
+        | ValueType::Object => Err(Status::FunctionExpected),
     }
 }
 
@@ -342,7 +361,14 @@ node_api! {
             for property in members {
                 define_member(env, c, prototype, property, Some(record))?;
             }
-            c.define_data_property_rooted(prototype, constructor_key, class, true, false, true).napi(env, c)?;
+            install_members(
+                c,
+                prototype,
+                &[Member::Data(Key::Rooted(constructor_key), DataValue::Capture(0))],
+                Attrs::HIDDEN,
+                &[class],
+            )
+            .napi(env, c)?;
             for property in statics {
                 define_property(env, c, class, property)?;
             }

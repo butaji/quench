@@ -205,7 +205,7 @@ fn record_receivers_cache_virtual_names_and_inherited_fields_like_ordinary_cells
         "a prototype-held `size` read on a record receiver filled a holder entry"
     );
     assert!(
-        vm.heap.dependencies().inherited_count() > 0,
+        vm.inherited_count() > 0,
         "a field two prototypes above a record receiver filled the inherited cache"
     );
 }

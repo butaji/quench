@@ -132,7 +132,7 @@ impl<'a> Compiler<'a> {
             return *marker;
         }
         let prefix = kind.map_or(CATCH_CAPTURE_PREFIX, |kind| kind.capture_prefix());
-        let marker = self.atom(&format!("{prefix}{}", &self.atoms[source as usize]));
+        let marker = self.atom(&format!("{prefix}{}", &self.atoms[source.index()]));
         self.names.capture_markers.insert((kind, source), marker);
         marker
     }
@@ -211,7 +211,7 @@ impl<'a> Compiler<'a> {
 
     pub(super) fn private_name_text(&mut self, span: Span) -> String {
         let atom = self.private_name_atom(span);
-        self.atoms[atom as usize].to_string()
+        self.atoms[atom.index()].to_string()
     }
 
     pub(super) fn constant(&mut self, value: Constant) -> u32 {
@@ -286,7 +286,7 @@ impl<'a> Compiler<'a> {
     /// (`NAME_SHARED_CACHE_SITES`): the load gives one on first use, and a replay reads the
     /// load's, so a replayed function makes the record its load made. A load that used them
     /// all keeps the shared uncached site.
-    pub(super) fn name_shared_cache_site(&mut self, access: NamedAccess, atom: u32) -> u16 {
+    pub(super) fn name_shared_cache_site(&mut self, access: NamedAccess, atom: Atom) -> u16 {
         const SHARED: u16 = crate::bytecode::SHARED_UNCACHED_SITE;
         match &mut self.sites.name_shared_sites {
             NameSharedSites::Replay(sites) => sites.get(&(access, atom)).copied().unwrap_or(SHARED),
@@ -314,10 +314,10 @@ impl<'a> Compiler<'a> {
     pub(super) fn emitted_cache_site(
         &mut self,
         op: Op,
-        base: Register,
-        site: Register,
+        base: u16,
+        site: u16,
         imm: u32,
-    ) -> Register {
+    ) -> u16 {
         if site != crate::bytecode::SHARED_UNCACHED_SITE {
             return site;
         }
@@ -332,7 +332,7 @@ impl<'a> Compiler<'a> {
             } else {
                 return site;
             };
-        self.name_shared_cache_site(access, imm)
+        self.name_shared_cache_site(access, Atom::from_raw(imm))
     }
 
     pub(super) fn template_site(&mut self) -> u32 {

@@ -3,7 +3,7 @@
 //! interpreter runs them over the instance's memory (`dispatch_wasm.rs`, `wasm_atomic_access`);
 //! the tiers take no atomic step, so a function that has one stays interpreted.
 
-use crate::bytecode::Op;
+use crate::bytecode::{Op, WasmAtomicRoute};
 
 /// The atomic operations a Wasm function's instruction can be.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,10 +18,10 @@ pub enum Atomic {
 impl Atomic {
     /// The atomic operation `op` is, if it is one.
     pub(crate) const fn of(op: Op) -> Option<Self> {
-        match op {
-            Op::WasmAtomicFence => Some(Self::Fence),
-            Op::WasmAtomicAccess => Some(Self::Access),
-            _ => None,
+        match op.wasm_atomic_route() {
+            WasmAtomicRoute::WasmAtomicFence => Some(Self::Fence),
+            WasmAtomicRoute::WasmAtomicAccess => Some(Self::Access),
+            WasmAtomicRoute::None => None,
         }
     }
 }

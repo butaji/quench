@@ -62,7 +62,7 @@ impl Vm {
             return self.prevent_extensions(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy preventExtensions trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyPreventExtensionsTrapIsNotCallable));
         }
         let result = self.call_value(
             p,
@@ -75,10 +75,7 @@ impl Vm {
         }
         let extensible = self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if self.truthy(extensible) {
-            return Err(self.type_error(
-                p,
-                "proxy preventExtensions trap did not make target non-extensible".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyPreventExtensionsTrapDidNotMakeTargetNonExtensible));
         }
         Ok(true)
     }

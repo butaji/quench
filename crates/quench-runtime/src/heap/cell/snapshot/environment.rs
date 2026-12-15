@@ -24,7 +24,7 @@ pub(in crate::heap) fn write_environment_scope(
             writer.u8(0);
             writer.len(bindings.len());
             for (atom, value) in bindings {
-                writer.u32(*atom);
+                writer.u32(atom.raw());
                 writer.value(*value);
             }
         }
@@ -48,7 +48,7 @@ pub(in crate::heap) fn read_environment_scope(
     let pc = reader.u32()?;
     let dynamic_bindings = match reader.u8()? {
         0 => EnvironmentBindings::Owned(read_list(reader, |reader| {
-            Ok((reader.u32()?, reader.value()?))
+            Ok((Atom::from_raw(reader.u32()?), reader.value()?))
         })?),
         1 => EnvironmentBindings::Shared(reader.value()?),
         _ => return Err(SnapshotError("invalid snapshot scope bindings".into())),

@@ -5,7 +5,16 @@ use super::*;
 #[test]
 fn regression_global_var_lowering_checks_instruction_roles_before_slots() {
     let wide_count = (1..=u16::MAX)
-        .find(|&count| Instr::try_new(Op::MakeConstArray, 0, count, 0, 0).is_none())
+        .find(|&count| {
+            Instr::try_new(
+                Op::MakeConstArray,
+                0,
+                count,
+                0,
+                0,
+            )
+            .is_none()
+        })
         .unwrap();
     let wide_array = format!("[{}];", "0,".repeat(usize::from(wide_count)));
     for suffix in ["", wide_array.as_str()] {
@@ -95,7 +104,8 @@ fn statement_level_compound_writes_compile_like_statements() {
             .code
             .iter()
             .filter(|instruction| {
-                instruction.op() == Op::Move && promoted.contains(&instruction.b())
+                instruction.op() == Op::Move
+                    && promoted.contains(&Register::from_raw(instruction.b()))
             })
             .count()
     };
@@ -128,7 +138,13 @@ fn validator_rejects_a_promoted_binding_read_through_its_local_slot() {
         .iter_mut()
         .find(|instruction| instruction.op() == Op::Binary)
         .unwrap();
-    *binary = crate::bytecode::Instr::new(Op::LoadLocal, 1, 0, 0, u32::from(local));
+    *binary = crate::bytecode::Instr::new(
+        Op::LoadLocal,
+        1,
+        0,
+        0,
+        u32::from(local),
+    );
     assert!(program.validate().is_err());
 }
 

@@ -20,10 +20,11 @@
 //! integrity or prototype use changes (`Object::note_global_layout_change`) or a lexical
 //! declaration shadows the name (`note_global_shadowed`), either of which retires it.
 
-use crate::code_dependencies::{self as deps, DependentCode, space};
+use crate::heap::ExtrasRead;
+use crate::code_dependencies::{self as deps, space};
+use quench_rows::{Dep, Stamp};
 use crate::heap::element_arena::ElementArena;
-use crate::heap::extras_arena::{ExtrasArena, ExtrasRead};
-use std::rc::Rc;
+use crate::heap::extras_arena::ExtrasArena;
 
 /// How often a global cell was written since it was created: written at most once, its value
 /// is folded under a dependency; written again, it is read at run time from then on.
@@ -54,7 +55,7 @@ pub enum GlobalCell {
 
 /// The Stable fact code took by folding a global cell's value: the cell of `table`, as it
 /// stood when the code read it (its constancy and the table's shadowing epoch), which its
-/// publication revalidates before it subscribes (`subscribe_global_value`).
+/// publication revalidates before it subscribes (`record_global_value`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GlobalFact {
     pub(crate) table: u32,
@@ -65,7 +66,7 @@ pub struct GlobalFact {
 
 /// The Stable fact code took by holding the layout of the global object of `table`: every
 /// own property where its slot was when the code was compiled. Its publication revalidates it
-/// before it subscribes (`subscribe_global_layout`).
+/// before it subscribes (`record_global_layout`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct GlobalLayoutFact {
     pub(crate) table: u32,
@@ -166,17 +167,16 @@ pub fn global_value_fact(table: u32, cell: GlobalCell) -> Option<GlobalFact> {
     .flatten()
 }
 
-/// Makes `code` retire when `fact`'s cell is written or a declaration shadows its slot; `false`
-/// where the cell changed since the fact was taken or the reader table is full.
-pub fn subscribe_global_value(fact: GlobalFact, code: &Rc<dyn DependentCode>) -> bool {
+/// The stamp that retires the code holding `fact`'s cell when the cell is written or a declaration shadows its slot;
+/// `None` where the cell changed since the fact was taken.
+pub fn record_global_value(fact: GlobalFact) -> Option<Stamp> {
     with_table(fact.table, |held| {
         let epoch = held.epoch;
         let (cells, index) = held.cells(fact.cell);
-        epoch == fact.epoch
-            && cells.constancy(index) == fact.constancy
-            && deps::subscribe(cell_space(fact.cell), index, code)
+        (epoch == fact.epoch && cells.constancy(index) == fact.constancy)
+            .then(|| deps::current_stamp(Dep::owner(cell_space(fact.cell), index)))
     })
-    .unwrap_or(false)
+    .flatten()
 }
 
 /// `cell` of `table` was written: its constancy rises and the code holding it retires.
@@ -218,13 +218,14 @@ pub fn global_layout_fact(table: u32) -> Option<GlobalLayoutFact> {
     })
 }
 
-/// Makes `code` retire when the layout `fact` names changes or a declaration shadows a name;
-/// `false` where it changed since the fact was taken or the reader table is full.
-pub fn subscribe_global_layout(fact: GlobalLayoutFact, code: &Rc<dyn DependentCode>) -> bool {
+/// The stamp that retires the code holding the layout `fact` names when it changes or a declaration shadows a name;
+/// `None` where it changed since the fact was taken.
+pub fn record_global_layout(fact: GlobalLayoutFact) -> Option<Stamp> {
     with_table(fact.table, |held| {
-        held.layout_epoch == fact.epoch && deps::subscribe(space::GLOBAL_LAYOUT, fact.table, code)
+        (held.layout_epoch == fact.epoch)
+            .then(|| deps::current_stamp(Dep::owner(space::GLOBAL_LAYOUT, fact.table)))
     })
-    .unwrap_or(false)
+    .flatten()
 }
 
 /// The layout of the global object of `table` changed: its holders retire.
@@ -366,12 +367,21 @@ impl super::Object {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::code_dependencies::PublishedCode;
+    use crate::code_dependencies::{DependentCode, PublishedCode, subscribe_stamps};
+    use std::rc::Rc;
 
     fn published() -> (Rc<PublishedCode<()>>, Rc<dyn DependentCode>) {
         let code = Rc::new(PublishedCode::new(()));
         let reader: Rc<dyn DependentCode> = code.clone();
         (code, reader)
+    }
+
+    fn subscribe_value(fact: GlobalFact, code: &Rc<dyn DependentCode>) -> bool {
+        record_global_value(fact).is_some_and(|stamp| subscribe_stamps(&[stamp], code))
+    }
+
+    fn subscribe_layout(fact: GlobalLayoutFact, code: &Rc<dyn DependentCode>) -> bool {
+        record_global_layout(fact).is_some_and(|stamp| subscribe_stamps(&[stamp], code))
     }
 
     #[test]
@@ -380,9 +390,9 @@ mod tests {
         let slot = GlobalCell::Slot(3);
         let fact = global_value_fact(table, slot).unwrap();
         let (code, reader) = published();
-        assert!(subscribe_global_value(fact, &reader));
+        assert!(subscribe_value(fact, &reader));
         let (other, other_reader) = published();
-        assert!(subscribe_global_value(
+        assert!(subscribe_value(
             global_value_fact(table, GlobalCell::Binding(3)).unwrap(),
             &other_reader
         ));
@@ -393,7 +403,7 @@ mod tests {
             "a binding of the same index is another cell"
         );
         assert!(
-            !subscribe_global_value(fact, &published().1),
+            !subscribe_value(fact, &published().1),
             "a fact taken before the write is stale"
         );
         let once = global_value_fact(table, slot).expect("written once, still folded");
@@ -402,7 +412,7 @@ mod tests {
             global_value_fact(table, slot).is_none(),
             "written twice, read at run time"
         );
-        assert!(!subscribe_global_value(once, &published().1));
+        assert!(!subscribe_value(once, &published().1));
     }
 
     #[test]
@@ -410,16 +420,16 @@ mod tests {
         let table = new_table();
         let fact = global_layout_fact(table).unwrap();
         let (code, reader) = published();
-        assert!(subscribe_global_layout(fact, &reader));
+        assert!(subscribe_layout(fact, &reader));
         note_global_layout(table);
         assert!(!code.is_published(), "a layout change retires its holders");
         assert!(
-            !subscribe_global_layout(fact, &published().1),
+            !subscribe_layout(fact, &published().1),
             "a fact taken before the change is stale"
         );
         let fact = global_layout_fact(table).unwrap();
         let (shadowed, shadowed_reader) = published();
-        assert!(subscribe_global_layout(fact, &shadowed_reader));
+        assert!(subscribe_layout(fact, &shadowed_reader));
         note_global_shadowed(table);
         assert!(
             !shadowed.is_published(),
@@ -434,8 +444,8 @@ mod tests {
         let (slot_code, slot_reader) = published();
         let (binding_code, binding_reader) = published();
         let slot_fact = global_value_fact(table, GlobalCell::Slot(0)).unwrap();
-        assert!(subscribe_global_value(slot_fact, &slot_reader));
-        assert!(subscribe_global_value(
+        assert!(subscribe_value(slot_fact, &slot_reader));
+        assert!(subscribe_value(
             global_value_fact(table, GlobalCell::Binding(0)).unwrap(),
             &binding_reader
         ));
@@ -443,7 +453,7 @@ mod tests {
         assert!(!slot_code.is_published());
         assert!(binding_code.is_published());
         assert!(
-            !subscribe_global_value(slot_fact, &published().1),
+            !subscribe_value(slot_fact, &published().1),
             "the declaration shadows what the slot holds"
         );
         assert!(

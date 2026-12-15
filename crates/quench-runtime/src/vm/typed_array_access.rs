@@ -65,11 +65,7 @@ impl TypedArrayView {
         let length = self.length.get()?;
         matches!(
             heap.get(self.buffer),
-            Some(Cell::ArrayBuffer {
-                detached: false,
-                resizable: false,
-                ..
-            })
+            Some(Cell::ArrayBuffer { state, .. }) if !state.detached() && !state.resizable()
         )
         .then_some(length)
     }
@@ -306,16 +302,14 @@ impl Vm {
         if kind.is_bigint() || kind == TypedArrayKind::Float16 {
             return;
         }
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            immutable,
-            ..
-        }) = self.heap.buffer_bytes_mut(buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.buffer_bytes_mut(buffer)
         else {
             return;
         };
-        let immutable = *immutable;
+        if state.detached() {
+            return;
+        }
+        let immutable = state.immutable();
         let width = kind.width();
         let Some((elements, writable)) =
             Self::view_storage(bytes, offset, length, width, immutable)
@@ -395,16 +389,14 @@ impl Vm {
     /// The store a span over `buffer` reads and, when the buffer owns it alone and is mutable, writes:
     /// its first byte, its length and whether it is writable (`None` for a detached, shared or Wasm buffer).
     fn span_store_of(&mut self, buffer: Value) -> Option<(*mut u8, usize, bool)> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            immutable,
-            ..
-        }) = self.heap.buffer_bytes_mut(buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.buffer_bytes_mut(buffer)
         else {
             return None;
         };
-        let immutable = *immutable;
+        if state.detached() {
+            return None;
+        }
+        let immutable = state.immutable();
         let (store, writable) = match bytes.mut_in_lane().filter(|_| !immutable) {
             Some(store) => (store.as_mut_ptr(), store.len()),
             None => (bytes.owned()?.as_ptr().cast_mut(), usize::MAX),

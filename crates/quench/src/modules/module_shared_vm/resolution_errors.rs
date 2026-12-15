@@ -1,12 +1,13 @@
 //! The coded errors module resolution throws (`ERR_INVALID_URL`, `ERR_MODULE_NOT_FOUND`, ...).
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
 
 pub(super) fn coded_module_error(
     context: &mut NativeContext<'_>,
     type_error: bool,
-    code: &str,
+    code: Code,
     message: &str,
 ) -> Result<RootedError, RootedError> {
     Ok(throw_plain_coded(

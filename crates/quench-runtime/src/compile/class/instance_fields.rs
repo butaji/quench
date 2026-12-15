@@ -1,8 +1,8 @@
 //! The instance elements of a class constructor: the private brands, each field's define, and the
 //! leading run of constant fields that a fresh receiver may already hold (`vm::preshaped_receiver`).
 
+use crate::bytecode::Emit;
 use super::*;
-use crate::bytecode::OBJECT_FIELD_STORE;
 
 impl FunctionCompiler<'_, '_> {
     /// The instance elements' initialization: private methods' brands, then each field's define
@@ -20,10 +20,16 @@ impl FunctionCompiler<'_, '_> {
             return;
         }
         let this = self.reg();
-        self.emit(THIS_LOAD, this, 0, 0, 0);
+        self.emit(
+            THIS_LOAD,
+            this,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let home = self.instance_home_register(fields, private_methods);
         for atom in private_methods {
-            self.emit(PRIVATE_NAME_MARK, 0, this, home, *atom);
+            self.emit_mark_private_name(this, home, *atom);
         }
         self.emit_field_run(fields, this, home, fresh_receiver);
     }
@@ -118,13 +124,13 @@ impl FunctionCompiler<'_, '_> {
         };
         // Only private elements read the private home object.
         if private_methods.is_empty() && !fields.iter().any(private_field) {
-            0
+            Register::from_raw(0)
         } else {
             let home_atom = self
                 .supers
                 .home_atom
                 .expect("class constructor carries its private home object");
-            let home_name = self.owner.atoms[home_atom as usize].to_string();
+            let home_name = self.owner.atoms[home_atom.index()].to_string();
             self.load_name(&home_name)
         }
     }
@@ -211,13 +217,13 @@ impl FunctionCompiler<'_, '_> {
         );
         if private {
             let field_atom = name.unwrap();
-            self.emit(PRIVATE_FIELD_DEFINE, value, this, home, field_atom);
+            self.emit_define_private_field(value, this, home, field_atom);
         } else if let Some(key) = computed_key {
             self.emit(COMPUTED_FIELD_DEFINE, value, this, key, 0);
         } else if matches!(field, ClassField::AutoAccessor { .. }) {
             let field_atom = name.unwrap();
             let cache = self.owner.cache_site();
-            self.emit(OBJECT_FIELD_STORE, value, this, cache, field_atom);
+            Emit::emit_set_field(self, value, this, cache, field_atom);
         } else {
             return self.define_plain_field(name.unwrap(), value, this, constant, skip);
         }
@@ -243,7 +249,7 @@ impl FunctionCompiler<'_, '_> {
             }
             _ => self.owner.cache_site(),
         };
-        self.emit(Op::DefineField, value, this, cache, field_atom);
+        self.emit_define_field(value, this, cache, field_atom);
         let Some(constant) = constant else {
             return false;
         };
@@ -277,8 +283,14 @@ impl FunctionCompiler<'_, '_> {
             return None;
         }
         let held = self.reg();
-        self.emit(Op::ConstantFieldsHeld, held, this, site, 0);
-        let jump = self.emit(Op::JumpTrue, held, 0, 0, 0);
+        self.emit_constant_fields_held(held, this, site);
+        let jump = self.emit(
+            Op::JumpTrue,
+            held,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         Some((jump, site, 0))
     }
 
@@ -304,7 +316,7 @@ impl FunctionCompiler<'_, '_> {
     ) -> Option<crate::bytecode::ConstantField> {
         use crate::bytecode::ConstantField;
         plain_named_property(field)?;
-        let key = &self.owner.atoms[atom as usize];
+        let key = &self.owner.atoms[atom.index()];
         if key == "__proto__"
             || numeric_like_key(key)
             || self

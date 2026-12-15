@@ -22,7 +22,7 @@ use super::frame;
 use super::layout_offsets::JS_STEP_RETURNED_PC;
 use super::layout_offsets::{JS_STEP_BODY_TOP, JS_STEP_LANE_VALUES_TOP, JS_STEP_PLAIN_DEPTH};
 use super::region::Region;
-use super::value::{is_direct_array, is_direct_function, is_direct_object};
+use super::value::{Kind, is_kind};
 use super::{Invocation, Passed, Stage, Step, word_bytes};
 use crate::Value;
 use crate::bytecode::Register;
@@ -159,8 +159,8 @@ pub fn guard_received<S: Stage>(stage: &mut S, receiver: S::Word, miss: S::Miss)
 /// first, which the caller made.
 #[inline(always)]
 fn is_object_family<S: Stage>(stage: &mut S, bits: S::Word, object: S::Cond) -> S::Cond {
-    let array = is_direct_array(stage, bits);
-    let function = is_direct_function(stage, bits);
+    let array = is_kind(stage, bits, Kind::DirectArray);
+    let function = is_kind(stage, bits, Kind::DirectFunction);
     let family = stage.and_imm(bits, ValueLayout::HEAP_FAMILY_MASK);
     let promise = stage.eq_imm(family, ValueLayout::DIRECT_PROMISE_TAG);
     let iterator = stage.eq_imm(family, ValueLayout::DIRECT_ITERATOR_TAG);
@@ -202,7 +202,7 @@ pub(crate) fn bind_this_with<S: Stage, G: FnOnce(&mut S) -> S::Word>(
     let Some(global) = global else {
         return Some(receiver);
     };
-    let ordinary = is_direct_object(stage, receiver);
+    let ordinary = is_kind(stage, receiver, Kind::DirectObject);
     // A stage that knows its words (the interpreter) binds the common ordinary object on that one test.
     if stage.known(ordinary) == Some(true) {
         return Some(receiver);
@@ -222,7 +222,7 @@ pub(crate) fn bind_this_with<S: Stage, G: FnOnce(&mut S) -> S::Word>(
 #[inline(always)]
 pub fn concrete_bind_this(receiver: u64, global: u64) -> Option<u64> {
     bind_this(
-        &mut super::Concrete::new(std::ptr::null()),
+        &mut super::Concrete::new(),
         receiver,
         Some(global),
         (),
@@ -238,7 +238,7 @@ pub(crate) fn fill_window<S: Stage>(
     source: S::Word,
     fill: WindowFill,
 ) {
-    let arguments = stage.add_imm(source, word_bytes(fill.first));
+    let arguments = stage.add_imm(source, word_bytes(fill.first.raw()));
     fill_call(
         stage,
         top,
@@ -383,8 +383,8 @@ pub fn push_body_header<S: Stage>(stage: &mut S, window: S::Word, header: BodyHe
     );
 }
 
-/// Records `pc`, the record a raised exception unwinds from, in the dispatch payload
-/// (`JS_STEP_RETURNED_PC`) for the lane to read.
+/// Records `pc`, the record a raised exception unwinds from or a retired caller resumes after its call, in the
+/// dispatch payload (`JS_STEP_RETURNED_PC`) for the lane to read: the two statuses never leave together.
 #[cfg(stencil_build)]
 #[inline(always)]
 fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
@@ -397,7 +397,7 @@ fn record_raised_pc<S: Stage>(stage: &mut S, payload: S::Word, pc: S::Word) {
 }
 
 /// The (status, word) a call row leaves the lane with by `leave` at the call `pc`
-/// (`crate::layout::call_record::Leave`): a raise records `pc` first.
+/// (`crate::layout::call_record::Leave`): a raise or a retirement records `pc` first.
 #[cfg(stencil_build)]
 #[inline(always)]
 pub(crate) fn step_leave_of<S: Stage>(
@@ -406,7 +406,10 @@ pub(crate) fn step_leave_of<S: Stage>(
     payload: S::Word,
     pc: S::Word,
 ) -> (u32, u64) {
-    if leave == crate::layout::call_record::Leave::Raised {
+    if matches!(
+        leave,
+        crate::layout::call_record::Leave::Raised | crate::layout::call_record::Leave::Retired
+    ) {
         record_raised_pc(stage, payload, pc);
     }
     leave.status()

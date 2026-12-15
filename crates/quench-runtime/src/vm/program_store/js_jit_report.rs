@@ -67,13 +67,6 @@ fn write_list<W: Write, T>(
     write!(out, "]")
 }
 
-fn write_optional_string(out: &mut impl Write, value: Option<&str>) -> io::Result<()> {
-    match value {
-        Some(value) => write_json_string(out, value),
-        None => write!(out, "null"),
-    }
-}
-
 fn rejection_name(reason: RegionRejection) -> &'static str {
     match reason {
         RegionRejection::RegionTooLarge => "region-too-large",
@@ -96,17 +89,12 @@ fn function_status(
     function: u32,
     counters: &JsJitCounters,
 ) -> &'static str {
-    entry
-        .and_then(|entry| entry.jit_tiers.js(function))
-        .map(|tier| match tier {
-            JsTierState::Rejected { .. } | JsTierState::Unsupported => "unsupported",
-            JsTierState::Compiled(_) => "compiled",
-        })
-        .unwrap_or(if counters.lane_entries != 0 {
-            "lane-only"
-        } else {
-            "reclaimed"
-        })
+    match entry.and_then(|entry| entry.jit_tiers.js(function)) {
+        Some(memo) if memo.is_refused() => "unsupported",
+        Some(memo) if memo.is_installed() => "compiled",
+        _ if counters.lane_entries != 0 => "lane-only",
+        _ => "reclaimed",
+    }
 }
 
 fn function_name<'a>(
@@ -124,7 +112,7 @@ fn function_name<'a>(
         })
         .and_then(|(entry, function)| {
             let header = function.header();
-            let atom = header.name.or(header.inferred_name)? as usize;
+            let atom = header.name.or(header.inferred_name)?.index();
             (atom < entry.residual.atoms.len()).then(|| &entry.residual.atoms[atom])
         })
         .or(counters.function_name.as_deref())
@@ -148,24 +136,17 @@ fn write_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<
 
 /// The entry, compile and native-coverage members.
 fn write_entry_counters(out: &mut impl Write, counters: &JsJitCounters) -> io::Result<()> {
-    let total_entries = counters.entries.saturating_add(counters.lane_entries);
     write_members(
         out,
         &[
             ("parameter_count", &counters.parameter_count),
             ("instruction_count", &counters.instruction_count),
-            ("entries", &counters.entries),
             ("lane_entries", &counters.lane_entries),
-            ("numeric_entries", &counters.numeric_entries),
             ("promotions", &counters.promotions),
             ("native_entries", &counters.native_entries),
             (
                 "native_entry_coverage_ppm",
-                &parts_per_million(counters.native_entries, counters.entries),
-            ),
-            (
-                "all_entry_native_coverage_ppm",
-                &parts_per_million(counters.native_entries, total_entries),
+                &parts_per_million(counters.native_entries, counters.lane_entries),
             ),
         ],
     )
@@ -223,12 +204,6 @@ fn write_fast_path_counters(out: &mut impl Write, counters: &JsJitCounters) -> i
             (
                 "numeric_find_fast_entries",
                 &counters.numeric_find_fast_entries,
-            ),
-            ("fallback_entries", &counters.fallback_entries),
-            ("interpreter_completions", &counters.interpreter_completions),
-            (
-                "interpreter_inclusive_ns",
-                &counters.interpreter_inclusive_ns,
             ),
         ],
     )
@@ -337,12 +312,11 @@ fn report_lane_body(
     program: usize,
     function: u32,
     view: &LaneView,
-    op_at: &dyn Fn(u32, u32) -> Option<String>,
 ) {
     if let Some(line) = view
         .tier()
         .body_stats
-        .report(program, view.body_state_in_lane(), op_at)
+        .report(program, view.body_state_in_lane())
     {
         eprintln!("{line}");
     } else {
@@ -385,11 +359,6 @@ impl ProgramStore {
         for (program, entry) in self.programs.iter().enumerate() {
             let Some(entry) = entry else { continue };
             let code: &ResidualProgram = &entry.residual;
-            let op_at = |function: u32, pc: u32| {
-                code.function_get(function as usize)
-                    .and_then(|body| body.code.get(pc as usize).map(|&word| body.widened(word)))
-                    .map(|instruction| format!("{:?}", instruction.op()))
-            };
             let views = (0..u32::MAX)
                 .map_while(|function| code.function_get(function as usize).map(|_| function))
                 .filter_map(|function| {
@@ -399,7 +368,7 @@ impl ProgramStore {
                         .map(|view| (function, view))
                 });
             for (function, view) in views {
-                report_lane_body(program, function, view, &op_at);
+                report_lane_body(program, function, view);
             }
         }
     }
@@ -427,8 +396,6 @@ impl ProgramStore {
         write_json_string(out, function_name(entry, function, counters))?;
         write!(out, ",\"source_name\":")?;
         write_json_string(out, source_name(entry, counters))?;
-        write!(out, ",\"rejection_reason\":")?;
-        write_optional_string(out, counters.rejection_reason)?;
         write!(
             out,
             ",\"status\":\"{}\"",

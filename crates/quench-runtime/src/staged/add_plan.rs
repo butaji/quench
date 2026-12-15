@@ -5,8 +5,10 @@ use super::Concrete;
 use super::add::{Edge, add_property};
 use super::naming::{name_form, set_function_name};
 use super::object::Form;
+use super::store::recorded_fact;
 use crate::heap::{Heap, NATIVE_OBJECT_LAYOUT as OBJECT};
 use crate::value_vec::range_has_room;
+use quench_edge::{LayoutId, ShapeId, class_of};
 
 #[quench_macros::test_visible]
 /// One resolved shape transition as an add site records it: objects of `before` take the value at
@@ -16,17 +18,17 @@ use crate::value_vec::range_has_room;
 /// the link and the integrity bits, and one id store moves the record.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Transition {
-    pub(crate) before: u32,
-    pub(crate) after: u32,
+    pub(crate) before: ShapeId,
+    pub(crate) after: ShapeId,
     pub slot: u16,
-    pub layouts: [u32; 2],
+    pub layouts: [LayoutId; 2],
 }
 
 /// An add site as compiled code holds it: the transition the site recorded and, for an add the
 /// prototype chain could intercept (a `SetField`, which finds setters and read-only inherited names),
 /// the prototype link its chain proof holds for and the `depth` prototypes from it the proof read.
 /// The proof is a Stable fact: the code needs only the receiver's link, and retires when a prototype
-/// of that chain changes its layout (`Heap::subscribe_prototype_chain`). A define consults no chain,
+/// of that chain changes its layout (`Heap::record_prototype_chain`). A define consults no chain,
 /// so it holds no link.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct AddSite {
@@ -39,7 +41,7 @@ impl Transition {
     /// The staged rows' edge: the layouts, and the slot.
     #[inline(always)]
     pub fn edge(self) -> Edge<u64> {
-        let [before, after] = self.layouts.map(u64::from);
+        let [before, after] = self.layouts.map(|layout| u64::from(layout.raw()));
         Edge {
             before,
             after,
@@ -114,13 +116,15 @@ unsafe fn concrete_add<const HELD: bool>(
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) } as u64;
+    // The added slot's recorded type of the after-shape, where the value's class is within it.
+    let fact = recorded_fact(heap, transition.after, transition.slot, &class_of(value.to_bits()));
     let mut stage = Concrete::storing(heap);
     add_property::<_, HELD>(
         &mut stage,
         record,
         u64::from(record_id),
         transition.edge(),
-        form,
+        (form, fact),
         value.to_bits(),
         (),
     )
@@ -144,13 +148,14 @@ pub unsafe fn concrete_set_function_name(
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_function_object(record_id) } as u64;
+    let fact = recorded_fact(heap, transition.after, transition.slot, &class_of(name.to_bits()));
     let mut stage = Concrete::storing(heap);
     set_function_name(
         &mut stage,
         record,
         u64::from(record_id),
         (transition.edge(), empty),
-        name_form(transition.slot),
+        (name_form(transition.slot), fact),
         name.to_bits(),
         (),
     )
@@ -168,7 +173,8 @@ mod tests {
     fn heap_of(shapes: u32) -> (Heap, Value) {
         let mut heap = Heap::new();
         for shape in 1..=shapes {
-            heap.register_property_shape(shape, shape as usize, None);
+            let shape = ShapeId::from_raw(shape);
+            heap.register_property_shape(shape, shape.index(), None);
         }
         let object = heap.alloc_object(Object::new(Value::NULL));
         (heap, object)
@@ -178,18 +184,29 @@ mod tests {
     /// shape `len`, is the one the site guards.
     fn transition_of(heap: &Heap, object: Value, len: u32) -> Transition {
         let before =
-            Object::layout_with_shape(heap.object(object).expect("an object").layout_id(), len);
+            Object::layout_with_shape(heap.object(object).expect("an object").layout_id(), ShapeId::from_raw(len));
         Transition {
-            before: len,
-            after: len + 1,
+            before: ShapeId::from_raw(len),
+            after: ShapeId::from_raw(len + 1),
             slot: len as u16,
-            layouts: [before, Object::layout_with_shape(before, len + 1)],
+            layouts: [before, Object::layout_with_shape(before, ShapeId::from_raw(len + 1))],
         }
     }
 
+    /// `object` as the edge's proof of a direct object record.
+    fn direct(object: Value) -> quench_edge::Value<quench_edge::DirectObject> {
+        quench_edge::Value::<quench_edge::DirectObject>::prove(object.edge())
+            .expect("a direct object")
+    }
+
     /// The row's add of `value` to `object` by `transition`.
-    fn add_by(heap: &mut Heap, object: Value, transition: Transition, value: Value) -> bool {
-        let id = object.direct_object_index().expect("a direct object");
+    fn add_by(
+        heap: &mut Heap,
+        object: quench_edge::Value<quench_edge::DirectObject>,
+        transition: Transition,
+        value: Value,
+    ) -> bool {
+        let id = object.record();
         let Some(form) = transition.form() else {
             return false;
         };
@@ -201,10 +218,10 @@ mod tests {
     /// recorded from `object` itself.
     fn add(heap: &mut Heap, object: Value, len: u32, value: Value) -> bool {
         let transition = transition_of(heap, object, len);
-        add_by(heap, object, transition, value)
+        add_by(heap, direct(object), transition, value)
     }
 
-    fn shape_of(heap: &Heap, object: Value) -> u32 {
+    fn shape_of(heap: &Heap, object: Value) -> ShapeId {
         heap.object(object).expect("an object").exact_shape()
     }
 
@@ -214,7 +231,7 @@ mod tests {
         unsafe {
             crate::staged::concrete_own_field_hit(
                 heap.object(object).expect("an object"),
-                heap.property_tables(),
+                heap,
                 shape,
                 slot,
             )
@@ -227,19 +244,17 @@ mod tests {
     fn a_site_add_tests_the_object_word_and_the_prototype_link() {
         use super::super::add::site_add;
         let (mut heap, object) = heap_of(2);
-        let records = heap.object_record_base().expect("a record table") as u64;
         let link = u64::from(heap.object(object).expect("an object").proto_link().bits());
         let before = heap.object(object).expect("an object").layout_id();
         let edge = Edge {
-            before: u64::from(before),
-            after: u64::from(Object::layout_with_shape(before, 1)),
+            before: u64::from(before.raw()),
+            after: u64::from(Object::layout_with_shape(before, ShapeId::from_raw(1)).raw()),
             slot: 0,
         };
         let run = |heap: &mut Heap, word: Value, link: Option<u64>| {
             let mut stage = Concrete::storing(heap);
             site_add(
                 &mut stage,
-                records,
                 word.to_bits(),
                 (edge, link),
                 Form::Packed,
@@ -253,10 +268,10 @@ mod tests {
             "an int word names no object"
         );
         assert!(!run(&mut heap, object, Some(link ^ 1)), "another prototype");
-        assert_eq!(shape_of(&heap, object), 0, "a leave changes nothing");
+        assert_eq!(shape_of(&heap, object).raw(), 0, "a leave changes nothing");
         assert!(run(&mut heap, object, Some(link)));
         assert_eq!(
-            (shape_of(&heap, object), read(&heap, object, 0)),
+            (shape_of(&heap, object).raw(), read(&heap, object, 0)),
             (1, Some(Value::integer(4)))
         );
     }
@@ -265,10 +280,10 @@ mod tests {
     fn the_form_is_a_fact_of_the_slot() {
         let form = |slot| {
             Transition {
-                before: 0,
-                after: 0,
+                before: ShapeId::from_raw(0),
+                after: ShapeId::from_raw(0),
                 slot,
-                layouts: [0; 2],
+                layouts: [LayoutId::from_raw(0); 2],
             }
             .form()
         };
@@ -292,7 +307,7 @@ mod tests {
         let (mut heap, object) = heap_of(3);
         assert!(add(&mut heap, object, 0, Value::integer(7)));
         assert!(add(&mut heap, object, 1, Value::NULL));
-        assert_eq!(shape_of(&heap, object), 2);
+        assert_eq!(shape_of(&heap, object).raw(), 2);
         assert_eq!(
             (read(&heap, object, 0), read(&heap, object, 1)),
             (Some(Value::integer(7)), Some(Value::NULL))
@@ -301,25 +316,25 @@ mod tests {
             !add(&mut heap, object, 2, Value::integer(1)),
             "the inline halves are full and the storage is no arena range"
         );
-        assert_eq!(shape_of(&heap, object), 2, "a leave changes nothing");
+        assert_eq!(shape_of(&heap, object).raw(), 2, "a leave changes nothing");
     }
 
     #[test]
     fn a_value_with_no_narrow_form_leaves_a_packed_add() {
         let (mut heap, object) = heap_of(1);
         assert!(!add(&mut heap, object, 0, Value::number(1.5)));
-        assert_eq!(shape_of(&heap, object), 0);
+        assert_eq!(shape_of(&heap, object).raw(), 0);
     }
 
     #[test]
     fn an_arena_add_takes_any_value_while_its_range_has_room() {
         let (mut heap, object) = heap_of(5);
         for shape in 1..=3 {
-            heap.property_add(object, Value::integer(shape as i32), shape);
+            heap.property_add(object, Value::integer(shape as i32), ShapeId::from_raw(shape));
         }
         assert!(add(&mut heap, object, 3, Value::number(1.5)));
         assert_eq!(
-            (shape_of(&heap, object), read(&heap, object, 3)),
+            (shape_of(&heap, object).raw(), read(&heap, object, 3)),
             (4, Some(Value::number(1.5)))
         );
         assert_eq!(
@@ -331,7 +346,7 @@ mod tests {
             !add(&mut heap, object, 4, Value::integer(1)),
             "the range of four is full: the VM grows it"
         );
-        assert_eq!(shape_of(&heap, object), 4);
+        assert_eq!(shape_of(&heap, object).raw(), 4);
     }
 
     #[test]
@@ -342,14 +357,14 @@ mod tests {
             transition_of(&heap, object, 1),
         );
         assert!(
-            !add_by(&mut heap, object, other, Value::integer(1)),
+            !add_by(&mut heap, direct(object), other, Value::integer(1)),
             "the object is of another shape"
         );
         heap.object_mutation(object)
             .expect("an object")
             .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         assert!(
-            !add_by(&mut heap, object, first, Value::integer(1)),
+            !add_by(&mut heap, direct(object), first, Value::integer(1)),
             "a non-extensible object takes no property"
         );
         heap.object_mutation(object)
@@ -359,9 +374,9 @@ mod tests {
             .expect("an object")
             .mark_as_prototype();
         assert!(
-            !add_by(&mut heap, object, first, Value::integer(1)),
+            !add_by(&mut heap, direct(object), first, Value::integer(1)),
             "a prototype keeps extras and shape readers"
         );
-        assert_eq!(shape_of(&heap, object), 0);
+        assert_eq!(shape_of(&heap, object).raw(), 0);
     }
 }

@@ -1,5 +1,6 @@
 //! Initialization of async resources: `emit_init` and the resource constructors.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::modules::js::get;
 
@@ -226,24 +227,30 @@ fn define_resource_fields(
     manual_destroy: bool,
 ) -> Result<(), RootedError> {
     let manual_destroy = context.boolean(manual_destroy);
-    context.define_named_data_property_rooted(
+    install_members(
+        context,
         receiver,
-        MANUAL_DESTROY,
-        manual_destroy,
-        true,
-        false,
-        true,
+        &[Member::Data(Key::Name(MANUAL_DESTROY), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[manual_destroy],
     )?;
     let trigger_value = context.number(trigger as f64);
-    context.define_named_data_property_rooted(
+    install_members(
+        context,
         receiver,
-        TRIGGER_ID,
-        trigger_value,
-        true,
-        false,
-        true,
+        &[Member::Data(Key::Name(TRIGGER_ID), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[trigger_value],
     )?;
-    context.define_named_data_property_rooted(receiver, RESOURCE_TYPE, kind, true, false, true)?;
+    install_members(
+        context,
+        receiver,
+        &[
+            Member::Data(Key::Name(RESOURCE_TYPE), DataValue::Capture(0)),
+        ],
+        Attrs::HIDDEN,
+        &[kind],
+    )?;
     Ok(())
 }
 

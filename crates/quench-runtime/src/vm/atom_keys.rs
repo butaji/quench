@@ -81,7 +81,7 @@ impl Vm {
 
     /// The text of `atom` as it is held: a host string, or the units of an atom added later.
     pub(super) fn atom_text(&self, atom: Atom) -> AtomText<'_> {
-        self.atom.sequence.text(atom as usize)
+        self.atom.sequence.text(atom.index())
     }
 
     #[quench_macros::test_visible]
@@ -138,7 +138,7 @@ mod tests {
 
     #[test]
     fn one_atom_sequence_preserves_units_across_growth_and_reset() {
-        use crate::bytecode::{AtomSequence, AtomTable};
+        use crate::bytecode::{Atom, AtomSequence, AtomTable};
 
         let mut vm = super::Vm::new(TestHost::default());
         let base = AtomTable::from_rcs(&[Rc::from("λ"), Rc::from("7")]);
@@ -153,7 +153,7 @@ mod tests {
             vm.intern_atom(&format!("key{i}"));
         }
         assert!(vm.atoms.capacity() > capacity);
-        assert_eq!(vm.lookup_atom("λ"), Some(0));
+        assert_eq!(vm.lookup_atom("λ"), Some(Atom::from_raw(0)));
         assert_eq!(vm.lookup_js_atom(&lone), Some(id));
         assert_eq!(vm.lookup_atom("\u{fffd}"), Some(replacement));
         assert!(vm.atom_value(id).units() == lone.units());
@@ -161,7 +161,7 @@ mod tests {
         vm.reset_atom_index(&AtomTable::default(), 0);
         assert_eq!(vm.lookup_atom("λ"), None);
         assert_eq!(vm.lookup_js_atom(&lone), None);
-        assert_eq!(vm.intern_atom("7"), 0);
+        assert_eq!(vm.intern_atom("7"), Atom::from_raw(0));
         assert_eq!(original.name(1), "7");
     }
 

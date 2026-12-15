@@ -9,6 +9,90 @@ use super::frame_arm::{FrameArm, frame_arm};
 use super::{DecodeContext, Operation};
 use crate::bytecode::{Class, FieldLayout, InstructionField, Op, REGISTER_MASK, WideInstruction};
 
+/// Every `Operation` variant as one or-pattern: the fallback arm of each decision on an operation. Explicit arms
+/// come first and the fallback names every variant, so a new variant fails to compile at each decision until it
+/// is routed there.
+macro_rules! operation_variants {
+    () => {
+        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. }
+        | Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. }
+        | Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. }
+        | Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. }
+        | Operation::LoadCallee { .. } | Operation::Number { .. }
+        | Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. }
+        | Operation::LogicalNot { .. } | Operation::TypeofIndex { .. }
+        | Operation::TypeofTest { .. } | Operation::TypeofString { .. }
+        | Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. }
+        | Operation::InstanceOf { .. } | Operation::DirectArray { .. }
+        | Operation::ArrayLength { .. } | Operation::TypedLength { .. }
+        | Operation::ArrayAppend { .. } | Operation::Allocate { .. }
+        | Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. }
+        | Operation::Safepoint { .. } | Operation::GuardIdentity { .. }
+        | Operation::GuardRealm { .. } | Operation::GuardDeclared { .. }
+        | Operation::GuardPrototype { .. } | Operation::GuardShape { .. }
+        | Operation::GuardStores { .. } | Operation::BackEdge { .. }
+        | Operation::IndexSetHelper { .. } | Operation::LoadName { .. }
+        | Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. }
+        | Operation::Equality { .. } | Operation::Binary { .. }
+        | Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. }
+        | Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. }
+        | Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. }
+        | Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. }
+        | Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. }
+        | Operation::Protocol { .. } | Operation::ForInNext { .. }
+        | Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. }
+        | Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. }
+        | Operation::StringCaseIndex { .. } | Operation::Suspend { .. } | Operation::Nop { .. }
+        | Operation::GetField { .. } | Operation::SetField { .. } | Operation::StoreField { .. }
+        | Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. }
+        | Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. }
+        | Operation::SuperCall { .. } | Operation::Return { .. } | Operation::Throw { .. }
+        | Operation::ElementRead { .. } | Operation::ElementReadOperand { .. }
+        | Operation::IncDecLocal { .. } | Operation::ElementWrite { .. }
+        | Operation::LoadCapture { .. } | Operation::StoreCapture { .. }
+        | Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. }
+        | Operation::WasmJump { .. } | Operation::BranchTable { .. }
+        | Operation::WasmState { .. } | Operation::WasmAccess { .. }
+        | Operation::WasmVector { .. } | Operation::Prologue { .. }
+        | Operation::BodyEntry { .. }
+    };
+}
+pub(crate) use operation_variants;
+
+/// Every `Meaning` as one or-pattern: the fallback arm of each group's routing, so a new meaning fails to compile in
+/// every group until it is routed.
+macro_rules! meaning_variants {
+    () => {
+        Meaning::LoadConst
+            | Meaning::Call
+            | Meaning::Construct
+            | Meaning::IncDec
+            | Meaning::Unary
+            | Meaning::Binary
+            | Meaning::Throw
+            | Meaning::ConditionalJump
+            | Meaning::NamedFieldAccess
+            | Meaning::LoadLocal
+            | Meaning::StoreLocal
+            | Meaning::StoreVarBinding
+            | Meaning::InitializeTdz
+            | Meaning::ArgumentGet
+            | Meaning::ArgumentsLength
+            | Meaning::SetFunctionName
+            | Meaning::Move
+            | Meaning::Nop
+            | Meaning::Jump
+            | Meaning::TruthJump
+            | Meaning::CompareJump
+            | Meaning::NumericBinary
+            | Meaning::NumericUnary
+            | Meaning::BranchTable
+            | Meaning::MethodCall
+            | Meaning::NumericArithmetic
+            | Meaning::StringCaseIndex
+    };
+}
+
 #[path = "meaning/families.rs"]
 mod families;
 pub use families::*;
@@ -113,6 +197,7 @@ pub fn means(instruction: impl std::borrow::Borrow<WideInstruction>, meaning: Me
 
 /// The operator meanings of `means`: unary, binary and increment forms and their Number lowerings, and string case indexes.
 #[inline(always)]
+#[allow(unreachable_patterns)]
 fn operator_means(op: Op, meaning: Meaning) -> bool {
     match meaning {
         Meaning::IncDec => op.is_inc_dec(),
@@ -124,12 +209,13 @@ fn operator_means(op: Op, meaning: Meaning) -> bool {
         Meaning::NumericUnary => op.js_denotation() == crate::bytecode::JsDenotation::NumericUnary,
         Meaning::NumericArithmetic => matches!(frame_arm(op), FrameArm::NumericArith),
         Meaning::StringCaseIndex => op.is_string_case_index(),
-        _ => unreachable!("`means` routes each meaning to its group"),
+        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
     }
 }
 
 /// The invocation meanings of `means`: calls, constructions and their method forms, function naming, constant loads and throws.
 #[inline(always)]
+#[allow(unreachable_patterns)]
 fn invocation_means(op: Op, meaning: Meaning) -> bool {
     match meaning {
         Meaning::LoadConst => op.is_load_const(),
@@ -138,12 +224,13 @@ fn invocation_means(op: Op, meaning: Meaning) -> bool {
         Meaning::Throw => op.is_throw(),
         Meaning::SetFunctionName => op.class() == Class::SetFunctionName,
         Meaning::MethodCall => op.class() == Class::CallMethod,
-        _ => unreachable!("`means` routes each meaning to its group"),
+        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
     }
 }
 
 /// The slot meanings of `means`: local and binding reads and stores, arguments and named fields.
 #[inline(always)]
+#[allow(unreachable_patterns)]
 fn slot_means(op: Op, meaning: Meaning) -> bool {
     match meaning {
         Meaning::NamedFieldAccess => op.is_named_field_access(),
@@ -153,12 +240,13 @@ fn slot_means(op: Op, meaning: Meaning) -> bool {
         Meaning::InitializeTdz => op.class() == Class::InitializeTdz,
         Meaning::ArgumentGet => op.class() == Class::ArgumentGet,
         Meaning::ArgumentsLength => op.class() == Class::ArgumentsLength,
-        _ => unreachable!("`means` routes each meaning to its group"),
+        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
     }
 }
 
 /// The flow meanings of `means`: jumps, truth and comparison branches, register moves and nops.
 #[inline(always)]
+#[allow(unreachable_patterns)]
 fn flow_means(op: Op, meaning: Meaning) -> bool {
     match meaning {
         Meaning::ConditionalJump => op.is_js_conditional_jump(),
@@ -168,7 +256,7 @@ fn flow_means(op: Op, meaning: Meaning) -> bool {
         Meaning::TruthJump => matches!(op.class(), Class::JumpTrue | Class::JumpFalse),
         Meaning::CompareJump => op.class() == Class::JumpBinaryFalse,
         Meaning::BranchTable => op.class() == Class::WasmBranchTable,
-        _ => unreachable!("`means` routes each meaning to its group"),
+        meaning_variants!() => unreachable!("`means` routes each meaning to its group"),
     }
 }
 

@@ -10,12 +10,21 @@ impl Vm {
     /// the general native and the steady call path alike.
     #[inline(always)]
     pub fn array_pop_dense(&mut self, this: Value) -> Option<Value> {
-        use crate::staged::builtins::{ArrayNative, concrete_array_native};
+        if !self.heap.holds_ordinary_elements(this) {
+            return self.array_pop_slow(this);
+        }
+        self.array_pop_proved(this)
+    }
+
+    /// `array_pop_dense` of a receiver whose ordinary-elements proof the call row holds
+    /// (`native_calls::quicken_ordinary_native`): no element check. The receiver kind stays per-value.
+    #[inline(always)]
+    pub fn array_pop_proved(&mut self, this: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
         // A shorter array falsifies the proofs a prototype's elements and the running lane's
         // storage proofs hold, so they retire before the removal.
         object.announce_shrinking(self.heap.extras_arena());
-        match concrete_array_native(&mut self.heap, this, ArrayNative::Pop) {
+        match crate::staged::builtins::concrete_array_pop(&self.heap, this) {
             Some(popped) => Some(popped),
             None => self.array_pop_slow(this),
         }
@@ -40,9 +49,7 @@ impl Vm {
             return None;
         }
         // Removing stores no reference, which the write barrier passes.
-        self.heap.array_store_mut(this, Value::UNDEFINED)?;
-        let (elements, arena) = self.heap.array_elements_and_arena(this)?;
-        super::super::index::mutable_array_elements(elements, arena).pop(arena)
+        self.heap.array_store_mutation(this, Value::UNDEFINED)?.pop_element()
     }
 
     pub(in crate::vm) fn array_pop_native(
@@ -71,7 +78,7 @@ impl Vm {
         let value = self.get_index(p, object, Value::number(last as f64))?;
         let deleted = self.object_delete_property(p, &[object, Value::number(last as f64)])?;
         if !self.truthy(deleted) {
-            return Err(self.type_error(p, "cannot delete array-like element".into()));
+            return Err(self.expected_error(p, Expected::CannotDeleteArrayLikeElement));
         }
         self.set_array_like_length(p, object, last)?;
         Ok(value)

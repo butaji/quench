@@ -21,7 +21,9 @@ impl<W, P> Operation<W, P> {
             Decoder::Element => Self::decode_element(instruction),
             Decoder::Call => Self::decode_call(instruction, context),
             Decoder::Names => names::decode(instruction),
-            Decoder::CountedLoop => Self::decode_counted_loop(instruction),
+            Decoder::CountedLoop => {
+                crate::staged::CountedLoop::decode(instruction).map(Self::CountedLoop)
+            }
             // Under the tier's proof of the allocation (`decode_literal`), so none here. A lane row is the
             // lane's own (`decode_lane`): the plan keeps its generic or exit route for it.
             Decoder::Proved | Decoder::Literal | Decoder::Lane => None,
@@ -37,17 +39,21 @@ impl<W, P> Operation<W, P> {
     /// Both halves of projection decode the same row with their respective
     /// allocation and name proofs. A zero-result return still carries the
     /// ordinary register value. Only its count needs the general VM path.
-    pub fn decode_projected(
+    pub fn decode_projected<A: FnMut() -> P>(
         instruction: WideInstruction,
         context: DecodeContext<'_>,
-        (allocation, name): (P, P),
+        (allocation, name): (A, P),
         unobserved_count: bool,
     ) -> Option<Self> {
         match instruction.op().staged()? {
             Decoder::Literal => Self::decode_literal(instruction, allocation),
             Decoder::Proved => Self::decode_load_name(instruction, name),
             Decoder::Flow if unobserved_count => Self::flow(instruction, context),
-            _ => Self::decode(instruction, context),
+            Decoder::CountedLoop | Decoder::Flow { .. } | Decoder::Local { .. } | Decoder::Generic { .. } |
+            Decoder::Value { .. } | Decoder::Property { .. } | Decoder::Element { .. } |
+            Decoder::Call { .. } | Decoder::Names { .. } | Decoder::WasmInt { .. } |
+            Decoder::WasmFloat { .. } | Decoder::WasmJump { .. } | Decoder::WasmState { .. } |
+            Decoder::WasmMemory { .. } | Decoder::WasmVector { .. } | Decoder::Lane { .. } => Self::decode(instruction, context),
         }
     }
 
@@ -94,7 +100,49 @@ impl<W, P> Operation<W, P> {
     pub fn element_base(&self) -> Option<Register> {
         match self {
             Self::ElementRead { base, .. } | Self::ElementWrite { base, .. } => Some(*base),
-            _ => None,
+            Operation::Move { .. } | Operation::LoadConst { .. } |
+            Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop(..) |
+            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
+            Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+            Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
+            Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+            Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+            Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+            Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+            Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+            Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+            Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+            Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+            Operation::IndexSetHelper { .. } | Operation::LoadName { .. } |
+            Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. } |
+            Operation::Equality { .. } | Operation::Binary { .. } |
+            Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
+            Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
+            Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
+            Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
+            Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
+            Operation::Protocol { .. } | Operation::ForInNext { .. } |
+            Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
+            Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+            Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
+            Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+            Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+            Operation::FieldAdd { .. } | Operation::Delete { .. } |
+            Operation::IndexGetHost { .. } | Operation::Call { .. } |
+            Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+            Operation::Return { .. } | Operation::Throw { .. } |
+            Operation::ElementReadOperand { .. } | Operation::IncDecLocal { .. } |
+            Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
+            Operation::CompareJump { .. } | Operation::WasmFloat { .. } |
+            Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+            Operation::BranchTable { .. } | Operation::WasmState { .. } |
+            Operation::WasmAccess { .. } | Operation::WasmVector { .. } |
+            Operation::Prologue { .. } | Operation::BodyEntry { .. } => None,
         }
     }
 
@@ -104,7 +152,48 @@ impl<W, P> Operation<W, P> {
         match self {
             Self::ElementRead { key, .. } | Self::ElementReadOperand { key, .. } => Some(*key),
             Self::ElementWrite { key, .. } => Some(Operand::register(*key)),
-            _ => None,
+            Operation::Move { .. } | Operation::LoadConst { .. } |
+            Operation::LoadLocalPlain { .. } | Operation::StoreLocalPlain { .. } |
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. } |
+            Operation::InitializeLocal { .. } | Operation::Jump { .. } | Operation::CountedLoop(..) |
+            Operation::JumpIf { .. } | Operation::LoadThis { .. } | Operation::LoadCallee { .. } |
+            Operation::Number { .. } | Operation::RequireObjectCoercible { .. } |
+            Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
+            Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
+            Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
+            Operation::AddSite { .. } | Operation::NamingSite { .. } |
+            Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+            Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+            Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+            Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+            Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+            Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+            Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+            Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+            Operation::IndexSetHelper { .. } | Operation::LoadName { .. } |
+            Operation::Void { .. } | Operation::Unary { .. } | Operation::PropertyKey { .. } |
+            Operation::Equality { .. } | Operation::Binary { .. } |
+            Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
+            Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
+            Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
+            Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
+            Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
+            Operation::Protocol { .. } | Operation::ForInNext { .. } |
+            Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
+            Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+            Operation::StringCaseIndex { .. } | Operation::Suspend { .. } |
+            Operation::Nop { .. } | Operation::GetField { .. } | Operation::SetField { .. } |
+            Operation::StoreField { .. } | Operation::FieldGetHost { .. } |
+            Operation::FieldAdd { .. } | Operation::Delete { .. } |
+            Operation::IndexGetHost { .. } | Operation::Call { .. } |
+            Operation::SpreadCall { .. } | Operation::SuperCall { .. } |
+            Operation::Return { .. } | Operation::Throw { .. } | Operation::IncDecLocal { .. } |
+            Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
+            Operation::CompareJump { .. } | Operation::WasmFloat { .. } |
+            Operation::WasmInt { .. } | Operation::WasmJump { .. } |
+            Operation::BranchTable { .. } | Operation::WasmState { .. } |
+            Operation::WasmAccess { .. } | Operation::WasmVector { .. } |
+            Operation::Prologue { .. } | Operation::BodyEntry { .. } => None,
         }
     }
 
@@ -131,7 +220,7 @@ impl<W, P> Operation<W, P> {
     pub fn decode_completed(
         instruction: WideInstruction,
         context: DecodeContext<'_>,
-    ) -> Option<(Self, crate::bytecode::Register)> {
+    ) -> Option<(Self, crate::bytecode::RowCompletion)> {
         let (plain, flags) = Self::completion_split(instruction)?;
         Some((Self::decode(plain, context)?, flags))
     }
@@ -140,35 +229,21 @@ impl<W, P> Operation<W, P> {
     /// superinstruction parts `parts` of `decode_literal_with`: the operation and the flags its record completes
     /// the frame by.
     #[inline]
-    pub fn decode_literal_completed_with(
+    pub fn decode_literal_completed_with<F: FnMut() -> P>(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,
-        proof: P,
-    ) -> Option<(Self, crate::bytecode::Register)> {
+        proofs: F,
+    ) -> Option<(Self, crate::bytecode::RowCompletion)> {
         let (plain, flags) = Self::completion_split(instruction)?;
-        Some((Self::decode_literal_with(plain, parts, proof)?, flags))
+        Some((Self::decode_literal_with(plain, parts, proofs)?, flags))
     }
 
     /// The record `instruction` is without its completion flags, and those flags: a return, or a `this` write.
     #[inline(always)]
     pub(crate) fn completion_split(
         instruction: WideInstruction,
-    ) -> Option<(WideInstruction, crate::bytecode::Register)> {
-        use crate::bytecode::{RETURN_REGISTER, SET_THIS_REGISTER};
-        // The returned flags are the completions only: a return, or a `this` write. A numeric local target
-        // is where the result goes, not how it completes, so it is left to the record (`writes_numeric_local`);
-        // it shares its bit with the `this` write, and only the layout tells them apart.
-        let layout = instruction.op().result_layout();
-        let completing = (layout.allowed_flags() & RETURN_REGISTER)
-            | if matches!(layout, crate::bytecode::ResultLayout::ReturnableAndThis) {
-                SET_THIS_REGISTER
-            } else {
-                0
-            };
-        let flags = instruction.result_flags() & completing;
-        if instruction.result_flags() & !layout.allowed_flags() != 0 {
-            return None;
-        }
+    ) -> Option<(WideInstruction, crate::bytecode::RowCompletion)> {
+        let completion = instruction.op().result_layout().completion(instruction.result_flags())?;
         // Every allowed flag is a completion or the numeric local target, which the row's caller writes
         // (`writes_numeric_local`), so the plain record carries none of them.
         let plain = if instruction.result_flags() != 0 {
@@ -176,7 +251,7 @@ impl<W, P> Operation<W, P> {
         } else {
             instruction
         };
-        Some((plain, flags))
+        Some((plain, completion))
     }
 
     /// The environment, global and iteration operations of `decode` (`Decoder::Names`), from a
@@ -195,18 +270,19 @@ impl<W, P> Operation<W, P> {
     /// (`Allocation::decode`, which an array literal's element definitions do not change: the
     /// array is a hole array and each definition is `DefineElement`), and an element definition.
     #[inline(always)]
-    pub fn decode_literal(instruction: WideInstruction, proof: P) -> Option<Self> {
-        Self::decode_literal_with(instruction, None, proof)
+    pub fn decode_literal<F: FnMut() -> P>(instruction: WideInstruction, proofs: F) -> Option<Self> {
+        Self::decode_literal_with(instruction, None, proofs)
     }
 
     /// `decode_literal`, where `parts` are the four records of the superinstruction a
     /// `SuperConstArrayObject2` record names (the program's table entry); `None` for any other record,
-    /// and for a pair whose `parts` are none.
+    /// and for a pair whose `parts` are none. `proofs` supplies one proof per allocation the record
+    /// makes (a single allocation asks once, a pair asks once per allocation), since a proof is linear.
     #[inline(always)]
-    pub fn decode_literal_with(
+    pub fn decode_literal_with<F: FnMut() -> P>(
         instruction: WideInstruction,
         parts: Option<[WideInstruction; 4]>,
-        proof: P,
+        mut proofs: F,
     ) -> Option<Self> {
         match instruction.op() {
             Op::DefineArrayElement => Some(Self::DefineElement {
@@ -215,8 +291,11 @@ impl<W, P> Operation<W, P> {
                 value: instruction.register_a(),
             }),
             Op::SuperConstArrayObject2 => {
-                let pair =
-                    super::superinstructions::ConstArrayPair::decode(instruction, parts?, proof)?;
+                let pair = super::superinstructions::ConstArrayPair::decode(
+                    instruction,
+                    parts?,
+                    proofs,
+                )?;
                 Some(Self::SuperConstArrayObject2(pair))
             }
             _ => {
@@ -224,7 +303,7 @@ impl<W, P> Operation<W, P> {
                 Some(Self::Allocate {
                     destination,
                     allocation,
-                    proof,
+                    proof: proofs(),
                 })
             }
         }

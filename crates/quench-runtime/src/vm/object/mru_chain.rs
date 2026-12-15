@@ -21,6 +21,19 @@ pub(super) trait MruPool {
     fn push(&mut self, entry: Self::Entry) -> u32;
 }
 
+/// The index of the entry of `key` in the chain that starts at `head`, if the chain holds one.
+pub(super) fn mru_index_of<P: MruPool>(pool: &P, head: u32, key: u64) -> Option<u32> {
+    let mut index = head;
+    while index != MRU_CHAIN_END {
+        let entry = pool.entry(index);
+        if entry.key() == key {
+            return Some(index);
+        }
+        index = entry.next();
+    }
+    None
+}
+
 /// Records `entry` in the chain that starts at `head`: an entry of its key is
 /// replaced in place, a chain of `ways` entries reuses its oldest one's storage, and any
 /// other entry is added. Returns the chain's new head, or `None` when the head is unchanged.
@@ -62,7 +75,7 @@ impl MruEntry for AccessorFieldCache {
     // An entry stands for a receiver layout, which holds its shape: two layouts of one shape
     // (a frozen instance beside a plain one) keep an entry each.
     fn key(&self) -> u64 {
-        u64::from(self.layout)
+        u64::from(self.layout.raw())
     }
     fn next(&self) -> u32 {
         self.next
@@ -99,15 +112,16 @@ impl MruEntry for InheritedFieldCache {
     }
 }
 
-impl MruPool for crate::heap::Dependencies {
+impl MruPool for Vec<InheritedFieldCache> {
     type Entry = InheritedFieldCache;
     fn entry(&self, index: u32) -> &InheritedFieldCache {
-        self.inherited(index)
+        &self[index as usize]
     }
     fn entry_mut(&mut self, index: u32) -> &mut InheritedFieldCache {
-        self.inherited_mut(index)
+        &mut self[index as usize]
     }
     fn push(&mut self, entry: InheritedFieldCache) -> u32 {
-        self.push_inherited(entry)
+        Vec::push(self, entry);
+        (self.len() - 1) as u32
     }
 }

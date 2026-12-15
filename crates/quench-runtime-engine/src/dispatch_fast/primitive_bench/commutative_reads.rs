@@ -104,21 +104,21 @@ fn check_alias_state<const OP: u32>(
     let baseline = Registers(expected.as_mut_ptr());
     let candidate = Registers(actual.as_mut_ptr());
     for registers in [baseline, candidate] {
-        registers.set(update, Value::integer(1));
-        registers.set(read, element);
+        registers.set(Register::from_raw(update), Value::integer(1));
+        registers.set(Register::from_raw(read), element);
     }
     let operands = read_number_operands::<OP>(candidate, op, other, element);
-    let before = number_value_operator::<OP>(baseline.get(op.b), baseline.get(op.c));
+    let before = number_value_operator::<OP>(baseline.get(Register::from_raw(op.b)), baseline.get(Register::from_raw(op.c)));
     let after = number_value_operator::<OP>(operands.0, operands.1);
     assert_eq!(before, after);
     if !number_result_is_commutative(OP) {
-        assert_eq!(operands, (baseline.get(op.b), baseline.get(op.c)));
+        assert_eq!(operands, (baseline.get(Register::from_raw(op.b)), baseline.get(Register::from_raw(op.c))));
     }
     if let Some(value) = before {
-        baseline.set(op.a, value);
+        baseline.set(Register::from_raw(op.a), value);
     }
     if let Some(value) = after {
-        candidate.set(op.a, value);
+        candidate.set(Register::from_raw(op.a), value);
     }
     assert_eq!(expected, actual);
 }

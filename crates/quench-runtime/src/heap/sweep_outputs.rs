@@ -55,7 +55,7 @@ pub(super) struct ParallelSweepResult {
     pub(super) live_payload_bytes: usize,
     pub(super) abandoned_contexts: AbandonedHostContexts,
     /// The promise rare parts of the dead promises, freed in settlement (`SweepSettlement`).
-    pub(super) released_promise_rare: Vec<u32>,
+    pub(super) released_promise_rare: Vec<std::num::NonZeroU32>,
 }
 
 /// The string family's sweep in a full collection, run on a mark-pool worker while the

@@ -3,6 +3,7 @@
 
 use super::teardown::close_session;
 use super::*;
+use crate::modules::handle_state::RefState;
 use crate::modules::http2_shared_vm::cached_socket_proxy;
 
 /// The socket a session is bound to, else `ERR_HTTP2_SOCKET_UNBOUND`.
@@ -67,13 +68,12 @@ pub(super) fn proxy_prototype(c: &mut Context<'_>, session: RootId) -> Outcome {
 }
 
 /// `session.ref()` and `session.unref()`, forwarded to the bound socket.
-pub(super) fn ref_socket(c: &mut Context<'_>, session: RootId, member: Member) -> Outcome {
+pub(super) fn ref_socket(c: &mut Context<'_>, session: RootId, state: RefState) -> Outcome {
     let socket = get_slot(c, session, Slot::Socket)?;
     if c.truthy_rooted(socket)? {
-        let name = if matches!(member, Member::Ref) {
-            "ref"
-        } else {
-            "unref"
+        let name = match state {
+            RefState::Referenced => "ref",
+            RefState::Unreferenced => "unref",
         };
         call_method(c, socket, name, &[])?;
     }

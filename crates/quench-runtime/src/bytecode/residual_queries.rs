@@ -237,7 +237,7 @@ impl ResidualProgram {
     #[quench_macros::test_visible]
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn decode_trusted(bytes: KeptBytes) -> Result<Self, String> {
-        let program = binary::decode_trusted_program(bytes)?;
+        let mut program = binary::decode_trusted_program(bytes)?;
         program.validated.establish();
         Ok(program)
     }

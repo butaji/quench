@@ -1,6 +1,11 @@
 //! Changing the attributes of an existing own property: redescribing slots, accessor slot storage, and removal.
 
+use crate::heap::field_lens::FieldLens;
+use quench_rows::optics::Lens;
+use quench_rows::SlotIndex;
+
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub fn set_property_attributes(
@@ -19,7 +24,7 @@ impl Vm {
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
-                    slot: slot as u32,
+                    slot: slot.word(),
                     attributes: recorded,
                 },
             );
@@ -36,9 +41,9 @@ impl Vm {
     pub(super) fn current_key_attributes(
         &self,
         object: Value,
-        original: u32,
+        original: ShapeId,
         keys: &[PropertyKey],
-    ) -> Vec<(PropertyKey, Option<usize>, PropertyAttributes)> {
+    ) -> Vec<(PropertyKey, Option<SlotIndex>, PropertyAttributes)> {
         keys.iter()
             .map(|&key| {
                 let slot = self.property_shape_slot(original, key);
@@ -56,16 +61,16 @@ impl Vm {
     pub(super) fn redescribe_slot(
         &mut self,
         object: Value,
-        shape: u32,
-        slot: usize,
+        shape: ShapeId,
+        slot: SlotIndex,
         current: PropertyAttributes,
         attributes: PropertyAttributes,
-    ) -> u32 {
+    ) -> ShapeId {
         let recorded = ShapeAttributes::record(attributes, &mut self.shape.accessors);
         let next = self.append_cached_shape_transition(
             shape,
             ShapeTransition::Descriptor {
-                slot: slot as u32,
+                slot: slot.word(),
                 attributes: recorded,
             },
         );
@@ -126,7 +131,7 @@ impl Vm {
             let next_id = self.append_cached_shape_transition(
                 shape,
                 ShapeTransition::Descriptor {
-                    slot: slot as u32,
+                    slot: slot.word(),
                     attributes: DEFAULT_SHAPE_ATTRIBUTES,
                 },
             );
@@ -145,7 +150,7 @@ impl Vm {
     pub(super) fn store_accessor_slot(
         &mut self,
         object: Value,
-        slot: usize,
+        slot: SlotIndex,
         current: Option<PropertyAttributes>,
         attributes: PropertyAttributes,
         recorded: ShapeAttributes,
@@ -158,6 +163,6 @@ impl Vm {
         } else {
             return;
         };
-        self.heap.property_set(object, slot, value);
+        FieldLens { object, slot }.put(&mut self.heap, value);
     }
 }

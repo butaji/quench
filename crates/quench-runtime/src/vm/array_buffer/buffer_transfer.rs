@@ -1,6 +1,7 @@
 //! ArrayBuffer builtins: buffer transfer.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     pub(in crate::vm) fn detach_array_buffer_native(
@@ -9,18 +10,13 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let buffer = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let (shared, detached, wasm_view) = match self.heap.get(buffer) {
-            Some(Cell::ArrayBuffer {
-                shared,
-                bytes,
-                detached,
-                ..
-            }) => (*shared, *detached, bytes.is_wasm_view()),
+        let (state, wasm_view) = match self.heap.get(buffer) {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => (*state, bytes.is_wasm_view()),
             _ => {
                 return Err(self.type_error(p, "detachArrayBuffer requires an ArrayBuffer".into()));
             }
         };
-        if shared {
+        if state.shared() {
             return Err(self.type_error(p, "cannot detach a SharedArrayBuffer".into()));
         }
         if wasm_view {
@@ -35,7 +31,7 @@ impl Vm {
                 "Provided key doesn't match [[ArrayBufferDetachKey]]".into(),
             ));
         }
-        if !detached {
+        if !state.detached() {
             self.detach_array_buffer(buffer);
         }
         Ok(Value::UNDEFINED)
@@ -44,7 +40,7 @@ impl Vm {
     pub(in crate::vm) fn array_buffer_detached(&self, buffer: Value) -> bool {
         matches!(
             self.heap.get(buffer),
-            Some(Cell::ArrayBuffer { detached: true, .. })
+            Some(Cell::ArrayBuffer { state, .. }) if state.detached()
         )
     }
 
@@ -89,12 +85,11 @@ impl Vm {
         shared: bool,
     ) -> Result<usize, JsError> {
         match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared: receiver_shared,
-                detached,
-                ..
-            }) if *receiver_shared == shared && !detached => Ok(bytes.len()),
+            Some(Cell::ArrayBuffer { bytes, state, .. })
+                if state.shared() == shared && !state.detached() =>
+            {
+                Ok(bytes.len())
+            }
             _ => {
                 let name = if shared {
                     "SharedArrayBuffer"
@@ -160,15 +155,8 @@ impl Vm {
         shared: bool,
         count: usize,
     ) -> Result<(), JsError> {
-        let (result_bytes, result_shared, result_detached, result_immutable) =
-            match self.heap.get(result) {
-                Some(Cell::ArrayBuffer {
-                    bytes,
-                    shared,
-                    detached,
-                    immutable,
-                    ..
-                }) => (bytes.clone(), *shared, *detached, *immutable),
+        let (result_bytes, result_state) = match self.heap.get(result) {
+                Some(Cell::ArrayBuffer { bytes, state, .. }) => (bytes.clone(), *state),
                 _ => {
                     return Err(
                         self.type_error(p, "ArrayBuffer species must return an ArrayBuffer".into())
@@ -176,9 +164,9 @@ impl Vm {
                 }
             };
         if self.array_buffers_share_data_block(result, this)
-            || result_shared != shared
-            || result_detached
-            || result_immutable
+            || result_state.shared() != shared
+            || result_state.detached()
+            || result_state.immutable()
         {
             return Err(self.type_error(p, "ArrayBuffer species returned an invalid buffer".into()));
         }
@@ -191,11 +179,9 @@ impl Vm {
     /// A copy of the source buffer's current bytes, or a TypeError once it is detached.
     fn slice_source_bytes(&mut self, p: &ResidualProgram, this: Value) -> Result<Vec<u8>, JsError> {
         match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached: false,
-                ..
-            }) => Ok(bytes.to_vec()),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) if !state.detached() => {
+                Ok(bytes.to_vec())
+            }
             _ => Err(self.type_error(p, "ArrayBuffer was detached during slice".into())),
         }
     }
@@ -220,32 +206,30 @@ impl Vm {
         preserve_resizability: bool,
         immutable_result: bool,
     ) -> Result<Value, JsError> {
-        let (bytes, shared, max_byte_length, resizable) = self.transfer_source_fields(p, this)?;
-        if shared {
+        let (bytes, source) = self.transfer_source_fields(p, this)?;
+        if source.shared() {
             return Err(self.type_error(p, "ArrayBuffer transfer requires an ArrayBuffer".into()));
         }
         let length = self.transfer_length(p, args, bytes.len())?;
-        let (detached, immutable, bytes) = match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                detached,
-                immutable,
-                ..
-            }) => (*detached, *immutable, bytes.clone()),
-            _ => (true, true, Default::default()),
+        let (state, bytes) = match self.heap.get(this) {
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => (*state, bytes.clone()),
+            _ => (BufferState::Detached { resizable_max: None }, Default::default()),
         };
-        self.check_transfer_source(p, this, detached, immutable, &bytes)?;
-        if preserve_resizability && resizable && length > max_byte_length {
+        self.check_transfer_source(p, this, state, &bytes)?;
+        if preserve_resizability
+            && let Some(max_byte_length) = source.max_byte_length()
+            && length > max_byte_length
+        {
             return Err(self.range_error(p, "ArrayBuffer length exceeds maxByteLength".into()));
         }
         let copied_bytes = self.copy_transfer_bytes(p, &bytes, length)?;
-        let result = self.alloc_transferred_buffer(
-            copied_bytes,
-            length,
-            max_byte_length,
-            preserve_resizability && resizable,
-            immutable_result,
-        );
+        let kept_max = source.max_byte_length().filter(|_| preserve_resizability);
+        let state = if immutable_result {
+            BufferState::Immutable
+        } else {
+            BufferState::new(false, kept_max)
+        };
+        let result = self.alloc_transferred_buffer(copied_bytes, state);
         self.detach_array_buffer(this);
         Ok(result)
     }
@@ -270,8 +254,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        detached: bool,
-        immutable: bool,
+        state: BufferState,
         bytes: &crate::heap::BufferBytes,
     ) -> Result<(), JsError> {
         if self
@@ -283,7 +266,7 @@ impl Vm {
                 "ArrayBuffer is not detachable and could not be cloned.".into(),
             ));
         }
-        if detached || immutable || bytes.is_wasm_view() {
+        if state.detached() || state.immutable() || bytes.is_wasm_view() {
             return Err(self.type_error(p, "ArrayBuffer is not transferable".into()));
         }
         Ok(())
@@ -311,55 +294,30 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         this: Value,
-    ) -> Result<(crate::heap::BufferBytes, bool, usize, bool), JsError> {
+    ) -> Result<(crate::heap::BufferBytes, BufferState), JsError> {
         match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared,
-                max_byte_length,
-                resizable,
-                ..
-            }) => Ok((bytes.clone(), *shared, *max_byte_length, *resizable)),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => Ok((bytes.clone(), *state)),
             _ => Err(self.type_error(p, "ArrayBuffer.transfer receiver is invalid".into())),
         }
     }
 
     /// Allocates the buffer a `transfer` returns, owning `bytes` of `length`. A result that keeps
     /// the source's resizability (`keep_resizable`) also keeps its maximum length.
-    fn alloc_transferred_buffer(
-        &mut self,
-        bytes: Vec<u8>,
-        length: usize,
-        source_max_byte_length: usize,
-        keep_resizable: bool,
-        immutable: bool,
-    ) -> Value {
-        let max_byte_length = if keep_resizable {
-            source_max_byte_length
-        } else {
-            length
-        };
+    fn alloc_transferred_buffer(&mut self, bytes: Vec<u8>, state: BufferState) -> Value {
         self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(
                 self.array_buffer_intrinsic_prototype(false),
             )),
             bytes: bytes.into(),
-            shared: false,
-            detached: false,
-            max_byte_length,
-            resizable: keep_resizable,
-            immutable,
+            state,
         })
     }
 
     /// DetachArrayBuffer once the caller has checked the detach key: releases the bytes.
     pub(in crate::vm) fn detach_array_buffer(&mut self, buffer: Value) {
-        if let Some(Cell::ArrayBuffer {
-            bytes, detached, ..
-        }) = self.heap.get_mut(buffer)
-        {
+        if let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get_mut(buffer) {
             let before = std::mem::take(bytes).capacity();
-            *detached = true;
+            *state = state.detach();
             // The views over the bytes are detached with them: code holding one retires.
             crate::heap::live_view_changed();
             self.heap.adjust_external_bytes(before, 0);
@@ -384,12 +342,11 @@ impl Vm {
         this: Value,
     ) -> Result<usize, JsError> {
         match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                bytes,
-                shared: false,
-                detached: false,
-                ..
-            }) => Ok(bytes.len()),
+            Some(Cell::ArrayBuffer { bytes, state, .. })
+                if !state.shared() && !state.detached() =>
+            {
+                Ok(bytes.len())
+            }
             _ => Err(self.type_error(
                 p,
                 "sliceToImmutable requires an attached ArrayBuffer".into(),
@@ -407,9 +364,7 @@ impl Vm {
         end: usize,
     ) -> Result<Value, JsError> {
         let (source_bytes, detached) = match self.heap.get(this) {
-            Some(Cell::ArrayBuffer {
-                bytes, detached, ..
-            }) => (bytes.to_vec(), *detached),
+            Some(Cell::ArrayBuffer { bytes, state, .. }) => (bytes.to_vec(), state.detached()),
             _ => (Default::default(), true),
         };
         if detached {
@@ -426,11 +381,7 @@ impl Vm {
                 self.array_buffer_intrinsic_prototype(false),
             )),
             bytes: bytes.into(),
-            shared: false,
-            detached: false,
-            max_byte_length: count,
-            resizable: false,
-            immutable: true,
+            state: BufferState::Immutable,
         }))
     }
 }

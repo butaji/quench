@@ -16,7 +16,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                     if !Self::in_unallocated_run(cursor, id) {
                         // SAFETY: every occupied bit outside the cursor's unallocated run names an initialized record.
                         visit(id, unsafe {
-                            (*self.base.as_ptr().add(id as usize)).assume_init_ref()
+                            (*self.base().add(id as usize)).assume_init_ref()
                         });
                     }
                     live &= live - 1;
@@ -26,7 +26,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     pub(in crate::heap) fn for_each_live_mut(&mut self, mut visit: impl FnMut(RecordId, &mut T)) {
-        let base = self.base;
+        let base = self.base();
         let cursor = self.cursor;
         for (block_index, block) in self.blocks.iter().enumerate() {
             for (word_index, word) in block.occupied.iter().copied().enumerate() {
@@ -39,7 +39,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
                         // SAFETY: each occupied ID is visited once and `&mut self`
                         // excludes every other reference into this space.
                         visit(id, unsafe {
-                            (*base.as_ptr().add(id as usize)).assume_init_mut()
+                            (*base.add(id as usize)).assume_init_mut()
                         });
                     }
                     live &= live - 1;
@@ -149,7 +149,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// A returned page reads back as zero. That is no record: a record is read only where its
     /// occupancy bit is set, and the sweep, the marks and the drop all read occupancy first.
     pub(in crate::heap) fn return_free_pages(&mut self) -> usize {
-        if !self.is_reserved() || self.cursor.next < self.cursor.limit || self.free_word != 0 {
+        if self.range.is_none() || self.cursor.next < self.cursor.limit || self.free_word != 0 {
             return 0;
         }
         let end_block = self
@@ -207,7 +207,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Returns the pages of the released blocks, `released` sorted; returns the bytes returned.
     fn return_block_runs(&self, released: &[usize]) -> usize {
         let block_bytes = RECORDS_PER_BLOCK * size_of::<MaybeUninit<T>>();
-        let mapped_bytes = self.reserved * size_of::<MaybeUninit<T>>();
+        let mapped_bytes = self.capacity() * size_of::<MaybeUninit<T>>();
         let page = page_bytes();
         let mut returned = 0;
         // Adjacent blocks form one run, returned by one call: whole pages inside the run, so a
@@ -219,7 +219,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             if end > start {
                 // SAFETY: `start` and the length are whole pages inside this space's mapping,
                 // and the blocks named hold no occupied or withheld id, so no live record.
-                unsafe { return_pages(self.base.as_ptr().cast::<u8>().add(start), end - start) };
+                unsafe { return_pages(self.base().cast::<u8>().add(start), end - start) };
                 returned += end - start;
             }
         }

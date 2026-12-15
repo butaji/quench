@@ -1,3 +1,5 @@
+pub(super) type ArenaInterpreter = super::Concrete<Arenas>;
+use self::ArenaInterpreter as Concrete;
 use super::*;
 use crate::Value;
 use crate::bytecode::Operand;
@@ -39,11 +41,11 @@ impl Frame<Concrete> for ConcreteFrame<'_> {
     fn fact(&self, _register: Register) -> Self::Fact {}
 
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
 
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: Self::Fact) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
 
     /// The test frame's activation holds no `this`.
@@ -52,7 +54,7 @@ impl Frame<Concrete> for ConcreteFrame<'_> {
     }
 
     fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-        self.registers[usize::from(destination)] = this;
+        self.registers[destination.index()] = this;
     }
 
     fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Self::Fact) {
@@ -152,7 +154,7 @@ impl NumericFrame<Concrete> for ConcreteFrame<'_> {}
 /// The `typeof` name index the row defines for `value`, or `None` where it leaves for the
 /// value's cell.
 fn typeof_index_of(value: Value) -> Option<u64> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits(), 0],
         heap: None,
@@ -206,7 +208,7 @@ fn staged_typeof_index_names_every_immediate_and_leaves_heap_values() {
 
 /// The edge a `JumpIf` takes on the concrete stage for `value`.
 fn jump_if_edge(value: Value, taken: bool, heap: &Heap) -> Edge {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::reading(heap);
     let mut frame = ConcreteFrame {
         registers: vec![value.to_bits()],
         heap: Some(heap),
@@ -238,7 +240,7 @@ impl crate::staged::AllocationFrame<Concrete> for ConcreteFrame<'_> {
     ) -> Option<u64> {
         self.heap?;
         let value = Value::integer(window_values(allocation)).to_bits();
-        self.registers[usize::from(destination)] = value;
+        self.registers[destination.index()] = value;
         Some(value)
     }
 }

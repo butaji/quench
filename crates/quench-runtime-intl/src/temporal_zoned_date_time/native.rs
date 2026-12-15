@@ -2,75 +2,7 @@ use super::*;
 
 #[quench_macros::ext(TemporalZonedDateTimeNativeVm)]
 impl Vm {
-    pub(super) fn temporal_zoned_date_time_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalZonedDateTimeAdd | Native::TemporalZonedDateTimeSubtract => {
-                self.temporal_zoned_date_time_arithmetic(p, native, this, args)
-            }
-            Native::TemporalZonedDateTimeGetTimeZoneTransition => {
-                self.temporal_zoned_date_time_transition(p, this, args)
-            }
-            Native::TemporalZonedDateTimeStartOfDay => {
-                self.temporal_zoned_date_time_start_of_day(p, this)
-            }
-            Native::TemporalZonedDateTimeRound => {
-                self.temporal_zoned_date_time_round(p, this, args)
-            }
-            Native::TemporalZonedDateTimeUntil | Native::TemporalZonedDateTimeSince => {
-                self.temporal_zoned_date_time_difference(p, native, this, args)
-            }
-            Native::TemporalZonedDateTimeWith => self.temporal_zoned_date_time_with(p, this, args),
-            Native::TemporalZonedDateTimeWithCalendar => {
-                self.temporal_zoned_date_time_with_calendar(p, this, args)
-            }
-            Native::TemporalZonedDateTimeWithPlainTime => {
-                self.temporal_zoned_date_time_with_plain_time(p, this, args)
-            }
-            _ => self.temporal_zoned_date_time_value_native(p, native, this, args),
-        }
-    }
-
-    fn temporal_zoned_date_time_value_native(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-    ) -> Result<Value, JsError> {
-        match native {
-            Native::TemporalZonedDateTimeFrom => self.zoned_date_time_from(p, args),
-            Native::TemporalZonedDateTimeCompare => self.zoned_date_time_compare(p, args),
-            Native::TemporalZonedDateTimeEquals => self.zoned_date_time_equals(p, this, args),
-            Native::TemporalZonedDateTimeWithTimeZone => {
-                self.zoned_date_time_with_time_zone(p, this, args)
-            }
-            Native::TemporalZonedDateTimeToLocaleString => {
-                self.temporal_to_locale_string(p, this, args)
-            }
-            Native::TemporalZonedDateTimeToString | Native::TemporalZonedDateTimeToJSON => {
-                self.zoned_date_time_to_string_native(p, native, this, args)
-            }
-            Native::TemporalZonedDateTime => {
-                Err(self.type_error(p, "Temporal.ZonedDateTime requires new".into()))
-            }
-            Native::TemporalZonedDateTimeToInstant
-            | Native::TemporalZonedDateTimeToPlainDate
-            | Native::TemporalZonedDateTimeToPlainDateTime
-            | Native::TemporalZonedDateTimeToPlainTime
-            | Native::TemporalZonedDateTimeValueOf => {
-                self.zoned_date_time_conversion(p, native, this)
-            }
-            _ => self.temporal_zoned_date_time_getter_native(p, native, this),
-        }
-    }
-
-    fn zoned_date_time_from(
+    pub(super) fn zoned_date_time_from(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -84,7 +16,7 @@ impl Vm {
         self.make_intrinsic_zoned_date_time(p, input)
     }
 
-    fn zoned_date_time_compare(
+    pub(super) fn zoned_date_time_compare(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
@@ -101,7 +33,7 @@ impl Vm {
         Ok(Value::number(f64::from(ordering as i8)))
     }
 
-    fn zoned_date_time_equals(
+    pub(super) fn zoned_date_time_equals(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -119,7 +51,7 @@ impl Vm {
         Ok(if equal { Value::TRUE } else { Value::FALSE })
     }
 
-    fn zoned_date_time_with_time_zone(
+    pub(super) fn zoned_date_time_with_time_zone(
         &mut self,
         p: &ResidualProgram,
         this: Value,
@@ -134,21 +66,159 @@ impl Vm {
         })
     }
 
-    fn zoned_date_time_to_string_native(
+    pub(super) fn temporal_zoned_date_time_to_string_method(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let options = if native == Native::TemporalZonedDateTimeToJSON {
-            ZonedDateTimeStringOptions::default()
-        } else {
-            self.temporal_zoned_date_time_string_options(
-                p,
-                args.first().copied().unwrap_or(Value::UNDEFINED),
-            )?
-        };
+        let options = self.temporal_zoned_date_time_string_options(
+            p,
+            args.first().copied().unwrap_or(Value::UNDEFINED),
+        )?;
         self.temporal_zoned_date_time_to_string(p, this, options)
+    }
+
+    pub(super) fn temporal_zoned_date_time_to_json(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.temporal_zoned_date_time_to_string(p, this, ZonedDateTimeStringOptions::default())
+    }
+
+    pub(super) fn temporal_zoned_date_time_value_of(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.zoned_receiver(p, this)?;
+        Err(self.type_error(p, "Cannot convert ZonedDateTime to a number".into()))
+    }
+
+    pub(super) fn temporal_zoned_date_time_to_instant(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let receiver = self.zoned_receiver(p, this)?;
+        let constructor = self.temporal_instant_constructor(p)?;
+        self.make_temporal_instant(p, receiver.epoch_nanoseconds, constructor)
+    }
+
+    pub(super) fn temporal_zoned_date_time_to_plain_date(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (fields, calendar) = self.zoned_conversion_fields(p, this)?;
+        self.zoned_to_plain_date(p, fields, calendar)
+    }
+
+    pub(super) fn temporal_zoned_date_time_to_plain_time(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (fields, _) = self.zoned_conversion_fields(p, this)?;
+        self.zoned_to_plain_time(fields)
+    }
+
+    pub(super) fn temporal_zoned_date_time_to_plain_date_time(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let (fields, calendar) = self.zoned_conversion_fields(p, this)?;
+        self.zoned_to_plain_date_time(p, fields, calendar)
+    }
+
+    /// The local fields and calendar of a ZonedDateTime receiver, for its conversions.
+    fn zoned_conversion_fields(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<([i32; 9], CalendarId), JsError> {
+        let receiver = self.zoned_receiver(p, this)?;
+        let fields = self.zoned_local_fields(p, receiver.epoch_nanoseconds, &receiver.time_zone)?;
+        Ok((fields, receiver.calendar))
+    }
+
+    /// The PlainDate of a ZonedDateTime's local date, in its calendar.
+    fn zoned_to_plain_date(
+        &mut self,
+        p: &ResidualProgram,
+        fields: [i32; 9],
+        calendar: CalendarId,
+    ) -> Result<Value, JsError> {
+        let [year, month, day, ..] = fields;
+        let constructor = self.temporal_plain_date_constructor(p)?;
+        let date = crate::temporal_date::checked_iso_date(year, month, day)
+            .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
+        self.make_temporal_plain_date(p, date, calendar, constructor)
+    }
+
+    /// The PlainTime of a ZonedDateTime's local clock.
+    fn zoned_to_plain_time(&mut self, fields: [i32; 9]) -> Result<Value, JsError> {
+        let [_, _, _, hour, minute, second, millisecond, microsecond, nanosecond] = fields;
+        self.temporal_plain_time_object([
+            hour,
+            minute,
+            second,
+            millisecond,
+            microsecond,
+            nanosecond,
+        ])
+    }
+
+    /// The PlainDateTime of a ZonedDateTime's local date and time, in its calendar.
+    fn zoned_to_plain_date_time(
+        &mut self,
+        p: &ResidualProgram,
+        fields: [i32; 9],
+        calendar: CalendarId,
+    ) -> Result<Value, JsError> {
+        let [
+            year,
+            month,
+            day,
+            hour,
+            minute,
+            second,
+            millisecond,
+            microsecond,
+            nanosecond,
+        ] = fields;
+        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let args = [
+            Value::number(f64::from(year)),
+            Value::number(f64::from(month)),
+            Value::number(f64::from(day)),
+            Value::number(f64::from(hour)),
+            Value::number(f64::from(minute)),
+            Value::number(f64::from(second)),
+            Value::number(f64::from(millisecond)),
+            Value::number(f64::from(microsecond)),
+            Value::number(f64::from(nanosecond)),
+            self.allocate_string(calendar.name().into()),
+        ];
+        self.temporal_plain_date_time_construct(p, &args, constructor)
+    }
+
+    pub(super) fn zoned_hours_in_day(
+        &mut self,
+        p: &ResidualProgram,
+        epoch: i128,
+        zone: &str,
+    ) -> Result<Value, JsError> {
+        let (start, next_start) = zoned_date_time_day_bounds(epoch, zone).ok_or_else(|| {
+            self.range_error(p, "ZonedDateTime day boundary is out of range".into())
+        })?;
+        if next_start.unsigned_abs() > MAX_EPOCH_NANOSECONDS as u128 {
+            return Err(self.range_error(p, "ZonedDateTime day boundary is out of range".into()));
+        }
+        Ok(Value::number(
+            (next_start - start) as f64 / NANOSECONDS_PER_HOUR as f64,
+        ))
     }
 }

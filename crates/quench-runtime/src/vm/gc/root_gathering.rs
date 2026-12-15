@@ -141,31 +141,15 @@ impl Vm {
     }
 
     fn append_intl_intrinsic_roots(&self, roots: &mut Vec<Value>) {
-        let intrinsics = &self.realm.intrinsics;
-        for pairs in [
-            &intrinsics.intl_number_format_constructors,
-            &intrinsics.intl_number_format_prototypes,
-            &intrinsics.intl_number_format_fallback_symbols,
-            &intrinsics.intl_collator_constructors,
-            &intrinsics.intl_collator_prototypes,
-            &intrinsics.intl_plural_rules_prototypes,
-            &intrinsics.intl_datetime_format_constructors,
-            &intrinsics.intl_datetime_format_prototypes,
-            &intrinsics.intl_datetime_format_fallback_symbols,
-            &intrinsics.intl_display_names_constructors,
-            &intrinsics.intl_display_names_prototypes,
-            &intrinsics.intl_duration_format_constructors,
-            &intrinsics.intl_duration_format_prototypes,
-            &intrinsics.intl_list_format_constructors,
-            &intrinsics.intl_list_format_prototypes,
-            &intrinsics.intl_relative_time_format_prototypes,
-            &intrinsics.intl_segmenter_prototypes,
-            &intrinsics.intl_segment_iterator_prototypes,
-            &intrinsics.intl_segments_prototypes,
-            &intrinsics.intl_locale_prototypes,
-        ] {
-            push_pair_roots(roots, pairs.iter());
-        }
+        roots.extend(self.realm.intrinsics.intl.iter().flat_map(|(realm, table)| {
+            std::iter::once(*realm).chain(
+                table
+                    .values()
+                    .iter()
+                    .copied()
+                    .filter(|value| !value.is_undefined()),
+            )
+        }));
     }
 
     fn append_iterator_roots(&self, roots: &mut Vec<Value>) {

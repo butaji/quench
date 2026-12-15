@@ -65,7 +65,7 @@ unsafe fn returning_read_forward(
             base,
             kind: RETURNING_FIELD_OWN | RETURNING_FIELD_HOLDER,
             cache_site,
-        } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
+        } if base == quench_runtime::bytecode::FieldBase::THIS => {
             Some(AccessorForward::Field(vm.field_cache_entry(cache_site)))
         }
         LeafRead::Private {
@@ -73,10 +73,11 @@ unsafe fn returning_read_forward(
             site,
             environment,
             ..
-        } if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
+        } if base == quench_runtime::bytecode::FieldBase::THIS => {
             let answer = vm.site_private_field_entry(site, environment)?;
             let receiver = vm.heap_reads().object_record(object)?;
-            (answer.receiver == receiver.exact_shape()).then_some(AccessorForward::Field(answer))
+            (quench_edge::ShapeId::from_raw(answer.receiver) == receiver.exact_shape())
+                .then_some(AccessorForward::Field(answer))
         }
         _ => None,
     }

@@ -360,8 +360,7 @@ fn support_relocation_model() -> &'static str {
 }
 
 /// The `cc` options of an image link, without the sections no call reaches; `aot::image_link`
-/// adds the strip flag unless `QUENCH_KEEP_SYMBOLS` keeps the symbol table,
-/// and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
+/// adds the strip flag, and at a fixed address, which leaves the loader nothing to relocate (peak RSS 1384 -> 1256
 /// KB for `console.log(1)`, x86_64, 2026-11-29). Where the support is the whole run time
 /// (`bare_target`), the image is static and links no C library: no loader runs
 /// (start-up 0.85 -> 0.2 ms, peak RSS 1384 -> 648 KB, against the C twin's dynamic glibc).

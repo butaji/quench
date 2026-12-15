@@ -1,4 +1,6 @@
 use super::*;
+use crate::option_read::get_option;
+use quench_temporal::Overflow;
 
 /// The calendar and time fields a `with` call starts from and replaces.
 struct DateTimeWith {
@@ -28,26 +30,26 @@ impl Vm {
         let changes = args.first().copied().unwrap_or(Value::UNDEFINED);
         self.validate_date_time_with_changes(p, changes)?;
         let calendar_fields =
-            quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, &calendar);
+            quench_intl::calendar_fields_from_iso(date.year, date.month, date.day, calendar);
         let mut with = date_time_with_base(date, time, &calendar_fields);
         let base_year = with.year;
-        self.read_date_time_with_fields(p, changes, &calendar, &mut with)?;
-        self.resolve_date_time_with_year(p, &calendar, &mut with, base_year, &calendar_fields)?;
+        self.read_date_time_with_fields(p, changes, calendar, &mut with)?;
+        self.resolve_date_time_with_year(p, calendar, &mut with, base_year, &calendar_fields)?;
         if !with.recognized {
             return Err(self.type_error(p, "Insufficient date-time data".into()));
         }
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         let options_primitive = !options.is_undefined() && !self.is_object_like(options);
-        let constrain = self.read_date_time_with_overflow(p, options, options_primitive)?;
-        let month = self.date_time_with_month(p, &with, &calendar, constrain, &calendar_fields)?;
-        self.finish_date_time_with(p, &with, month, calendar, constrain, options_primitive)
+        let overflow = self.read_date_time_with_overflow(p, options, options_primitive)?;
+        let month = self.date_time_with_month(p, &with, calendar, overflow, &calendar_fields)?;
+        self.finish_date_time_with(p, &with, month, calendar, overflow, options_primitive)
     }
 
     /// Resolves the year a `with` call ends with, and the month code it inherits when the year moved.
     fn resolve_date_time_with_year(
         &mut self,
         p: &ResidualProgram,
-        calendar: &str,
+        calendar: CalendarId,
         with: &mut DateTimeWith,
         base_year: i32,
         calendar_fields: &Option<quench_intl::CalendarDate>,
@@ -70,13 +72,13 @@ impl Vm {
         p: &ResidualProgram,
         with: &DateTimeWith,
         month: i32,
-        calendar: String,
-        constrain: bool,
+        calendar: CalendarId,
+        overflow: Overflow,
         options_primitive: bool,
     ) -> Result<Value, JsError> {
-        let date = with_iso_date(p, self, with, month, &calendar, constrain)?;
+        let date = with_iso_date(p, self, with, month, calendar, overflow)?;
         let mut time = with.time;
-        if constrain {
+        if overflow == Overflow::Constrain {
             for (value, limit) in time.iter_mut().zip(TIME_LIMIT_BY_FIELD) {
                 *value = (*value).clamp(0, limit);
             }
@@ -122,7 +124,7 @@ impl Vm {
                 | Cell::TemporalPlainMonthDay { calendar, .. }
                 | Cell::TemporalPlainYearMonth { calendar, .. }
                 | Cell::TemporalZonedDateTime { calendar, .. },
-            ) => calendar.to_string(),
+            ) => *calendar,
             _ => return Err(self.type_error(p, "Invalid calendar".into())),
         };
         let constructor = self.temporal_plain_date_time_constructor(p)?;
@@ -200,7 +202,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         changes: Value,
-        calendar: &str,
+        calendar: CalendarId,
         with: &mut DateTimeWith,
     ) -> Result<(), JsError> {
         let names = [
@@ -270,21 +272,11 @@ impl Vm {
         p: &ResidualProgram,
         options: Value,
         options_primitive: bool,
-    ) -> Result<bool, JsError> {
-        let overflow = if options.is_undefined() || options_primitive {
-            "constrain".to_owned()
-        } else {
-            let value = self.plain_date_property(p, options, "overflow")?;
-            if value.is_undefined() {
-                "constrain".to_owned()
-            } else {
-                self.to_string(p, value)?
-            }
-        };
-        if !matches!(overflow.as_str(), "constrain" | "reject") {
-            return Err(self.range_error(p, "Invalid overflow".into()));
+    ) -> Result<Overflow, JsError> {
+        if options.is_undefined() || options_primitive {
+            return Ok(Overflow::Constrain);
         }
-        Ok(overflow == "constrain")
+        Ok(get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain))
     }
 
     /// The month a `with` call ends with, merging `month` and `monthCode`.
@@ -292,13 +284,13 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         with: &DateTimeWith,
-        calendar: &str,
-        constrain: bool,
+        calendar: CalendarId,
+        overflow: Overflow,
         calendar_fields: &Option<quench_intl::CalendarDate>,
     ) -> Result<i32, JsError> {
         let month_code = match with.month_code.as_deref() {
             Some(text) => {
-                Some(self.parse_plain_date_month_code(p, text, calendar, with.year, constrain)?)
+                Some(self.parse_plain_date_month_code(p, text, calendar, with.year, overflow)?)
             }
             None => None,
         };
@@ -311,7 +303,7 @@ impl Vm {
                 month = code_month;
             }
         }
-        Ok(if constrain {
+        Ok(if overflow == Overflow::Constrain {
             month.clamp(
                 1,
                 calendar_fields
@@ -332,15 +324,15 @@ fn with_iso_date(
     vm: &mut Vm,
     with: &DateTimeWith,
     month: i32,
-    calendar: &str,
-    constrain: bool,
+    calendar: CalendarId,
+    overflow: Overflow,
 ) -> Result<IsoDate, JsError> {
     let iso = quench_intl::calendar_date_to_iso_with_overflow(
         with.year,
         month as u32,
         with.day as u32,
         calendar,
-        constrain,
+        overflow,
     )
     .ok_or_else(|| vm.range_error(p, "Invalid PlainDateTime".into()))?;
     checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)

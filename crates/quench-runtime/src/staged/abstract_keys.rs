@@ -4,18 +4,19 @@
 //! (`ANY_KEY`), and a read of one joins every cell along the chain, with any value for what the
 //! realm holds there.
 
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
-use super::abstract_objects::{ELEMENTS, records, undefined};
+use super::abstract_objects::{ELEMENTS, Position, records, undefined};
 use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
-use crate::bytecode::{Operand, Register};
-use crate::typed_ir::Type;
+use crate::bytecode::{Atom, Operand, Register};
+use crate::typed_ir::{Lattice, Type};
 
 /// The cell key of what stores of keys the solve does not know wrote: every read of the site
 /// joins it.
-pub const ANY_KEY: u32 = u32::MAX - 1;
+pub const ANY_KEY: Atom = Atom::from_raw(u32::MAX - 1);
 
 /// The keys that name elements: Numbers and BigInts.
 fn index() -> Type {
@@ -24,28 +25,29 @@ fn index() -> Type {
 
 /// Intern literal keys alongside the program atoms so a named and a keyed
 /// access to the same property share a cell. Numeric spellings alias an
-/// element only under string coercion.
+/// element only under string coercion. Keys are by global text id (`texts`,
+/// the set's table), so a string of any file of the set names its atom.
 #[cold]
 pub(super) fn string_keys(
-    program: &crate::ResidualProgram,
+    texts: &[Option<std::rc::Rc<str>>],
+    key_rule: crate::bytecode::KeyRule,
     names: &mut Vec<std::rc::Rc<str>>,
-) -> Vec<Option<u32>> {
+) -> Vec<Option<Atom>> {
     use std::collections::HashMap;
     let mut atoms: HashMap<_, _> = names.iter().cloned().zip(0u32..).collect();
-    let mut keys = Vec::new();
-    for (index, constant) in program.constants.iter().enumerate() {
-        let crate::bytecode::Constant::String(text) = constant else {
+    let mut keys = vec![None; texts.len()];
+    for (key, text) in keys.iter_mut().zip(texts) {
+        let Some(text) = text else {
             continue;
         };
-        if program.key_rule == crate::bytecode::KeyRule::CoerceToString && text.parse::<f64>().is_ok() {
+        if key_rule == crate::bytecode::KeyRule::CoerceToString && text.parse::<f64>().is_ok() {
             continue;
         }
         let atom = atoms.entry(text.clone()).or_insert_with(|| {
             names.push(text.clone());
             (names.len() - 1) as u32
         });
-        keys.resize(index + 1, None);
-        keys[index] = Some(*atom);
+        *key = Some(Atom::from_raw(*atom));
     }
     keys
 }
@@ -54,18 +56,13 @@ impl Abstract {
     /// An unknown spelling requires the general access even if the other
     /// alternatives all name known properties.
     #[cold]
-    fn string_keys(&self, key: Slot) -> Option<smallvec::SmallVec<[u32; 1]>> {
+    fn string_keys(&self, key: Slot) -> Option<smallvec::SmallVec<[Atom; 1]>> {
         if !key.ty.is_subtype(Type::language(crate::ValueType::String)) {
             return None;
         }
         let mut atoms = smallvec::SmallVec::new();
         for &index in self.string_indices(&key.value)? {
-            let atom = self
-                .objects
-                .string_keys
-                .get(index as usize)
-                .copied()
-                .flatten()?;
+            let atom = self.objects.string_key(index)?;
             if atoms.last() != Some(&atom) {
                 atoms.push(atom);
             }
@@ -74,7 +71,7 @@ impl Abstract {
     }
 
     /// The one interned name a definition can install without coercing a key.
-    pub(super) fn property_atom(&self, key: Slot) -> Option<u32> {
+    pub(super) fn property_atom(&self, key: Slot) -> Option<Atom> {
         single_atom(&self.string_keys(key)?)
     }
 
@@ -90,7 +87,7 @@ impl Abstract {
         base: Slot,
         key: Slot,
         stored: &[Stored],
-    ) -> (Slot, Option<u32>) {
+    ) -> (Slot, Option<Atom>) {
         let Some(atoms) = self.string_keys(key) else {
             return (self.general_key(base, key, stored), None);
         };
@@ -128,7 +125,7 @@ impl Abstract {
     }
 
     /// The atom written on every path, if the key names just one.
-    fn write_key(&mut self, base: Slot, key: Slot, value: Slot) -> Option<u32> {
+    fn write_key(&mut self, base: Slot, key: Slot, value: Slot) -> Option<Atom> {
         if let Some(atoms) = self.string_keys(key) {
             for &atom in &atoms {
                 self.named_store(base, atom, value);
@@ -213,14 +210,14 @@ impl Abstract {
 }
 
 /// Several pool constants can still name the same property.
-fn single_atom(atoms: &[u32]) -> Option<u32> {
+fn single_atom(atoms: &[Atom]) -> Option<Atom> {
     match atoms {
         [atom] => Some(*atom),
         _ => None,
     }
 }
 
-impl super::ElementFrame<Abstract> for AbstractFrame {
+impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }
@@ -229,26 +226,34 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
     }
     fn element_load(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         [base, index]: [Operand; 2],
         destination: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let base = self.operand_in(stage, base).unwrap_or(Slot::ANY);
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
         let (read, named) = stage.read_key(base, key, &self.stored);
         self.effect = match named {
             Some(atom) => Some(stage.field_read(base, atom, destination, read)),
-            None => stage.argument_read(base, key, index),
+            None => stage.argument_read(base, key, index).or(Some(Effect::Element {
+                base,
+                bounded: stage.within_elements(base, key),
+                write: None,
+            })),
         };
         Some((read.value, read.ty))
     }
     fn element_store(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         store: super::KeyedStore,
     ) -> Option<AbstractValue> {
+        let stage = stage.abstract_half();
         let (base, key) = (self.slot(store.object), self.slot(store.index));
         let value = self.slot(store.value);
+        // Before `write_key` may hole the records: the fact is the records' as the store found them.
+        let bounded = stage.within_elements(base, key);
         if let Some(atom) = stage.write_key(base, key, value) {
             self.effect = Some(Effect::Field {
                 base,
@@ -256,6 +261,12 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
                 access: Access::Store(store.value),
             });
             self.remember_field(stage, Some(store.object), atom);
+        } else {
+            self.effect = Some(Effect::Element {
+                base,
+                bounded,
+                write: Some(value),
+            });
         }
         Some(AbstractValue::TOP)
     }
@@ -264,19 +275,28 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
 impl Abstract {
     /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn field_owner(&mut self, site: Site, atom: u32) -> Option<u32> {
-        use super::abstract_objects::Position;
+    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<u32> {
         // The implicit prototype is created exactly once with its closure.
         // Releasing the closure exposes this object even without a field store.
         let origin = match self.sites[site as usize].0 {
             Position::Prototype(closure) => {
                 self.watch(Location::Object(closure));
-                if self.objects.released.contains(closure as usize) {
+                if self.objects.released.contains(closure as usize) || self.prototype_replaced(closure) {
                     return None;
                 }
                 closure
             }
-            _ => site,
+            Position::Allocation { .. } |
+            Position::View { .. } |
+            Position::Backing { .. } |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Intrinsic { .. } |
+            Position::Native { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } |
+            Position::Host { .. } => site,
         };
         let Position::Allocation(owner, pc) = self.sites[origin as usize].0 else {
             return None;
@@ -286,12 +306,26 @@ impl Abstract {
             && self.data_field(site, atom)).then_some(owner)
     }
 
+    /// Whether a store of the program may have replaced `closure`'s prototype object: a store of
+    /// `prototype`, or of a key the solve does not know.
+    fn prototype_replaced(&self, closure: Site) -> bool {
+        [self.objects.prototype, ANY_KEY]
+            .into_iter()
+            .any(|atom| self.objects.cells.contains_key(&(closure, atom)))
+    }
+
+    /// Whether `stored` proves that `atom` of `site` was stored on every path here, to the one
+    /// record `site` makes.
+    pub(super) fn proven_field(&mut self, site: Site, atom: Atom, stored: &[Stored]) -> bool {
+        stored.contains(&Stored::Field(site, atom)) && self.field_owner(site, atom).is_some()
+    }
+
     /// A field that can occupy one fixed slot without array or prototype
     /// semantics. This is independent of the number of instances at the site.
-    pub fn data_field(&self, site: Site, atom: u32) -> bool {
+    pub fn data_field(&self, site: Site, atom: Atom) -> bool {
         use super::Allocation;
         let allocation = self.allocation(site);
-        let Some(name) = self.objects.names.get(atom as usize) else {
+        let Some(name) = self.objects.names.get(atom.index()) else {
             return false;
         };
         if self.typed_table(site) {
@@ -305,7 +339,12 @@ impl Abstract {
             | Allocation::ObjectLiteral { .. }
             | Allocation::ObjectPair { .. } => true,
             Allocation::Array { .. } => atom != self.objects.length && name.parse::<u32>().is_err(),
-            _ => false,
+            Allocation::ArrayOf { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::Closure { .. } |
+            Allocation::Template { .. } |
+            Allocation::Concat { .. } => false,
         }
     }
 
@@ -315,10 +354,10 @@ impl Abstract {
         &mut self,
         receiver: AbstractValue,
         site: Site,
-        atom: u32,
+        atom: Atom,
         stored: &[Stored],
     ) -> Option<Slot> {
-        let unique = stored.contains(&Stored::Field(site, atom)) && self.field_owner(site, atom).is_some();
+        let unique = self.proven_field(site, atom, stored);
         let defined = self.objects.definite.contains(&(site, atom));
         let through_receiver = (defined || self.has_field(receiver, atom))
             && !self.objects.released.contains(site as usize)
@@ -337,7 +376,7 @@ impl AbstractFrame {
         &mut self,
         stage: &mut Abstract,
         object: Option<Register>,
-        atom: u32,
+        atom: Atom,
     ) {
         if stage.undecided() {
             return;
@@ -350,7 +389,7 @@ impl AbstractFrame {
             && let Some(owner) = stage.field_owner(site, atom)
         {
             self.remember(Stored::Field(site, atom));
-            if stage.bindings().once == Some(owner) {
+            if stage.bindings().once.contains(owner as usize) {
                 return;
             }
         }
@@ -360,6 +399,36 @@ impl AbstractFrame {
             self.mark_copies(stage, register, atom);
         } else {
             stage.mark_field(&mut self.this.value, atom);
+        }
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+    use crate::bytecode::KeyRule;
+
+    #[test]
+    fn global_text_positions_survive_holes_aliases_and_numeric_spellings() {
+        let texts = [
+            None, Some("shared".into()), Some("7".into()), None, Some("new".into()),
+            Some("shared".into()), Some("new".into()), None,
+        ];
+        for rule in [KeyRule::TypedValue, KeyRule::CoerceToString] {
+            let mut names = vec!["shared".into()];
+            let keys = string_keys(&texts, rule, &mut names);
+            assert_eq!(keys.len(), texts.len());
+            assert_eq!(keys[1], Some(Atom::from_raw(0)));
+            assert_eq!(keys[1], keys[5]);
+            assert_eq!(keys[4], keys[6]);
+            assert_eq!(keys[2].is_some(), rule == KeyRule::TypedValue);
+            for (key, text) in keys.iter().zip(&texts) {
+                if let Some(atom) = key {
+                    assert_eq!(Some(&names[atom.index()]), text.as_ref());
+                } else {
+                    assert!(text.is_none() || text.as_deref() == Some("7"));
+                }
+            }
         }
     }
 }

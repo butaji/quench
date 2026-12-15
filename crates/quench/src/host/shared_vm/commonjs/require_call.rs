@@ -234,7 +234,7 @@ fn unknown_builtin_error(
 ) -> Result<RootedError, RootedError> {
     let message = format!("No such built-in module: {specifier}");
     let error = context.error_rooted(&message)?;
-    let code = context.string_rooted(crate::modules::codes::UNKNOWN_BUILTIN_MODULE);
+    let code = context.string_rooted(crate::modules::codes::UNKNOWN_BUILTIN_MODULE.as_str());
     set(context, error, "code", code)?;
     Ok(context.throw(error))
 }

@@ -125,14 +125,14 @@ const _: [fn(&LaneView) -> usize; 2] = [lane_view_entry_cell, crate::compiled::l
 #[unsafe(export_name = "quench_lane_lane_view_pinned_callee")]
 pub(crate) fn lane_view_pinned_callee(
     view: &LaneView,
-    own: bool,
+    ownership: crate::compiled::lane_interface::Ownership,
 ) -> (
     Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>,
     Option<std::rc::Rc<crate::compiled::LaneMethod>>,
 ) {
-    view.pinned_callee(own)
+    view.pinned_callee(ownership)
 }
-const _: [fn(&LaneView, bool) -> (
+const _: [fn(&LaneView, crate::compiled::lane_interface::Ownership) -> (
     Option<std::rc::Rc<crate::compiled::PublishedLaneMethod>>,
     Option<std::rc::Rc<crate::compiled::LaneMethod>>,
 ); 2] = [lane_view_pinned_callee, crate::compiled::lane_interface::lane_view_pinned_callee];
@@ -213,14 +213,6 @@ pub(crate) fn lane_view_optimize_due(view: &LaneView) -> bool {
     view.optimize_due()
 }
 const _: [fn(&LaneView) -> bool; 2] = [lane_view_optimize_due, crate::compiled::lane_interface::lane_view_optimize_due];
-
-/// `LaneView::note_compile_level`: records the compile level a body reached.
-#[unsafe(export_name = "quench_lane_lane_view_note_compile_level")]
-pub(crate) fn lane_view_note_compile_level(view: &LaneView, quick: bool, ir: usize) {
-    view.note_compile_level(quick, ir);
-}
-const _: [fn(&LaneView, bool, usize); 2] =
-    [lane_view_note_compile_level, crate::compiled::lane_interface::lane_view_note_compile_level];
 
 /// `LaneView::note_caller`: notes the caller a callee's view learns of.
 #[unsafe(export_name = "quench_lane_lane_view_note_caller")]

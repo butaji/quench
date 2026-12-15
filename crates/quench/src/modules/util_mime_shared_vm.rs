@@ -2,6 +2,9 @@
 //! its type, subtype and parameters in private slots; parameters keep their ordered
 //! name/value list (alternating strings).
 use super::private_slots as slots;
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, Method, MethodData, WellKnown, install_members,
+};
 use crate::modules::js::{Context, node_state};
 use quench_runtime::{RootId, RootedError};
 
@@ -30,80 +33,125 @@ const PARAMS_CLASS: &str = "\0node/mime/MIMEParams";
 /// HTTP whitespace, which surrounds types and parameters.
 const WHITESPACE: &[char] = &['\r', '\n', '\t', ' '];
 
-/// The `ACCESSORS` index of `essence`, the one getter derived from the stored type and subtype.
+/// The `TYPE_MEMBERS` index of `essence`, the one getter derived from the stored type and subtype.
 const ESSENCE_FIELD: usize = 2;
+/// The constructor `length` of `MIMEType`.
+const LENGTH_ONE: [Member; 1] = [Member::Data(Key::Name("length"), DataValue::Number(1.0))];
+/// The constructor `length` of `MIMEParams`.
+const LENGTH_ZERO: [Member; 1] = [Member::Data(Key::Name("length"), DataValue::Number(0.0))];
 /// The list entries one parameter takes: its name and its value.
 const NAME_VALUE_WIDTH: usize = 2;
 
-/// The MIMEType accessors in prototype order, and whether each has a setter.
-const ACCESSORS: &[(&str, bool)] = &[
-    ("type", true),
-    ("subtype", true),
-    ("essence", false),
-    ("params", false),
-];
-
-/// The MIMEParams methods in prototype order, with their lengths.
-const PARAMS_METHODS: &[(&str, crate::host::shared_vm::MarkedOperation, f64)] = &[
-    (
-        "delete",
-        crate::host::shared_vm::marked_operation!("mimeParamsDelete"),
+/// The `MIMEType` prototype in Node's order: the accessors (their data is the index in this
+/// table, `ESSENCE_FIELD` among them), `toString`, and `toJSON` as the same function.
+const TYPE_MEMBERS: [Member; 6] = [
+    Member::accessor(
+        "type",
+        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
+        Some(crate::host::shared_vm::marked_operation!("mimeTypeSet")),
+        0.0,
+    ),
+    Member::accessor(
+        "subtype",
+        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
+        Some(crate::host::shared_vm::marked_operation!("mimeTypeSet")),
         1.0,
     ),
-    (
-        "get",
-        crate::host::shared_vm::marked_operation!("mimeParamsGet"),
-        1.0,
-    ),
-    (
-        "has",
-        crate::host::shared_vm::marked_operation!("mimeParamsHas"),
-        1.0,
-    ),
-    (
-        "set",
-        crate::host::shared_vm::marked_operation!("mimeParamsSet"),
+    Member::accessor(
+        "essence",
+        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
+        None,
         2.0,
     ),
-    (
-        "entries",
-        crate::host::shared_vm::marked_operation!("mimeParamsEntries"),
-        0.0,
+    Member::accessor(
+        "params",
+        crate::host::shared_vm::marked_operation!("mimeTypeGet"),
+        None,
+        3.0,
     ),
-    (
-        "keys",
-        crate::host::shared_vm::marked_operation!("mimeParamsKeys"),
-        0.0,
+    Member::Method(
+        Method::named(
+            "toString",
+            crate::host::shared_vm::marked_operation!("mimeTypeToString"),
+            MethodData::Plain,
+        )
+        .with_length(0),
     ),
-    (
-        "values",
-        crate::host::shared_vm::marked_operation!("mimeParamsValues"),
-        0.0,
+    Member::Alias(Key::Name("toJSON"), 4, Attrs::ENUMERABLE),
+];
+
+/// The `MIMEParams` prototype in Node's order, with `toJSON` as `toString` and
+/// `Symbol.iterator` as `entries`.
+const PARAMS_MEMBERS: [Member; 10] = [
+    Member::Method(
+        Method::named(
+            "delete",
+            crate::host::shared_vm::marked_operation!("mimeParamsDelete"),
+            MethodData::Plain,
+        )
+        .with_length(1),
     ),
-    (
-        "toString",
-        crate::host::shared_vm::marked_operation!("mimeParamsToString"),
-        0.0,
+    Member::Method(
+        Method::named(
+            "get",
+            crate::host::shared_vm::marked_operation!("mimeParamsGet"),
+            MethodData::Plain,
+        )
+        .with_length(1),
     ),
+    Member::Method(
+        Method::named(
+            "has",
+            crate::host::shared_vm::marked_operation!("mimeParamsHas"),
+            MethodData::Plain,
+        )
+        .with_length(1),
+    ),
+    Member::Method(
+        Method::named(
+            "set",
+            crate::host::shared_vm::marked_operation!("mimeParamsSet"),
+            MethodData::Plain,
+        )
+        .with_length(2),
+    ),
+    Member::Method(
+        Method::named(
+            "entries",
+            crate::host::shared_vm::marked_operation!("mimeParamsEntries"),
+            MethodData::Plain,
+        )
+        .with_length(0),
+    ),
+    Member::Method(
+        Method::named(
+            "keys",
+            crate::host::shared_vm::marked_operation!("mimeParamsKeys"),
+            MethodData::Plain,
+        )
+        .with_length(0),
+    ),
+    Member::Method(
+        Method::named(
+            "values",
+            crate::host::shared_vm::marked_operation!("mimeParamsValues"),
+            MethodData::Plain,
+        )
+        .with_length(0),
+    ),
+    Member::Method(
+        Method::named(
+            "toString",
+            crate::host::shared_vm::marked_operation!("mimeParamsToString"),
+            MethodData::Plain,
+        )
+        .with_length(0),
+    ),
+    Member::Alias(Key::Name("toJSON"), 7, Attrs::ENUMERABLE),
+    Member::Alias(Key::Symbol(WellKnown::Iterator), 4, Attrs::HIDDEN),
 ];
 
 type Pairs = Vec<(String, String)>;
-
-fn define_method(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-    length: f64,
-) -> Result<RootId, RootedError> {
-    let function = c.host_function_named(operation, name)?;
-    let key = c.string_rooted("length");
-    let length = c.number(length);
-    c.define_data_property_rooted(function, key, length, false, false, true)?;
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, function, true, false, true)?;
-    Ok(function)
-}
 
 /// `(MIMEType, MIMEParams)`.
 pub(crate) fn classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
@@ -118,50 +166,10 @@ fn define_mime_type(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("mimeTypeConstruct"),
         "MIMEType",
     )?;
-    let key = c.string_rooted("length");
-    let one = c.number(1.0);
-    c.define_data_property_rooted(mime, key, one, false, false, true)?;
+    install_members(c, mime, &LENGTH_ONE, Attrs::CONFIGURABLE, &[])?;
     let prototype = c.get_named_property_rooted(mime, "prototype")?;
-    define_accessors(c, prototype)?;
-    let to_string = define_method(
-        c,
-        prototype,
-        "toString",
-        crate::host::shared_vm::operation!("mimeTypeToString"),
-        0.0,
-    )?;
-    let key = c.string_rooted("toJSON");
-    c.define_data_property_rooted(prototype, key, to_string, true, true, true)?;
+    install_members(c, prototype, &TYPE_MEMBERS, Attrs::HIDDEN, &[])?;
     Ok(mime)
-}
-
-/// The `ACCESSORS`: getters over the slots, and setters where the table has one.
-fn define_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    for (index, &(name, settable)) in ACCESSORS.iter().enumerate() {
-        let data = c.number(index as f64);
-        let descriptor = c.null_object_rooted()?;
-        let getter = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("mimeTypeGet"),
-            &format!("get {name}"),
-            data,
-        )?;
-        c.assign_named_property_rooted(descriptor, "get", getter)?;
-        if settable {
-            let setter = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("mimeTypeSet"),
-                &format!("set {name}"),
-                data,
-            )?;
-            c.assign_named_property_rooted(descriptor, "set", setter)?;
-        }
-        let no = c.boolean(false);
-        let yes = c.boolean(true);
-        c.assign_named_property_rooted(descriptor, "enumerable", no)?;
-        c.assign_named_property_rooted(descriptor, "configurable", yes)?;
-        let key = c.string_rooted(name);
-        c.define_property_descriptor_rooted(prototype, key, descriptor)?;
-    }
-    Ok(())
 }
 
 /// The `MIMEParams` constructor, its methods, and the class cached for `new MIMEType`.
@@ -170,11 +178,9 @@ fn define_mime_params(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("mimeParamsConstruct"),
         "MIMEParams",
     )?;
-    let key = c.string_rooted("length");
-    let zero = c.number(0.0);
-    c.define_data_property_rooted(params, key, zero, false, false, true)?;
+    install_members(c, params, &LENGTH_ZERO, Attrs::CONFIGURABLE, &[])?;
     let params_prototype = c.get_named_property_rooted(params, "prototype")?;
-    define_params_methods(c, params_prototype)?;
+    install_members(c, params_prototype, &PARAMS_MEMBERS, Attrs::HIDDEN, &[])?;
     let cached = c.retain(params)?;
     node_state(c)
         .borrow_mut()
@@ -182,31 +188,6 @@ fn define_mime_params(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .builtin_cache
         .insert(PARAMS_CLASS.to_owned(), cached);
     Ok(params)
-}
-
-/// The `PARAMS_METHODS`, with `toJSON` as `toString` and `Symbol.iterator` as `entries`.
-fn define_params_methods(c: &mut Context<'_>, params_prototype: RootId) -> Result<(), RootedError> {
-    let mut entries = None;
-    let mut to_string = None;
-    for &(name, operation_name, length) in PARAMS_METHODS {
-        let function = define_method(c, params_prototype, name, operation_name.id(), length)?;
-        match name {
-            "entries" => entries = Some(function),
-            "toString" => to_string = Some(function),
-            _ => {}
-        }
-    }
-    if let Some(to_string) = to_string {
-        let key = c.string_rooted("toJSON");
-        c.define_data_property_rooted(params_prototype, key, to_string, true, true, true)?;
-    }
-    if let Some(entries) = entries {
-        let global = c.global_root()?;
-        let symbol = c.get_named_property_rooted(global, "Symbol")?;
-        let iterator = c.get_named_property_rooted(symbol, "iterator")?;
-        c.define_data_property_rooted(params_prototype, iterator, entries, true, false, true)?;
-    }
-    Ok(())
 }
 
 fn store(c: &mut Context<'_>, params: RootId, pairs: &Pairs) -> Result<(), RootedError> {
@@ -278,7 +259,7 @@ fn essence(c: &mut Context<'_>, this: RootId) -> Result<String, RootedError> {
     Ok(format!("{}/{}", c.to_string(kind)?, c.to_string(subtype)?))
 }
 
-/// A MIMEType accessor's getter; its data is its `ACCESSORS` index.
+/// A MIMEType accessor's getter; its data is its `TYPE_MEMBERS` index.
 pub(crate) fn get_field(
     c: &mut Context<'_>,
     this: RootId,

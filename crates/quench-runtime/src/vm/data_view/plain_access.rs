@@ -158,14 +158,13 @@ impl Vm {
     #[inline]
     fn plain_element_get(&self, native: Native, access: ElementAccess) -> Option<Value> {
         let view_end = access.view_end()?;
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.get(access.buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(access.buffer)
         else {
             return None;
         };
+        if state.detached() {
+            return None;
+        }
         let bytes = bytes.owned().filter(|bytes| view_end <= bytes.len())?;
         Some(Value::number(crate::staged::typed_view::data_view_get(
             &bytes[access.offset..view_end],
@@ -185,15 +184,13 @@ impl Vm {
     ) -> Option<Value> {
         let view_end = access.view_end()?;
         let number = args.get(DATA_VIEW_VALUE_ARGUMENT)?.immediate_number()?;
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            immutable: false,
-            ..
-        }) = self.heap.buffer_bytes_mut(access.buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.buffer_bytes_mut(access.buffer)
         else {
             return None;
         };
+        if state.detached() || state.immutable() {
+            return None;
+        }
         let bytes = bytes
             .mut_in_lane()
             .filter(|bytes| view_end <= bytes.len())?;

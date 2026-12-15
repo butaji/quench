@@ -25,13 +25,11 @@ fn direct_array_record_base_resolves_the_current_live_array_value() {
     ));
 
     let shared_elements = {
-        let (elements, arena) = heap.array_elements_and_arena(array).expect("array elements");
-        elements.retain(arena)
+        heap.retained_array_elements(array).expect("array elements")
     };
     let shared = heap.alloc_new_array(plain_object(), shared_elements);
     {
-        let (elements, arena) = heap.array_elements_and_arena(array).expect("array elements");
-        elements.make_mut(arena).push(arena, Value::integer(9));
+        heap.array_mutation(array).expect("array elements").push_element(Value::integer(9));
     }
     // Growing the elements may move the backing or keep it (the allocator decides); the
     // record range stays put and each array sees its own elements.

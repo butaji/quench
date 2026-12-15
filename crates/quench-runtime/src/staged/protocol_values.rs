@@ -4,7 +4,7 @@
 use super::Protocol;
 use crate::bytecode::{Atom, Register, RegisterWindow};
 #[cfg(not(stencil_build))]
-use crate::bytecode::{InstructionField, Op, WideInstruction};
+use crate::bytecode::{InstructionField, ProtocolValueRoute, WideInstruction};
 
 /// A by-name, environment, string and iteration-cleanup step the host makes by the interpreter's own definition.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -83,8 +83,8 @@ pub fn strict_reference_step(instruction: WideInstruction) -> bool {
 /// The iterator cleanup stack, the environment clone and the iterator protocol's async and result steps.
 #[inline]
 fn environment_and_iteration_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::IteratorCleanupPush => (
+    let (step, destination, operands) = match instruction.op().protocol_value_route() {
+        ProtocolValueRoute::IteratorCleanupPush => (
             ValueStep::IteratorCleanupPush {
                 iterator: instruction.register_a(),
                 done: instruction.register_b(),
@@ -92,25 +92,28 @@ fn environment_and_iteration_step(instruction: WideInstruction) -> Option<Row> {
             None,
             [None, None],
         ),
-        Op::IteratorCleanupPop => (ValueStep::IteratorCleanupPop, None, [None, None]),
-        Op::CloneEnv => (
+        ProtocolValueRoute::IteratorCleanupPop => (ValueStep::IteratorCleanupPop, None, [None, None]),
+        ProtocolValueRoute::CloneEnv => (
             ValueStep::CloneEnv {
                 plan: instruction.environment_clone_index(),
             },
             None,
             [None, None],
         ),
-        Op::GetAsyncIterator => (
+        ProtocolValueRoute::GetAsyncIterator => (
             ValueStep::GetAsyncIterator,
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
         ),
-        Op::RequireIteratorResult => (
+        ProtocolValueRoute::RequireIteratorResult => (
             ValueStep::RequireIteratorResult,
             None,
             [None, Some(instruction.register_b())],
         ),
-        _ => return None,
+                ProtocolValueRoute::StringConcat | ProtocolValueRoute::StringCaseIndex |
+            ProtocolValueRoute::ResolveName | ProtocolValueRoute::DeleteName |
+            ProtocolValueRoute::LoadResolvedName | ProtocolValueRoute::StoreResolvedName |
+            ProtocolValueRoute::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -119,15 +122,15 @@ fn environment_and_iteration_step(instruction: WideInstruction) -> Option<Row> {
 /// The string steps: a concatenation of a register window and a case selected among string constants.
 #[inline]
 fn string_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::StringConcat => (
+    let (step, destination, operands) = match instruction.op().protocol_value_route() {
+        ProtocolValueRoute::StringConcat => (
             ValueStep::StringConcat {
                 window: instruction.register_window(),
             },
             Some(instruction.result_register()),
             [None, None],
         ),
-        Op::StringCaseIndex => (
+        ProtocolValueRoute::StringCaseIndex => (
             ValueStep::StringCaseIndex {
                 start: instruction.constant_index(),
                 count: instruction.element_count(),
@@ -135,7 +138,11 @@ fn string_step(instruction: WideInstruction) -> Option<Row> {
             Some(instruction.result_register()),
             [None, Some(instruction.register_c())],
         ),
-        _ => return None,
+                ProtocolValueRoute::IteratorCleanupPush | ProtocolValueRoute::IteratorCleanupPop |
+            ProtocolValueRoute::CloneEnv | ProtocolValueRoute::GetAsyncIterator |
+            ProtocolValueRoute::RequireIteratorResult | ProtocolValueRoute::ResolveName |
+            ProtocolValueRoute::DeleteName | ProtocolValueRoute::LoadResolvedName |
+            ProtocolValueRoute::StoreResolvedName | ProtocolValueRoute::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -144,8 +151,8 @@ fn string_step(instruction: WideInstruction) -> Option<Row> {
 /// The by-name steps on a name of the running scope: resolving and deleting it.
 #[inline]
 fn unresolved_name_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::ResolveName => (
+    let (step, destination, operands) = match instruction.op().protocol_value_route() {
+        ProtocolValueRoute::ResolveName => (
             ValueStep::ResolveName {
                 atom: instruction.atom_index(),
                 strict: instruction.boolean_field(InstructionField::B)?,
@@ -153,14 +160,18 @@ fn unresolved_name_step(instruction: WideInstruction) -> Option<Row> {
             Some(instruction.result_register()),
             [None, None],
         ),
-        Op::DeleteName => (
+        ProtocolValueRoute::DeleteName => (
             ValueStep::DeleteName {
                 atom: instruction.atom_index(),
             },
             Some(instruction.result_register()),
             [None, None],
         ),
-        _ => return None,
+                ProtocolValueRoute::IteratorCleanupPush | ProtocolValueRoute::IteratorCleanupPop |
+            ProtocolValueRoute::CloneEnv | ProtocolValueRoute::GetAsyncIterator |
+            ProtocolValueRoute::RequireIteratorResult | ProtocolValueRoute::StringConcat |
+            ProtocolValueRoute::StringCaseIndex | ProtocolValueRoute::LoadResolvedName |
+            ProtocolValueRoute::StoreResolvedName | ProtocolValueRoute::None => return None,
     };
     Some((step, destination, operands))
 }
@@ -169,8 +180,8 @@ fn unresolved_name_step(instruction: WideInstruction) -> Option<Row> {
 /// The steps on a resolved reference's name: loading and storing it.
 #[inline]
 fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
-    let (step, destination, operands) = match instruction.op() {
-        Op::LoadResolvedName => (
+    let (step, destination, operands) = match instruction.op().protocol_value_route() {
+        ProtocolValueRoute::LoadResolvedName => (
             ValueStep::LoadResolvedName {
                 atom: instruction.atom_index(),
                 strict: instruction.boolean_field(InstructionField::C)?,
@@ -178,7 +189,7 @@ fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
             Some(instruction.result_register()),
             [None, Some(instruction.register_b())],
         ),
-        Op::StoreResolvedName => (
+        ProtocolValueRoute::StoreResolvedName => (
             ValueStep::StoreResolvedName {
                 atom: instruction.atom_index(),
                 strict: instruction.boolean_field(InstructionField::C)?,
@@ -189,7 +200,11 @@ fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
                 Some(instruction.register_b()),
             ],
         ),
-        _ => return None,
+                ProtocolValueRoute::IteratorCleanupPush | ProtocolValueRoute::IteratorCleanupPop |
+            ProtocolValueRoute::CloneEnv | ProtocolValueRoute::GetAsyncIterator |
+            ProtocolValueRoute::RequireIteratorResult | ProtocolValueRoute::StringConcat |
+            ProtocolValueRoute::StringCaseIndex | ProtocolValueRoute::ResolveName |
+            ProtocolValueRoute::DeleteName | ProtocolValueRoute::None => return None,
     };
     Some((step, destination, operands))
 }

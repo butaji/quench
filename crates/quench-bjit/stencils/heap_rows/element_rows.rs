@@ -8,7 +8,7 @@ use super::*;
 #[inline(always)]
 fn array_row(s: S) -> Out {
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let done = step_direct_array_of::<{ op_kind::DIRECT_ARRAY }, _, _>(
+    let done = step_direct_array_of::<op_kind::kind_types::DirectArray_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         LEFT,
@@ -18,26 +18,25 @@ fn array_row(s: S) -> Out {
 
 /// An element read: the array word is hole 1; an entry row's record offset is hole 1 too. A dense
 /// read is the staged `ElementRead` (`key` the register at hole 2); an entry row's read is the same
-/// operation through the loop entry's view (`PlacesView` over `entry_dense`).
+/// operation through the loop entry's view (`Viewed` over `entry_dense`).
 #[inline(always)]
 fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     if ENTRY {
         let view = entry_dense::<HOLE_A>(payload);
-        let mut places = Places::new::<D, MEM, B>(s);
-        let mut frame = PlacesView::new(&mut places, LEFT, view);
-        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
-            &mut bound_stage(&s, ELEMENT_SITES),
+        let mut frame = Places::new::<D, MEM, B>(s).with_view(Viewed::new(LEFT, view));
+        match step_element_read_of(
+            &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
             LEFT,
             RIGHT,
             DEST,
         ) {
-            Some(word) => deliver::<D>(places.s, word),
-            None => Out::Exit(places.s),
+            Some(word) => deliver::<D>(frame.s, word),
+            None => Out::Exit(frame.s),
         }
     } else {
         let mut frame = Places::new::<D, MEM, B>(s);
-        match step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
+        match step_element_read_of(
             &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -51,26 +50,25 @@ fn index_row<const ENTRY: bool, const D: u8, const B: u8>(s: S, payload: usize) 
 }
 
 /// An element store: the array is hole 0, the value hole 1, the index hole 2. A dense store is the
-/// staged `ElementWrite`; an entry row's store is the same operation through the loop entry's view (`PlacesView`).
+/// staged `ElementWrite`; an entry row's store is the same operation through the loop entry's view (`Viewed`).
 #[inline(always)]
 fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) -> Out {
     if ENTRY {
         let view = entry_dense::<0>(payload);
-        let mut places = Places::new::<MEM, A, B>(s);
-        let mut frame = PlacesView::new(&mut places, DEST, view);
-        match step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
-            &mut bound_stage(&s, ELEMENT_SITES),
+        let mut frame = Places::new::<MEM, A, B>(s).with_view(Viewed::new(DEST, view));
+        match step_element_write_of(
+            &mut StencilStage::from_hole(ELEMENT_SITES),
             &mut frame,
             LEFT,
             DEST,
             RIGHT,
         ) {
-            Some(()) => Out::Next(places.s),
-            None => Out::Exit(places.s),
+            Some(()) => Out::Next(frame.s),
+            None => Out::Exit(frame.s),
         }
     } else {
         let mut frame = Places::new::<MEM, A, B>(s);
-        let done = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
+        let done = step_element_write_of(
             &mut bound_stage(&s, ELEMENT_SITES),
             &mut frame,
             LEFT,
@@ -82,7 +80,7 @@ fn store_row<const ENTRY: bool, const A: u8, const B: u8>(s: S, payload: usize) 
     }
 }
 
-/// A typed element read (`PlacesView` over the typed view of the kind): the entry words' offset is hole 1, and the
+/// A typed element read (`Viewed` over the typed view of the kind): the entry words' offset is hole 1, and the
 /// Number is delivered as `Value::number` makes it.
 #[inline(always)]
 fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
@@ -105,9 +103,9 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
             index_row::<false, D, B>(s, payload)
         };
     };
-    let mut frame = PlacesView::new(&mut places, LEFT, view);
-    let word = step_element_read_of::<{ op_kind::ELEMENT_READ }, _, _>(
-        &mut bound_stage(&s, ELEMENT_SITES),
+    let mut frame = places.with_view(Viewed::new(LEFT, view));
+    let word = step_element_read_of(
+        &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
         LEFT,
         RIGHT,
@@ -118,13 +116,13 @@ fn typed_index_row<const KIND: u8, const ENTRY: bool, const D: u8, const B: u8>(
     }
     // The entry's view is typed, so the Number is the double its bits hold, delivered canonical.
     match word {
-        Some(word) => deliver::<D>(places.s, canonical(f64::from_bits(word))),
-        None => Out::Exit(places.s),
+        Some(word) => deliver::<D>(frame.s, canonical(f64::from_bits(word))),
+        None => Out::Exit(frame.s),
     }
 }
 
 /// A typed element store of the Number operand (hole 1): the entry words' offset is hole 0, the index hole 2
-/// (`PlacesView` over the typed view of the kind).
+/// (`Viewed` over the typed view of the kind).
 #[inline(always)]
 fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
     s: S,
@@ -147,18 +145,18 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
             store_row::<false, A, B>(s, payload)
         };
     };
-    let mut frame = PlacesView::new(&mut places, DEST, view);
-    let written = step_element_write_of::<{ op_kind::ELEMENT_WRITE }, _, _>(
-        &mut bound_stage(&s, ELEMENT_SITES),
+    let mut frame = places.with_view(Viewed::new(DEST, view));
+    let written = step_element_write_of(
+        &mut StencilStage::from_hole(ELEMENT_SITES),
         &mut frame,
         LEFT,
         DEST,
         RIGHT,
     );
     match written {
-        Some(()) => Out::Next(places.s),
+        Some(()) => Out::Next(frame.s),
         None if !ENTRY => store_row::<false, A, B>(s, payload),
-        None => Out::Exit(places.s),
+        None => Out::Exit(frame.s),
     }
 }
 
@@ -167,7 +165,7 @@ fn typed_store_row<const KIND: u8, const ENTRY: bool, const A: u8, const B: u8>(
 #[inline(always)]
 fn typed_length_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let done = step_typed_length_of::<{ op_kind::TYPED_LENGTH }, _, _>(
+    let done = step_typed_length_of::<op_kind::kind_types::TypedLength_, _, _>(
         &mut bound_stage(&s, HOLE_A),
         &mut frame,
         DEST,
@@ -181,7 +179,7 @@ fn typed_length_row<const D: u8>(s: S) -> Out {
 #[inline(always)]
 fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    if step_array_length_of::<{ op_kind::ARRAY_LENGTH }, _, _>(
+    if step_array_length_of::<op_kind::kind_types::ArrayLength_, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         DEST,
@@ -191,25 +189,21 @@ fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     }
     let mut stage = StencilStage::with_payload(0, payload as u64);
     let base = frame.read(&mut stage, LEFT);
-    let records = (
-        word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
-        string_bases(payload),
-    );
     deliver::<D>(
         frame.s,
         need!(
             frame.s,
-            string_length::length_of(&mut stage, records, base, ())
+            string_length::length_of(&mut stage, base, ())
         ),
     )
 }
 
-/// `ArrayAppend`: the Number operand (hole 1) appended to the array at hole 0 where its backing is writable
-/// and its capacity word has room (`Places::heap_array_append`); a hit continues at TAKEN.
+/// `ArrayAppend`: the Number operand (hole 1) appended to the array at hole 0 where its backing is writable and has room
+/// (`Places::heap_array_append`, the staged `store_added` path); a hit continues at TAKEN.
 #[inline(always)]
 fn append_row<const A: u8>(s: S) -> Out {
     let mut frame = Places::new::<MEM, A, MEM>(s);
-    let done = step_array_append_of::<{ op_kind::ARRAY_APPEND }, _, _>(
+    let done = step_array_append_of::<op_kind::kind_types::ArrayAppend_, _, _>(
         &mut bound_stage(&s, ELEMENT_SITES),
         &mut frame,
         DEST,

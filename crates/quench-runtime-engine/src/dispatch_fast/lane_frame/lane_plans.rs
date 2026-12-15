@@ -1,5 +1,7 @@
 //! The plans a lane frame reads back: `RecordPlan`'s nested and host reads and `LanePlans`'s `PlanSource`.
 
+use quench_rows::ShapeId;
+use quench_edge::LayoutId;
 use super::*;
 
 impl RecordPlan {
@@ -12,18 +14,16 @@ impl RecordPlan {
         first: (u32, u16, Form),
         second: (u32, u16, Form),
         base: quench_runtime::bytecode::FieldBase,
-        records: u64,
     ) -> Self {
         use quench_runtime::staged::ic::IcOp;
-        let none = IcOp::GuardLayout(first.0);
+        let none = IcOp::GuardLayout(LayoutId::from_raw(first.0));
         let hops = [
-            (IcOp::GuardShape(first.0), first.1, first.2),
-            (IcOp::GuardShape(second.0), second.1, second.2),
+            (IcOp::GuardShape(ShapeId::from_raw(first.0)), first.1, first.2),
+            (IcOp::GuardShape(ShapeId::from_raw(second.0)), second.1, second.2),
         ];
         Self {
             ops: [none, none],
             len: 0,
-            records,
             other: None,
             word: false,
             store: None,
@@ -43,18 +43,17 @@ impl RecordPlan {
         first: (u32, u16, Form),
         (layout, slot, form): (u32, u16, Form),
         base: quench_runtime::bytecode::FieldBase,
-        records: u64,
     ) -> Self {
         use quench_runtime::{staged::ic::IcOp, value_vec::INLINE_FORM};
-        let none = IcOp::GuardLayout(first.0);
+        let none = IcOp::GuardLayout(LayoutId::from_raw(first.0));
         let bits = matches!(form, Form::Packed)
             .then_some(INLINE_FORM)
             .unwrap_or_default();
         let hops = [
-            (IcOp::GuardShape(first.0), first.1, first.2),
+            (IcOp::GuardShape(ShapeId::from_raw(first.0)), first.1, first.2),
             (
                 IcOp::GuardFormed {
-                    id: layout,
+                    id: LayoutId::from_raw(layout),
                     form: bits,
                 },
                 slot,
@@ -64,7 +63,6 @@ impl RecordPlan {
         Self {
             ops: [none, none],
             len: 0,
-            records,
             other: None,
             word: false,
             store: None,
@@ -80,11 +78,10 @@ impl RecordPlan {
     /// no record is addressed, so the plan's operands are the receiver's word alone.
     #[inline(always)]
     pub(crate) fn host_read(plan: quench_runtime::staged::property::FieldPlan<'static>) -> Self {
-        let none = quench_runtime::staged::ic::IcOp::GuardShape(0);
+        let none = quench_runtime::staged::ic::IcOp::GuardShape(ShapeId::from_raw(0));
         Self {
             ops: [none, none],
             len: 0,
-            records: 0,
             other: None,
             word: false,
             store: None,
@@ -104,11 +101,13 @@ pub(crate) struct LanePlans {
     pub(super) store: Option<quench_runtime::staged::property::StorePlan<'static>>,
     pub(super) nested: Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]>,
     pub(super) host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
-    pub(super) entry: Option<quench_runtime::staged::property::EntryKind>,
-    pub(super) own: Option<(u32, u16, Option<u32>)>,
+    pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
+    pub(super) own: Option<(LayoutId, u16, Option<u32>)>,
 }
 
 impl quench_runtime::staged::property::PlanSource for LanePlans {
+    type Read<'a> = quench_runtime::staged::property::FieldPlan<'a>;
+
     #[inline(always)]
     fn field_plan(
         &self,

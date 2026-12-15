@@ -1,9 +1,9 @@
 //! The frame of a literal row (`RowStep::Literal`): the register file, the carried accumulator and the lane
 //! context its allocations and element definitions are made in, and nothing else of the lane frame.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::AllocationFrame;
-use quench_runtime::staged::lifetime::Placement;
 
 /// The `Frame` steps of a value frame (`LiteralFrame`, `OperatorFrame`): a value carries no `this`, its fact is
 /// boxed, and its constants, branches and booleans are the row's own. Each frame names its `read` and `truthiness`.
@@ -18,57 +18,41 @@ macro_rules! value_frame_steps {
         }
 
         #[inline(always)]
-        fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, fact: Boxing) {
+        fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, fact: Boxing) {
             self.registers.set(register, fact.boxed(value, false));
         }
 
         /// A value row reads no `this`: the frame holds none.
         #[inline(always)]
-        fn this(&mut self, _stage: &mut Concrete) -> u64 {
+        fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
             Value::DELETED.to_bits()
         }
 
         #[inline(always)]
-        fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
+        fn define_this(&mut self, stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
             self.write(stage, destination, this, Boxing::Value);
         }
 
         #[inline(always)]
-        fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, Boxing) {
+        fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, Boxing) {
             (constant.value.to_bits(), Boxing::Value)
         }
 
         #[inline(always)]
-        fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> LaneControl {
+        fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> LaneControl {
             LaneControl::branch(condition)
         }
 
         #[inline]
-        fn jump(&mut self, _stage: &mut Concrete) -> LaneControl {
+        fn jump(&mut self, _stage: &mut Concrete<Arenas>) -> LaneControl {
             LaneControl::Edge(Edge::Target)
         }
 
         #[inline(always)]
-        fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, Boxing) {
+        fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, Boxing) {
             (Value::boolean(condition).to_bits(), Boxing::Value)
         }
     };
-}
-
-/// `value`, an object a row of `FLAG` allocated, under the placement its form names: the activation's region or
-/// static data. The placement is the row's constant, so a row of any other form places nothing.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-#[inline(always)]
-unsafe fn placed_allocation<const FLAG: u8>(cx: *mut LaneContext, value: Value) -> Value {
-    let placement = match FLAG {
-        FLAG_ACTIVATION_FRAME => Placement::ActivationFrame,
-        FLAG_STATIC_DATA => Placement::StaticData,
-        _ => return value,
-    };
-    // SAFETY: the context's VM outlives the lane run.
-    unsafe { vm(cx) }.place_allocated(placement, value)
 }
 
 /// The frame a literal row steps over (`literal_step`): the allocation capability the literal step names
@@ -109,33 +93,33 @@ pub(crate) fn literal_step<const OP: u16, const ACC: u8, const FLAG: u8>(
         ip,
     };
     quench_runtime::staged::step_literal(
-        &mut Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         &mut frame,
         operation,
     )
 }
 
-impl<const ACC: u8, const FLAG: u8> Frame<Concrete> for LiteralFrame<ACC, FLAG> {
+impl<const ACC: u8, const FLAG: u8> Frame<Concrete<Arenas>> for LiteralFrame<ACC, FLAG> {
     value_frame_steps!();
 
     #[inline(always)]
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         carried_value::<ACC>(self.registers, self.view, self.accumulated, register).to_bits()
     }
 
     #[inline(always)]
-    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
+    fn truthiness(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
         Value::from_bits(self.read(stage, register)).truthiness()
     }
 }
 
-impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<ACC, FLAG> {
+impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete<Arenas>> for LiteralFrame<ACC, FLAG> {
     /// The value made in the lane context (`allocation_in_lane`); a window's closure over the window's scope
     /// (`ScopeReads::closure`).
     #[inline(always)]
     fn allocate_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         destination: Register,
         allocation: Allocation,
         _proof: (),
@@ -144,8 +128,6 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<A
         let scope = scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip });
         // SAFETY: the lane context is the running row's, and the scope was read for its record.
         let value = unsafe { allocation_value(scope, self.cx, self.registers, allocation) }?;
-        // SAFETY: the lane context is the running row's.
-        let value = unsafe { placed_allocation::<FLAG>(self.cx, value) };
         self.registers.set(destination, value);
         Some(value.to_bits())
     }
@@ -154,7 +136,7 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete> for LiteralFrame<A
     #[inline(always)]
     fn define_element(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         array: u64,
         index: u32,
         value: u64,

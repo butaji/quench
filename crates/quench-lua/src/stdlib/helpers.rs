@@ -8,6 +8,14 @@ pub(crate) use quench_runtime::string_patterns::helpers::{
 };
 pub(super) use quench_runtime::string_patterns::helpers::{ARG_2, ARG_3};
 
+/// The value of `n` as a float.
+pub(crate) fn lua_num_as_f64(n: LuaNum) -> f64 {
+    match n {
+        LuaNum::Int(i) => i as f64,
+        LuaNum::Float(f) => f,
+    }
+}
+
 pub(crate) fn opt_lua_num(cx: &mut NativeContext<'_>, val: RootId) -> Result<Option<LuaNum>, RootedError> {
     quench_runtime::string_patterns::helpers::opt_lua_num(cx, val, &super::base::NUMBER_PARSER)
 }
@@ -57,10 +65,7 @@ pub(crate) fn opt_float_arg(
     }
     if let Some(bytes) = extract_lua_bytes(cx, val)? {
         let s = String::from_utf8_lossy(&bytes);
-        return Ok(super::base::NUMBER_PARSER.parse(&s).map(|n| match n {
-            LuaNum::Int(i) => i as f64,
-            LuaNum::Float(f) => f,
-        }));
+        return Ok(super::base::NUMBER_PARSER.parse(&s).map(lua_num_as_f64));
     }
     Ok(None)
 }

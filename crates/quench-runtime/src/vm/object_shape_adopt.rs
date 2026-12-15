@@ -1,7 +1,10 @@
 //! Object spread of a plain source into an empty literal: the target adopts the source's shape.
 use super::object_symbols::PLAIN_COPY_INLINE_PROPERTIES;
 use super::property_key::PropertyKey;
+use super::shape_memo::CopySite;
+use super::enumerable_key_memo::EnumerableSlots;
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `copy_plain_data_properties` for `{...source}` into an empty ordinary target. Holds when
@@ -42,8 +45,8 @@ impl Vm {
         &mut self,
         target: Value,
         source: Value,
-        source_shape: u32,
-        target_shape: u32,
+        source_shape: ShapeId,
+        target_shape: ShapeId,
     ) -> bool {
         let Some(atoms) = self.add_chain_atoms(source_shape) else {
             return false;
@@ -64,7 +67,7 @@ impl Vm {
     /// The shapes of `source` and `target` when the copy of `adopt_source_shape` can hold between
     /// them: both list their enumerable keys, the source is an ordinary, non-dictionary object of
     /// ordinary kind, the target an extensible empty one, and both share their prototype.
-    fn adoptable_shapes(&self, target: Value, source: Value) -> Option<(u32, u32)> {
+    fn adoptable_shapes(&self, target: Value, source: Value) -> Option<(ShapeId, ShapeId)> {
         let (Some(source_data), Some(target_data)) =
             (self.object_data(source), self.object_data(target))
         else {
@@ -98,7 +101,7 @@ impl Vm {
             && !data.has_side_descriptors(self.heap.extras_arena())
             && !self.heap.object_was_used_as_prototype(target)
             && !self.shape_is_dictionary(data.shape())
-            && self.shapes[data.shape() as usize].parent().is_none()
+            && self.shapes[data.shape().index()].parent().is_none()
     }
 
     /// The values of the first `count` slots of the ordinary object `source`, `None` where one of them
@@ -124,8 +127,8 @@ impl Vm {
         &mut self,
         target: Value,
         source: Value,
-        source_shape: u32,
-        target_shape: u32,
+        source_shape: ShapeId,
+        target_shape: ShapeId,
     ) -> bool {
         if self.shape.plain_copy.get(target_shape, source_shape) != Some(source_shape) {
             return false;
@@ -154,12 +157,12 @@ impl Vm {
     /// storage holds exactly those slots. `None` for any other shape.
     fn add_chain_atoms(
         &self,
-        source_shape: u32,
+        source_shape: ShapeId,
     ) -> Option<smallvec::SmallVec<[Atom; PLAIN_COPY_INLINE_PROPERTIES]>> {
         let mut atoms = smallvec::SmallVec::<[Atom; PLAIN_COPY_INLINE_PROPERTIES]>::new();
         let mut current = source_shape;
-        while let Some(parent) = self.shapes[current as usize].parent() {
-            match self.shapes[current as usize].transition {
+        while let Some(parent) = self.shapes[current.index()].parent() {
+            match self.shapes[current.index()].transition {
                 ShapeTransition::Add {
                     key: PropertyKey::String(atom),
                     attributes,
@@ -170,7 +173,7 @@ impl Vm {
             current = parent;
         }
         // Adds take slots in order from the root, so after the reversal the i-th key owns slot i.
-        if self.shapes[source_shape as usize].storage_len() != atoms.len() {
+        if self.shapes[source_shape.index()].storage_len() != atoms.len() {
             return None;
         }
         atoms.reverse();
@@ -189,73 +192,39 @@ impl Vm {
     /// leaves the copy to the general path.
     ///
     /// A passed check is recorded in `plain_assign_shapes` under the target's shape, the source's
-    /// shape and the target's prototype, with the chain's cell (`heap::ChainCell`); while that cell
-    /// holds, the chain still intercepts none of the keys, and a hit skips the walk.
+    /// shape and the target's prototype, held on the chain's layouts; while that entry stands, the
+    /// chain still intercepts none of the keys, and a hit skips the walk.
     pub(crate) fn adopt_source_shape_for_set(&mut self, target: Value, source: Value) -> bool {
         let (Some(source_data), Some(target_data)) =
             (self.object_data(source), self.object_data(target))
         else {
             return false;
         };
-        let target_proto = target_data.proto();
-        let target_shape = target_data.shape();
-        let source_shape = source_data.shape();
-        if self.assign_shape_proved(target_shape, source_shape, target_proto) {
-            return self.adopt_source_shape(target, source, Value::UNDEFINED);
-        }
-        if !self.set_copies_clear_of_chain(target_proto, source)
-            || !self.adopt_source_shape(target, source, Value::UNDEFINED)
-        {
-            return false;
-        }
-        self.record_assign_shape_proof(target_shape, source_shape, target_proto);
-        true
-    }
-
-    /// Records the proof of `adopt_source_shape_for_set` for a receiver of `target_shape` under
-    /// `target_proto`, with the chain's cell, once the copy has taken effect, so a refused copy
-    /// records nothing. The target is no prototype, so its adds changed no layout of the chain the
-    /// walk read.
-    fn record_assign_shape_proof(
-        &mut self,
-        target_shape: u32,
-        source_shape: u32,
-        target_proto: Value,
-    ) {
-        if let Some(cell) = self.chain_cell_to_end(target_proto) {
-            let entry = super::shape_memo::PlainAssignShape {
-                shape: source_shape,
-                cell,
-                words: None,
-            };
-            self.shape
-                .plain_assign
-                .record(target_shape, (source_shape, target_proto), entry);
-        }
-    }
-
-    /// Whether the chain of `target_proto` is still proved clear of the keys of `source_shape` for a
-    /// receiver of `target_shape` (`plain_assign_shapes`): its recorded cell still holds.
-    fn assign_shape_proved(
-        &self,
-        target_shape: u32,
-        source_shape: u32,
-        target_proto: Value,
-    ) -> bool {
-        self.shape
-            .plain_assign
-            .get(target_shape, (source_shape, target_proto))
-            .is_some_and(|entry| entry.cell.holds())
-    }
-
-    /// Whether no key of `source`'s shape meets `__proto__`, or an accessor or a read-only data
-    /// property on the chain from `prototype`: the walk of `adopt_source_shape_for_set`. Reads
-    /// only. `false` where a link is a Proxy, exotic or frozen object, or the source's keys are
-    /// not its shape's enumerable slots.
-    fn set_copies_clear_of_chain(&self, prototype: Value, source: Value) -> bool {
+        let site = CopySite {
+            target: target_data.shape(),
+            source: source_data.shape(),
+            prototype: target_data.proto(),
+        };
+        let previous = self.shape.plain_assign.get(site);
         let Some(slots) = self.shape_enumerable_slots(source) else {
             return false;
         };
+        if previous.is_none() && !self.set_copies_clear_of_chain(site.prototype, &slots) {
+            return false;
+        }
+        if !self.adopt_source_shape(target, source, Value::UNDEFINED) {
+            return false;
+        }
+        // An empty copy leaves the target's root untouched. All other adoptions install the source shape.
+        let shape = if slots.is_empty() { site.target } else { site.source };
+        if previous.is_none_or(|entry| entry.shape != shape || entry.words != Some(self.heap.slot_encoding_epoch())) {
+            self.record_assign_shape_proof(site, shape, &slots);
+        }
+        true
+    }
+
+    /// Check each enumerable key for an interception by the target's prototype chain.
+    fn set_copies_clear_of_chain(&self, prototype: Value, slots: &EnumerableSlots) -> bool {
         for &(atom, _) in slots.iter() {
             if self.atom_units_equal_str(atom, "__proto__") {
                 return false;

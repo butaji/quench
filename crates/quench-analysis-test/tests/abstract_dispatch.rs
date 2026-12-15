@@ -2,6 +2,7 @@
 //! word, register facts and exits, including the refinements on branch edges.
 
 use quench_runtime::Value;
+use quench_runtime::bytecode::Register;
 use quench_runtime::staged::{
     Constant, Operation, Step, TruthRule,
     abstract_frame::{AbstractControl, AbstractFrame, Slot},
@@ -11,6 +12,10 @@ use quench_runtime::staged::{
 };
 
 type Row = Operation<AbstractValue, ()>;
+
+const R0: Register = Register::from_raw(0);
+const R1: Register = Register::from_raw(1);
+const R2: Register = Register::from_raw(2);
 
 fn compare_projection(rows: &[Row]) -> Step<AbstractValue, AbstractControl> {
     let mut outcome = Step::Unresolved;
@@ -48,20 +53,20 @@ fn specializing_composed_rows_preserves_each_language_truth_rule() {
         ] {
             let result = compare_projection(&[
                 Operation::LoadConst {
-                    destination: 0,
+                    destination: R0,
                     constant: Constant::untyped(value),
                 },
                 Operation::Move {
-                    destination: 1,
-                    source: 0,
+                    destination: R1,
+                    source: R0,
                 },
                 Operation::LogicalNot {
-                    destination: 2,
-                    source: 1,
+                    destination: R2,
+                    source: R1,
                     truth,
                 },
                 Operation::JumpIf {
-                    register: 2,
+                    register: R2,
                     taken: true,
                     truth,
                 },
@@ -79,10 +84,10 @@ fn specializing_composed_rows_preserves_each_language_truth_rule() {
 #[test]
 fn specializing_exits_preserves_the_returned_or_raised_register() {
     for exit in [
-        Operation::Return { source: 1 },
-        Operation::Throw { source: 1 },
+        Operation::Return { source: R1 },
+        Operation::Throw { source: R1 },
     ] {
-        compare_projection(&[Operation::Void { destination: 1 }, exit]);
+        compare_projection(&[Operation::Void { destination: R1 }, exit]);
     }
 }
 
@@ -90,10 +95,10 @@ fn specializing_exits_preserves_the_returned_or_raised_register() {
 fn specializing_a_nullish_coercion_preserves_the_miss() {
     let result = compare_projection(&[
         Operation::LoadConst {
-            destination: 0,
+            destination: R0,
             constant: Constant::untyped(Value::NULL),
         },
-        Operation::RequireObjectCoercible { register: 0 },
+        Operation::RequireObjectCoercible { register: R0 },
     ]);
     assert!(matches!(result, Step::Unresolved));
 }

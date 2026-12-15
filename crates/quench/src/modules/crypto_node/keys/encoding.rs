@@ -244,7 +244,8 @@ fn output_cipher(
 fn encoded(c: &mut Context<'_>, bytes: Vec<u8>, format: KeyFormat) -> Outcome {
     match format {
         KeyFormat::Pem => Ok(c.string_rooted(&String::from_utf8_lossy(&bytes))),
-        _ => buffer(c, bytes),
+        KeyFormat::Der
+        | KeyFormat::Jwk => buffer(c, bytes),
     }
 }
 

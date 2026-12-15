@@ -5,33 +5,39 @@
 //! outcomes and no transfer function is written for any opcode (Van Horn and Might, "Abstracting
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
-use super::abstract_calls::realize;
+use super::abstract_calls::{realize, realize_super};
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_program::Calls;
 use super::exits::Exits;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
-use super::{DecodeContext, Edge, Frame, Operation, Step};
+use super::{DecodeContext, Edge, Operation};
+use rows::step;
 use crate::bytecode::{
-    ControlEdge, ResidualProgram, Successors, WideInstruction,
+    ControlEdge, Successors, ThrownValueSlot, WideInstruction,
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
+use crate::staged::program_set::ProgramSet;
 use crate::dataflow;
 
 mod induction;
 mod propagation;
 use propagation::refined;
+mod escape;
 mod results;
+mod rows;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
 pub use results::{Count, Extra};
 use std::borrow::Cow;
 use std::cell::RefCell;
 
+/// The program set a function is solved in, and the function's global id there (`Flow::owner`).
+type Owner<'a, 'b> = Option<(&'a ProgramSet<'b>, u32)>;
+
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
 /// reaches it) and the join of every word it returns.
-#[derive(Clone)]
 pub struct Solved {
     /// Source function whose rows produced this summary. Several residual
     /// bodies can share it, including its scopes and allocation sites.
@@ -42,16 +48,18 @@ pub struct Solved {
     /// Entry facts for each reachable instruction.
     pub before: Vec<Option<Snapshot>>,
     pub returned: Slot,
-    thrown: Slot,
+    /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
+    pub exits: Exits,
+    /// The kinds a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
+    /// (`Flow::caught_targets`). A handler no throw enters has no entry.
+    pub caught: Vec<(u32, quench_facts::thrown::Caught)>,
     pub count: Count,
-}
-
-impl Solved {
-    /// Both ways out, projected from the joined slots. A normal return
-    /// cannot disagree with the return fact read by callers.
-    pub fn exits(&self) -> Exits {
-        Exits::of(self.returned, self.thrown)
-    }
+    /// What the readers of each register observe of its value after each instruction (`demand`). The forward solve
+    /// leaves it empty, where every reader observes its value whole; `demand::fold_all` fills it in a closed solve.
+    pub demand: super::demand::Demands,
+    /// The call edges of this function's rows the closed solve tests against a declared parameter type. Empty where
+    /// no call is tested, and in an open solve, which realizes no call.
+    pub edge_checks: Vec<super::edge_checks::EdgeCheck>,
 }
 
 /// The interpreter retains just the proofs it can fold into its records.
@@ -85,8 +93,8 @@ impl<'code> Body<'code> {
     }
 
     /// The same fixpoint as `solve`, with no program to realize calls in: it keeps the int32 facts
-    /// `demand` asks for and the exits needed for allocation placement.
-    /// No block leaders, frames or snapshots outlive the solve.
+    /// `demand` asks for, and the `Solved` the placements of the allocations read (its `returned`
+    /// and `exits`), without per-pc snapshots or block frames.
     #[cold]
     pub(super) fn solve_open(
         &self,
@@ -94,7 +102,8 @@ impl<'code> Body<'code> {
         context: DecodeContext<'_>,
         entry: (u32, AbstractFrame),
         demand: Demand,
-    ) -> (Open, Exits) {
+    ) -> (Open, Solved) {
+        let index = entry.0;
         let mut open = Open {
             int32: Int32Facts::new(self.code.len(), entry.1.slots.len()),
             speculated: false,
@@ -103,30 +112,59 @@ impl<'code> Body<'code> {
         let mut flow = Flow::new(self, context, stage, entry);
         flow.open = Some(&mut open);
         dataflow::solve(&mut flow);
-        let exits = Exits::of(flow.returned, flow.thrown);
-        (open, exits)
+        let solved = Solved {
+            source: index,
+            leaders: self.blocks.leaders.clone(),
+            entries: Vec::new(),
+            before: Vec::new(),
+            returned: flow.returned,
+            exits: Exits::of(flow.returned, flow.thrown, flow.thrown_kinds),
+            caught: flow.caught_targets(),
+            count: flow.count,
+            demand: super::demand::Demands::default(),
+            edge_checks: Vec::new(),
+        };
+        (open, solved)
     }
 
-    /// Re-run the rows with fresh propagation state on each visit.
+    /// Re-run the rows with fresh propagation state on each visit. The demand is not computed here: the closed solve
+    /// runs it as a backward fold over the reached rows once every body is solved (`demand::fold_all`), reading the
+    /// frames this solve records.
     #[cold]
     pub(super) fn solve(
         &self,
         stage: &mut Abstract,
         context: DecodeContext<'_>,
         (index, entry): (u32, AbstractFrame),
-        program: (&ResidualProgram, u32, &mut Calls),
+        program: Option<(&ProgramSet<'_>, u32, &mut Calls)>,
     ) -> Solved {
-        let mut flow = Flow::new(self, context, stage, (index, entry));
-        flow.before = vec![None; self.code.len()];
-        flow.program = Some(program);
+        let registers = entry.slots.len();
+        let mut open = Open {
+            int32: Int32Facts::new(self.code.len(), registers),
+            speculated: false,
+            demand: Demand::Frame,
+        };
+        let (entries, before, returned, thrown, kinds, caught, count) = {
+            let mut flow = Flow::new(self, context, stage, (index, entry));
+            flow.before = vec![None; self.code.len()];
+            flow.program = program;
+            flow.open = Some(&mut open);
+            let entries = dataflow::solve(&mut flow);
+            let caught = flow.caught_targets();
+            let kinds = flow.thrown_kinds;
+            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, kinds, caught, flow.count)
+        };
         Solved {
             source: index,
             leaders: self.blocks.leaders.clone(),
-            entries: dataflow::solve(&mut flow),
-            before: flow.before,
-            returned: flow.returned,
-            thrown: flow.thrown,
-            count: flow.count,
+            entries,
+            before,
+            returned,
+            exits: Exits::of(returned, thrown, kinds),
+            caught,
+            count,
+            demand: super::demand::Demands::default(),
+            edge_checks: Vec::new(),
         }
     }
 }
@@ -146,12 +184,18 @@ struct Flow<'a> {
     returned: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
+    /// The kinds of the values in `thrown` (`escape`).
+    thrown_kinds: quench_facts::thrown::Caught,
+    /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
+    caught: Vec<Slot>,
+    /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
+    caught_kinds: Vec<quench_facts::thrown::Caught>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
     before: Vec<Option<Snapshot>>,
-    /// The program, this function's index in it, and the calls the solve realizes.
-    program: Option<(&'a ResidualProgram, u32, &'a mut Calls)>,
+    /// The program set, this function's index in it, and the calls the solve realizes.
+    program: Option<(&'a ProgramSet<'a>, u32, &'a mut Calls)>,
 }
 
 impl<'a> Flow<'a> {
@@ -179,6 +223,9 @@ impl<'a> Flow<'a> {
             induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
+            thrown_kinds: quench_facts::thrown::Caught::NONE,
+            caught: vec![Slot::UNSET; blocks.ranges.len()],
+            caught_kinds: vec![quench_facts::thrown::Caught::NONE; blocks.ranges.len()],
             count: Count::Pending,
             masks,
             open: None,
@@ -187,11 +234,18 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// The program set this function is solved in, and the function's global id there.
+    fn owner(&self) -> Option<(&'a ProgramSet<'a>, u32)> {
+        let (set, _, _) = self.program.as_ref()?;
+        Some((*set, self.entry.at.0))
+    }
+
     /// The control the last instruction of `block` ends in, running every row of the block on
     /// `frame`.
     fn run(&mut self, block: usize, frame: &mut AbstractFrame) -> Option<AbstractControl> {
         let range = self.blocks.ranges[block].clone();
         let end = range.end;
+        let owner = self.owner();
         let mut control = None;
         for pc in range {
             frame.refinements.clear();
@@ -202,10 +256,11 @@ impl<'a> Flow<'a> {
             frame.at.1 = pc as u32;
             if let Some(open) = &mut self.open {
                 open.int32.record(pc, frame, open.demand, self.code[pc]);
-            } else {
-                self.before[pc] = Some(Snapshot::from(&*frame));
             }
-            control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context);
+            if let Some(before) = self.before.get_mut(pc) {
+                *before = Some(Snapshot::from(&*frame));
+            }
+            control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context, owner);
             self.escapes(block, frame, control);
             self.literal_filled(frame, pc, end);
             // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
@@ -218,7 +273,7 @@ impl<'a> Flow<'a> {
             if missed && !speculated {
                 self.missed_int(frame, pc);
             }
-            let call = matches!(frame.effect, Some(Effect::Call(..)));
+            let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
             self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
@@ -248,7 +303,7 @@ impl<'a> Flow<'a> {
         let Some(register) = self.code[pc].defined_register() else {
             return;
         };
-        let at = usize::from(register);
+        let at = register.index();
         let Some(&slot) = frame.slots.get(at) else {
             return;
         };
@@ -285,7 +340,8 @@ impl<'a> Flow<'a> {
             Some(AbstractControl::Table(entries)) => {
                 self.table_edges(block, out, entries, &mut push)
             }
-            _ => self.normal_edges(block, out, &mut push),
+            None |
+            Some(AbstractControl::Jump { .. }) => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
         self.induction.send(block, &edges, &mut sent);
@@ -367,105 +423,32 @@ impl<'a> Flow<'a> {
             .filter(|(_, kind)| **kind == ControlEdge::Handler)
             .map(|(&target, _)| target)
             .collect();
+        let thrown = self.caught[block];
         for target in handlers {
             let mut raised = input.clone();
             raised.join(self.stage.get_mut(), out);
             raised.refinements.clear();
             raised.bounds.clear();
+            self.bind_caught(target, thrown, &mut raised);
             push(target, raised);
         }
     }
-}
 
-/// Run the row, then return its destination for a fused return.
-fn step(
-    stage: &mut Abstract,
-    frame: &mut AbstractFrame,
-    code: &[WideInstruction],
-    context: DecodeContext<'_>,
-) -> Option<AbstractControl> {
-    let (instruction, returning) = code[0].split_return();
-    let control = row(stage, frame, (instruction, &code[1..]), context);
-    match returning {
-        true => Some(AbstractControl::Return(instruction.result_register())),
-        false => control,
-    }
-}
-
-/// The control the staged row of `instruction` ends in. A row the stage cannot run defines any
-/// word in every register the instruction writes, and a heap write it may have made reaches every
-/// cell (`Abstract::escape`).
-fn row(
-    stage: &mut Abstract,
-    frame: &mut AbstractFrame,
-    (instruction, following): (WideInstruction, &[WideInstruction]),
-    context: DecodeContext<'_>,
-) -> Option<AbstractControl> {
-    // In a bare realm the primary result is defined even for zero results
-    // (nil). Analyze that channel separately. Emit still needs the count
-    // proof computed from all reachable effects after convergence.
-    let discard = stage.bare.is_some() || stage.unobserved_return_count(frame.at.0);
-    let mut project = |operation| project_row(stage, frame, operation);
-    let stepped = decoded((instruction, following), context, discard)
-        .map(&mut project)
-        // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the
-        // Equality row's, as a tier's equality row takes it.
-        .filter(|step| !matches!(step, Step::Unresolved))
-        .or_else(|| Operation::decode_equality(instruction).map(project));
-    match stepped {
-        Some(Step::Control(control)) => Some(control),
-        // A row defines its registers itself; its word is the interpreter's to ignore too.
-        Some(Step::Value(_)) => None,
-        Some(Step::Unresolved) | None => {
-            unknown(stage, frame, instruction);
-            None
+    /// Stores `thrown`, what the block's raises leave to the handler that enters `target`, in that handler's binding
+    /// register (`Handler::slot`): the catch overwrites the register, so its slot is what is thrown.
+    fn bind_caught(&self, target: usize, thrown: Slot, frame: &mut AbstractFrame) {
+        let Some((set, source)) = self.owner() else {
+            return;
+        };
+        let at = self.blocks.ranges[target].start as u32;
+        let slot = set
+            .record(source)
+            .handlers
+            .iter()
+            .find(|handler| handler.target == at)
+            .and_then(|handler| handler.slot);
+        if let Some(ThrownValueSlot::Register(register)) = slot {
+            frame.slots[register.index()] = thrown;
         }
     }
-}
-
-/// Share the entire abstract dispatch between the primary decoder and
-/// equality fallback, even when the two callers live in separate codegen units.
-#[cfg_attr(not(stencil_build), inline(never))]
-fn project_row(
-    stage: &mut Abstract,
-    frame: &mut AbstractFrame,
-    operation: Operation<AbstractValue, ()>,
-) -> Step<AbstractValue, AbstractControl> {
-    super::step_apart(stage, frame, operation)
-}
-
-/// The effect of an instruction no row ran: what it reads is released (`Abstract::release`), what it writes
-/// is any word, and the cells its effect row reaches (`Abstract::escape_by`).
-#[cold]
-fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideInstruction) {
-    // Read directly from the pre-write frame. If a row has indirect
-    // operands the renamer cannot enumerate, any register can escape.
-    if !stage.sites.is_empty() {
-        match crate::bytecode::unfold::read_registers(instruction) {
-            Ok(reads) => stage.release(reads.into_iter().map(|register| frame.slot(register))),
-            Err(_) => stage.release(frame.slots.iter().copied().chain([frame.this])),
-        }
-    }
-    for register in instruction.written_registers() {
-        frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
-    }
-    stage.escape_by(instruction.op().effect());
-}
-
-/// Use the interpreter's decoder and recover multi-instruction allocations
-/// from the following instructions when no projected operation matches.
-fn decoded(
-    (instruction, following): (WideInstruction, &[WideInstruction]),
-    context: DecodeContext<'_>,
-    discard: bool,
-) -> Option<Operation<AbstractValue, ()>> {
-    let staged = Operation::decode_projected(instruction, context, ((), ()), discard);
-    staged.or_else(|| {
-        let (destination, allocation) = super::Allocation::decode(instruction, following)?;
-        Some(Operation::Allocate {
-            destination,
-            allocation,
-            proof: (),
-        })
-    })
 }

@@ -5,8 +5,10 @@ pub(crate) mod database;
 pub(crate) mod statement;
 pub(crate) mod values;
 
-use crate::modules::host_members::{Members, accessors, function};
-use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::{accessors, function, Members};
+use crate::modules::js::{get, node_state, put, Context, Outcome};
+use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
 use quench_runtime::{RootId, RootedError, ValueType};
 use std::sync::Arc;
@@ -104,7 +106,13 @@ pub(crate) fn define_methods<M: Members>(
     for &(name, member) in methods {
         let value = function(c, member, name, captures)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(target, key, value, true, false, true)?;
+        install_members(
+            c,
+            target,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[value],
+        )?;
     }
     Ok(())
 }
@@ -204,11 +212,11 @@ pub(crate) fn instance(
 pub(crate) enum Failure {
     Engine(LimboError),
     /// An `Error` with a Node code.
-    Coded(&'static str, String),
+    Coded(Code, String),
     /// A `TypeError` with a Node code.
-    Type(&'static str, String),
+    Type(Code, String),
     /// A `RangeError` with a Node code.
-    Range(&'static str, String),
+    Range(Code, String),
     /// An `ERR_SQLITE_ERROR` with the engine's result code and message.
     Sqlite(i32, String),
 }
@@ -267,16 +275,3 @@ pub(crate) fn boolean_argument(
     c.truthy_rooted(value)
 }
 
-/// The new target of a class constructor, or the `TypeError` for a call without `new`.
-pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
-    match c.new_target_rooted() {
-        Some(target) => Ok(target),
-        None => {
-            let message = format!("Class constructor {name} cannot be invoked without 'new'");
-            Err(throw(
-                c,
-                Failure::Type(crate::modules::codes::CONSTRUCT_CALL_REQUIRED, message),
-            ))
-        }
-    }
-}

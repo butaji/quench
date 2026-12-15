@@ -163,7 +163,7 @@ impl LoopEntry {
     pub unsafe fn scratch_value(&self, inlining: &Inlining, register: Register) -> Value {
         // SAFETY: as the caller promises.
         Value::from_bits(unsafe {
-            self.scratch[usize::from(register - inlining.caller_registers)].assume_init()
+            self.scratch[usize::from(register.raw() - inlining.caller_registers)].assume_init()
         })
     }
 

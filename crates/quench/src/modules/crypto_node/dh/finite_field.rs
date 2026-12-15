@@ -7,6 +7,8 @@ use crate::modules::crypto_node::{
     Members, Native, attach, binary_like, buffer_bytes, define_methods, string_argument,
     string_bytes, with_variant,
 };
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
 use crate::modules::js::is_string;
 
 /// A DiffieHellman party: the group, and its key once generated or set.
@@ -101,7 +103,7 @@ pub(super) fn install_diffie_hellman(
     let verify_error = c.number(f64::from(state.verify_error));
     attach(c, this, Native::DiffieHellman(state))?;
     let key = c.string_rooted("verifyError");
-    c.define_data_property_rooted(this, key, verify_error, true, true, true)?;
+    define_data(c, this, &[(Key::Rooted(key), verify_error)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -132,7 +134,12 @@ pub(super) fn dh<R>(
 ) -> Result<R, RootedError> {
     with_variant(c, this, |native| match native {
         Native::DiffieHellman(state) => Some(f(state)),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })
 }
 
@@ -165,7 +172,9 @@ impl Field {
     fn missing(self) -> &'static str {
         match self {
             Self::PublicKey => "No public key - did you forget to generate one?",
-            _ => "No private key - did you forget to generate one?",
+            Self::Prime
+            | Self::Generator
+            | Self::PrivateKey => "No private key - did you forget to generate one?",
         }
     }
 }

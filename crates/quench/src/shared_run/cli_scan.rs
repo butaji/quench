@@ -21,8 +21,9 @@ type Route = fn(&mut CliScan, &[String], usize) -> Result<Option<Scanned>, Strin
 
 /// The routes, in the order an argument is offered to them. The path operand takes what none
 /// of them claims.
-const ROUTES: [Route; 11] = [
+const ROUTES: [Route; 12] = [
     CliScan::jit_flag,
+    CliScan::experiment_flag,
     CliScan::env_file_flag,
     CliScan::mode_flag,
     CliScan::input_type_flag,
@@ -46,6 +47,9 @@ pub(super) struct CliScan {
     pub(super) eval_source: Option<String>,
     pub(super) print: bool,
     pub(super) depth_cap: Option<quench_runtime::DepthCap>,
+    pub(super) experiments: quench_runtime::experiments::Experiments,
+    pub(super) ts_checker: Option<std::path::PathBuf>,
+    pub(super) ts_facts_dir: Option<std::path::PathBuf>,
     pub(super) guest_arguments: Vec<String>,
 }
 
@@ -70,6 +74,9 @@ impl CliScan {
             eval_source: None,
             print: false,
             depth_cap: None,
+            experiments: Default::default(),
+            ts_checker: None,
+            ts_facts_dir: None,
             guest_arguments: Vec::new(),
         }
     }
@@ -106,6 +113,29 @@ impl CliScan {
             return Ok(Some(Scanned::Exit(cli_usage_error(&message))));
         }
         Ok(Some(Scanned::Next(1)))
+    }
+
+    /// The development experiments and the TypeScript checker options (`--ts-checker=`).
+    fn experiment_flag(&mut self, args: &[String], index: usize) -> Result<Option<Scanned>, String> {
+        let flag = args[index].as_str();
+        let (name, value) = flag
+            .split_once('=')
+            .map_or((flag, None), |(name, value)| (name, Some(value)));
+        match (name, value) {
+            ("--ts-checker", Some(worker)) => {
+                self.ts_checker = Some(worker.into());
+                Ok(Some(Scanned::Next(1)))
+            }
+            ("--ts-facts-dir", Some(dir)) => {
+                self.ts_facts_dir = Some(dir.into());
+                Ok(Some(Scanned::Next(1)))
+            }
+            _ => match self.experiments.apply_flag(flag) {
+                None => Ok(None),
+                Some(Ok(())) => Ok(Some(Scanned::Next(1))),
+                Some(Err(message)) => Ok(Some(Scanned::Exit(cli_usage_error(&message)))),
+            },
+        }
     }
 
     fn env_file_flag(&mut self, args: &[String], index: usize) -> Result<Option<Scanned>, String> {

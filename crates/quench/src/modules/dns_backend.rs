@@ -21,11 +21,33 @@ pub enum Order {
 #[derive(Debug)]
 pub enum ResolveError {
     InteriorNul,
-    Gai {
-        code: i32,
-        system_errno: Option<i32>,
-    },
     NoData,
+    /// A failed `getaddrinfo` call whose platform code has a name.
+    Gai(GaiCode),
+    /// `EAI_SYSTEM`, with the errno the failed call left.
+    System(Option<i32>),
+    /// A platform code outside the named set.
+    Unrecognized(i32),
+}
+
+/// The named `getaddrinfo` failure codes, as this platform defines them.
+#[derive(Clone, Copy, Debug)]
+pub enum GaiCode {
+    AddrFamily,
+    Again,
+    BadFlags,
+    Canceled,
+    Fail,
+    Family,
+    Memory,
+    NoName,
+    Overflow,
+    Service,
+    SockType,
+}
+
+mod native {
+    include!("dns_native_eai.rs");
 }
 struct AddressList(*mut libc::addrinfo);
 impl Drop for AddressList {
@@ -106,10 +128,23 @@ fn socket_address(item: &libc::addrinfo) -> Option<IpAddr> {
     }
 }
 
+/// Classifies a nonzero `getaddrinfo` return code.
 pub fn gai_error(code: i32) -> ResolveError {
-    // Preserve errno before another system call can overwrite it.
-    let system_errno = (code == libc::EAI_SYSTEM)
-        .then(|| io::Error::last_os_error().raw_os_error())
-        .flatten();
-    ResolveError::Gai { code, system_errno }
+    match code {
+        native::EAI_ADDRFAMILY => ResolveError::Gai(GaiCode::AddrFamily),
+        native::EAI_AGAIN => ResolveError::Gai(GaiCode::Again),
+        native::EAI_BADFLAGS => ResolveError::Gai(GaiCode::BadFlags),
+        native::EAI_CANCELED => ResolveError::Gai(GaiCode::Canceled),
+        native::EAI_FAIL => ResolveError::Gai(GaiCode::Fail),
+        native::EAI_FAMILY => ResolveError::Gai(GaiCode::Family),
+        native::EAI_MEMORY => ResolveError::Gai(GaiCode::Memory),
+        native::EAI_NODATA => ResolveError::NoData,
+        native::EAI_NONAME => ResolveError::Gai(GaiCode::NoName),
+        native::EAI_OVERFLOW => ResolveError::Gai(GaiCode::Overflow),
+        native::EAI_SERVICE => ResolveError::Gai(GaiCode::Service),
+        native::EAI_SOCKTYPE => ResolveError::Gai(GaiCode::SockType),
+        // Preserve errno before another system call can overwrite it.
+        libc::EAI_SYSTEM => ResolveError::System(io::Error::last_os_error().raw_os_error()),
+        _ => ResolveError::Unrecognized(code),
+    }
 }

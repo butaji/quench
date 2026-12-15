@@ -1,6 +1,9 @@
 //! Native option queries project the same startup state used by feature gates.
 use crate::host::shared_vm::marked_operation;
 use crate::modules::cli_options::CliOptions;
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, install_members,
+};
 use crate::modules::js::{functions, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) mod internal;
@@ -189,18 +192,37 @@ pub(crate) fn embedder_options(
     // are false. Node's startup modules still query this binding during
     // bootstrap, including the benchmark runner.
     let result = context.null_object_rooted()?;
-    for name in [
-        "shouldNotRegisterESMLoader",
-        "noGlobalSearchPaths",
-        "noBrowserGlobals",
-        "hasEmbedderPreload",
-    ] {
-        let key = context.string_rooted(name);
-        let value = context.boolean(false);
-        context.define_data_property_rooted(result, key, value, true, true, true)?;
-    }
+    install_members(context, result, &EMBEDDER_FLAGS, Attrs::ENUMERABLE, &[])?;
     Ok(result)
 }
+/// The embedder switches, all false: Quench runs without Node's embedders.
+const EMBEDDER_FLAGS: [Member; 4] = [
+    Member::Data(Key::Name("shouldNotRegisterESMLoader"), DataValue::Boolean(false)),
+    Member::Data(Key::Name("noGlobalSearchPaths"), DataValue::Boolean(false)),
+    Member::Data(Key::Name("noBrowserGlobals"), DataValue::Boolean(false)),
+    Member::Data(Key::Name("hasEmbedderPreload"), DataValue::Boolean(false)),
+];
+
+/// The data properties of an options object, in the order they are pushed.
+#[derive(Default)]
+struct Fields {
+    members: Vec<Member>,
+    values: Vec<RootId>,
+}
+
+impl Fields {
+    fn push(&mut self, context: &mut NativeContext<'_>, name: &str, value: RootId) {
+        let key = context.string_rooted(name);
+        self.members
+            .push(Member::Data(Key::Rooted(key), DataValue::Capture(self.values.len())));
+        self.values.push(value);
+    }
+
+    fn define(&self, context: &mut NativeContext<'_>, result: RootId) -> Result<(), RootedError> {
+        install_members(context, result, &self.members, Attrs::ENUMERABLE, &self.values)
+    }
+}
+
 pub(crate) fn values(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -208,37 +230,35 @@ pub(crate) fn values(
 ) -> Result<RootId, RootedError> {
     let options = node_state(context).borrow().config.cli.clone();
     let result = context.null_object_rooted()?;
-    define_flags(context, result, &options)?;
+    let mut fields = Fields::default();
+    define_flags(context, &mut fields, &options);
     for (name, value) in options.strings() {
         let value = context.string_rooted(value);
-        define_value(context, result, name, value)?;
+        fields.push(context, name, value);
     }
     for (name, value) in options.numbers() {
         let value = match value.parse::<f64>() {
             Ok(value) => context.number(value),
             Err(_) => context.string_rooted(value),
         };
-        define_value(context, result, name, value)?;
+        fields.push(context, name, value);
     }
     let value = context.boolean(options.was_provided("--test-random-seed"));
-    define_value(context, result, "[has_test_random_seed]", value)?;
+    fields.push(context, "[has_test_random_seed]", value);
     for (name, values) in options.repeated_values() {
         let values = values
             .iter()
             .map(|value| context.string_rooted(value))
             .collect::<Vec<_>>();
         let array = context.array_rooted(&values)?;
-        define_value(context, result, name, array)?;
+        fields.push(context, name, array);
     }
+    fields.define(context, result)?;
     Ok(result)
 }
 
-/// Defines each boolean option under its name, and its `--no-` negation.
-fn define_flags(
-    context: &mut NativeContext<'_>,
-    result: RootId,
-    options: &CliOptions,
-) -> Result<(), RootedError> {
+/// Adds each boolean option under its name, and its `--no-` negation.
+fn define_flags(context: &mut NativeContext<'_>, fields: &mut Fields, options: &CliOptions) {
     for (name, enabled) in options.values() {
         for (name, enabled) in [
             (name.to_owned(), enabled),
@@ -248,21 +268,9 @@ fn define_flags(
             ),
         ] {
             let value = context.boolean(enabled);
-            define_value(context, result, &name, value)?;
+            fields.push(context, &name, value);
         }
     }
-    Ok(())
-}
-
-fn define_value(
-    context: &mut NativeContext<'_>,
-    result: RootId,
-    name: &str,
-    value: RootId,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    context.define_data_property_rooted(result, key, value, true, true, true)?;
-    Ok(())
 }
 
 pub(crate) fn parse_environment(

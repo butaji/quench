@@ -110,22 +110,23 @@ impl RowImage {
             | form << (GUARD_FORM_SHIFT - BODY_SHIFT);
         Self::pack(Shape::Guard, body)
     }
-    /// `first` then `second` as one record, with `settings` telling its instances apart.
-    pub const fn pair(first: u16, second: u16, settings: u64) -> RowImage {
-        let body = (first as u64 & OP_MASK)
-            | (second as u64 & OP_MASK) << OP_BITS
-            | settings << (PAIR_SETTINGS_SHIFT - BODY_SHIFT);
-        Self::pack(Shape::Pair, body)
-    }
-    /// The run `links` (`NO_OP` past its end) as one record, with `settings`.
-    pub const fn chain(links: [u16; CHAIN_LINKS], settings: u64) -> RowImage {
-        let mut body = settings << (CHAIN_SETTINGS_SHIFT - BODY_SHIFT);
+    /// The one encoding of `seq` of leaves as a record: `links` are its opcodes in order, two of them a `Pair` and
+    /// more a `Chain` (padded with `NO_OP` to `CHAIN_LINKS`). `digest` is the record's settings, fitted to the
+    /// shape's settings bits (the high bits of `digest`).
+    pub const fn seq(links: &[u16], digest: u64) -> RowImage {
+        let (shape, count, settings_shift, settings_bits) = if links.len() == 2 {
+            (Shape::Pair, 2, PAIR_SETTINGS_SHIFT, PAIR_SETTINGS_BITS)
+        } else {
+            (Shape::Chain, CHAIN_LINKS, CHAIN_SETTINGS_SHIFT, CHAIN_SETTINGS_BITS)
+        };
+        let mut body = (digest >> (u64::BITS - settings_bits)) << (settings_shift - BODY_SHIFT);
         let mut k = 0;
-        while k < CHAIN_LINKS {
-            body |= (links[k] as u64 & OP_MASK) << (k as u32 * OP_BITS);
+        while k < count {
+            let op = if k < links.len() { links[k] } else { NO_OP };
+            body |= (op as u64 & OP_MASK) << (k as u32 * OP_BITS);
             k += 1;
         }
-        Self::pack(Shape::Chain, body)
+        Self::pack(shape, body)
     }
 
     const fn pack(shape: Shape, body: u64) -> RowImage {
@@ -157,7 +158,7 @@ impl RowImage {
                 self.op_at(LEAF_OP_SHIFT),
                 self.0 >> LEAF_FORM_SHIFT,
             )),
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Pair | Shape::Chain | Shape::Guard) => None,
         }
     }
     /// A guard's opcode, fact and form.
@@ -168,14 +169,14 @@ impl RowImage {
                 ((self.0 >> GUARD_FACT_SHIFT) & FACT_MASK) as u32,
                 self.0 >> GUARD_FORM_SHIFT,
             )),
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Leaf | Shape::Pair | Shape::Chain) => None,
         }
     }
     /// A pair's two opcodes.
     pub const fn as_pair(self) -> Option<(u16, u16)> {
         match self.shape() {
             Some(Shape::Pair) => Some((self.op_at(BODY_SHIFT), self.op_at(BODY_SHIFT + OP_BITS))),
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Leaf | Shape::Chain | Shape::Guard) => None,
         }
     }
     /// A chain's links (`NO_OP` past its end).
@@ -190,7 +191,7 @@ impl RowImage {
                 }
                 Some(links)
             }
-            _ => None,
+            None | Some(Shape::Named | Shape::Edge | Shape::Kernel | Shape::Leaf | Shape::Pair | Shape::Guard) => None,
         }
     }
 
@@ -215,7 +216,7 @@ impl RowImage {
         Some(crate::GuardedLeaf { fact, leaf: Self::leaf_ref(op, form) })
     }
 
-    /// The combinator this image packs: a leaf, `seq` of leaves for a pair or chain, `kernel` over a head.
+    /// The combinator this image packs: a leaf, `seq` of leaves for a pair or chain, `loop_` over a head.
     pub fn combinator(self) -> Combinator {
         match self.shape() {
             None => Combinator::id(),
@@ -251,9 +252,9 @@ mod tests {
         assert_eq!(leaf.shape(), Some(Shape::Leaf));
         assert_eq!(leaf.as_leaf(), Some((1, 300, 0x0102)));
         assert!(leaf.is_leaf_of(1, 300, |form| form == 0x0102));
-        let pair = RowImage::pair(7, 9, 5);
+        let pair = RowImage::seq(&[7, 9], 5);
         assert_eq!(pair.as_pair(), Some((7, 9)));
-        let chain = RowImage::chain([1, 2, 3, NO_OP], 0);
+        let chain = RowImage::seq(&[1, 2, 3], 0);
         assert_eq!(chain.as_chain(), Some([1, 2, 3, NO_OP]));
         assert_eq!(RowImage::NONE.shape(), None);
         let guard = RowImage::guard(65, 5, 0x0301);
@@ -263,22 +264,19 @@ mod tests {
         assert_eq!(Combinator::guard(5, key.combinator()).guarded_leaf(), None);
         assert_eq!(leaf.guarded_leaf(), None);
         assert_eq!(guard.as_guard(), Some((65, 5, 0x0301)));
-        assert!(matches!(
-            guard.combinator(),
-            Combinator::Guard { fact: 5, .. }
-        ));
+        assert_eq!(guard.combinator(), key.combinator());
         assert_ne!(RowImage::named(Shape::Edge, 1).word(), 0);
     }
 
     #[test]
     fn images_are_their_combinators() {
-        let pair = RowImage::pair(7, 9, 5).combinator();
+        let pair = RowImage::seq(&[7, 9], 5).combinator();
         let seq = Combinator::seq(
             Combinator::leaf(RowRef::new(7, 0)),
             Combinator::leaf(RowRef::new(9, 0)),
         );
         assert_eq!(pair, seq);
-        let chain = RowImage::chain([1, 2, 3, NO_OP], 0).combinator();
+        let chain = RowImage::seq(&[1, 2, 3], 0).combinator();
         let mut rows = Vec::new();
         chain.rows(&mut rows);
         assert_eq!(
@@ -287,7 +285,7 @@ mod tests {
         );
         assert!(matches!(
             RowImage::named(Shape::Kernel, 3).combinator(),
-            Combinator::Kernel { .. }
+            Combinator::Loop { .. }
         ));
     }
 }

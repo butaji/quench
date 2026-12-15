@@ -11,7 +11,7 @@ Quench runs the Node solution, the same source Node runs. Linear: TOD-2275.
     cc -O2 -o rss_exec rss_exec.c
     ./run.py --scale 0.1 --quench ../../target/experiment/quench   # wall time + peak RSS
     ./ir.py --ds unionfind --cases chain --n 20000                 # Ir per op, timed region
-    ./cgself.py /tmp/cg.out.2 ...                                  # self Ir per function
+    python3 ../../tools/lib/callgrind.py self /tmp/cg.out.2 ...    # self Ir per function
     ./gate.py OUT --runs results/A.jsonl --ir results/B.ir.jsonl     # inputs of the gate step
 
 Gate: quench-gate step `ds-budgets` (crates/quench-gate/src/suite_budgets.rs, the same judge as

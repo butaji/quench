@@ -24,14 +24,13 @@ impl Vm {
         else {
             return false;
         };
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.get_mut(target_buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get_mut(target_buffer)
         else {
             return false;
         };
+        if state.detached() {
+            return false;
+        }
         let target_end = length
             .checked_mul(target_kind.width())
             .and_then(|bytes| bytes.checked_add(target_offset));
@@ -53,14 +52,13 @@ impl Vm {
         length: usize,
         width: usize,
     ) -> Option<Vec<u8>> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached: false,
-            ..
-        }) = self.heap.get(buffer)
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(buffer)
         else {
             return None;
         };
+        if state.detached() {
+            return None;
+        }
         let end = length.checked_mul(width)?.checked_add(offset)?;
         bytes.read().get(offset..end).map(<[u8]>::to_vec)
     }

@@ -65,7 +65,7 @@ impl Vm {
         &mut self,
         bytes: crate::KeptBytes,
         entry: &ResidualProgram,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<ResidualProgram> {
         self.restore_snapshot_state(bytes, None, read_host)?;
         let main = self.rebased_entry(entry)?;
@@ -77,7 +77,7 @@ impl Vm {
         &mut self,
         bytes: crate::KeptBytes,
         native: Option<&ResidualProgram>,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<()> {
         let mut reader = Reader::new(
             (*bytes).as_ref(),
@@ -95,9 +95,7 @@ impl Vm {
         quench_alloc::align_dump_phase();
         self.read_function_values(&mut reader)?;
         self.read_module_functions(&mut reader)?;
-        self.read_host_state(&mut reader, read_host)?;
-        reader.finish()?;
-        Ok(())
+        self.read_host_state(reader, read_host)
     }
 
     /// Reads the realm, its runtime tables and then the programs, each after a dump-phase boundary.
@@ -192,10 +190,10 @@ impl Vm {
     fn read_symbols_and_descriptors(&mut self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
         self.atom.symbol_registry = Snap::unsnap(reader)?;
         self.well_known_symbols = Snap::unsnap(reader)?;
-        self.atom.length = reader.u32()?;
-        self.atom.prototype = reader.u32()?;
-        self.atom.to_fixed = reader.u32()?;
-        self.atom.to_precision = reader.u32()?;
+        self.atom.length = Atom::unsnap(reader)?;
+        self.atom.prototype = Atom::unsnap(reader)?;
+        self.atom.to_fixed = Atom::unsnap(reader)?;
+        self.atom.to_precision = Atom::unsnap(reader)?;
         self.atom.runtime = Snap::unsnap(reader)?;
         self.descriptors = Snap::unsnap(reader)?;
         Ok(())
@@ -205,12 +203,13 @@ impl Vm {
     /// the snapshot.
     fn read_host_state(
         &mut self,
-        reader: &mut Reader<'_>,
-        read_host: impl FnOnce(&mut dyn Host, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        mut reader: Reader<'_>,
+        read_host: impl FnOnce(&mut dyn Host, &mut Reader<'_>) -> SnapshotResult<()>,
     ) -> SnapshotResult<()> {
-        self.private.homes = Snap::unsnap(reader)?;
-        self.private.classes = Snap::unsnap(reader)?;
-        let [module, instance, memory, table, global, tag, js_tag] = <[Value; 7]>::unsnap(reader)?;
+        self.private.homes = Snap::unsnap(&mut reader)?;
+        self.private.classes = Snap::unsnap(&mut reader)?;
+        let [module, instance, memory, table, global, tag, js_tag] =
+            <[Value; 7]>::unsnap(&mut reader)?;
         self.module.wasm_js = wasm_js::WasmJsIntrinsics {
             module,
             instance,
@@ -223,15 +222,9 @@ impl Vm {
         let holder = reader.value()?;
         self.set_instanceof_has_instance_holder(holder);
         quench_alloc::align_dump_phase();
-        read_host(
-            &mut *self.host,
-            &mut crate::SnapshotReader {
-                reader: &mut *reader,
-                heap: &self.heap,
-            },
-        )
-        .map_err(SnapshotError)?;
-        Ok(())
+        let mut reader = reader.with_heap(&self.heap);
+        read_host(&mut *self.host, &mut reader)?;
+        reader.finish()
     }
 
     /// Reads the function cache: each key's functions, held weakly as the running VM holds them.
@@ -305,7 +298,7 @@ impl Vm {
             // A parent precedes its children, and only the first shape, the root, has none.
             if shape
                 .parent()
-                .map_or(id != 0, |parent| parent as usize >= id)
+                .map_or(id != 0, |parent| parent.index() >= id)
             {
                 return Err(SnapshotError("snapshot shape follows no parent".into()));
             }
@@ -318,6 +311,7 @@ impl Vm {
         if shapes.is_empty() {
             return Err(SnapshotError("snapshot shape table has no root".into()));
         }
+        self.shape_ids = ShapeMint::resumed(shapes.len() as u32);
         self.shapes = shapes;
         self.shape.constructors = Snap::unsnap(reader)?;
         self.shape.accessors = Snap::unsnap(reader)?;
@@ -345,7 +339,7 @@ impl Vm {
             .filter(|records| records.atoms.is_none())
             .and_then(|records| {
                 ResidualProgram::decode_trusted_interned(records.bytes.clone(), &mut |name| {
-                    self.intern_atom(name)
+                    self.intern_atom(name).raw()
                 })
                 .ok()
             });
@@ -358,7 +352,7 @@ impl Vm {
                     |source| source.text.clone(),
                 );
                 let bytes: crate::KeptBytes = Rc::new(bytes);
-                ResidualProgram::decode_compact(bytes, &mut |name| self.intern_atom(name), text)
+                ResidualProgram::decode_compact(bytes, &mut |name| self.intern_atom(name).raw(), text)
                     .map_err(|error| SnapshotError(format!("snapshot entry: {error}")))?
             }
         };
@@ -375,8 +369,8 @@ impl Vm {
         self.program.free_cache_layouts.clear();
         self.field.clear_all();
         self.field.holder_hints.probes.clear();
-        self.field.accessors.clear();
-        self.method.caches.clear();
+        self.field.clear_fact_entries();
+        self.method.caches.borrow_mut().clear();
         self.shape.object.clear();
         self.field.cache_writes = Some(Vec::new());
         for index in 0..self.programs.len() {
@@ -388,7 +382,7 @@ impl Vm {
                 None => self.program.cache_layouts.push(ProgramCacheLayout {
                     sites: Default::default(),
                     field_base: self.field.caches.len(),
-                    method_base: self.method.caches.len(),
+                    method_base: self.method.caches.borrow().len(),
                     object_base: self.shape.object.len(),
                     shared_uncached_field: None,
                 }),

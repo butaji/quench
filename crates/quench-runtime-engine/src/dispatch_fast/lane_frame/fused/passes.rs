@@ -31,7 +31,12 @@ type FusedPair = (
 /// and its last row.
 type ChainRow = (LaneRow, u8, u8, u16);
 
-use crate::dispatch_fast::{operand_feedback::OperandKinds, rewrite};
+use crate::dispatch_fast::{
+    operand_feedback::{OperandKinds, OperandKindsOps1},
+    proof::Why,
+    rewrite,
+};
+use quench_rows::Lattice;
 
 /// Install both lengths through one edge. Only a store consuming the preceding
 /// literal may inherit its kind. A cell whose tag is insufficient stays dynamic.
@@ -51,9 +56,9 @@ fn install(
         && let Some(kind) = OperandKinds::of_word(first.constant())
     {
         mode |= quench_runtime::staged::affine_store::AffineStore::install(decoded, pc).unwrap_or(0);
-        mode |= u64::from(kind.union(OperandKinds::DENSE).0) << STORE_SHIFT;
+        mode |= u64::from(kind.join(OperandKinds::DENSE).0) << STORE_SHIFT;
     }
-    rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
+    rewrite::draft(&mut records[pc], row, Why::FUSE.rule());
     records[pc].mode = mode;
 }
 

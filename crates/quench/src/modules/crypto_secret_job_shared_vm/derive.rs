@@ -1,6 +1,7 @@
 //! The asynchronous forms of `crypto.pbkdf2`, `crypto.scrypt` and `crypto.hkdf`: each derivation
 //! runs on the native pool as Node's `PBKDF2Job`, `ScryptJob` and `HKDFJob` do, as an async resource
 //! of the job's type, so its callback runs under the context the call was made in.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::host::shared_vm::operation;
 
@@ -30,10 +31,26 @@ pub(crate) fn derive_async(
     let mode = c.number(f64::from(ASYNC));
     register(c, job, &[("mode", mode)], resource_type, None)?;
     let done = c.host_function_with_data(operation!("cryptoDerivedDone"), callback)?;
-    define(c, job, "ondone", done)?;
+    install_members(
+        c,
+        job,
+        &[
+            Member::Data(Key::Name("ondone"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[done],
+    )?;
     let record = record(c, job)?;
     let started = c.boolean(true);
-    define(c, record, "started", started)?;
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("started"), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[started],
+    )?;
     let work: Work = Box::new(move || {
         let bytes = derive().map_err(Failure::Derive)?;
         Ok(match derived {

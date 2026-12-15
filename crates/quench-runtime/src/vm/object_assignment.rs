@@ -194,7 +194,7 @@ impl Vm {
                 format!("Cannot {verb} property {key}, object is not extensible"),
             );
         }
-        self.type_error(p, "cannot assign property".into())
+        self.expected_error(p, Expected::CannotAssignProperty)
     }
 
     /// The refusal that an own `attributes` of a holder gives the assignment of `key` to `object`:

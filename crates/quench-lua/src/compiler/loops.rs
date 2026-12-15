@@ -1,6 +1,8 @@
 //! Lua 5.4 `while` and `repeat..until` loop compilation.
 
 use super::Compiler;
+use super::scope::ScopeKind;
+use super::stmt::Flow;
 use crate::ast::{Block, Expr};
 use quench_runtime::bytecode::{ConditionCompiler, ConditionExits, Emit as _, Operations as _, Pc};
 
@@ -10,20 +12,19 @@ impl Compiler {
         let head = self.fn_mut().code.pc();
         let j_exit = self.condition_exits(cond, false);
 
-        self.push_scope(true);
+        self.push_scope(ScopeKind::Loop);
         let body_scope = self.fn_mut().scopes.len() - 1;
-        let terminated = self.compile_block_stmts(&body.stmts);
-        self.close_loop_body(terminated, body_scope, head);
+        let flow = self.compile_block_stmts(&body.stmts);
+        self.close_loop_body(flow, body_scope, head);
         self.exit_loop(loop_idx, &j_exit);
     }
 
     pub(super) fn compile_repeat(&mut self, body: &Block, cond: &Expr) {
         let loop_idx = self.push_loop();
         let head = self.fn_mut().code.pc();
-        self.push_scope(true);
+        self.push_scope(ScopeKind::Loop);
         let body_scope = self.fn_mut().scopes.len() - 1;
-        let terminated = self.compile_block_stmts(&body.stmts);
-        if terminated {
+        if self.compile_block_stmts(&body.stmts) == Flow::Ends {
             self.pop_scope_unwind_only();
             let end = self.fn_mut().code.pc();
             self.pop_loop(loop_idx, end);
@@ -46,7 +47,7 @@ impl Compiler {
             exits.push(
                 self.fn_mut()
                     .code
-                    .jump_if(reg, super::expr::LUA_TRUTH_FLAG, true, 0),
+                    .jump_if(reg, super::expr::LUA_TRUTH_FLAG, true, Pc::UNPATCHED),
             );
         }
         if let Some(plan) = plan {
@@ -59,8 +60,8 @@ impl Compiler {
     /// Ends a loop body opened in scope `body_scope` that loops back to `head`: a body that can
     /// fall through clones its per-iteration environment, closes its scope and jumps back; one
     /// that cannot only unwinds its scope.
-    pub(super) fn close_loop_body(&mut self, terminated: bool, body_scope: usize, head: Pc) {
-        if terminated {
+    pub(super) fn close_loop_body(&mut self, flow: Flow, body_scope: usize, head: Pc) {
+        if flow == Flow::Ends {
             self.pop_scope_unwind_only();
             return;
         }

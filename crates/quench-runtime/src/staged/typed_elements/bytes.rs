@@ -17,7 +17,7 @@ impl NativeKind {
     #[inline]
     pub unsafe fn load_run(self, base: *const u8, first: i64, step: i64, out: &mut [f64]) {
         self.specialize(|native| {
-            let mut stage = Concrete::new(std::ptr::null());
+            let mut stage = Concrete::new();
             for (k, result) in out.iter_mut().enumerate() {
                 let index = first + step * k as i64;
                 let bits = access::read_element(&mut stage, base as u64, index as u64, native);
@@ -39,7 +39,7 @@ impl NativeKind {
         numbers: impl Iterator<Item = f64>,
     ) {
         self.specialize(|native| {
-            let mut stage = Concrete::new(std::ptr::null());
+            let mut stage = Concrete::new();
             for (k, number) in numbers.enumerate() {
                 let index = first + step * k as isize;
                 let operands = (base as u64, index as u64, number.to_bits());
@@ -79,7 +79,7 @@ pub fn element_number(kind: TypedArrayKind, field: &[u8], little_endian: bool) -
         // Native bytes need no word: the load reads the field's `kind.width()` bytes in place.
         debug_assert_eq!(field.len(), kind.width());
         return f64::from_bits(load_number(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             element,
             field.as_ptr() as u64,
         ));
@@ -92,7 +92,7 @@ pub fn element_number(kind: TypedArrayKind, field: &[u8], little_endian: bool) -
                 .expect("a BigInt element is no Number")
                 .element;
             f64::from_bits(load_number(
-                &mut Concrete::new(std::ptr::null()),
+                &mut Concrete::new(),
                 element,
                 word.as_ptr() as u64,
             ))
@@ -111,7 +111,7 @@ pub(crate) fn element_integer(kind: TypedArrayKind, field: &[u8]) -> Option<i32>
             // Native bytes need no word: the load reads the field's `kind.width()` bytes in place.
             debug_assert_eq!(field.len(), kind.width());
             Some(load_integer(
-                &mut Concrete::new(std::ptr::null()),
+                &mut Concrete::new(),
                 integer,
                 field.as_ptr() as u64,
             ) as u32 as i32)
@@ -134,7 +134,7 @@ pub(crate) fn element_word(kind: TypedArrayKind, number: f64) -> [u8; TYPED_FIEL
                 .expect("a BigInt element takes a BigInt")
                 .element;
             let stored = store_number(
-                &mut Concrete::new(std::ptr::null()),
+                &mut Concrete::new(),
                 element,
                 word.as_mut_ptr() as u64,
                 number.to_bits(),

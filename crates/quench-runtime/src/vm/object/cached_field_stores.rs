@@ -1,17 +1,20 @@
 //! Cached field stores: hits on recorded store entries and their writable-slot proofs.
 
+use quench_rows::SlotIndex;
+
 use super::*;
+use quench_edge::ShapeId;
+use crate::staged::Strictness;
 
 impl Vm {
     #[inline(always)]
-    pub fn set_field_cached(
+    pub fn set_field_cached<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
     ) -> Result<(), JsError> {
         let typed = p.key_rule == crate::bytecode::KeyRule::TypedValue;
         let bypass_fast = self.is_meta_hook_write_atom(atom)
@@ -19,7 +22,7 @@ impl Vm {
         if !bypass_fast && self.cached_own_store_hit(p, object, value, site) {
             return Ok(());
         }
-        self.set_field_polymorphic(p, object, atom, value, site, strict)
+        self.set_field_polymorphic::<S>(p, object, atom, value, site)
     }
 
     /// Stores `value` when it is an own-data store hit, which writes the cached slot in place
@@ -66,17 +69,17 @@ impl Vm {
         // SAFETY: a matching immutable shape proves the cached slot layout.
         unsafe {
             self.heap
-                .property_set_unchecked(object, slot as usize, value)
+                .property_set_unchecked(object, slot.index(), value)
         };
         true
     }
 
     /// The slot an own store of site index `index` writes for a receiver of `shape`: the site's
     /// primary entry when it names the shape, else the megamorphic own slot, inline or hashed.
-    fn own_store_slot(&self, index: usize, shape: u32) -> Option<u16> {
+    fn own_store_slot(&self, index: usize, shape: ShapeId) -> Option<SlotIndex> {
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = unsafe { self.field.caches.get_unchecked(index) };
-        if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+        if cache.receiver == shape.raw() && cache.holder == NO_FIELD_HOLDER {
             Some(cache.slot)
         } else {
             self.inline_megamorphic_field_slot(index, shape)
@@ -84,6 +87,7 @@ impl Vm {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
     /// The raw address for a warmed, own-data store site whose exact receiver shape still
     /// matches. Shared native execution admits `writes` once, without allocation,
@@ -103,12 +107,25 @@ impl Vm {
         writes: crate::typed_ir::Type,
     ) -> Option<*mut Value> {
         let slot = self.cached_own_writable_slot(p, object, atom, site)?;
-        // SAFETY: the shared admission proves the own data slot; the caller
-        // owns the raw writer's type and storage lifetime obligations.
-        unsafe {
-            self.heap
-                .flat_property_mut_ptr_unchecked(object, slot, writes)
-        }
+        // SAFETY: as `own_slot_pointer`, whose admission is `slot`'s.
+        unsafe { self.own_slot_pointer(object, slot, writes) }
+    }
+
+    /// The raw address of the own data slot `slot` of `object`, which `cached_own_writable_slot`
+    /// admitted: the pointer is the admission's, so no caller admits again.
+    ///
+    /// # Safety
+    /// As `cached_field_store_pointer`: the caller owns the raw writer's type and storage lifetime.
+    #[inline(always)]
+    unsafe fn own_slot_pointer(
+        &mut self,
+        object: Value,
+        slot: SlotIndex,
+        writes: crate::typed_ir::Type,
+    ) -> Option<*mut Value> {
+        // SAFETY: the admission proves the own data slot; the caller owns the raw writer's type
+        // and storage lifetime obligations.
+        unsafe { self.heap.flat_property_mut_ptr_unchecked(object, slot.index(), writes) }
     }
 
     /// Whether a loop region's native stores of `writes` to the own data slot `site` caches on
@@ -127,14 +144,14 @@ impl Vm {
         // (`Lowering::admit_slot_writes`): the entry keeps a Number slot's narrower type
         // rather than widening it to every Number, which would decline the code its compile
         // planned on that slot.
-        let current = self.heap.slot_type(shape, slot);
+        let current = self.heap.slot_type(shape, slot.index());
         let writes = if writes == crate::typed_ir::Type::NUMBER && current.is_subtype(writes) {
             current
         } else {
             writes
         };
         // SAFETY: the address goes to the entry record alone; the region writes it as its admission says.
-        unsafe { self.cached_field_store_pointer(p, object, atom, site, writes) }
+        unsafe { self.own_slot_pointer(object, slot, writes) }
     }
 
     /// Admit an own data slot once for a no-reentry operation. Its physical
@@ -145,7 +162,7 @@ impl Vm {
         object: Value,
         atom: Atom,
         site: u16,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         if !(self.specialized && p.specialized) || !self.field_cache_atom_eligible(atom) {
             return None;
         }
@@ -156,10 +173,10 @@ impl Vm {
             return None;
         }
         let cache = self.field_cache_entry(site);
-        if cache.holder != NO_FIELD_HOLDER || cache.receiver != data.exact_shape() {
+        if cache.holder != NO_FIELD_HOLDER || cache.receiver != data.exact_shape().raw() {
             return None;
         }
-        let slot = cache.slot as usize;
+        let slot = cache.slot;
         if !self.own_slot_writable_now(object, data.shape(), atom, slot) {
             return None;
         }
@@ -170,7 +187,7 @@ impl Vm {
     /// is writable. Integrity changes can update descriptor attributes without changing the
     /// receiver's shape, so `cached_own_writable_slot` rechecks the current own descriptor before
     /// bypassing the ordinary SetField path, which must observe read-only and accessor semantics.
-    fn own_slot_writable_now(&self, object: Value, shape: u32, atom: Atom, slot: usize) -> bool {
+    fn own_slot_writable_now(&self, object: Value, shape: ShapeId, atom: Atom, slot: SlotIndex) -> bool {
         self.property_shape_slot(shape, PropertyKey::string(atom)) == Some(slot)
             && self
                 .property_attributes(object, PropertyKey::string(atom))

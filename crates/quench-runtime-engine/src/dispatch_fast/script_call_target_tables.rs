@@ -33,6 +33,10 @@ pub(super) const TARGET_SETTLES_IN_ENVIRONMENT: u8 = 32;
 /// take a frame (`CallPlan::environment_activation`).
 pub(super) const TARGET_CONSTRUCTS_IN_ENVIRONMENT: u8 = 64;
 
+/// `ScriptCallTarget::forms`: `new` activates a derived class constructor (`TARGET_CONSTRUCTS`), whose
+/// `this` starts uninitialized and is bound by its `super(...)`, so it takes no receiver of its own.
+pub(super) const TARGET_DERIVED: u8 = 128;
+
 #[quench_macros::ext(ScriptCallTargetOps1)]
 impl ScriptCallTarget {
     /// The closure environment and captures pointer its activation's window holds
@@ -46,6 +50,12 @@ impl ScriptCallTarget {
     #[inline]
     fn constructs(&self) -> bool {
         self.forms & TARGET_CONSTRUCTS != 0
+    }
+
+    /// `new` activates a derived class constructor, whose `this` its `super(...)` binds.
+    #[inline]
+    fn derives(&self) -> bool {
+        self.forms & TARGET_DERIVED != 0
     }
 
     /// `new` activates it over an environment window.

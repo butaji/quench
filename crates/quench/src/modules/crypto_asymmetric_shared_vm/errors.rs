@@ -1,5 +1,6 @@
 //! Native key errors as thrown JavaScript errors: a provider stack decorates the error, and
 //! the other key errors carry Node's error class and code.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 
 pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
@@ -34,47 +35,12 @@ pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError 
             codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             text,
         ),
-        error => {
-            let (class, code, message) = fixed_key_error(error);
-            throw_plain_coded(c, class, code, message)
-        }
-    }
-}
-
-/// The class, Node code and message of a key error whose message is fixed.
-fn fixed_key_error(error: KeyError) -> (Plain, &'static str, &'static str) {
-    match error {
-        KeyError::InvalidRawKey => (
-            Plain::TypeError,
-            codes::INVALID_ARG_VALUE,
-            "Invalid key data",
-        ),
-        KeyError::MissingPassphrase => (
-            Plain::TypeError,
-            codes::MISSING_PASSPHRASE,
-            "Passphrase required for encrypted key",
-        ),
-        KeyError::UnsupportedJwkKeyType => (
-            Plain::Error,
-            codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
-            "Unsupported JWK Key Type.",
-        ),
-        KeyError::UnsupportedJwkAlgorithm => (
-            Plain::Error,
-            codes::CRYPTO_INVALID_JWK,
-            "Unsupported JWK AKP \"alg\"",
-        ),
-        KeyError::MissingKeySeed => (
-            Plain::Error,
-            codes::CRYPTO_OPERATION_FAILED,
-            "key does not have an available seed",
-        ),
-        KeyError::InvalidJwk => (
-            Plain::TypeError,
-            codes::CRYPTO_INVALID_JWK,
-            "Invalid JWK key",
-        ),
-        _ => unreachable!("native_error reports the other key errors itself"),
+        KeyError::InvalidRawKey => throw_plain_coded(c, Plain::TypeError, codes::INVALID_ARG_VALUE, "Invalid key data"),
+        KeyError::MissingPassphrase => throw_plain_coded(c, Plain::TypeError, codes::MISSING_PASSPHRASE, "Passphrase required for encrypted key"),
+        KeyError::UnsupportedJwkKeyType => throw_plain_coded(c, Plain::Error, codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE, "Unsupported JWK Key Type."),
+        KeyError::UnsupportedJwkAlgorithm => throw_plain_coded(c, Plain::Error, codes::CRYPTO_INVALID_JWK, "Unsupported JWK AKP \"alg\""),
+        KeyError::MissingKeySeed => throw_plain_coded(c, Plain::Error, codes::CRYPTO_OPERATION_FAILED, "key does not have an available seed"),
+        KeyError::InvalidJwk => throw_plain_coded(c, Plain::TypeError, codes::CRYPTO_INVALID_JWK, "Invalid JWK key"),
     }
 }
 
@@ -84,8 +50,9 @@ fn decoder_unsupported(c: &mut Context<'_>) -> RootedError {
         Ok(error) => {
             let key = c.string_rooted("library");
             let value = c.string_rooted("DECODER routines");
-            match c.define_data_property_rooted(error, key, value, true, true, true) {
-                Ok(_) => c.throw(error),
+            let member = Member::Data(Key::Rooted(key), DataValue::Capture(0));
+            match install_members(c, error, &[member], Attrs::ENUMERABLE, &[value]) {
+                Ok(()) => c.throw(error),
                 Err(error) => error,
             }
         }

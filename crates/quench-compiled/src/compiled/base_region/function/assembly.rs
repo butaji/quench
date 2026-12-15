@@ -2,6 +2,9 @@
 //! (`place_rows`), and the body they make (`body_of`).
 
 use super::*;
+use super::super::link::entry::entry_facts;
+use super::super::link::{Linked, link};
+use quench_facts::call_facts::ReturnFact;
 use quench_runtime::vm::pinned::Pinned;
 
 /// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, and the
@@ -16,6 +19,8 @@ struct Rows {
     reprs: Reprs,
     reached: Bits,
     scratch: usize,
+    /// What the body's completing rows prove of its return value (`proofs::prove`).
+    returns: ReturnFact,
 }
 
 /// What a body's layout takes from its proofs and sites, owned, so that the layout borrows the rest.
@@ -26,6 +31,7 @@ struct Inputs<'a> {
     facts: EntryFacts,
     prototypes: Vec<ClassProto>,
     shapes: Vec<ShapeProto>,
+    guards: Vec<crate::compiled::base_region::declared::EntryGuard>,
     proven_args: super::super::call_args::ProvenArgs<'a>,
     identities: Vec<(u16, u64)>,
     builtins: Vec<Option<super::super::call_plan::builtin::BuiltinCall>>,
@@ -50,6 +56,7 @@ pub(super) fn assemble(
     helpers: LaneHelpers,
 ) -> Result<Body, Refusal> {
     let (stitched, rows, inputs) = prepare(region, spec, &mut sites, helpers)?;
+    let key = super::super::link::entry::key_facts(sites.function, &spec.key);
     let layout = Layout {
         id: spec.function,
         span: Span::of(region, rows.decoded.len(), &stitched.live),
@@ -60,22 +67,25 @@ pub(super) fn assemble(
         origins: &stitched.origins,
         copies: &stitched.copies,
         entries: &stitched.entries,
-        invalidation: inputs.facts.invalidation,
         realm: inputs.facts.realm,
         relies: &inputs.facts.relies,
         number_held: &inputs.facts.number_held,
-        facts_fresh: &inputs.facts.facts_fresh,
         entry_reads: &inputs.facts.entry_reads,
         proven_args: &inputs.proven_args,
-        guards: inputs.facts.guards,
         numbers: inputs.facts.numbers,
         prototypes: inputs.prototypes,
         shapes: inputs.shapes,
+        guards: inputs.guards,
+        arguments: spec.key,
         stores: inputs.stores,
         identities: inputs.identities,
         reads: sites.known.reads,
         holders: &inputs.chain_holders,
         builtins: &inputs.builtins,
+        keyed: &sites.callees.keyed,
+        key,
+        observed_args: spec.observed_args,
+        param_registers: spec.param_registers,
     };
     let placed = place_rows(&layout, &rows, helpers)?;
     Ok(body_of(&layout, placed, rows, &sites, spec))
@@ -93,8 +103,9 @@ fn prepare<'a, 'b: 'a>(
     let span = Span::of(region, stitched.rows.len(), &stitched.live);
     let (rows, reached) = reached_rows(&mut stitched.rows, &span, sites.ending, helpers)?;
     let (prototypes, shapes) = (sites.known.classes.to_vec(), sites.known.shapes.to_vec());
+    let guards = sites.known.guards.to_vec();
     let proofs = proofs_of(region, spec, sites, &stitched, &span, &reached);
-    let proof = analyse(&proofs, rows, (&prototypes, &shapes), helpers)?;
+    let proof = analyse(&proofs, rows, (&prototypes, &shapes, &guards), helpers)?;
     let proven_args = argument_proofs(sites, spec, &proof, &span);
     let inlined_sites = callee_sites(&stitched);
     let rows = Rows {
@@ -106,6 +117,7 @@ fn prepare<'a, 'b: 'a>(
         reprs: proof.reprs,
         reached,
         scratch,
+        returns: proof.returns,
     };
     let inputs = Inputs {
         homes: proof.homes,
@@ -114,6 +126,7 @@ fn prepare<'a, 'b: 'a>(
         facts: proof.facts,
         prototypes,
         shapes,
+        guards,
         proven_args,
         identities: captured_identities(sites, region),
         builtins: sites.callees.builtins(),
@@ -143,7 +156,6 @@ fn stitch_sites(
         region,
         parts(region, sites, helpers),
         spec.registers,
-        spec.known.invalidation,
         sites.ending,
     )
 }
@@ -247,7 +259,7 @@ fn plan_rows(
 /// census by row kind (`checks_certificate::b_jit_exit_kinds`); none unless dumping or tracing `jones`.
 fn row_labels(decoded: &[Decoded]) -> Vec<String> {
     if super::super::super::diagnostics::native_dump_directory().is_some()
-        || quench_runtime::trace::Channel::Jones.on()
+        || quench_runtime::trace::Trace::Jones.on()
     {
         decoded
             .iter()
@@ -286,6 +298,8 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         scratch: rows.scratch,
         names_shapes: rows.decoded.iter().any(|row| row.ic.is_some()),
         number_guards: placed.linked.number_guards,
+        proven_entry: placed.linked.proven_entry,
+        certificate: placed.linked.certificate,
         uses_this: quench_runtime::bytecode::activation_reads_this(
             spec.known.program,
             sites.function,
@@ -294,7 +308,27 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         entries: placed.linked.entries.into(),
         generic: placed.generic,
         sites: rows.inlined_sites,
+        integrity: held_integrity(&rows.decoded),
+        returns: rows.returns,
+        leaves: leave_facts(layout, &rows.decoded, &rows.reached),
+        entry: entry_facts(layout),
+        arguments: Box::new([]),
     }
+}
+
+/// The frame facts each reached row of the body's own function that leaves holds before it, by PC, ascending
+/// (`Body::leaves`).
+fn leave_facts(
+    layout: &Layout,
+    decoded: &[Decoded],
+    reached: &Bits,
+) -> Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]> {
+    decoded
+        .iter()
+        .enumerate()
+        .filter(|(k, row)| reached.contains(*k) && leaves(layout, row) && !layout.inlined(*k as u32))
+        .map(|(k, row)| (k as u32, row.leave.clone().unwrap_or_default()))
+        .collect()
 }
 
 /// Each row planned on its own, in order, over its reached flag and its reprs and kinds.

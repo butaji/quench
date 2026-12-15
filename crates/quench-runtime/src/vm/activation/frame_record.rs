@@ -4,10 +4,11 @@
 //! register file; an ordinary function's activation keeps its scope chain on the lane stack and
 //! has no record, a frame being what holds its dynamic bindings.
 
-use super::CallContext;
+use super::CallOrigin;
 use super::frame_cold::FrameCold;
 use super::suspension_live::SuspensionLive;
 use crate::Value;
+use crate::bytecode::Register;
 use crate::compile::liveness::RegisterSet;
 use crate::vm::engine_types::{WINDOW_ENVIRONMENT, WINDOW_LOCALS};
 use crate::vm::program_store::ProgramId;
@@ -24,7 +25,7 @@ mod trait_impls;
 pub struct FrameRecord {
     /// The receiver, as value bits (the frame prefix's THIS word, `staged::frame`).
     receiver: u64,
-    pub context: CallContext,
+    pub context: CallOrigin,
     /// The reflected parameters and kept arguments, dynamic bindings, `with` objects and
     /// binding site, when the frame holds any (`FrameCold`).
     pub(super) cold: Option<Box<FrameCold>>,
@@ -52,8 +53,6 @@ pub struct FrameRecord {
     suspension_live: Option<SuspensionLive>,
     /// What its windowed resumes derive once (`generator_windows::window_plan`).
     pub window_plan: Option<crate::vm::engine_types::WindowPlan>,
-    /// Skip one function-entry tier attempt when the frame runs again (`Frame::js_jit_skip_entry_once`).
-    pub(in crate::vm) js_jit_skip_entry_once: bool,
     /// An environment window follows the registers in the file's spare capacity while a lane
     /// activation runs the frame (`open_environment_window`): the locals and environment
     /// live there until the run ends (`close_environment_window`).
@@ -98,9 +97,9 @@ impl FrameRecord {
 
     /// The value the instruction the frame suspended at evaluates to, which a resume sends: it
     /// goes to `register`, where the suspension left one.
-    pub(in crate::vm) fn receive(&mut self, register: Option<u16>, sent: Value) {
+    pub(in crate::vm) fn receive(&mut self, register: Option<Register>, sent: Value) {
         if let Some(slot) =
-            register.and_then(|register| self.registers.get_mut(usize::from(register)))
+            register.and_then(|register| self.registers.get_mut(register.index()))
         {
             *slot = sent;
         }
@@ -145,13 +144,13 @@ impl FrameRecord {
     ) {
         match own_slots {
             None => crate::staged::call_environment::lay_out_entries(
-                &mut crate::staged::Concrete::new(std::ptr::null()),
+                &mut crate::staged::Concrete::new(),
                 entries.expose_provenance() as u64,
                 captured,
                 self.locals.len() as u16,
             ),
             Some(slots) => crate::staged::call_environment::write_entries(
-                &mut crate::staged::Concrete::new(std::ptr::null()),
+                &mut crate::staged::Concrete::new(),
                 entries.expose_provenance() as u64,
                 self.env.to_bits(),
                 slots.expose_provenance() as u64,
@@ -217,7 +216,7 @@ impl FrameRecord {
     fn at_rest(program: ProgramId, function: u32, registers: RegisterFile) -> Self {
         Self {
             receiver: Value::UNDEFINED.to_bits(),
-            context: CallContext::Internal,
+            context: CallOrigin::Internal,
             cold: None,
             program,
             function,
@@ -231,7 +230,6 @@ impl FrameRecord {
             suspension_live: None,
             suspended_epoch: 0,
             window_plan: None,
-            js_jit_skip_entry_once: false,
             environment_window: false,
             resuming_generator: std::ptr::null_mut(),
             fixed_this: false,
@@ -250,7 +248,7 @@ impl FrameRecord {
     ) -> Box<Self> {
         Box::new(Self {
             receiver: this.to_bits(),
-            context: CallContext::Function(callee),
+            context: CallOrigin::Function(callee),
             env,
             ..Self::at_rest(program, function, RegisterFile::new())
         })
@@ -346,7 +344,6 @@ impl FrameRecord {
             locals: frame.locals,
             captured: frame.captured,
             active_iterators: frame.active_iterators,
-            js_jit_skip_entry_once: frame.js_jit_skip_entry_once,
             fixed_this: frame.fixed_this,
             ..Self::at_rest(frame.program, frame.function, frame.registers)
         })
@@ -375,7 +372,6 @@ impl FrameRecord {
             function: self.function,
             pc: self.pc,
             pc_is_resume: true,
-            js_jit_skip_entry_once: self.js_jit_skip_entry_once,
             source_field: None,
             binding_site_pc: None,
             env: self.env,
@@ -389,7 +385,6 @@ impl FrameRecord {
             active_iterators: self.active_iterators,
             with_objects: cold.with_objects,
             with_base,
-            js_jit_interpreter_started: None,
             fixed_this: self.fixed_this,
             region_base,
         })

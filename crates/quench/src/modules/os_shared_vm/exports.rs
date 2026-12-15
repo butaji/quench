@@ -1,20 +1,34 @@
 //! The `os` export table: each function `node:os` exports, as a host-fact read or an operation.
 
-/// One `os` export that reads a host fact (lib/os.js), dispatched by `fact`.
+/// One `os` export that reads a fact, dispatched by `fact`.
 #[derive(Clone, Copy)]
 pub(super) enum Fact {
+    /// A fact the module reads itself.
+    Own(OwnFact),
+    /// One field of the OS information (`os.type()`, `os.version()`, `os.release()`, `os.machine()`).
+    Information(usize),
+    /// A fact read from the host's binding or memory.
+    Host(HostFact),
+}
+
+/// The facts the module reads itself: process properties, load averages, CPUs and interfaces.
+#[derive(Clone, Copy)]
+pub(super) enum OwnFact {
     Arch,
-    AvailableParallelism,
     Cpus,
+    LoadAvg,
+    NetworkInterfaces,
+    Platform,
+}
+
+/// The facts read from the host's binding or memory.
+#[derive(Clone, Copy)]
+pub(super) enum HostFact {
+    AvailableParallelism,
     Endianness,
     FreeMem,
     HomeDir,
     Hostname,
-    /// One field of the OS information (`os.type()`, `os.version()`, `os.release()`, `os.machine()`).
-    Information(usize),
-    LoadAvg,
-    NetworkInterfaces,
-    Platform,
     TmpDir,
     TotalMem,
     Uptime,
@@ -49,7 +63,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "arch",
             F {
                 name: "arch",
-                fact: Fact::Arch,
+                fact: Fact::Own(OwnFact::Arch),
                 primitive: true,
             },
         ),
@@ -57,7 +71,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "availableParallelism",
             F {
                 name: "",
-                fact: Fact::AvailableParallelism,
+                fact: Fact::Host(HostFact::AvailableParallelism),
                 primitive: true,
             },
         ),
@@ -65,7 +79,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "cpus",
             F {
                 name: "cpus",
-                fact: Fact::Cpus,
+                fact: Fact::Own(OwnFact::Cpus),
                 primitive: false,
             },
         ),
@@ -73,7 +87,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "endianness",
             F {
                 name: "endianness",
-                fact: Fact::Endianness,
+                fact: Fact::Host(HostFact::Endianness),
                 primitive: true,
             },
         ),
@@ -81,7 +95,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "freemem",
             F {
                 name: "",
-                fact: Fact::FreeMem,
+                fact: Fact::Host(HostFact::FreeMem),
                 primitive: true,
             },
         ),
@@ -96,7 +110,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "homedir",
             F {
                 name: "wrappedFn",
-                fact: Fact::HomeDir,
+                fact: Fact::Host(HostFact::HomeDir),
                 primitive: true,
             },
         ),
@@ -104,7 +118,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "hostname",
             F {
                 name: "wrappedFn",
-                fact: Fact::Hostname,
+                fact: Fact::Host(HostFact::Hostname),
                 primitive: true,
             },
         ),
@@ -112,7 +126,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "loadavg",
             F {
                 name: "loadavg",
-                fact: Fact::LoadAvg,
+                fact: Fact::Own(OwnFact::LoadAvg),
                 primitive: false,
             },
         ),
@@ -120,7 +134,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "networkInterfaces",
             F {
                 name: "networkInterfaces",
-                fact: Fact::NetworkInterfaces,
+                fact: Fact::Own(OwnFact::NetworkInterfaces),
                 primitive: false,
             },
         ),
@@ -128,7 +142,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "platform",
             F {
                 name: "platform",
-                fact: Fact::Platform,
+                fact: Fact::Own(OwnFact::Platform),
                 primitive: true,
             },
         ),
@@ -151,7 +165,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "tmpdir",
             F {
                 name: "tmpdir",
-                fact: Fact::TmpDir,
+                fact: Fact::Host(HostFact::TmpDir),
                 primitive: true,
             },
         ),
@@ -159,7 +173,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "totalmem",
             F {
                 name: "",
-                fact: Fact::TotalMem,
+                fact: Fact::Host(HostFact::TotalMem),
                 primitive: true,
             },
         ),
@@ -182,7 +196,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
             "uptime",
             F {
                 name: "wrappedFn",
-                fact: Fact::Uptime,
+                fact: Fact::Host(HostFact::Uptime),
                 primitive: true,
             },
         ),

@@ -8,11 +8,6 @@ pub struct ExecutionState {
     /// The host type's associated functions (`HostStatics::of`), the only host calls that
     /// are not methods of `host`.
     pub(crate) host_statics: crate::host::HostStatics,
-    /// `Host::runs_lane`, read once: whether bodies run in the lane (`dispatch_fast`).
-    pub runs_lane: bool,
-    /// `Host::proper_tail_calls`, read once: whether a strict caller's terminal calls discard
-    /// its activation, which every returning call site asks.
-    pub proper_tail_calls: bool,
     /// The host's execution mode: written once at the edge (`set_mode`), read only as the
     /// facts below, so no row or tier body can branch on the mode itself.
     pub(in crate::vm) mode: ExecutionMode,
@@ -21,15 +16,12 @@ pub struct ExecutionState {
 
 impl ExecutionState {
     /// The state of a VM just made.
-    pub(super) fn new<H: crate::Host>(
+    pub(super) fn new(
         interrupt: crate::ExecutionInterrupt,
         host_statics: crate::host::HostStatics,
-        host: &H,
     ) -> Self {
         Self {
             host_statics,
-            runs_lane: host.runs_lane(),
-            proper_tail_calls: host.proper_tail_calls(),
             mode: ExecutionMode::default(),
             interrupt,
         }

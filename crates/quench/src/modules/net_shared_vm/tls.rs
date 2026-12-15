@@ -11,7 +11,7 @@ pub(crate) fn encrypt(
     id: u64,
     ssl: openssl::ssl::Ssl,
     role: encrypted::Role,
-    started: bool,
+    start: encrypted::Start,
 ) -> Result<(), EncryptError> {
     let Some(mut socket) = transport.sockets.remove(&id) else {
         return Err(EncryptError::NotConnected);
@@ -24,8 +24,8 @@ pub(crate) fn encrypt(
             return Err(EncryptError::AlreadyEncrypted);
         }
     };
-    let referenced = socket.referenced;
-    match encrypted::EncryptedStream::new(ssl, raw, role, started) {
+    let referenced = socket.referenced.has_ref();
+    match encrypted::EncryptedStream::new(ssl, raw, role, start) {
         Ok(tls) => {
             // Its transport errors reach the TLS socket (`transport_poll`).
             let _ = crate::host::shared_vm::operation!("tlsSocketTransportError");
@@ -74,6 +74,6 @@ pub(crate) fn receive_tls(transport: &mut Transport, id: u64, bytes: &[u8]) {
 pub(crate) fn tls_info(transport: &Transport, id: u64) -> Option<&openssl::ssl::SslRef> {
     match &transport.sockets.get(&id)?.stream {
         SocketStream::Encrypted(tls) => Some(tls.ssl()),
-        _ => None,
+        SocketStream::Plain(..) => None,
     }
 }

@@ -1,7 +1,8 @@
 //! The report's resource members: the process's `getrusage` figures, memory and CPU usage,
 //! the environment, the user limits and the shared objects loaded into the process.
 use super::*;
-use crate::modules::js::{define, node_state, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{node_state, Context};
 use quench_runtime::units::PERCENT;
 use quench_runtime::{RootId, RootedError};
 
@@ -66,7 +67,13 @@ pub(super) fn cpu_usage(context: &mut Context<'_>, usage: &Usage) -> Result<Root
     let activity = context.object_rooted()?;
     number(context, activity, "reads", usage.reads)?;
     number(context, activity, "writes", usage.writes)?;
-    define(context, record, "fsActivity", activity)?;
+    install_members(
+        context,
+        record,
+        &[Member::Data(Key::Name("fsActivity"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[activity],
+    )?;
     Ok(record)
 }
 
@@ -81,8 +88,20 @@ pub(super) fn resource_usage(context: &mut Context<'_>) -> Result<RootId, Rooted
     let faults = context.object_rooted()?;
     number(context, faults, "IORequired", usage.major_faults)?;
     number(context, faults, "IONotRequired", usage.minor_faults)?;
-    define(context, record, "pageFaults", faults)?;
-    define(context, record, "fsActivity", activity)?;
+    install_members(
+        context,
+        record,
+        &[Member::Data(Key::Name("pageFaults"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[faults],
+    )?;
+    install_members(
+        context,
+        record,
+        &[Member::Data(Key::Name("fsActivity"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[activity],
+    )?;
     Ok(record)
 }
 
@@ -128,7 +147,17 @@ fn copy_cpu_members(
         "kernelCpuConsumptionPercent",
     ] {
         let value = context.get_named_property_rooted(cpu, name)?;
-        define(context, record, name, value)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            record,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(())
 }
@@ -181,9 +210,29 @@ pub(super) fn user_limits(context: &mut Context<'_>) -> Result<RootId, RootedErr
             } else {
                 context.number(value as f64)
             };
-            define(context, record, field, value)?;
+            let install_key = context.string_rooted(field);
+            install_members(
+                context,
+                record,
+                &[Member::Data(
+                    Key::Rooted(install_key),
+                    DataValue::Capture(0),
+                )],
+                Attrs::ENUMERABLE,
+                &[value],
+            )?;
         }
-        define(context, result, name, record)?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            result,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[record],
+        )?;
     }
     Ok(result)
 }

@@ -54,12 +54,12 @@ pub fn is_punct(tree: Option<&TokenTree>, mark: char) -> bool {
     matches!(tree, Some(TokenTree::Punct(punct)) if punct.as_char() == mark)
 }
 
-/// Whether the tree at `at` opens a row: an opcode name before `=>`, after the table's start or
+/// Whether the tree at `at` opens a row: an opcode name before `;`, after the table's start or
 /// the previous row's end.
 fn opens_row(trees: &[TokenTree], at: usize) -> bool {
     let after = at.checked_sub(1).and_then(|before| trees.get(before));
     let starts = at == 0 || is_punct(after, ',') || is_punct(after, ';');
-    starts && matches!(trees[at], TokenTree::Ident(_)) && is_punct(trees.get(at + 1), '=')
+    starts && matches!(trees[at], TokenTree::Ident(_)) && is_punct(trees.get(at + 1), ';')
 }
 
 /// The column a clause declares: its keyword and the idents up to the row's next comma.
@@ -128,8 +128,8 @@ mod tests {
     #[test]
     fn a_row_declares_the_columns_it_names() {
         let found = rows(
-            "opcodes!($; Nop => Effect::PURE; layout Scalar; class Nop; step Lane, @ R, @ fields(A, B, C),
-             Add => X::Y.union(Z::W); layout Scalar; staged Flow; step LaneResult; traits A B, @ R, @ fields(A, B, C));",
+            "opcodes!($; Nop; layout Scalar; class Nop; step Lane, @ R, @ fields(A, B, C),
+             Add; layout Scalar; staged Flow; step LaneResult; traits A B, @ R, @ fields(A, B, C));",
         );
         assert_eq!(found.len(), 2);
         assert_eq!(

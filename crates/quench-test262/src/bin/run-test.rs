@@ -6,7 +6,7 @@ use std::{
 };
 
 use quench_test262::{
-    AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestOutcome,
+    AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, Verdict,
     TestVariant, VariantOutcome, take_dynamic_source, take_execution_mode, test262_root,
 };
 
@@ -50,8 +50,8 @@ fn run() -> ExitCode {
     let mut harness = HarnessCache::new(root.join("harness"));
     match run_outcomes(&mut runner, &mut harness, &path, selected) {
         Ok(outcomes) => match quench_test262::aggregate_variants(&outcomes) {
-            TestOutcome::Pass => ExitCode::SUCCESS,
-            TestOutcome::Fail { reason } => fail(reason),
+            Verdict::Pass => ExitCode::SUCCESS,
+            Verdict::Fail { reason } => fail(reason),
         },
         Err(error) => fail(error),
     }

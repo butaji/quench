@@ -3,9 +3,12 @@
 //! target's shape settles without a descriptor wherever it holds the key configurable or not
 //! at all.
 
+use quench_rows::SlotIndex;
+
 use super::super::*;
 use super::PropertyKey;
 use crate::vm::proxy::ProxyTrap;
+use quench_edge::LayoutId;
 
 impl Vm {
     /// GetMethod's read of the trap `atom` from `handler`.
@@ -27,7 +30,7 @@ impl Vm {
             PropertyKey::String(atom) if !self.is_private_name(atom) => Ok(self.atom_string(atom)),
             PropertyKey::Symbol(key) => Ok(key),
             PropertyKey::String(_) | PropertyKey::Private(..) => {
-                Err(self.type_error(p, "private member is not present on this object".into()))
+                Err(self.expected_error(p, Expected::PrivateMemberIsNotPresentOnThisObject))
             }
         }
     }
@@ -79,7 +82,7 @@ impl Vm {
                 return vm.proxy_get_target(p, target, receiver, property, key);
             }
             if !vm.is_function(trap) {
-                return Err(vm.type_error(p, "proxy get trap is not callable".into()));
+                return Err(vm.expected_error(p, Expected::ProxyGetTrapIsNotCallable));
             }
             let result = vm.call_value(p, trap, handler, &[target, key, receiver])?;
             vm.with_call_roots([result], |vm| vm.validate_proxy_get(p, target, key, result))?;
@@ -145,19 +148,13 @@ impl Vm {
             && descriptor.writable == Some(false)
             && !self.same_value(descriptor.value.unwrap_or(Value::UNDEFINED), result)
         {
-            return Err(self.type_error(
-                p,
-                "proxy get trap returned a different value for a frozen property".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetTrapReturnedADifferentValueForAFrozenProperty));
         }
         if descriptor.has_accessor_fields()
             && descriptor.get.is_none_or(Value::is_undefined)
             && !result.is_undefined()
         {
-            return Err(self.type_error(
-                p,
-                "proxy get trap returned a value for an accessor without a getter".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetTrapReturnedAValueForAnAccessorWithoutAGetter));
         }
         Ok(())
     }
@@ -237,7 +234,7 @@ impl Vm {
         &self,
         target: Value,
         atom: Atom,
-    ) -> Option<(u32, u32, &crate::heap::Object)> {
+    ) -> Option<(LayoutId, u32, &crate::heap::Object)> {
         self.heap
             .ordinary_object(target)
             .or_else(|| self.heap.ordinary_builtin_object(target))
@@ -259,7 +256,7 @@ impl Vm {
     /// `data` holds it on, or `None` where no word is recorded or the word leaves it open.
     fn cached_word_answer(
         &self,
-        layout: u32,
+        layout: LayoutId,
         key32: u32,
         data: &crate::heap::Object,
     ) -> Option<bool> {
@@ -270,7 +267,7 @@ impl Vm {
         let word = self.proof.symbol_load.word(layout, key32)?;
         match word.kind() {
             KIND_OWN => Some(
-                self.shape_slot_attributes(data.shape(), word.slot())
+                self.shape_slot_attributes(data.shape(), SlotIndex::from_usize(word.slot()))
                     .is_some_and(|attributes| attributes.configurable),
             ),
             KIND_INHERITED | KIND_ABSENT | KIND_ABSENT_OWN => Some(true),

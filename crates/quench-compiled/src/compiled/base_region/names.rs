@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::compiled::Refusal;
-use quench_bjit::{HOLES, padded_holes};
+use quench_bjit::HOLES;
 use quench_runtime::staged::add_plan::Transition;
 use quench_runtime::staged::naming::name_form;
 
@@ -21,7 +21,7 @@ pub struct Name {
 
 /// A function register's frame offset travels above `NAME_FUNCTION_AT` in hole 2.
 const _: () = assert!(
-    (Register::MAX as u64) * SLOT < 1 << (u64::BITS - numeric::site_bits::NAME_FUNCTION_AT)
+    (u16::MAX as u64) * SLOT < 1 << (u64::BITS - numeric::site_bits::NAME_FUNCTION_AT)
 );
 
 impl Name {
@@ -35,13 +35,7 @@ impl Name {
     /// The row's holes: the before and after layouts (as an add's), the name's word, and the name slot
     /// with the function register's frame offset above it (`numeric::site_bits::NAME_FUNCTION_AT`).
     pub fn holes(self, function: u64) -> [u64; HOLES] {
-        use numeric::site_bits::{ADD_AFTER_AT, NAME_FUNCTION_AT};
-        let [before, after] = self.transition.layouts.map(u64::from);
-        padded_holes([
-            before | after << ADD_AFTER_AT,
-            self.word,
-            u64::from(self.transition.slot) | function << NAME_FUNCTION_AT,
-        ])
+        super::adds::transition_holes(self.transition, self.word, function << numeric::site_bits::NAME_FUNCTION_AT)
     }
 }
 

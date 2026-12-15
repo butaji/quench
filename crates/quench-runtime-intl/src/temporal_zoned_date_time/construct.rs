@@ -12,11 +12,14 @@ impl Vm {
         time_zone_value: Value,
     ) -> Result<Value, JsError> {
         let time_zone = self.temporal_timezone_id(p, time_zone_value)?;
-        self.make_intrinsic_zoned_date_time(p, ZonedDateTimeRecord {
-            epoch_nanoseconds,
-            time_zone,
-            calendar: "iso8601".into(),
-        })
+        self.make_intrinsic_zoned_date_time(
+            p,
+            ZonedDateTimeRecord {
+                epoch_nanoseconds,
+                time_zone,
+                calendar: CalendarId::Iso8601,
+            },
+        )
     }
 
     pub(super) fn install_temporal_zoned_date_time(
@@ -104,7 +107,7 @@ impl Vm {
                 epoch_nanoseconds: epoch,
                 time_zone: timezone,
             }),
-            calendar: Box::new(calendar),
+            calendar,
         }))
     }
 
@@ -151,9 +154,9 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         value: Value,
-    ) -> Result<String, JsError> {
+    ) -> Result<CalendarId, JsError> {
         if value.is_undefined() {
-            Ok("iso8601".to_owned())
+            Ok(CalendarId::Iso8601)
         } else if self.heap_reads().is_string(value) {
             let text = self.to_string(p, value)?;
             crate::temporal_date_parse::parse_calendar_identifier_name(&text)
@@ -213,7 +216,7 @@ impl Vm {
         Ok(ZonedDateTimeRecord {
             epoch_nanoseconds: instant.epoch_nanoseconds,
             time_zone: instant.time_zone.clone(),
-            calendar: calendar.to_string(),
+            calendar: *calendar,
         })
     }
 
@@ -254,7 +257,7 @@ impl Vm {
                 epoch_nanoseconds: record.epoch_nanoseconds,
                 time_zone: record.time_zone,
             }),
-            calendar: Box::new(record.calendar),
+            calendar: record.calendar,
         }))
     }
 }

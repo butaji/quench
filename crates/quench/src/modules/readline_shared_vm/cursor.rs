@@ -1,12 +1,13 @@
 //! The cursor commands: `cursorTo`, `moveCursor`, `clearLine` and `clearScreenDown`.
 
 use super::{
-    arguments, invalid_value, is_function, is_number, number_of, require_function, text, thrown,
+    arguments, invalid_value, is_function, is_number, number_of, text, thrown,
     CLEAR_LINE, CLEAR_SCREEN_DOWN, CLEAR_TO_LINE_BEGINNING, CLEAR_TO_LINE_END,
 };
 use crate::modules::js::{arg, call_method, is_nullish, is_undefined, Context, Outcome};
 use crate::modules::node_errors_shared_vm;
 use crate::modules::stream_shared_vm::next_tick;
+use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
 
 /// Reports a no-op command: `process.nextTick(callback, null)` and `true`.
@@ -27,7 +28,7 @@ fn optional_callback(c: &mut Context<'_>, callback: RootId) -> Result<(), Rooted
     if is_undefined(c, callback) {
         Ok(())
     } else {
-        require_function(c, callback, "callback")
+        validate_function(c, callback, "callback")
     }
 }
 

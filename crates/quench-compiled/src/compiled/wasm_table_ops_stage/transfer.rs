@@ -3,11 +3,11 @@
 
 use crate::compiled::wasm_instance_stage::value_kind;
 use crate::compiled::{Analysis, AnalysisState, Kind, Slot};
-use quench_runtime::bytecode::{Function, WideInstruction};
+use quench_runtime::bytecode::{Function, Register, WideInstruction};
 use quench_runtime::staged::wasm_table_ops::TableOp;
 
 /// A binding register's environment slot, which a callout can name.
-fn binding_slot(state: &AnalysisState, register: Option<u16>, registers: u16) -> Option<u32> {
+fn binding_slot(state: &AnalysisState, register: Option<Register>, registers: u16) -> Option<u32> {
     match state.get(register?, registers)? {
         Slot::Binding(slot) if slot <= u32::from(u16::MAX) => Some(slot),
         _ => None,
@@ -18,7 +18,7 @@ fn binding_slot(state: &AnalysisState, register: Option<u16>, registers: u16) ->
 fn table_operand(
     analysis: &Analysis<'_>,
     state: &AnalysisState,
-    register: Option<u16>,
+    register: Option<Register>,
     registers: u16,
 ) -> Option<()> {
     let slot = binding_slot(state, register, registers)?;
@@ -26,12 +26,12 @@ fn table_operand(
 }
 
 /// A word operand: an `I32` value.
-fn word_operand(state: &AnalysisState, register: Option<u16>, registers: u16) -> Option<()> {
+fn word_operand(state: &AnalysisState, register: Option<Register>, registers: u16) -> Option<()> {
     (value_kind(state.get(register?, registers)?)? == Kind::I32).then_some(())
 }
 
 /// A reference operand: a `Reference` value.
-fn reference_operand(state: &AnalysisState, register: Option<u16>, registers: u16) -> Option<()> {
+fn reference_operand(state: &AnalysisState, register: Option<Register>, registers: u16) -> Option<()> {
     (value_kind(state.get(register?, registers)?)? == Kind::Reference).then_some(())
 }
 
@@ -46,7 +46,7 @@ impl Analysis<'_> {
         instruction: WideInstruction,
         state: &mut AnalysisState,
         op: TableOp,
-        memory: (Option<u16>, Option<u32>),
+        memory: (Option<Register>, Option<u32>),
     ) -> Option<()> {
         self.callouts.then_some(())?;
         let registers = function.registers;
@@ -71,16 +71,16 @@ impl Analysis<'_> {
         &self,
         state: &mut AnalysisState,
         (instruction, op): (WideInstruction, TableOp),
-        first: Option<u16>,
-        words: [Option<u16>; 3],
+        first: Option<Register>,
+        words: [Option<Register>; 3],
         registers: u16,
     ) -> Option<()> {
         table_operand(self, state, first, registers)?;
         match op {
-            TableOp::Size => state.set(instruction.a(), registers, Slot::Value(Kind::I32)),
+            TableOp::Size => state.set(instruction.register_a(), registers, Slot::Value(Kind::I32)),
             TableOp::Get => {
                 word_operand(state, words[0], registers)?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::Reference))
+                state.set(instruction.register_a(), registers, Slot::Value(Kind::Reference))
             }
             TableOp::Set => {
                 word_operand(state, words[0], registers)?;
@@ -89,7 +89,7 @@ impl Analysis<'_> {
             TableOp::Grow => {
                 word_operand(state, words[0], registers)?;
                 reference_operand(state, op.value(instruction), registers)?;
-                state.set(instruction.a(), registers, Slot::Value(Kind::I32))
+                state.set(instruction.register_a(), registers, Slot::Value(Kind::I32))
             }
             TableOp::Fill => {
                 reference_operand(state, op.value(instruction), registers)?;
@@ -108,7 +108,7 @@ impl Analysis<'_> {
         &self,
         state: &mut AnalysisState,
         (instruction, op): (WideInstruction, TableOp),
-        (first, second, words): (Option<u16>, Option<u16>, [Option<u16>; 3]),
+        (first, second, words): (Option<Register>, Option<Register>, [Option<Register>; 3]),
         (registers, memory_slot): (u16, Option<u32>),
     ) -> Option<()> {
         match op {
@@ -127,7 +127,7 @@ impl Analysis<'_> {
                     .try_for_each(|register| word_operand(state, register, registers))
             }
             TableOp::MemoryInit => {
-                (state.get(instruction.a(), registers) == Some(Slot::Memory)).then_some(())?;
+                (state.get(instruction.register_a(), registers) == Some(Slot::Memory)).then_some(())?;
                 memory_slot?;
                 binding_slot(state, first, registers)?;
                 words

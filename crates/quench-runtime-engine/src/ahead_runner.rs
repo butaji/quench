@@ -25,15 +25,18 @@ use quench_runtime::vm::engine_types::{
 /// `Vm::view_any_in_lane` and `frame_state_in_lane`).
 #[cfg(feature = "lane")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a>(
+pub(crate) fn view_in_lane<'a, 'p>(
     vm: &Vm,
     function: u32,
     code: &Function,
     constants: &[Value],
     kind: ProgramKind,
+    typed: bool,
     live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     sites: &[FieldSite],
     image: bool,
+    placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
+    publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
         function,
@@ -44,10 +47,11 @@ pub(crate) fn view_in_lane<'a>(
         live,
         sites,
         crate::compiled::admission::record_plan(vm, kind),
-        vm.programs.js_jit_diagnostics_enabled(),
-        vm.execution.proper_tail_calls,
+        vm.profile.proper_tail_calls,
+        typed,
         vm.programs.tiers(),
-        crate::dispatch_fast::ViewSource::Function,
+        placed,
+        publish,
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution.interprets() {
@@ -61,23 +65,27 @@ pub(crate) fn view_in_lane<'a>(
 /// general loop.
 #[cfg(not(feature = "lane"))]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a>(
+pub(crate) fn view_in_lane<'a, 'p>(
     vm: &Vm,
-    _function: u32,
+    function: u32,
     code: &Function,
     constants: &[Value],
     _kind: ProgramKind,
+    _typed: bool,
     _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     _sites: &[FieldSite],
     _image: bool,
+    _placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
+    _publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
-    ahead_lane_view(code, constants, vm.programs.tiers())
+    ahead_lane_view(function, code, constants, vm.programs.tiers())
 }
 
 /// The lane view of an execution-only build: its records are entered only at the first, where
 /// `run_ahead_frame` runs the image; records keep operands for its helpers and carry no handler.
 #[cfg(not(feature = "lane"))]
 fn ahead_lane_view(
+    function_id: u32,
     function: &Function,
     constants: &[Value],
     tiers: &'static quench_runtime::vm::tier_policy::Tiers,
@@ -85,10 +93,12 @@ fn ahead_lane_view(
     let count = function.code.len();
     let records = SpecializedRegion::new(body_records(function, constants), false);
     LaneView {
+        function: quench_rows::FunctionId::from_raw(function_id),
         start: std::cell::Cell::new(records.base()),
         records,
         entries: first_entry_bits(count),
         tiers,
+        cap: quench_rows::depth_state::CapFor::of(quench_runtime::jit_mode::process()),
         memory_register: None,
         activation: ActivationShape::of(function),
         this_rows: true,
@@ -100,7 +110,6 @@ fn ahead_lane_view(
         loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),
-        tier_direct: std::cell::Cell::new(None),
         tier: std::cell::OnceCell::new(),
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers: vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice(),
@@ -108,7 +117,13 @@ fn ahead_lane_view(
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
+        allocations: Box::new([]),
+        placements: Default::default(),
         speculative_registers: Box::new([]),
+        keyed: Default::default(),
+        keyed_retired: Default::default(),
+        keyed_demands: Default::default(),
+        keyed_calls: Default::default(),
     }
 }
 
@@ -132,7 +147,7 @@ fn body_records(function: &Function, constants: &[Value]) -> Box<[RecordDraft]> 
         .map(|(pc, instruction)| {
             let operand = crate::dispatch_fast::operand_in_lane(instruction, pc, constants)
                 .unwrap_or(LaneOperand { imm: 0 });
-            let c = if instruction.op() as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
+            let c = if instruction.op() as u16 == quench_runtime::bytecode::index::ARGUMENT_GET {
                 function.registers
             } else {
                 instruction.c()

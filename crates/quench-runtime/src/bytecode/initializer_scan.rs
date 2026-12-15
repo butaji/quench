@@ -41,7 +41,7 @@ impl<'a> ScanCursor<'a> {
     /// The register `register` names when it is a parameter.
     #[inline]
     pub(super) fn parameter(self, register: Register) -> Option<Register> {
-        (register < self.params).then_some(register)
+        (register.raw() < self.params).then_some(register)
     }
 
     /// Only a plain load of the requested kind can introduce a receiver or home temporary.
@@ -50,7 +50,7 @@ impl<'a> ScanCursor<'a> {
             return None;
         }
         let register = load.result_register();
-        (register >= self.params).then_some(register)
+        (register.raw() >= self.params).then_some(register)
     }
 
     /// A receiver temporary, its private brand check and the matching field write.
@@ -59,9 +59,12 @@ impl<'a> ScanCursor<'a> {
         let register = self.temporary_load(load, Traits::THIS_LEAF)?;
         if !check.op().checks_private_brand()
             || check.register_in(InstructionField::A) != Some(register)
-            || !set.op().field_store().is_some_and(|store| store.receiver == StoreReceiver::Register)
+            || !set
+                .op()
+                .field_store()
+                .is_some_and(|store| store.receiver == StoreReceiver::Register)
             || set.register_b() != register
-            || set.imm() != check.imm()
+            || set.atom_index() != check.atom_index()
             || set.register_a() == register
         {
             return None;
@@ -148,7 +151,9 @@ impl InitializerScan {
         let [load] = cursor.window::<1>()?;
         let register = cursor.temporary_load(load, Traits::CAPTURE_LOAD)?;
         let loads = self.home.is_none()
-            && self.receiver_register().is_some_and(|receiver| receiver != register);
+            && self
+                .receiver_register()
+                .is_some_and(|receiver| receiver != register);
         loads.then(|| {
             self.temporaries.forget(register);
             self.home = Some((register, load.imm()));
@@ -170,13 +175,13 @@ impl InitializerScan {
             || self
                 .stores
                 .iter()
-                .any(|stored| stored.atom == define.imm() && stored.home.is_some())
+                .any(|stored| stored.atom == Atom::from_raw(define.imm()) && stored.home.is_some())
         {
             return None;
         }
         let value = self.temporaries.value(define.register_a())?;
         self.record(InitializerStore {
-            atom: define.imm(),
+            atom: Atom::from_raw(define.imm()),
             site: 0,
             value,
             home: Some(capture),
@@ -188,7 +193,7 @@ impl InitializerScan {
     /// it passes (the receiver holds the field) and the store, of a parameter or a temporary.
     pub(super) fn private_field_store(&mut self, cursor: ScanCursor<'_>) -> Option<usize> {
         let (register, set) = cursor.private_assignment()?;
-        let atom = set.imm();
+        let atom = Atom::from_raw(set.imm());
         let home = self
             .stores
             .iter()
@@ -196,8 +201,8 @@ impl InitializerScan {
             .home;
         let value = match cursor.parameter(set.register_a()) {
             Some(p) => InitializerValue::Parameter {
-                parameter: p,
-                fallback: self.fallbacks[usize::from(p)],
+                parameter: p.raw(),
+                fallback: self.fallbacks[p.index()],
             },
             None => self.temporaries.value(set.register_a())?,
         };
@@ -263,7 +268,7 @@ impl InitializerScan {
         }
         let value = self.temporaries.value(define.register_a())?;
         self.record(InitializerStore {
-            atom: define.imm(),
+            atom: Atom::from_raw(define.imm()),
             site: define.c(),
             value,
             home: None,
@@ -289,7 +294,7 @@ impl InitializerScan {
     pub(super) fn stores_parameter(&self, p: Register) -> bool {
         self.stores
             .iter()
-            .any(|stored: &InitializerStore| stored.parameter() == Some(p))
+            .any(|stored: &InitializerStore| stored.parameter() == Some(p.raw()))
     }
 
     /// `if (!p) p = k`, before any store of `p`.
@@ -301,12 +306,12 @@ impl InitializerScan {
         }
         let p = cursor.parameter(jump.register_a())?;
         let k = cursor.number(load)?;
-        let unset = self.fallbacks[usize::from(p)].is_none() && !self.stores_parameter(p);
+        let unset = self.fallbacks[p.index()].is_none() && !self.stores_parameter(p);
         (jump.jump_target() == cursor.target(DEFAULTED_PARAMETER_RECORDS)
             && load.result_register() == p
             && unset)
             .then(|| {
-                self.fallbacks[usize::from(p)] = Some(k);
+                self.fallbacks[p.index()] = Some(k);
                 DEFAULTED_PARAMETER_RECORDS
             })
     }
@@ -325,14 +330,14 @@ impl InitializerScan {
             && load.defined_register() == copied
             && set.stores_to_this()
             && Some(set.register_a()) == copied;
-        if !shaped || self.fallbacks[usize::from(p)].is_some() {
+        if !shaped || self.fallbacks[p.index()].is_some() {
             return None;
         }
         self.record(InitializerStore {
-            atom: set.imm(),
+            atom: Atom::from_raw(set.imm()),
             site: set.c(),
             value: InitializerValue::Parameter {
-                parameter: p,
+                parameter: p.raw(),
                 fallback: Some(k),
             },
             home: None,
@@ -348,13 +353,13 @@ impl InitializerScan {
         }
         let value = match cursor.parameter(set.register_a()) {
             Some(p) => InitializerValue::Parameter {
-                parameter: p,
-                fallback: self.fallbacks[usize::from(p)],
+                parameter: p.raw(),
+                fallback: self.fallbacks[p.index()],
             },
             None => self.temporaries.value(set.register_a())?,
         };
         self.record(InitializerStore {
-            atom: set.imm(),
+            atom: Atom::from_raw(set.imm()),
             site: set.c(),
             value,
             home: None,
@@ -386,7 +391,7 @@ pub(super) fn conditional_jump_shaped(
     jump.jump_target() == cursor.target(CONDITIONAL_LOAD_OFFSET)
         && copy.op().copies_register()
         && copy.register_b() == p
-        && copy.result_register() >= cursor.params
+        && copy.result_register() >= Register::from_raw(cursor.params)
         && skip.op().traits().has(Traits::UNCONDITIONAL_JUMP)
         && skip.jump_target() == cursor.target(CONDITIONAL_STORE_OFFSET)
 }

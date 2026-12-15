@@ -1,7 +1,10 @@
 //! Child options are snapshotted once, validated in Node order, then projected
 //! into syscall-safe identity values. No guest access runs in pre-exec.
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish};
 use crate::modules::node_errors_shared_vm::throw_with_code;
+use crate::modules::util_shared_vm::{validate_boolean, validate_int32};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Command;
 
@@ -90,7 +93,7 @@ fn normalize_cwd(context: &mut NativeContext<'_>, options: RootId) -> Result<(),
     if !is_nullish(context, cwd) {
         let cwd = super::child_process_shared_vm::validate_cwd(context, cwd)?;
         let key = context.string_rooted("cwd");
-        context.define_data_property_rooted(options, key, cwd, true, true, true)?;
+        define_data(context, options, &[(Key::Rooted(key), cwd)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -103,62 +106,11 @@ fn validate_rule(
     property: &str,
 ) -> Result<(), RootedError> {
     match rule {
-        Rule::Boolean => validate_boolean(context, value, property),
-        Rule::Int32 => validate_int32(context, value, property),
+        Rule::Boolean => validate_boolean(context, value, property).map(|_| ()),
+        Rule::Int32 => validate_int32(context, value, property).map(|_| ()),
         Rule::Shell => validate_shell(context, value, property),
         Rule::String => validate_string(context, value, property),
     }
-}
-
-fn validate_boolean(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    property: &str,
-) -> Result<(), RootedError> {
-    if context
-        .rooted_value(value)
-        .and_then(|value| value.as_bool())
-        .is_none()
-    {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, value, property, "boolean",
-        )?);
-    }
-    Ok(())
-}
-
-fn validate_int32(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    property: &str,
-) -> Result<(), RootedError> {
-    let Some(number) = context
-        .rooted_value(value)
-        .and_then(|value| value.as_number())
-    else {
-        return Err(super::util_shared_vm::argument_type_error(
-            context, value, property, "number",
-        )?);
-    };
-    let range = if !number.is_finite() || number.fract() != 0.0 {
-        Some("an integer".to_owned())
-    } else if !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&number) {
-        Some(format!(">= {} && <= {}", i32::MIN, i32::MAX))
-    } else {
-        None
-    };
-    if let Some(range) = range {
-        let received = super::util_shared_vm::range_error_received(context, value)?;
-        let error = context.range_error_rooted(&format!(
-            "The value of \"{property}\" is out of range. It must be {range}. Received {received}"
-        ))?;
-        return Err(throw_with_code(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        ));
-    }
-    Ok(())
 }
 
 fn validate_shell(
@@ -203,7 +155,7 @@ fn normalize_kill_signal(
         let number = super::child_process_shared_vm::sync_kill_signal(context, Some(options))?;
         let number = context.number(f64::from(number));
         let key = context.string_rooted("killSignal");
-        context.define_data_property_rooted(options, key, number, true, true, true)?;
+        define_data(context, options, &[(Key::Rooted(key), number)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -234,7 +186,7 @@ pub(crate) fn null_check(
     Err(throw_with_code(
         context,
         error,
-        crate::modules::codes::INVALID_ARG_VALUE,
+        crate::modules::codes::INVALID_ARG_VALUE.as_str(),
     ))
 }
 
@@ -356,7 +308,7 @@ pub(crate) fn file_text(
         return Err(throw_with_code(
             context,
             error,
-            crate::modules::codes::INVALID_ARG_VALUE,
+            crate::modules::codes::INVALID_ARG_VALUE.as_str(),
         ));
     }
     Ok(text)
@@ -377,7 +329,7 @@ fn snapshot(context: &mut NativeContext<'_>, original: RootId) -> Result<RootId,
             continue;
         }
         let value = context.get_property_rooted(original, key)?;
-        context.define_data_property_rooted(options, key, value, true, true, true)?;
+        define_data(context, options, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(options)
 }
@@ -405,7 +357,7 @@ pub(crate) fn sync_options(
         if context.string_text(shell)?.is_none() {
             let key = context.string_rooted("shell");
             let shell = context.boolean(true);
-            context.define_data_property_rooted(options, key, shell, true, true, true)?;
+            define_data(context, options, &[(Key::Rooted(key), shell)], Attrs::ENUMERABLE)?;
         }
     }
     Ok(options)
@@ -431,7 +383,7 @@ pub(super) fn validate_serialization(
         return Err(throw_with_code(
             context,
             error,
-            crate::modules::codes::INVALID_ARG_VALUE,
+            crate::modules::codes::INVALID_ARG_VALUE.as_str(),
         ));
     }
     Ok(())

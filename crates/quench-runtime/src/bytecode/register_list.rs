@@ -23,7 +23,7 @@ impl RegisterList {
         let count = u8::try_from(count)
             .ok()
             .filter(|count| usize::from(*count) <= ARRAY_LITERAL_WINDOW)?;
-        let mut registers = [0; ARRAY_LITERAL_WINDOW];
+        let mut registers = [Register::from_raw(0); ARRAY_LITERAL_WINDOW];
         for (index, slot) in registers.iter_mut().take(usize::from(count)).enumerate() {
             *slot = register(index);
         }

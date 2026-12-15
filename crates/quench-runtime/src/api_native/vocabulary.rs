@@ -85,27 +85,7 @@ pub struct RootedIterator {
     pub(super) next: RootId,
 }
 
-/// An ECMAScript language type; `Function` marks callable objects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValueType {
-    Undefined,
-    Null,
-    Boolean,
-    Number,
-    String,
-    Symbol,
-    BigInt,
-    Object,
-    Function,
-}
-
-impl ValueType {
-    /// Whether the type is `undefined` or `null`.
-    #[inline]
-    pub fn is_nullish(self) -> bool {
-        matches!(self, ValueType::Undefined | ValueType::Null)
-    }
-}
+pub use quench_edge::types::ValueType;
 
 /// The bytes an ArrayBuffer or view names. `kind` is the view's specific brand
 /// (`ArrayBuffer`, `SharedArrayBuffer`, `DataView` or a typed-array constructor brand).

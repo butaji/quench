@@ -1,3 +1,4 @@
+use crate::intl_prelude::*;
 use crate::temporal_date::{IsoDate, checked_iso_date};
 
 mod time_text;
@@ -6,8 +7,6 @@ use time_text::{
     has_time_junk, has_utc_designator,
 };
 
-const ISO_CALENDAR: &str = "iso8601";
-const GREGORIAN_CALENDAR: &str = "gregory";
 pub(crate) const DEFAULT_REFERENCE_ISO_YEAR: i32 = 1972;
 const MAX_NON_ISO_MONTH_DAY_YEAR_MAGNITUDE: i32 = 271_821;
 pub(crate) const ISO_YEAR_DIGITS: usize = 4;
@@ -45,7 +44,7 @@ const PLAIN_DATE_STRING_REJECTIONS: [fn(&str) -> bool; 14] = [
     has_invalid_offset,
 ];
 
-pub(super) fn parse_plain_date_string(text: &str) -> Option<(IsoDate, String)> {
+pub(super) fn parse_plain_date_string(text: &str) -> Option<(IsoDate, CalendarId)> {
     if !valid_plain_date_string(text) {
         return None;
     }
@@ -54,7 +53,7 @@ pub(super) fn parse_plain_date_string(text: &str) -> Option<(IsoDate, String)> {
     Some((date, calendar))
 }
 
-pub(super) fn parse_plain_month_day_string(text: &str) -> Option<(IsoDate, String)> {
+pub(super) fn parse_plain_month_day_string(text: &str) -> Option<(IsoDate, CalendarId)> {
     if let Some(date) = parse_plain_date_string(text) {
         return Some(date);
     }
@@ -74,10 +73,10 @@ pub(super) fn parse_plain_month_day_string(text: &str) -> Option<(IsoDate, Strin
         let (year, month, day) = parse_iso_month_day_from_full_date(date)?;
         (Some(year), month, day, false)
     };
-    if partial && calendar != ISO_CALENDAR {
+    if partial && calendar != CalendarId::Iso8601 {
         return None;
     }
-    if calendar != ISO_CALENDAR
+    if calendar != CalendarId::Iso8601
         && year.is_some_and(|year| year.abs() > MAX_NON_ISO_MONTH_DAY_YEAR_MAGNITUDE)
     {
         return None;
@@ -96,15 +95,15 @@ fn has_full_date_disqualifier(text: &str, base: &str) -> bool {
         || has_invalid_offset(text)
 }
 
-pub(super) fn parse_calendar_identifier(text: &str) -> Option<String> {
+pub(super) fn parse_calendar_identifier(text: &str) -> Option<CalendarId> {
     parse_calendar_annotation(text)
 }
 
-pub(super) fn parse_calendar_identifier_name(text: &str) -> Option<String> {
+pub(super) fn parse_calendar_identifier_name(text: &str) -> Option<CalendarId> {
     temporal_calendar_alias(text)
 }
 
-pub(super) fn calendar_identifier_from_string(text: &str) -> Option<String> {
+pub(super) fn calendar_identifier_from_string(text: &str) -> Option<CalendarId> {
     if let Some(calendar) = parse_calendar_identifier_name(text) {
         return Some(calendar);
     }
@@ -119,10 +118,10 @@ pub(super) fn calendar_identifier_from_string(text: &str) -> Option<String> {
         && base
             .chars()
             .all(|ch| ch.is_ascii_digit() || "-+Tt:., ".contains(ch)))
-    .then(|| ISO_CALENDAR.to_owned())
+    .then_some(CalendarId::Iso8601)
 }
 
-fn parse_calendar_annotation(text: &str) -> Option<String> {
+fn parse_calendar_annotation(text: &str) -> Option<CalendarId> {
     let lower = text.to_ascii_lowercase();
     if let Some(calendar) = temporal_calendar_alias(&lower) {
         return Some(calendar);
@@ -130,19 +129,21 @@ fn parse_calendar_annotation(text: &str) -> Option<String> {
     if !valid_calendar_source(text) {
         return None;
     }
-    let calendar = first_calendar_annotation(&lower).unwrap_or(ISO_CALENDAR);
-    temporal_calendar_alias(calendar)
+    match first_calendar_annotation(&lower) {
+        Some(calendar) => temporal_calendar_alias(calendar),
+        None => Some(CalendarId::Iso8601),
+    }
 }
 
-fn temporal_calendar_alias(value: &str) -> Option<String> {
+fn temporal_calendar_alias(value: &str) -> Option<CalendarId> {
     let value = value.to_ascii_lowercase();
-    let calendar = match value.as_str() {
+    let name = match value.as_str() {
         "islamicc" => "islamic-civil",
         "islamic" | "islamic-rgsa" => return None,
         "ethiopic-amete-alem" => "ethioaa",
         _ => value.as_str(),
     };
-    quench_intl::valid_calendar(calendar).then(|| calendar.to_owned())
+    CalendarId::from_spelling(name)
 }
 
 fn first_calendar_annotation(text: &str) -> Option<&str> {
@@ -164,8 +165,8 @@ fn valid_calendar_source(text: &str) -> bool {
         || parse_calendar_time(base).is_some()
         || parse_calendar_partial_date(date).is_some()
         || matches!(
-            text.to_ascii_lowercase().as_str(),
-            ISO_CALENDAR | GREGORIAN_CALENDAR
+            CalendarId::from_spelling(&text.to_ascii_lowercase()),
+            Some(CalendarId::Iso8601 | CalendarId::Gregory)
         )
 }
 

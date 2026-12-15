@@ -4,13 +4,16 @@
 //! object's to `Object.prototype`, a function's to `Function.prototype`, an array's to the realm's
 //! own.
 
+use crate::bytecode::Atom;
 use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
 use super::abstract_word::AbstractWord;
+use super::abstract_errors::error_native;
+use super::error_class::ErrorClass;
 use super::{Allocation, Constant};
 use crate::heap::{Native, TYPED_ARRAYS, TypedArrayKind};
-use crate::typed_ir::Type;
+use crate::typed_ir::{Lattice, Type};
 use crate::vm::native_rows::{
     GLOBAL_HOLDERS, Global, Holder, MATH_CONSTANTS, Made, holder_native, object_prototype_has,
 };
@@ -27,32 +30,35 @@ pub(super) enum Parent {
 }
 
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
-    match (allocation, position) {
-        (_, Position::View(..) | Position::Backing(_)) => Parent::Opaque,
-        (_, Position::Intrinsic(Holder::ObjectPrototype)) => Parent::End,
-        (_, Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype)) => {
-            Parent::Opaque
-        }
-        (_, Position::Intrinsic(holder)) if function_holder(holder) => {
-            Parent::Realm(Holder::FunctionPrototype)
-        }
-        (_, Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_)) => {
+    match position {
+        Position::Intrinsic(Holder::ObjectPrototype) => Parent::End,
+        // The view and backing prototypes are outside the ordinary object chain.
+        Position::View(..) | Position::Backing(_) => Parent::Opaque,
+        Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype) => Parent::Opaque,
+        Position::Intrinsic(holder) if function_holder(holder) => Parent::Realm(Holder::FunctionPrototype),
+        Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_) => {
             Parent::Realm(Holder::ObjectPrototype)
         }
         // The intervening %TypedArray% constructor owns inherited methods.
-        (_, Position::Native(native)) if native.is_typed_array_kind_constructor() => Parent::Opaque,
-        (_, Position::Native(_)) | (Allocation::Closure { .. }, _) => {
-            Parent::Realm(Holder::FunctionPrototype)
-        }
-        (
-            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. },
-            _,
-        ) => Parent::Realm(Holder::ObjectPrototype),
-        (
-            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. },
-            _,
-        ) => Parent::Realm(Holder::ArrayPrototype),
-        _ => Parent::Opaque,
+        Position::Native(native) if native.is_typed_array_kind_constructor() => Parent::Opaque,
+        Position::Native(_) => Parent::Realm(Holder::FunctionPrototype),
+        Position::Allocation { .. }
+        | Position::Chunk { .. }
+        | Position::Arguments { .. }
+        | Position::Installed { .. }
+        | Position::Rest { .. }
+        | Position::Host { .. } => match allocation {
+            Allocation::Closure { .. } => Parent::Realm(Holder::FunctionPrototype),
+            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. } => {
+                Parent::Realm(Holder::ObjectPrototype)
+            }
+            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. } => {
+                Parent::Realm(Holder::ArrayPrototype)
+            }
+            Allocation::RegExp { .. }
+            | Allocation::Template { .. }
+            | Allocation::Concat { .. } => Parent::Opaque,
+        },
     }
 }
 
@@ -61,7 +67,15 @@ fn function_site(allocation: Allocation, position: Position) -> bool {
     match position {
         Position::Native(_) => true,
         Position::Intrinsic(holder) => function_holder(holder),
-        _ => matches!(allocation, Allocation::Closure { .. }),
+        Position::Allocation { .. } |
+        Position::View(..) | Position::Backing(_) |
+        Position::Construction { .. } |
+        Position::Chunk { .. } |
+        Position::Prototype { .. } |
+        Position::Arguments { .. } |
+        Position::Installed { .. } |
+        Position::Rest { .. } |
+        Position::Host { .. } => matches!(allocation, Allocation::Closure { .. }),
     }
 }
 
@@ -84,8 +98,9 @@ impl Abstract {
         &mut self,
         site: Site,
         (position, allocation): (Position, Allocation),
-        atom: u32,
+        atom: Atom,
         seen: &mut Vec<Site>,
+        stored: &[super::abstract_bindings::Stored],
     ) -> Slot {
         if self.typed_table(site) {
             return undefined();
@@ -93,7 +108,7 @@ impl Abstract {
         let name = self
             .objects
             .names
-            .get(atom as usize)
+            .get(atom.index())
             .cloned()
             .unwrap_or_default();
         if let Position::View(_, _, native, _) = position {
@@ -105,7 +120,7 @@ impl Abstract {
         match parent_of(allocation, position) {
             Parent::Realm(holder) => {
                 let parent = self.holder_site(holder);
-                self.site_load(parent, atom, seen)
+                self.site_load(parent, atom, seen, stored)
             }
             Parent::End if object_prototype_has(&name) => Slot::ANY,
             Parent::End => undefined(),
@@ -121,7 +136,7 @@ impl Abstract {
         &mut self,
         site: Site,
         (position, allocation): (Position, Allocation),
-        (atom, name): (u32, &str),
+        (atom, name): (Atom, &str),
     ) -> Option<Slot> {
         if let Position::Host(object) = position
             && let Some(own) = self.host_own(object, atom, name)
@@ -161,7 +176,15 @@ impl Abstract {
             }
             Position::Native(native) => TypedArrayKind::of_constructor(native)?,
             Position::Intrinsic(holder) => return self.holder_own(holder, (prototype, name)),
-            _ => return None,
+            Position::Allocation { .. } |
+            Position::View(..) | Position::Backing(_) |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Prototype { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } |
+            Position::Host { .. } => return None,
         };
         let (key, width) = crate::vm::typed_array_install::element_width(kind);
         if key == name {
@@ -169,7 +192,16 @@ impl Abstract {
         }
         match position {
             Position::Intrinsic(holder) => self.holder_own(holder, (prototype, name)),
-            _ => None,
+            Position::Allocation { .. } |
+            Position::View(..) | Position::Backing(_) |
+            Position::Construction { .. } |
+            Position::Chunk { .. } |
+            Position::Prototype { .. } |
+            Position::Native { .. } |
+            Position::Arguments { .. } |
+            Position::Installed { .. } |
+            Position::Rest { .. } |
+            Position::Host { .. } => None,
         }
     }
 
@@ -201,7 +233,9 @@ impl Abstract {
                 Some(self.holder_object(object))
             }
             Some(Global::Constructor(None, _)) if prototype => Some(Slot::ANY),
-            _ => None,
+            None |
+            Some(Global::Namespace { .. }) |
+            Some(Global::Constructor { .. }) => None,
         }
     }
 
@@ -234,8 +268,8 @@ impl Abstract {
     /// The realm object global `atom` names, if the realm binds a holder there, else the host
     /// object it names (`abstract_host`).
     #[cold]
-    pub(super) fn realm_global(&mut self, atom: u32) -> Option<Slot> {
-        let name = self.objects.names.get(atom as usize)?.clone();
+    pub(super) fn realm_global(&mut self, atom: Atom) -> Option<Slot> {
+        let name = self.objects.names.get(atom.index())?.clone();
         if self.bare.is_some() {
             return self.host_global(&name);
         }
@@ -243,7 +277,10 @@ impl Abstract {
         else {
             return match TYPED_ARRAYS.iter().find(|row| row.name == &*name) {
                 Some(row) => Some(self.native_value(row.native)),
-                None => self.host_global(&name),
+                None => match ErrorClass::named(&name) {
+                    Some(class) => Some(self.native_value(error_native(class))),
+                    None => self.host_global(&name),
+                },
             };
         };
         Some(self.holder_object(holder))
@@ -260,13 +297,13 @@ impl Abstract {
     /// Class methods target either the constructor itself or its prototype.
     /// Keep the actual receiver as the cell key. Both must have one local
     /// allocation owner. Function metadata has separate VM semantics.
-    fn method_owner(&self, target: Slot, atom: u32) -> Option<Site> {
+    fn method_owner(&self, target: Slot, atom: Atom) -> Option<Site> {
         if let Some((_, owner)) = self.prototype_and_owner(target) {
             return Some(owner);
         }
         let &[site] = self.sites(target.value) else { return None };
         super::abstract_program::closure(self, target)?;
-        match &**self.objects.names.get(atom as usize)? {
+        match &**self.objects.names.get(atom.index())? {
             "prototype" | "length" | "name" | "arguments" | "caller" => None,
             _ => Some(site),
         }
@@ -319,7 +356,7 @@ impl Abstract {
     }
 
     /// All field joins, including stores through unknown keys.
-    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (u32, Slot)> + '_ {
+    pub fn cells_of(&self, site: Site) -> impl Iterator<Item = (Atom, Slot)> + '_ {
         self.objects.cells_of(site)
     }
 
@@ -358,7 +395,16 @@ impl Abstract {
             .iter()
             .filter_map(|&site| match self.sites[site as usize].0 {
                 Position::Native(native) => Some(native),
-                _ => None,
+                Position::Allocation { .. } |
+                Position::View(..) | Position::Backing(_) |
+                Position::Construction { .. } |
+                Position::Chunk { .. } |
+                Position::Prototype { .. } |
+                Position::Intrinsic { .. } |
+                Position::Arguments { .. } |
+                Position::Installed { .. } |
+                Position::Rest { .. } |
+                Position::Host { .. } => None,
             })
             .collect();
         (!sites.is_empty() && natives.len() == sites.len()).then_some(natives)
@@ -374,9 +420,19 @@ impl Abstract {
                 .map(|&site| match self.sites[site as usize].0 {
                     Position::Intrinsic(holder) => match holder.global() {
                         Some(Global::Constructor(_, made)) => Some(made),
-                        _ => None,
+                        None |
+                        Some(Global::Namespace { .. }) => None,
                     },
-                    _ => None,
+                    Position::Allocation { .. } |
+                    Position::View(..) | Position::Backing(_) |
+                    Position::Construction { .. } |
+                    Position::Chunk { .. } |
+                    Position::Prototype { .. } |
+                    Position::Native { .. } |
+                    Position::Arguments { .. } |
+                    Position::Installed { .. } |
+                    Position::Rest { .. } |
+                    Position::Host { .. } => None,
                 });
         let first = made.next()??;
         (first != Made::Opaque && made.all(|other| other == Some(first))).then_some(first)

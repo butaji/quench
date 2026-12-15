@@ -1,5 +1,6 @@
 //! The `read` operation: which arguments a read names in each layout, and the transfer.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::transfer::read_into;
 use super::*;
 
@@ -13,18 +14,17 @@ fn offset_length_read(
     offset_root: RootId,
 ) -> Result<(), RootedError> {
     if offset < 0.0 {
-        return Err(failure::out_of_range(c, "offset", ">= 0", offset_root));
+        return Err(out_of_range(c, "offset", ">= 0", offset_root, Decoration::Shown));
     }
     if length < 0.0 {
-        return Err(failure::out_of_range(c, "length", ">= 0", length_root));
+        return Err(out_of_range(c, "length", ">= 0", length_root, Decoration::Shown));
     }
     if offset + length > capacity as f64 {
-        return Err(failure::out_of_range(
+        return Err(out_of_range(
             c,
             "length",
             &format!("<= {}", capacity as f64 - offset),
-            length_root,
-        ));
+            length_root, Decoration::Shown));
     }
     Ok(())
 }

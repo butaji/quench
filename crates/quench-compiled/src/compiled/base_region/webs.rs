@@ -23,7 +23,7 @@ pub struct Webs {
 /// A bytecode PC, and a web's number (the register number a renamed row names it by).
 type Pc = u32;
 type WebId = Register;
-const NO_WEB: WebId = WebId::MAX;
+const NO_WEB: WebId = Register::from_raw(u16::MAX);
 
 /// A set of small numbers, one bit each.
 #[derive(Default)]
@@ -257,7 +257,7 @@ fn join_held(sets: &mut Sets, defs: &Defs, state: &[u64], column: usize) {
 /// is left whole (`merged`).
 fn joined(span: &Span, decoded: &[Decoded], merged: &Bits, defs: &Defs, flow: &Flow) -> Sets {
     let mut sets = Sets::new(defs.total());
-    let whole = |register: Register| merged.contains(usize::from(register));
+    let whole = |register: Register| merged.contains(register.index());
     for (k, row) in decoded.iter().enumerate() {
         let pc = span.header + k as Pc;
         for (column, register) in defs.named.iter().enumerate() {
@@ -309,7 +309,9 @@ impl Renamer<'_> {
     fn web(&mut self, def: Def) -> WebId {
         let root = self.sets.root(self.defs.node(def));
         if self.number[root] == NO_WEB {
-            self.number[root] = WebId::try_from(self.orig.len()).expect("a web number");
+            self.number[root] = Register::from_raw(
+                u16::try_from(self.orig.len()).expect("a web number"),
+            );
             self.orig.push(self.defs.named[def.column]);
         }
         self.number[root]
@@ -349,6 +351,7 @@ impl Renamer<'_> {
             a,
             b,
             base,
+            leave: row.leave.clone(),
             ..*row
         }
     }
@@ -419,7 +422,7 @@ impl Webs {
                 .iter()
                 .zip(webs)
                 .filter(|(register, web)| **web != NO_WEB && span.is_live(pc, **register));
-            reaching.map(|(_, web)| usize::from(*web)).collect()
+            reaching.map(|(_, web)| web.index()).collect()
         })
     }
 
@@ -432,7 +435,7 @@ impl Webs {
         let mut bits = vec![0u64; webs * words];
         for (k, row) in decoded.iter().enumerate() {
             let mut held = self.live_at(span, span.header + k as Pc);
-            held.extend([row.dst, row.also].into_iter().flatten().map(usize::from));
+            held.extend([row.dst, row.also].into_iter().flatten().map(Register::index));
             let mut set = vec![0u64; words];
             for &web in &held {
                 set[web / WORD] |= 1 << (web % WORD);

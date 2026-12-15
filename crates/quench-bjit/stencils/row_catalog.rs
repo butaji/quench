@@ -136,8 +136,6 @@ macro_rules! catalog {
     /// A prototype-held field folded to the value its holder held when the code was compiled, over the
     /// receiver (shape and prototype link) it stands on; the receiver's variant (`entry`) takes it from the payload.
     HELD_ROW: uses(Dst, Unread, Unread, Kept) twin: kernel(v_proto_chain3_field) = Heap::Held | Heap::ThisHeld,
-    /// Leaves unless the invalidation word at the address in hole 1 is zero.
-    LIVE_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::Live,
     /// A fast arm of an instruction whose full operation a helper step makes (`staged::iteration`): the
     /// frame slot at hole 1 holds a direct object or array record (`RequireIteratorResult`), or a direct
     /// string, which is copied to the slot at hole 0 (`ToPropertyKey`). A hit continues at TAKEN, past the
@@ -285,8 +283,8 @@ macro_rules! catalog {
     /// object of the exact shape in hole 1 (its record found in the payload's object record table, `guard::shape`). A hit
     /// continues at NEXT; a miss leaves through EXIT0 with nothing written.
     SHAPE_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::Shape,
-    /// `SHAPE_ROW` of a receiver whose flat form the entry checks too: the auxiliary word is the shape in hole 1 with no
-    /// storage-form bit (`guard::shape` at `Form::Arena`), so its values are the arena run's.
+    /// `SHAPE_ROW` of a receiver whose flat form the entry checks too: the layout id in hole 1 is the record's own
+    /// (`guard::shape` at `Form::Arena`), which names its shape and storage form, so its values are the arena run's.
     SHAPE_FLAT_ROW: uses(Unread, Unread, Unread, Never) twin: none("entry guard: its cost is the guarded operation's, no kernel isolates it") = Heap::ShapeFlat,
     /// A region's entry test that the run stores specialized (`JS_STEP_STORES_SPECIALIZED`, `slot_store::store_admitted`):
     /// a hit continues at NEXT; a miss leaves through EXIT0 with nothing written.
@@ -405,6 +403,10 @@ macro_rules! catalog {
     /// The jump of `a === true` and of `a === false` (`Comparison::Boolean`): the tested word's identity decides it.
     BOOL_TRUE twin: kernel(c_bool_flag),
     BOOL_FALSE twin: kernel(c_bool_flag),
+    /// The same truth operations bound to TruthRule::NullishOrFalse.
+    JUMP_TRUE_NF twin: none("no kernel tests nullish-or-false truth"),
+    JUMP_FALSE_NF twin: none("no kernel tests nullish-or-false truth"),
+    NOT_NF twin: none("no kernel negates nullish-or-false truth"),
     }
         }
     };

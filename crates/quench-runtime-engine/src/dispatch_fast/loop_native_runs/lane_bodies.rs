@@ -1,37 +1,26 @@
 //! dispatch_fast: loop native runs' lane body specialization, on the ahead image or the JIT's routes.
 use super::*;
+use crate::compiled::lane_words::code_memo;
 
-/// Counts an entry of `function`'s lane activation toward its lane body (`own`), or, `now`,
-/// specializes it at once, from the targets and callees the program's views hold now. Whether the body
-/// is still warming or specialized (`LaneView::specialize_lane_body`).
+/// Serves a specialization request of `function`'s body using the targets and callees the program's views hold now:
+/// an entry with the activation's `parameters`, or a loop's back edge (`looped`). Whether the lane keeps the body's
+/// prologue (`LaneView::specialize_lane_body`).
 pub(in crate::dispatch_fast) fn specialize_in_lane(
     cx: *mut LaneContext,
     own: &LaneView,
     function: u32,
-    now: bool,
     parameters: &[Value],
-    looped: Option<(u64, u64)>,
+    looped: bool,
 ) -> bool {
+    serve_keyed_demands(cx, own, function);
     let vm = unsafe { vm(cx) };
-    if !now && own.counted_between_attempts(false, vm.specializations()) {
-        return true;
-    }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let epoch = vm.programs.js_jit_diagnostics_enabled().then(|| own.body_epoch());
-    let warming = if lane_takes_ahead_image(cx, own, code, vm) {
+    if lane_takes_ahead_image(cx, own, code, vm) {
         install_ahead_in_lane(cx, own, function, code, vm)
     } else {
-        body_on_jit_routes(cx, own, function, now, parameters, looped)
-    };
-    // A new epoch can also mean a refusal. Only published code owns exit sites.
-    if let Some(before) = epoch
-        && before != own.body_epoch()
-        && let Some(body) = own.body_view_in_lane()
-    {
-        own.tier().body_stats.compiled(function, &body.inlined);
+        body_on_jit_routes(cx, own, function, parameters, looped)
     }
-    warming
 }
 
 /// Specializes `function`'s lane body on the JIT's routes, now or as the lane's warm-up counts (`specialize_in_lane`).
@@ -41,9 +30,8 @@ fn body_on_jit_routes(
     cx: *mut LaneContext,
     own: &LaneView,
     function: u32,
-    now: bool,
     parameters: &[Value],
-    looped: Option<(u64, u64)>,
+    looped: bool,
 ) -> bool {
     let jit = crate::jit_routes::jit().map(|routes| routes.lane);
     let specialize = || {
@@ -52,18 +40,19 @@ fn body_on_jit_routes(
         })
     };
     let published = own.entry_published();
-    let warming = if now {
-        own.specialize_lane_body_now(body_entry_row(), looped.is_some(), specialize, unsafe { vm(cx) }.specializations());
-        own.body_view_in_lane().is_some()
-    } else {
-        own.specialize_lane_body(body_entry_row(), false, specialize, unsafe { vm(cx) }.specializations())
-    };
-    // Every cell body is published here (`tier_machine::publish` from `specialized`): the
+    // SAFETY: the context's program lives as long as the lane run, whose code memo is read and moved here only.
+    let active = own.specialize_lane_body(
+        unsafe { code_memo(cx) },
+        body_entry_row(),
+        looped,
+        specialize,
+    );
+    // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.
     if !published && own.entry_published() {
-        unsafe { super::vm(cx) }.unprove_view_entries(own);
+        unsafe { super::vm(cx) }.retire_view_targets();
     }
-    warming
+    active
 }
 
 /// Whether `own`'s body comes from the program's ahead image at entry, rather than the stencil tier: an ahead
@@ -92,17 +81,23 @@ fn install_ahead_in_lane(
     if let Some(body) = code.function_get(function as usize)
         && unsafe { (*own.prologue.get()).handler() }.is_null()
     {
-        own.claim_for_tier(tier_prologue_row(), function, body.params, !body.is_arrow);
+        own.claim_for_tier(
+            tier_prologue_row(),
+            function,
+            body.params,
+            !body.kind.is_arrow(),
+        );
     }
     let published = own.entry_published();
     let quick_ir =
         crate::compiled::ahead_images::ahead_quick_ir(vm.programs.tiers(), code, function);
-    let installed = own.install_ahead_lane_body(body_entry_row(), quick_ir, || {
+    // SAFETY: as `body_on_jit_routes`.
+    let installed = own.install_ahead_lane_body(unsafe { code_memo(cx) }, body_entry_row(), quick_ir, || {
         crate::compiled::admission::ahead_unit()
             .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
     });
     if !published && own.entry_published() {
-        unsafe { super::vm(cx) }.unprove_view_entries(own);
+        unsafe { super::vm(cx) }.retire_view_targets();
     }
     installed
 }
@@ -119,7 +114,52 @@ pub(crate) fn jit_lane_body(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
-    vm.base_body_work(code, function, parameters, own, &direct)
+    vm.base_body_work(
+        code,
+        function,
+        parameters,
+        own,
+        &direct,
+        quench_rows::call_facts::ArgFacts::UNKNOWN,
+    )
+}
+
+/// Whether `own` holds the keyed body of `key`.
+fn keyed_held(own: &LaneView, key: quench_rows::call_facts::ArgFacts) -> bool {
+    own.keyed
+        .borrow()
+        .as_deref()
+        .is_some_and(|body| body.key == key)
+}
+
+/// Compiles the keyed bodies `own`'s callers demanded (`LaneView::demand_keyed`) and publishes each one, then re-plans the
+/// callers that demanded it (`respecialize`), so their plans call it by its entry. A key with a keyed body already is served.
+pub(in crate::dispatch_fast) fn serve_keyed_demands(
+    cx: *mut LaneContext,
+    own: &LaneView,
+    function: u32,
+) {
+    let demands = own.take_keyed_demands();
+    if demands.is_empty() {
+        return;
+    }
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*cx).code };
+    let vm = unsafe { vm(cx) };
+    let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
+    for demand in &demands {
+        if !keyed_held(own, demand.key) {
+            vm.base_body_work(code, function, &[], own, &direct, demand.key);
+        }
+        if !keyed_held(own, demand.key) {
+            continue;
+        }
+        for waiting in demands.iter().filter(|waiting| waiting.key == demand.key) {
+            // SAFETY: a demanding caller's view outlives the demand it made (`LaneView::demand_keyed`).
+            // SAFETY: as `body_on_jit_routes`.
+            unsafe { &*waiting.caller }.respecialize(unsafe { code_memo(cx) });
+        }
+    }
 }
 
 /// The direct callees of `function`'s body, which its lane body calls by their compiled entries (`jit_lane_body`).

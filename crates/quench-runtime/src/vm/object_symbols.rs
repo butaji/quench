@@ -1,7 +1,10 @@
+use quench_rows::SlotIndex;
+
 use super::enumerable_key_memo::EnumerableSlots;
 use super::operations::ArrayLikeElementKind;
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 
 mod property_copy;
 mod symbol_set;
@@ -24,7 +27,7 @@ pub(super) const PLAIN_COPY_INLINE_PROPERTIES: usize = 16;
 #[derive(Clone, Copy)]
 enum PlainCopyWrite {
     Add,
-    Slot(usize),
+    Slot(SlotIndex),
 }
 
 impl Vm {
@@ -46,14 +49,14 @@ impl Vm {
 
     /// The shape-held string keys `object` owns, each with its slot, in own-key order
     /// (`ordered_shape`), without the engine-internal names.
-    pub(super) fn own_named_slots(&self, object: Value) -> Vec<(Atom, usize)> {
+    pub(super) fn own_named_slots(&self, object: Value) -> Vec<(Atom, SlotIndex)> {
         let Some(data) = self.object_data(object) else {
             return Vec::new();
         };
         self.ordered_shape(data)
             .into_iter()
             .filter(|(atom, slot)| {
-                self.heap.property_get(data, *slot).is_some()
+                self.heap.property_get(data, slot.index()).is_some()
                     && !self.is_internal_property_name(*atom)
             })
             .collect()
@@ -74,7 +77,7 @@ impl Vm {
         self.ordered_shape(data)
             .into_iter()
             .filter(|(atom, slot)| {
-                self.heap.property_get(data, *slot).is_some()
+                self.heap.property_get(data, slot.index()).is_some()
                     && self.is_internal_property_name(*atom)
             })
             .map(|(atom, _)| atom)
@@ -83,7 +86,7 @@ impl Vm {
 
     /// The own symbol keys of an ordinary `object` of `shape`, in order: the shape's symbol keys
     /// the object still holds, but the host's private ones.
-    fn ordinary_own_symbol_keys(&self, object: Value, shape: u32) -> Vec<Value> {
+    fn ordinary_own_symbol_keys(&self, object: Value, shape: ShapeId) -> Vec<Value> {
         self.shape_keys(shape)
             .iter()
             .filter_map(|key| key.symbol_value())
@@ -163,7 +166,7 @@ impl Vm {
             return self.object_own_key_values(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy ownKeys trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyOwnKeysTrapIsNotCallable));
         }
         *keys = self.call_proxy_own_keys_trap(p, trap, handler, target)?;
         self.check_proxy_own_keys_duplicates(p, keys)?;
@@ -174,10 +177,7 @@ impl Vm {
         let required = self.proxy_required_own_keys(p, target, extensible, target_keys)?;
         self.check_proxy_required_keys(p, keys, &required)?;
         if !extensible && keys.len() != target_keys.len() {
-            return Err(self.type_error(
-                p,
-                "proxy ownKeys trap changed the keys of a sealed target".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyOwnKeysTrapChangedTheKeysOfASealedTarget));
         }
         Ok(keys
             .iter()
@@ -222,7 +222,7 @@ impl Vm {
                 )
             }) {
                 return Err(
-                    self.type_error(p, "proxy ownKeys result contains duplicate keys".into())
+                    self.expected_error(p, Expected::ProxyOwnKeysResultContainsDuplicateKeys)
                 );
             }
         }

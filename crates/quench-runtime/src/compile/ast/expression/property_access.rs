@@ -1,6 +1,8 @@
 //! Expression compilation: property access.
 
+use crate::bytecode::Operations as _;
 use super::*;
+use crate::bytecode::Emit;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn static_get(
@@ -12,12 +14,24 @@ impl FunctionCompiler<'_, '_> {
             && let Some(slot) = self.arguments_binding_slot(object)
         {
             let dst = self.reg();
-            self.emit(Op::ArgumentsLength, dst, 0, 0, u32::from(slot));
+            self.emit(
+                Op::ArgumentsLength,
+                dst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                u32::from(slot),
+            );
             return dst;
         }
         if matches!(object, Expression::Super(_)) {
             let receiver = self.reg();
-            self.emit(Op::LoadThis, receiver, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                receiver,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         if let Expression::StaticMemberExpression(inner) = object
             && matches!(&inner.object, Expression::ThisExpression(_))
@@ -33,7 +47,7 @@ impl FunctionCompiler<'_, '_> {
         } else {
             FieldBase::register(self.expression(object))
         };
-        self.emit(Op::GetField, dst, base.0, cache, atom);
+        self.emit_get_field(dst, base.0, cache, atom.raw());
         dst
     }
 
@@ -56,7 +70,7 @@ impl FunctionCompiler<'_, '_> {
         let first_offset = self.owner.source_offset(inner.property.span.start);
         self.owner.sites.field_sites[access as usize].sources[0] =
             FieldSite::source_word(Some(first_offset));
-        self.emit(Op::GetField, dst, FieldBase::NESTED, 0, access);
+        self.emit_get_field(dst, FieldBase::NESTED, 0, access);
         dst
     }
 
@@ -84,7 +98,7 @@ impl FunctionCompiler<'_, '_> {
     pub(crate) fn emit_binary(&mut self, op: u32, left: Operand, right: Operand) -> Register {
         let (op, left, right) = constant_right(op, left, right);
         let dst = self.reg();
-        self.emit(Op::Binary, dst, left.0, right.0, op);
+        Emit::emit_binary(self, dst, left, right, op);
         dst
     }
 
@@ -113,12 +127,24 @@ impl FunctionCompiler<'_, '_> {
         if let Some(slot) = self.arguments_binding_slot(object) {
             let key = self.last_operand(key);
             let dst = self.reg();
-            self.emit(Op::ArgumentGet, dst, key, 0, u32::from(slot));
+            self.emit(
+                Op::ArgumentGet,
+                dst,
+                key,
+                Register::from_raw(0),
+                u32::from(slot),
+            );
             return dst;
         }
         if matches!(object, Expression::Super(_)) {
             let receiver = self.reg();
-            self.emit(Op::LoadThis, receiver, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                receiver,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         let object = self.computed_object(object);
         if let Some(dst) = self.static_key_get(object, key) {
@@ -163,13 +189,7 @@ impl FunctionCompiler<'_, '_> {
             let prototype = self.reg();
             let atom = self.owner.atom("prototype");
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::GetField,
-                prototype,
-                FieldBase::register(base).0,
-                cache,
-                atom,
-            );
+            self.get_field(prototype, base, cache, atom);
             prototype
         } else {
             self.expression(object)
@@ -202,12 +222,11 @@ impl FunctionCompiler<'_, '_> {
         site: u16,
         atom: Atom,
     ) {
-        let op = if self.strict {
-            Op::SetFieldStrict
+        if self.strict {
+            self.emit_set_field_strict(value, object, site, atom);
         } else {
-            Op::SetField
-        };
-        self.emit(op, value, object, site, atom);
+            Emit::emit_set_field(self, value, object, site, atom);
+        }
     }
 
     pub(in crate::compile::ast) fn emit_set_this_field(
@@ -216,12 +235,11 @@ impl FunctionCompiler<'_, '_> {
         site: u16,
         atom: Atom,
     ) {
-        let op = if self.strict {
-            Op::SetThisFieldStrict
+        if self.strict {
+            self.emit_set_this_field_strict(value, site, atom);
         } else {
-            Op::SetThisField
-        };
-        self.emit(op, value, 0, site, atom);
+            Emit::emit_set_this_field(self, value, site, atom);
+        }
     }
 
     /// Compiles an expression whose value is discarded. A postfix update then needs no
@@ -289,7 +307,13 @@ impl FunctionCompiler<'_, '_> {
         // A prefix update of a promoted local whose value its consumer takes at once, or
         // whose value is unused, increments the register in place.
         if value.prefix && (last_operand || !result_used) && self.is_promoted_register(old) {
-            self.emit(Op::IncDec, old, old, 0, u32::from(value.operator as u8));
+            self.emit(
+                Op::IncDec,
+                old,
+                old,
+                Register::from_raw(0),
+                u32::from(value.operator as u8),
+            );
             self.with_source_offset(write_source, |compiler| {
                 compiler.store_assignment_reference(reference, old)
             });
@@ -300,7 +324,7 @@ impl FunctionCompiler<'_, '_> {
             old
         } else {
             let numeric_old = self.reg();
-            self.emit(Op::ToNumeric, numeric_old, old, 0, 0);
+            self.emit(Op::ToNumeric, numeric_old, old, Register::from_raw(0), 0);
             numeric_old
         };
         self.store_incremented(value, numeric_old, write_source, reference, result_used)
@@ -321,7 +345,7 @@ impl FunctionCompiler<'_, '_> {
             Op::IncDec,
             next,
             numeric_old,
-            0,
+            Register::from_raw(0),
             u32::from(value.operator as u8),
         );
         self.with_source_offset(write_source, |compiler| {
@@ -371,7 +395,13 @@ impl FunctionCompiler<'_, '_> {
         let index = self.owner.constant(constant);
         Operand::constant(index).unwrap_or_else(|| {
             let register = self.reg();
-            self.emit(Op::LoadConst, register, 0, 0, index);
+            self.emit(
+                Op::LoadConst,
+                register,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                index,
+            );
             Operand::register(register)
         })
     }
@@ -395,9 +425,15 @@ impl FunctionCompiler<'_, '_> {
     pub(crate) fn load_this_value(&mut self) -> Register {
         let dst = self.reg();
         if let Some(this) = self.this_override {
-            self.emit(Op::Move, dst, this, 0, 0);
+            self.emit(Op::Move, dst, this, Register::from_raw(0), 0);
         } else {
-            self.emit(Op::LoadThis, dst, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                dst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         dst
     }

@@ -74,7 +74,11 @@ impl Vm {
                 self.write(f, i.result_register(), value);
             }
             Instance::GlobalSet => {
-                self.wasm_global_store(self.read(f, i.register_b()), self.read(f, i.register_a()))?;
+                let (global, value) = (
+                    self.read(f, i.register_b()),
+                    self.read(f, i.register_a()),
+                );
+                self.wasm_global_store(global, value)?;
             }
             Instance::Move
             | Instance::Constant

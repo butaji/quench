@@ -10,19 +10,19 @@ use quench_runtime::staged::{NumberOperation, Operation, step};
 use quench_runtime::typed_ir::IntRange;
 use quench_runtime::vm::operations::{NumberBitwise, NumberUnary};
 
-const LEFT: Register = 0;
-const RIGHT: Register = 1;
-const RESULT: Register = 2;
+const LEFT: Register = Register::from_raw(0);
+const RIGHT: Register = Register::from_raw(1);
+const RESULT: Register = Register::from_raw(2);
 const REGISTERS: usize = 3;
 
 /// `operation` run over `slots` (left, right): whether it may miss, and the slot it defines.
 fn run(operation: NumberOperation, slots: [Slot; 2]) -> (bool, Slot) {
     let mut frame = AbstractFrame::new(REGISTERS, Slot::ANY);
-    frame.slots[usize::from(LEFT)] = slots[0];
-    frame.slots[usize::from(RIGHT)] = slots[1];
+    frame.slots[LEFT.index()] = slots[0];
+    frame.slots[RIGHT.index()] = slots[1];
     let mut stage = Abstract::default();
     step(&mut stage, &mut frame, Operation::Number(operation));
-    (stage.missed(), frame.slots[usize::from(RESULT)])
+    (stage.missed(), frame.slots[RESULT.index()])
 }
 
 fn negate(domain: Domain) -> NumberOperation {

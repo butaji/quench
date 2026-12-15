@@ -16,16 +16,6 @@ static GLOBAL_ALLOCATOR: quench_alloc::QuenchAlloc = quench_alloc::QuenchAlloc::
 
 include!(env!("QUENCH_NATIVE_CATALOG"));
 
-/// The policy this image runs: the default, or memory-first under the experiment the Node host
-/// also reads (`QUENCH_DEV=memory-first`).
-fn memory_policy() -> MemoryPolicy {
-    if quench_runtime::trace::Dev::MemoryFirst.on() {
-        MemoryPolicy::MemoryFirst
-    } else {
-        MemoryPolicy::default()
-    }
-}
-
 /// Serve small requests from Quench's allocator under the throughput policy, as the Node host's
 /// `allocator_policy` does; the memory-first policy keeps the system allocator.
 fn apply_allocator_policy(policy: MemoryPolicy) {
@@ -41,7 +31,7 @@ fn run() -> Result<std::process::ExitCode, String> {
     // SAFETY: the compiler emits the catalog, metadata and objects together.
     let entry = unsafe { bind_entry() }?;
     let namespace = NativeProgramNamespace::from_entry(entry.residual())?;
-    let policy = memory_policy();
+    let policy = MemoryPolicy::default();
     apply_allocator_policy(policy);
     let mut runtime = Runtime::new_static_with_builtins(SystemHost, &BUILTINS);
     runtime.set_execution_mode(ExecutionMode::NativeOnly);

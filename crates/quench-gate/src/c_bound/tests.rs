@@ -45,7 +45,7 @@ fn rows_within_the_bound_pass_and_unmeasured_rows_are_listed() {
         &BTreeMap::new(),
         &map(&[("field_read", 15.0), ("int_add", 18.4)]),
         &BTreeMap::new(),
-        false,
+        LedgerMode::Hold,
     );
     assert!(judgement.failures.is_empty(), "{:?}", judgement.failures);
     assert_eq!(judgement.checked.len(), 2);
@@ -72,7 +72,7 @@ fn a_new_violation_fails() {
         &BTreeMap::new(),
         &map(&[("field_read", 30.0), ("int_add", 9.0)]),
         &BTreeMap::new(),
-        false,
+        LedgerMode::Hold,
     );
     assert_eq!(judgement.failures.len(), 1);
     assert!(
@@ -91,7 +91,7 @@ fn a_held_row_passes_at_its_allowance_and_fails_past_it() {
         &BTreeMap::new(),
         &map(&[("field_read", 30.2)]),
         &allowed,
-        false,
+        LedgerMode::Hold,
     );
     assert!(
         held.failures.is_empty() && held.shrinks.is_empty(),
@@ -103,7 +103,7 @@ fn a_held_row_passes_at_its_allowance_and_fails_past_it() {
         &BTreeMap::new(),
         &map(&[("field_read", 31.0)]),
         &allowed,
-        false,
+        LedgerMode::Hold,
     );
     assert_eq!(grown.failures.len(), 1);
     assert!(grown.failures[0].contains("past its allowance 30.0"));
@@ -114,14 +114,14 @@ fn a_held_row_passes_at_its_allowance_and_fails_past_it() {
 fn an_improved_row_prints_shrink_and_write_lowers_it() {
     let allowed = map(&[("Operation::GetField", 30.0), ("heap::add_row", 40.0)]);
     let measured = map(&[("field_read", 20.0), ("int_add", 10.0)]);
-    let plain = judge(&rows(), &c(), &BTreeMap::new(), &measured, &allowed, false);
+    let plain = judge(&rows(), &c(), &BTreeMap::new(), &measured, &allowed, LedgerMode::Hold);
     assert!(plain.failures.is_empty());
     assert_eq!(plain.shrinks.len(), 2);
     assert!(plain.shrinks.iter().all(|line| line.starts_with("shrink ")));
     // Without write the allowance stays as listed.
     assert_eq!(plain.kept[&"Operation::GetField".to_owned()], (30.0, 15.0));
     assert_eq!(plain.kept[&"heap::add_row".to_owned()], (40.0, 18.0));
-    let written = judge(&rows(), &c(), &BTreeMap::new(), &measured, &allowed, true);
+    let written = judge(&rows(), &c(), &BTreeMap::new(), &measured, &allowed, LedgerMode::Record);
     // GetField is still over its bound (15) and lowered to 20; add_row is within its bound and removed.
     assert_eq!(written.kept.len(), 1);
     assert_eq!(
@@ -139,7 +139,7 @@ fn write_seeds_an_empty_allowance_only() {
         &BTreeMap::new(),
         &measured,
         &BTreeMap::new(),
-        true,
+        LedgerMode::Record,
     );
     assert!(seeded.failures.is_empty());
     assert_eq!(seeded.kept.len(), 2);
@@ -149,7 +149,7 @@ fn write_seeds_an_empty_allowance_only() {
         &BTreeMap::new(),
         &measured,
         &map(&[("Operation::GetField", 30.0)]),
-        true,
+        LedgerMode::Record,
     );
     assert_eq!(not_added.failures.len(), 1);
     assert!(not_added.failures[0].starts_with("heap::add_row"));
@@ -164,7 +164,7 @@ fn an_unknown_entry_fails_and_an_unmeasured_entry_is_kept() {
         &BTreeMap::new(),
         &map(&[("field_read", 1.0)]),
         &allowed,
-        false,
+        LedgerMode::Hold,
     );
     assert_eq!(judgement.failures.len(), 1);
     assert!(judgement.failures[0].starts_with("Operation::Gone: not a staged row"));
@@ -187,7 +187,7 @@ fn a_prediction_stands_in_for_an_unmeasured_kernel_only() {
         &predicted,
         &map(&[("int_add", 9.0)]),
         &BTreeMap::new(),
-        false,
+        LedgerMode::Hold,
     );
     assert_eq!(judgement.failures.len(), 1);
     assert!(
@@ -224,7 +224,7 @@ fn the_report_ranks_rows_over_the_bound() {
         &BTreeMap::new(),
         &measured,
         &BTreeMap::new(),
-        false,
+        LedgerMode::Hold,
     );
     let report = report(&judgement);
     assert!(report.starts_with("c-bound: 2 rows checked (0 by static prediction), 2 over 3C+6 (default Ir/iter), 3 unmeasured"), "{report}");
@@ -270,7 +270,7 @@ fn listed_rows_are_kept() {
         &predicted,
         &map(&[("int_add", 9.0)]),
         &allowed,
-        true,
+        LedgerMode::Record,
     );
     assert!(
         held.failures.is_empty() && held.shrinks.is_empty(),

@@ -6,15 +6,6 @@ use std::mem::MaybeUninit;
 
 pub(super) use crate::heap::budget::page_bytes;
 
-/// Whether a record space has its address range: reserved on its first allocation, once;
-/// a failed reservation is not retried.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Reservation {
-    Unreserved,
-    Reserved,
-    Failed,
-}
-
 /// Gives the pages of `[start, start + bytes)` back to the kernel (`MADV_DONTNEED`): they stay
 /// mapped and read back as zero, and the next write faults them in again. Elsewhere it does
 /// nothing, and the pages stay resident.
@@ -40,18 +31,13 @@ pub(super) unsafe fn return_pages(_start: *mut u8, _bytes: usize) {}
 const MIN_RESERVED_RECORDS: usize = crate::staged::object_encoding::PROTO_RECORD_WINDOW;
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
-    /// Whether `base` names its address range.
-    #[inline]
-    pub(super) fn is_reserved(&self) -> bool {
-        self.reservation == Reservation::Reserved
-    }
-
     /// Reserves its address range on the first call; `false` where that failed.
     pub(super) fn ensure_reserved(&mut self) -> bool {
-        match self.reservation {
-            Reservation::Reserved => return true,
-            Reservation::Failed => return false,
-            Reservation::Unreserved => {}
+        if self.range.is_some() {
+            return true;
+        }
+        if self.reservation_failed {
+            return false;
         }
         // The mapping is page aligned, so it serves any record alignment up to a page.
         const { assert!(std::mem::align_of::<MaybeUninit<T>>() <= PAGE_BYTES_FALLBACK) };
@@ -63,17 +49,14 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let Some(range) =
             MetadataBudget::reserve::<MaybeUninit<T>>(TableKind::RecordSpace, CAPACITY, floor)
         else {
-            self.reservation = Reservation::Failed;
+            self.reservation_failed = true;
             return false;
         };
-        self.base = range.base();
-        self.reserved = range.capacity();
-        self.reservation = Reservation::Reserved;
         // The block metadata never moves either: room for every block the range can hold
         // is taken now, as address space only, and a block's pages are touched when it is
         // made. A pointer into it (`native_mark_blocks`) stays valid for the space's life.
         self.blocks
-            .reserve_exact(self.reserved.div_ceil(RECORDS_PER_BLOCK));
+            .reserve_exact(range.capacity().div_ceil(RECORDS_PER_BLOCK));
         self.range = Some(range);
         true
     }
@@ -81,9 +64,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
 impl<T, const CAPACITY: usize, const HOLE: usize> Drop for RecordSpace<T, CAPACITY, HOLE> {
     fn drop(&mut self) {
-        if !self.is_reserved() {
-            return;
-        }
+        let Some(range) = &self.range else { return };
         // The cursor's unallocated run is occupied but uninitialized: its ids are not dropped.
         let cursor = self.cursor;
         for (block_index, block) in self.blocks.iter().enumerate() {
@@ -100,7 +81,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> Drop for RecordSpace<T, CAPACI
                     }
                     // SAFETY: every set bit outside the cursor's unallocated run denotes exactly one initialized record.
                     unsafe {
-                        self.base
+                        range.base()
                             .as_ptr()
                             .add(id as usize)
                             .as_mut()

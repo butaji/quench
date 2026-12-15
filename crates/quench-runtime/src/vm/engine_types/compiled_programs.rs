@@ -33,19 +33,6 @@ pub struct CompiledProgram {
     pub reference_cache_sites: Vec<(usize, usize, u32)>,
 }
 
-/// A guarded JavaScript numeric function compiled from a narrow residual
-/// bytecode subset. It owns one W^X executable mapping and has no heap roots.
-pub struct CompiledJsFunction {
-    pub _code: CodeMemory,
-    pub entry: BodyEntry,
-    pub result: NativeNumberResult,
-    pub params: usize,
-    pub mapped_bytes: usize,
-    /// Test counter, kept in every build: quench-runtime's `test-support` feature unifies on in a
-    /// workspace check while the engine crate that builds this struct is not `cfg(test)`.
-    pub native_entries: std::cell::Cell<u64>,
-}
-
 /// What a frame holds beyond its 8-word header (one-frame-one-call.md F4): one entry of
 /// `LaneStack::sides` per frame that has one, innermost last, tagged by its header's flags
 /// (`frame::SIDE_FLAGS`, `staged::call_complete::side_flags`), or, for a record, by its
@@ -134,10 +121,10 @@ pub struct World<'a> {
     pub allocate_callout: u64,
     /// The reference registers a pc's calls hold (`Plan::references`), which the native roots hold
     /// across them (`wasm_stitch_roots.rs`).
-    pub references: &'a dyn Fn(usize) -> Vec<u16>,
+    pub references: &'a dyn Fn(usize) -> Vec<crate::bytecode::Register>,
     /// The operand registers of an allocating GC step at a pc, each with its kind's code
     /// (`Plan::gc_reads`, the kind as `Kind as u64`), in the order `allocating_reads` gives them.
-    pub gc_reads: &'a dyn Fn(usize) -> Vec<(u16, u64)>,
+    pub gc_reads: &'a dyn Fn(usize) -> Vec<(crate::bytecode::Register, u64)>,
     /// The environment slots a table or segment operation at `pc` binds (`TableOp::bindings`:
     /// the first, then the second), from the function's full plan; `None` where the plan did not
     /// reach `pc` or names no first binding.
@@ -165,13 +152,6 @@ pub struct CompiledFunction {
     /// workspace check while the engine crate that builds this struct is not `cfg(test)`.
     pub native_entries: std::cell::Cell<u64>,
     pub direct_reference_entries: std::cell::Cell<u64>,
-}
-
-impl CompiledJsFunction {
-    #[inline]
-    pub fn mapped_bytes(&self) -> usize {
-        self.mapped_bytes
-    }
 }
 
 impl CompiledProgram {
@@ -225,7 +205,7 @@ impl SidePayload {
     pub fn forwarder(self) -> Option<SkippedForwarder> {
         match self {
             Self::Forwarder(skipped) => Some(skipped),
-            _ => None,
+            Self::None | Self::Settles(_) | Self::ToWasm(_) | Self::Trapped(_) => None,
         }
     }
 }

@@ -1,6 +1,7 @@
 //! Value arena storage: young generation.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl ValueArena {
     /// Append `value` past `vector`'s values, which an add of one property makes. Inline: an append
@@ -27,11 +28,11 @@ impl ValueArena {
         self.values[vector.start() + len] = value;
     }
 
-    pub(crate) fn with_values(&mut self, shape: u32, values: &[Value]) -> ValueVec {
+    pub(crate) fn with_values(&mut self, shape: ShapeId, values: &[Value]) -> ValueVec {
         self.assert_shape_length(shape, values.len());
         let mut vector = ValueVec {
             start: EMPTY_START,
-            auxiliary: shape,
+            auxiliary: shape.raw(),
         };
         if values.is_empty() {
             return vector;
@@ -52,7 +53,7 @@ impl ValueArena {
         &mut self,
         source: ValueVec,
         len: usize,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<ValueVec> {
         debug_assert!(len > 0 && source.has_compact_range() && !source.is_narrow());
         debug_assert_eq!(self.len(source), len);
@@ -61,7 +62,7 @@ impl ValueArena {
         self.values.copy_within(from..from + len, target);
         Some(ValueVec {
             start: target as u32,
-            auxiliary: shape,
+            auxiliary: shape.raw(),
         })
     }
 

@@ -1,5 +1,6 @@
 //! Statement compilation: switch lowering.
 
+use crate::bytecode::Emit as _;
 use super::*;
 
 /// The factor by which a dense int switch's span may exceed its distinct label count: at
@@ -91,8 +92,14 @@ impl FunctionCompiler<'_, '_> {
         let count = (i64::from(high) - i64::from(low) + 1) as u16;
         let discriminant = self.load_atom(discriminant_binding);
         let selector = self.reg();
-        self.emit(Op::IntCaseIndex, selector, count, discriminant, low as u32);
-        self.emit(Op::WasmBranchTable, selector, 0, 0, u32::from(count));
+        self.emit_int_case_index(selector, count, discriminant, low as u32);
+        self.emit(
+            Op::WasmBranchTable,
+            selector,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            u32::from(count),
+        );
         let mut edges = Vec::with_capacity(usize::from(count));
         for slot in 0..count {
             // The first case of a label holds it (`===` takes the first equal case).
@@ -101,9 +108,27 @@ impl FunctionCompiler<'_, '_> {
                 .iter()
                 .find(|(label, _)| *label == value)
                 .map(|(_, case)| *case);
-            edges.push((self.emit(Op::Jump, 0, 0, 0, 0), case));
+            edges.push((
+                self.emit(
+                    Op::Jump,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                ),
+                case,
+            ));
         }
-        (edges, self.emit(Op::Jump, 0, 0, 0, 0))
+        (
+            edges,
+            self.emit(
+                Op::Jump,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
+        )
     }
 
     pub(super) fn switch_statement(&mut self, item: &SwitchStatement<'_>) {
@@ -215,18 +240,32 @@ impl FunctionCompiler<'_, '_> {
         let start = self.owner.constant_run(strings);
         let discriminant = self.load_atom(discriminant_binding);
         let selector = self.reg();
+        self.emit_string_case_index(selector, count as u16, discriminant, start);
         self.emit(
-            Op::StringCaseIndex,
+            Op::WasmBranchTable,
             selector,
-            count as u16,
-            discriminant,
-            start,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            count as u32,
         );
-        self.emit(Op::WasmBranchTable, selector, 0, 0, count as u32);
         for case in &item.cases {
-            case_edges.push(case.test.as_ref().map(|_| self.emit(Op::Jump, 0, 0, 0, 0)));
+            case_edges.push(case.test.as_ref().map(|_| {
+                self.emit(
+                    Op::Jump,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                )
+            }));
         }
-        let no_match = self.emit(Op::Jump, 0, 0, 0, 0);
+        let no_match = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         (case_edges, no_match)
     }
 
@@ -273,16 +312,21 @@ impl FunctionCompiler<'_, '_> {
                 let discriminant =
                     discriminant.expect("a case with a test loaded the discriminant");
                 // `!(d !== t)` is exactly `d === t`: one fused test selects the clause.
-                Some(self.emit(
-                    Op::JumpBinaryFalse,
+                Some(self.emit_jump_binary_false(
                     BinaryOperator::StrictInequality as u16,
-                    Operand::register(discriminant).0,
-                    test.0,
+                    Operand::register(discriminant),
+                    test,
                     0,
-                ))
+                ).into())
             }));
         }
-        let no_match = self.emit(Op::Jump, 0, 0, 0, 0);
+        let no_match = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         (case_edges, no_match)
     }
 }

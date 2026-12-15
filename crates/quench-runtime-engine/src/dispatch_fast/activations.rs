@@ -190,11 +190,14 @@ impl Completion {
         }
     }
 
-    /// Whether a `new` made the activation, whose completion substitutes its receiver for a
-    /// non-object result.
+    /// Whether a `new` (or a `super(...)` the lane runs as one) made the activation, whose completion
+    /// substitutes its receiver for a non-object result.
     #[inline(always)]
     fn constructs(self) -> bool {
-        matches!(self, Self::Constructs | Self::CrossConstructs)
+        matches!(
+            self,
+            Self::Constructs | Self::CrossConstructs | Self::SuperConstructs
+        )
     }
 
     /// Whether the activation runs a generator over its record's register file.
@@ -239,6 +242,6 @@ impl Completion {
 /// values a forwarding activation or frame kept (`f.apply(this, arguments)`).
 #[derive(Clone, Copy)]
 pub(super) enum ActivationArguments {
-    Window(u16),
+    Window(Register),
     Kept(*const Value, usize),
 }

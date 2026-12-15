@@ -10,6 +10,7 @@ use super::{
     Observation, dump_native_code, lane_unit, native_dump_directory, publish_body,
 };
 use crate::compiled_ext_traits::*;
+use quench_edge::ShapeId;
 use quench_runtime::code_dependencies::Invalidation;
 pub mod base_pending;
 pub mod loop_shapes;
@@ -43,6 +44,10 @@ pub struct PendingOsrRegion {
     pub crossing: super::Crossing,
     /// Where a run may re-enter the code mid-region.
     pub resumes: super::base_region::ResumeTable,
+    /// The facts the region's entry assumes of its registers (`Body::entry`).
+    pub entry_facts: quench_runtime::vm::engine_types::FrameFacts,
+    /// The code offset of its proven entry (`CompiledOsrRegion::proven_entry`), where its code has one.
+    pub proven_entry: Option<usize>,
     /// What its code owns of its calls (`CallCode`): known at the start for a b-jit region, made
     /// from the plan the lowering took (`directs`) for a Cranelift one.
     pub calls: Option<CallCode>,
@@ -62,6 +67,8 @@ pub struct LoopLowered {
     clif: Option<String>,
     /// The row table of the code (`link::row_map`), empty unless dumping.
     rows: String,
+    /// The exit census of the code's classified residual (`checks_certificate::b_jit_exits`).
+    certificate: quench_rows::residual::Certificate,
     code: Result<Vec<u8>, NativeCompileRejection>,
 }
 
@@ -99,11 +106,13 @@ impl OsrFacts {
     fn observed(observation: &Observation) -> Self {
         let loads = || observation.native_field_loads.iter().flatten();
         let mut shape_dependencies: Vec<_> = loads()
-            .flat_map(|field| field.shape().into_iter().chain(field.holder))
+            .flat_map(|field| field.shape().into_iter().chain(field.holder.map(ShapeId::from_raw)))
             .collect();
         shape_dependencies.sort_unstable();
         shape_dependencies.dedup();
-        let mut departure_shapes: Vec<_> = loads().filter_map(|field| field.holder).collect();
+        let mut departure_shapes: Vec<_> = loads()
+            .filter_map(|field| field.holder.map(ShapeId::from_raw))
+            .collect();
         departure_shapes.sort_unstable();
         departure_shapes.dedup();
         let mut slot_dependencies: Vec<_> = loads()

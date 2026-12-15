@@ -310,7 +310,7 @@ impl<H: Host> Runtime<H> {
         &mut self,
         snapshot: crate::KeptBytes,
         program: &crate::NativeJsProgram,
-        read_host: impl FnOnce(&mut H, &mut crate::SnapshotReader<'_, '_>) -> Result<(), String>,
+        read_host: impl FnOnce(&mut H, &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<()>,
     ) -> Result<(), JsError> {
         self.vm
             .restore_native_snapshot(snapshot, program, |host, reader| {
@@ -374,7 +374,7 @@ impl<H: Host> Runtime<H> {
             )]);
         }
         let eval = request.kind == SourceKind::Eval;
-        let program = Engine::compile(request)?;
+        let mut program = Engine::compile(request)?;
         if !eval && program.validate().is_ok() {
             program.validated.establish();
         }

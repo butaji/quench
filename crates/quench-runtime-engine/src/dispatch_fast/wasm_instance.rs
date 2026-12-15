@@ -8,9 +8,9 @@ use quench_runtime::vm::wasm_global::InstanceBindings;
 /// The instance binding's memory view, carried on from the record; `None` where the lane exits.
 fn instance_binding_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let mut frame = lane_frame::LaneFrame::<ACC_NONE>::instance_state(cx, r, view);
-    let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let quench_runtime::staged::Step::Value(value) =
-        quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, i.a, i.imm())
+        quench_runtime::staged::step_instance_binding_of(&mut stage, &mut frame, Register::from_raw(i.a), i.imm())
     else {
         return None;
     };
@@ -58,7 +58,7 @@ pub(crate) unsafe fn wasm_instance_slot(cx: *mut LaneContext, slot: u32) -> Opti
     let env = instance_env_in_lane(cx);
     let (known, storage) = unsafe { (*cx).walks.instance_slots };
     // SAFETY: `storage` is the dense storage of `known`, found this run, which no collection has run
-    // since (`after_nested_collection_in_lane` drops it).
+    // since (`retire_running_lane_context` drops it).
     let cached = if known == env && slot <= u32::from(u16::MAX) {
         unsafe {
             quench_runtime::tier_surface::EnvironmentRuns::read_storage(storage, slot as u16)

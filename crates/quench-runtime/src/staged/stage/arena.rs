@@ -2,7 +2,7 @@
 //! element arena, an extras record, a layout entry, a property-value run, an environment run) by
 //! its index, and the one way to an address is `Id::resolve`, the family's table base plus the
 //! index times its stride. A word loaded from an id field is an `Id`, never an address
-//! (`load_id`), and `Stage::table` takes a `Resolve` only this module makes, so no staged code
+//! (`load_id`), and `ArenaStage::table` takes a `Resolve` only this module makes, so no staged code
 //! can add a field offset to an id or reach a table base around its family: reading an id as a
 //! pointer does not compile.
 
@@ -14,6 +14,31 @@ use std::marker::PhantomData;
 /// nothing outside this module constructs.
 #[derive(Clone, Copy)]
 pub struct Resolve(());
+
+/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
+pub trait ArenaStage: Stage {
+    /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
+    /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
+    /// first are followed, and a link naming no object
+    /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
+    /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
+    /// specializer emits it; a stage that knows its words loops.
+    #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        object: Self::Word,
+        target: Self::Word,
+        max_depth: u32,
+    ) -> (Self::Cond, Self::Cond)
+    where
+        Self: Sized,
+    {
+        super::super::object::walk_prototypes(self, object, target, max_depth)
+    }
+    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
+    /// code can make, so a table base is reached through a family's id and nowhere else.
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
+}
 
 /// A record family an arena id names: the table its ids index and the bytes one index step covers.
 pub trait Family: Copy {
@@ -34,11 +59,22 @@ impl<W: Copy, F: Family> Id<W, F> {
     /// The address of the record this id names: the family's table base plus the index times the
     /// stride. The one place a staged id becomes an address.
     #[inline(always)]
-    pub(crate) fn resolve<S: Stage<Word = W>>(self, stage: &mut S) -> W {
+    pub(crate) fn resolve<S: ArenaStage<Word = W>>(self, stage: &mut S) -> W {
         let offset = stage.mul_imm(self.index, F::STRIDE);
-        let base = stage.table(F::TABLE, Resolve(()));
+        let base = family_base::<S, F>(stage);
         stage.add(base, offset)
     }
+
+    /// The index word, for a check against the family's own table (never an address).
+    pub(crate) fn index(self) -> W {
+        self.index
+    }
+}
+
+/// The base of family `F`'s table: zero where the heap has none, which a caller guards before a resolve.
+#[inline(always)]
+pub fn family_base<S: ArenaStage, F: Family>(stage: &mut S) -> S::Word {
+    stage.table(F::TABLE, Resolve(()))
 }
 
 /// A record field that holds an id of family `F` as a `u32`: its offset, readable only by

@@ -1,23 +1,27 @@
 //! Mutation-edge operations (slice 0): each writes one observable or metadata part of an object through `Mutation`.
 
 use super::Mutation;
-use crate::heap::ElementArena;
 use crate::heap::array_proofs::retire_array_storage_proofs;
-use crate::heap::{ArrayElements, Heap, INLINE_PROPERTY_COUNT, SparseElements};
+use crate::heap::{Heap, INLINE_PROPERTY_COUNT, SparseElements};
 use crate::value::Value;
 use crate::value_vec::ValueVec;
+use quench_edge::{Proven, SlotClass};
 
 impl<'o> Mutation<'o> {
     /// Stores `value` at value `slot` inline when the payload word takes it (`Ok`). Otherwise
     /// returns the object's property storage for the caller's arena store, or its inline form
     /// when the inline values must move to the arena first.
-    pub(crate) fn store_value_slot(&mut self, slot: usize, value: Value) -> Result<(), ValueVec> {
+    pub(crate) fn store_value_slot(
+        &mut self,
+        slot: usize,
+        class: &Proven<SlotClass>,
+    ) -> Result<(), ValueVec> {
         self.object.note_value_write(self.extras, slot);
         let vector = self.object.properties(self.extras);
         if vector.has_inline_property_storage()
             && self
                 .object
-                .store_inline_narrow(self.extras, self.elements, slot, value)
+                .store_inline_narrow(self.extras, self.elements, slot, class)
         {
             Ok(())
         } else {
@@ -54,18 +58,6 @@ impl<'o> Mutation<'o> {
     pub(crate) fn take_sparse(&mut self) -> Option<SparseElements> {
         self.object.note_prototype_elements_change(self.extras);
         self.object.take_sparse(self.extras)
-    }
-
-    /// The object's indexed store for a change, which announces it first (`Object::elements_mut`),
-    /// with the element arena it lives in.
-    pub(crate) fn into_elements(self) -> (&'o mut ArrayElements, &'o mut ElementArena) {
-        let Self {
-            object,
-            extras,
-            elements,
-        } = self;
-        let backing = object.elements_mut(extras, elements);
-        (backing, elements)
     }
 
     /// Marks the object's values as held by code (`Object::mark_constant`). The caller subscribes

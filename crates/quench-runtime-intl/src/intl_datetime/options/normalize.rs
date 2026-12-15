@@ -1,5 +1,96 @@
 use super::*;
 
+use crate::option_read::parse_option_value;
+use quench_intl::LocaleMatcher;
+use quench_temporal::{OptionEnum, option_enum};
+
+option_enum! {
+    /// The `formatMatcher` option.
+    enum FormatMatcher {
+        Basic = ["basic"],
+        BestFit = ["best fit"],
+    }
+}
+
+option_enum! {
+    /// The `hourCycle` option.
+    enum HourCycleOption {
+        H11 = ["h11"],
+        H12 = ["h12"],
+        H23 = ["h23"],
+        H24 = ["h24"],
+    }
+}
+
+option_enum! {
+    /// The width of a weekday, era or day period.
+    enum WidthOption {
+        Narrow = ["narrow"],
+        Short = ["short"],
+        Long = ["long"],
+    }
+}
+
+option_enum! {
+    /// The style of a year, day, hour, minute or second.
+    enum NumericOption {
+        Numeric = ["numeric"],
+        TwoDigit = ["2-digit"],
+    }
+}
+
+option_enum! {
+    /// The style of a month.
+    enum MonthOption {
+        Numeric = ["numeric"],
+        TwoDigit = ["2-digit"],
+        Narrow = ["narrow"],
+        Short = ["short"],
+        Long = ["long"],
+    }
+}
+
+option_enum! {
+    /// The `timeZoneName` option.
+    enum TimeZoneNameOption {
+        Short = ["short"],
+        Long = ["long"],
+        ShortOffset = ["shortOffset"],
+        LongOffset = ["longOffset"],
+        ShortGeneric = ["shortGeneric"],
+        LongGeneric = ["longGeneric"],
+    }
+}
+
+option_enum! {
+    /// The `dateStyle` and `timeStyle` options.
+    enum StyleOption {
+        Full = ["full"],
+        Long = ["long"],
+        Medium = ["medium"],
+        Short = ["short"],
+    }
+}
+
+/// Parses a text option as the variant `T` names, marks the components it sets and returns the
+/// canonical name as the value to store.
+fn text_option<T: OptionEnum>(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    key: &str,
+    value: Value,
+    flags: &mut OptionFlags,
+) -> Result<Option<Value>, JsError> {
+    let option = parse_option_value::<T>(vm, p, value, key)?;
+    match key {
+        "year" | "month" | "day" | "weekday" | "era" | "dateStyle" => flags.has_date = true,
+        "timeStyle" => flags.has_time = true,
+        "hourCycle" | "timeZoneName" => {}
+        _ => flags.has_time = true,
+    }
+    Ok(Some(vm.allocate_string(option.name().into())))
+}
+
 #[quench_macros::ext(IntlDatetimeNormalizeVm)]
 impl Vm {
     /// Reads one option, validates it and returns the value to store, if any.
@@ -7,16 +98,26 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         key: &str,
-        allowed: &[&str],
         value: Value,
         flags: &mut OptionFlags,
     ) -> Result<Option<Value>, JsError> {
         match key {
-            "localeMatcher" | "formatMatcher" | "hourCycle" | "weekday" | "era" | "year"
-            | "month" | "day" | "dayPeriod" | "hour" | "minute" | "second" | "timeZoneName"
-            | "dateStyle" | "timeStyle" => {
-                self.normalize_text_option(p, key, allowed, value, flags)
+            "localeMatcher" => {
+                parse_option_value::<LocaleMatcher>(self, p, value, key).map(|_| None)
             }
+            "formatMatcher" => {
+                parse_option_value::<FormatMatcher>(self, p, value, key).map(|_| None)
+            }
+            "hourCycle" => text_option::<HourCycleOption>(self, p, key, value, flags),
+            "weekday" | "era" | "dayPeriod" => {
+                text_option::<WidthOption>(self, p, key, value, flags)
+            }
+            "year" | "day" | "hour" | "minute" | "second" => {
+                text_option::<NumericOption>(self, p, key, value, flags)
+            }
+            "month" => text_option::<MonthOption>(self, p, key, value, flags),
+            "timeZoneName" => text_option::<TimeZoneNameOption>(self, p, key, value, flags),
+            "dateStyle" | "timeStyle" => text_option::<StyleOption>(self, p, key, value, flags),
             "timeZone" => self.normalize_time_zone_option(p, value),
             "hour12" => Ok(Some(if self.truthy(value) {
                 Value::TRUE
@@ -27,32 +128,6 @@ impl Vm {
             "calendar" => self.normalize_calendar_option(p, key, value),
             "numberingSystem" => self.normalize_numbering_option(p, key, value),
             _ => Ok(None),
-        }
-    }
-
-    /// A text option from a fixed list, which also marks the date or time components it sets.
-    fn normalize_text_option(
-        &mut self,
-        p: &ResidualProgram,
-        key: &str,
-        allowed: &[&str],
-        value: Value,
-        flags: &mut OptionFlags,
-    ) -> Result<Option<Value>, JsError> {
-        let text = self.to_string(p, value)?;
-        if !allowed.contains(&text.as_str()) {
-            return Err(self.range_error(p, format!("invalid {key}")));
-        }
-        match key {
-            "year" | "month" | "day" | "weekday" | "era" | "dateStyle" => flags.has_date = true,
-            "timeStyle" => flags.has_time = true,
-            "hourCycle" | "localeMatcher" | "formatMatcher" | "timeZoneName" => {}
-            _ => flags.has_time = true,
-        }
-        if matches!(key, "localeMatcher" | "formatMatcher") {
-            Ok(None)
-        } else {
-            Ok(Some(self.allocate_string(text.into())))
         }
     }
 
@@ -90,8 +165,8 @@ impl Vm {
         if !quench_intl::valid_unicode_type(&text) {
             return Err(self.range_error(p, format!("invalid {key}")));
         }
-        let calendar = quench_intl::calendar_alias(&text);
-        Ok(quench_intl::valid_calendar(&calendar).then(|| self.allocate_string(calendar.into())))
+        Ok(quench_intl::calendar_id(&text)
+            .map(|calendar| self.allocate_string(calendar.name().into())))
     }
 
     fn normalize_numbering_option(

@@ -4,15 +4,16 @@
 
 use crate::{
     folded_roots::{FoldedRoots, RootedCode},
-    typed_ir::Type,
+    typed_ir::{LayoutSet, Type},
 };
 use std::rc::{Rc, Weak};
+use quench_edge::ShapeId;
+use quench_rows::residual::{CensusLease, Certificate};
+use quench_rows::{Dep, Stamp};
 
 pub trait DependentCode {
     fn is_published(&self) -> bool;
     fn retire(&self);
-    /// The code's id in the reader table: zero until the table gives it one at the code's first subscribe.
-    fn reader_id(&self) -> &std::cell::Cell<u64>;
 }
 
 /// The word a body's code reads at its invalidation points: zero while every assumption the
@@ -28,8 +29,6 @@ impl Invalidation {
     pub fn address(&self) -> usize {
         self.0.as_ptr() as usize
     }
-    #[cfg(any(test, feature = "test-support"))]
-    #[quench_macros::test_visible]
     pub(crate) fn is_set(&self) -> bool {
         self.0.get() != 0
     }
@@ -49,17 +48,16 @@ pub fn new_dependency() -> Rc<PublishedCode<()>> {
 pub struct PublishedCode<T> {
     code: std::cell::RefCell<Option<Rc<T>>>,
     live_code: Weak<T>,
-    /// Whether `code` still holds it: read on every cache hit, so a plain flag rather than a
-    /// borrow of `code`.
-    published: std::cell::Cell<bool>,
-    /// Set when the code retires, for runs already inside it (`Invalidation`).
+    /// Set when the code retires, for runs already inside it, and read for its publication (`is_published`): the
+    /// one flag of a publication's liveness.
     invalidation: Invalidation,
     /// The entry words to put back (`stub`) while they still hold this code's `entry`.
     entry_links: std::cell::RefCell<smallvec::SmallVec<[EntryLink; ENTRY_WORDS]>>,
     /// The heap identities its code embeds, kept alive while it is published or leased (`hold_roots`).
     roots: Rc<std::cell::RefCell<FoldedRoots>>,
-    /// Its id in the reader table (`DependentCode::reader_id`).
-    reader_id: std::cell::Cell<u64>,
+    /// The exits this code counts in the thread's Jones census while it is installed (`count_exits`). Released by
+    /// `release_exits`, by `retire`, or when the code drops.
+    census: std::cell::RefCell<Option<CensusLease>>,
 }
 
 /// An entry word, the entry it holds, the stub it returns to, and its cell's liveness flag (`EntryCell`).
@@ -99,12 +97,21 @@ impl<T> PublishedCode<T> {
         Self {
             code: std::cell::RefCell::new(Some(code)),
             live_code,
-            published: std::cell::Cell::new(true),
             invalidation,
             entry_links: Default::default(),
             roots: Default::default(),
-            reader_id: Default::default(),
+            census: Default::default(),
         }
+    }
+    /// Counts `certificate`'s exits in the thread's Jones census while this code is installed. The lease is held here,
+    /// so `release_exits`, `retire` and the code's drop each release it.
+    pub fn count_exits(&self, certificate: Certificate) {
+        let lease = readers::installed().add(certificate);
+        *self.census.borrow_mut() = Some(lease);
+    }
+    /// Releases the exits `count_exits` counted, where the code leaves the census before it retires.
+    pub fn release_exits(&self) {
+        drop(self.census.borrow_mut().take());
     }
     /// Keeps `roots`, the heap identities its code embeds, alive until it retires: `heap` roots
     /// them at every collection (`Heap::extend_folded_roots`).
@@ -124,7 +131,7 @@ impl<T> PublishedCode<T> {
     }
     #[inline(always)]
     pub fn is_published(&self) -> bool {
-        self.published.get()
+        !self.invalidation.is_set()
     }
     fn unlink_entries(&self) {
         for link in self.entry_links.borrow_mut().drain(..) {
@@ -141,11 +148,11 @@ impl<T> PublishedCode<T> {
     pub fn retire(&self) {
         self.invalidation.set();
         self.unlink_entries();
+        self.release_exits();
         self.code.borrow_mut().take();
         if self.live_code.strong_count() == 0 {
             *self.roots.borrow_mut() = FoldedRoots::default();
         }
-        self.published.set(false);
     }
 }
 
@@ -163,14 +170,11 @@ impl<T> DependentCode for PublishedCode<T> {
     fn retire(&self) {
         self.retire();
     }
-    fn reader_id(&self) -> &std::cell::Cell<u64> {
-        &self.reader_id
-    }
 }
 
 impl<T: 'static> RootedCode for PublishedCode<T> {
     fn is_published(&self) -> bool {
-        self.published.get() || self.live_code.strong_count() > 0
+        self.is_published() || self.live_code.strong_count() > 0
     }
     fn extend_roots(&self, roots: &mut Vec<crate::Value>) {
         self.roots.borrow().extend_roots(roots);
@@ -187,16 +191,16 @@ impl<T: 'static> RootedCode for PublishedCode<T> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlotDependency {
-    pub shape: u32,
+    pub shape: ShapeId,
     pub slot: u16,
     pub ty: Type,
-    /// The layout every value of the slot is a direct object of, where the code relies on one.
-    pub layout: Option<u32>,
+    /// The layouts every value of the slot is a direct object of, where the code relies on them.
+    pub layout: Option<LayoutSet>,
 }
 
 /// The prototypes a Stable fact was read through: the `depth` links from the prototype the encoded
 /// link `link` names (`heap::ProtoLink::bits`), nearest first, the holder last. Code holding the
-/// fact holds each one's layout (`Heap::subscribe_prototype_chain`): a change to one of them (its
+/// fact holds each one's layout (`Heap::record_prototype_chain`): a change to one of them (its
 /// shape, its prototype link, its integrity, a descriptor its shape does not record) or its death
 /// retires the code, and a change to a prototype off the chain leaves it standing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -216,7 +220,7 @@ pub struct PrototypeChain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InstanceofFact {
     pub link: u32,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub(crate) slot: u16,
     pub holder: u32,
     pub chain: PrototypeChain,
@@ -238,39 +242,86 @@ impl InstanceofFact {
 mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 pub(crate) mod readers;
-pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
+pub(crate) use readers::{
+    current_stamp, memory_bytes, readers, reset, retire, retire_codes, subscribe, subscribe_stamps,
+};
+pub use readers::jones_count;
 
-/// The owner spaces of the thread's readers. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of
-/// a shape use, so a shape is one dependency whoever holds it; the others follow quench-rows' fixed spaces, from 3.
-pub(crate) mod space {
-    use quench_rows::Space;
-    /// A shape's departure (`ValueArena::subscribe_shape`), the space quench-rows' shape stamps use.
-    pub(crate) const SHAPE: Space = Space::SHAPE;
-    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
-    pub(crate) const SLOT: Space = Space(3);
-    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
-    pub(crate) const LAYOUT: Space = Space(4);
-    /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
-    pub(crate) const ROOT_CONSTANT: Space = Space(5);
-    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
-    pub(crate) const GLOBAL_SLOT: Space = Space(6);
-    pub(crate) const GLOBAL_BINDING: Space = Space(7);
-    /// A global table's object layout, by table.
-    pub(crate) const GLOBAL_LAYOUT: Space = Space(8);
-    /// The lane's trusted `this` (`heap::this_holders`): one owner.
-    pub(crate) const THIS_HOLDER: Space = Space(9);
-    /// The typed views held (`heap::view_holders`): one owner.
-    pub(crate) const VIEW_HOLDER: Space = Space(10);
-    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
-    pub(crate) const PROTOTYPE_VALUE: Space = Space(11);
-    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
-    pub(crate) const PROTOTYPE_LAYOUT: Space = Space(12);
-    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
-    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
-    pub(crate) const SITE_FEEDBACK: Space = Space(13);
-    /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
-    /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
-    pub(crate) const FIELD_CACHE: Space = Space(14);
+/// All subscribers and publishers use the same owner identities as the solver.
+pub(crate) use quench_rows::binding::spaces as space;
+
+/// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of
+/// the space rests on this number.
+const SOLE_OWNER: u32 = 0;
+
+/// A collection finished in this thread's VM: retires every cache subscribed to `space::COLLECTION`.
+pub(crate) fn retire_collection() {
+    retire(space::COLLECTION, SOLE_OWNER);
+}
+
+/// The field cache table moved: retires every cache subscribed to `space::FIELD_TABLE`.
+pub(crate) fn retire_field_table() {
+    retire(space::FIELD_TABLE, SOLE_OWNER);
+}
+
+/// A cache's validity flag: subscribed to one owner space when the cache fills, and retired by that space's next change
+/// (`DependentCode::retire`). The cache reads `is_valid` before each use, one read of a cell; the rare edge pays the
+/// write, and nothing compares a counter.
+pub struct Validity {
+    retired: std::cell::Cell<bool>,
+}
+
+thread_local! {
+    /// This thread's collection watch: the one `Validity` subscribed to `space::COLLECTION`, kept until a collection
+    /// retires it (`until_collection`).
+    static COLLECTION_WATCH: std::cell::RefCell<Option<Rc<Validity>>> = const { std::cell::RefCell::new(None) };
+}
+
+impl Validity {
+    /// Valid until the next finished collection. The thread subscribes one such fact per collection and hands out
+    /// its `Rc`: a hot path pays a clone and a flag read, and only the first call after a collection subscribes again.
+    pub fn until_collection() -> Rc<Self> {
+        COLLECTION_WATCH.with(|watch| {
+            let mut watch = watch.borrow_mut();
+            match watch.as_ref() {
+                Some(valid) if valid.is_valid() => Rc::clone(valid),
+                _ => {
+                    let valid = Self::until(space::COLLECTION, SOLE_OWNER);
+                    *watch = Some(Rc::clone(&valid));
+                    valid
+                }
+            }
+        })
+    }
+
+    /// Valid until the field cache table next moves.
+    pub fn until_field_table_moves() -> Rc<Self> {
+        Self::until(space::FIELD_TABLE, SOLE_OWNER)
+    }
+
+    fn until(space: quench_rows::Space, owner: u32) -> Rc<Self> {
+        let validity = Rc::new(Self { retired: std::cell::Cell::new(false) });
+        let code: Rc<dyn DependentCode> = validity.clone();
+        // A reader table with no room cannot keep the fact, so the cache is never valid and refills each use.
+        if !subscribe(space, owner, &code) {
+            validity.retired.set(true);
+        }
+        validity
+    }
+
+    #[inline(always)]
+    pub fn is_valid(&self) -> bool {
+        !self.retired.get()
+    }
+}
+
+impl DependentCode for Validity {
+    fn is_published(&self) -> bool {
+        !self.retired.get()
+    }
+    fn retire(&self) {
+        self.retired.set(true);
+    }
 }
 
 /// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.
@@ -278,9 +329,9 @@ pub fn retire_site_feedback(site: u32) {
     retire(space::SITE_FEEDBACK, site);
 }
 
-/// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
-pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::SITE_FEEDBACK, site, code)
+/// The stamp a site's operand feedback rests on: its gained bit retires the code that holds it (`retire_site_feedback`).
+pub fn site_feedback_stamp(site: u32) -> Stamp {
+    current_stamp(Dep::owner(space::SITE_FEEDBACK, site))
 }
 
 /// A field cache site's shape set stepped up a rung (`field_cache_steps`): retires the code enrolled on the site.
@@ -288,9 +339,68 @@ pub fn retire_field_cache(site: u32) {
     retire(space::FIELD_CACHE, site);
 }
 
+/// The stamp a field cache site's shape set rests on: its step retires the code that holds it (`retire_field_cache`).
+pub fn field_cache_stamp(site: u32) -> Stamp {
+    current_stamp(Dep::owner(space::FIELD_CACHE, site))
+}
+
+/// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
+/// fact, a collection) does not name the record, so every enrolled store row retires together.
+const ANY_ORDINARY_ELEMENTS: u32 = 0;
+
+/// The stamp the ordinary-elements fact an element store row rests on: an edge that breaks the fact retires it
+/// (`retire_integrity`).
+pub fn integrity_stamp() -> Stamp {
+    current_stamp(Dep::owner(space::INTEGRITY, ANY_ORDINARY_ELEMENTS))
+}
+
+/// An edge broke the ordinary-elements fact: retires the code enrolled on it.
+pub(crate) fn retire_integrity() {
+    retire(space::INTEGRITY, ANY_ORDINARY_ELEMENTS);
+}
+
+/// Subscribes `code` to a prototype's dependency (`Dep::prototype(holder)`): a write to the prototype's values or layout,
+/// or a shared prototype epoch, retires it (`heap::cell::prototype_values`). `false` where the reader table is full.
+pub fn subscribe_prototype_hint(holder: u32, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::PROTOTYPE, holder, code)
+}
+
+/// Subscribes `code` to a call site's argument observation (`Specializations::call_site_dependency`): its widening
+/// retires `code`.
+pub fn subscribe_argument_observation(dependency: quench_rows::Dep, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(dependency.space(), dependency.index(), code)
+}
+
+/// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
+pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::SITE_FEEDBACK, site, code)
+}
+
+/// Subscribes `code` to an intact-intrinsic fuse's proof: a pop, drop or re-proof for another holder retires it
+/// (`retire_fuse`).
+pub(crate) fn subscribe_fuse(fuse: IntactFuse, code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::FUSE, fuse as u32, code)
+}
+
+/// A fuse's proof broke: retires the code enrolled on it. Called once the fuse table is no longer borrowed, since
+/// retiring code may reach the table again.
+pub(crate) fn retire_fuse(fuse: IntactFuse) {
+    retire(space::FUSE, fuse as u32);
+}
+
+/// Retires the code enrolled on each fuse of `broken`, a mask of fuse bits (`Fuses::note_slot_write`).
+pub(crate) fn retire_fuses(broken: u16) {
+    for index in 0..IntactFuse::COUNT {
+        if broken >> index & 1 != 0 {
+            retire(space::FUSE, index as u32);
+        }
+    }
+}
+
 /// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).
 pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::FIELD_CACHE, site, code)
 }
+
 #[cfg(test)]
 mod tests;

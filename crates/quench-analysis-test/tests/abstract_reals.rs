@@ -150,3 +150,25 @@ fn widening_keeps_fractions_beyond_both_int32_bounds() {
     assert_eq!(widened.hull(grown), widened);
     assert_eq!(grown.widen(widened), widened);
 }
+
+#[test]
+fn a_number_or_undefined_holds_a_binary64_unless_its_number_is_an_int32() {
+    use quench_runtime::staged::closed_numbers::NumberHeld;
+    let held = |number: &str| {
+        let source = format!("function f(k) {{ var u = k > 0 ? {number} : undefined; return u; }} f(1); f(-1);");
+        solved_from_script(&source, "f").returned.number_held()
+    };
+    assert_eq!(held("1.5"), Some(NumberHeld::MaybeNumber));
+    assert_eq!(held("1"), Some(NumberHeld::Optional));
+}
+
+#[test]
+fn two_absent_capable_numbers_compare_as_absent_values() {
+    use quench_runtime::staged::compare::{Held, PairFact, pair_fact};
+    for pair in [[Held::MaybeNumber, Held::MaybeNumber], [Held::Optional, Held::MaybeNumber]] {
+        assert!(matches!(pair_fact(pair[0], pair[1], false), Some(PairFact::Absent)), "{pair:?}");
+    }
+    // `undefined` reads as NaN, which equals no Number: a Number pair.
+    let mixed = pair_fact(Held::MaybeNumber, Held::Float64, false);
+    assert!(matches!(mixed, Some(PairFact::Number(_))), "{mixed:?}");
+}

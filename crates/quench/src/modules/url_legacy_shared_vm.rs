@@ -129,7 +129,13 @@ fn text_field(
     let value = get(c, object, name)?;
     match type_of(c, value) {
         ValueType::Undefined | ValueType::Null => Ok(None),
-        _ => c.to_string(value).map(Some),
+        ValueType::Boolean
+        | ValueType::Number
+        | ValueType::String
+        | ValueType::Symbol
+        | ValueType::BigInt
+        | ValueType::Object
+        | ValueType::Function => c.to_string(value).map(Some),
     }
 }
 
@@ -138,13 +144,24 @@ impl Legacy {
         let slashes = get(c, object, "slashes")?;
         let slashes = match type_of(c, slashes) {
             ValueType::Undefined | ValueType::Null => None,
-            _ => Some(c.truthy_rooted(slashes)?),
+            ValueType::Boolean
+            | ValueType::Number
+            | ValueType::String
+            | ValueType::Symbol
+            | ValueType::BigInt
+            | ValueType::Object
+            | ValueType::Function => Some(c.truthy_rooted(slashes)?),
         };
         let query = get(c, object, "query")?;
         let query = match type_of(c, query) {
             ValueType::Undefined | ValueType::Null => None,
             ValueType::Object => Some((Query::Object(query), String::new())),
-            _ => Some((Query::Text, c.to_string(query)?)),
+            ValueType::Boolean
+            | ValueType::Number
+            | ValueType::String
+            | ValueType::Symbol
+            | ValueType::BigInt
+            | ValueType::Function => Some((Query::Text, c.to_string(query)?)),
         };
         Ok(Self {
             protocol: text_field(c, object, "protocol")?,

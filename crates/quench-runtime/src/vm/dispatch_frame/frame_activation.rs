@@ -46,8 +46,8 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
-    ) -> Result<usize, JsError> {
+        context: CallOrigin,
+    ) -> Result<FrameHandle<Live>, JsError> {
         self.promote_tier0_if_due(self.active.program, p, id);
         self.count_activation(p, id);
         let function = &p.function(id as usize);
@@ -86,9 +86,9 @@ impl Vm {
         captured_this: Option<Value>,
         this: Value,
     ) -> Result<Value, JsError> {
-        if function.derived_constructor {
+        if function.kind.derived() {
             Ok(Value::DELETED)
-        } else if function.is_arrow {
+        } else if function.kind.is_arrow() {
             Ok(captured_this.unwrap_or(this))
         } else {
             self.call_this_value(this, function.strict)
@@ -103,8 +103,8 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
-    ) -> Result<usize, JsError> {
+        context: CallOrigin,
+    ) -> Result<FrameHandle<Live>, JsError> {
         let this = self.lexical_activation_this(function, parent, this)?;
         let mut frame = self.pooled_frame();
         let local_count = if function.call_plan(p).addresses_locals {
@@ -122,8 +122,7 @@ impl Vm {
         }
         frame.prepare_registers_for(function);
         frame.place_plain_parameters(function, args);
-        self.frames.push(frame);
-        Ok(self.frames.len() - 1)
+        Ok(self.push_frame(frame))
     }
 
     #[inline(never)]
@@ -134,13 +133,20 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
-    ) -> Result<usize, JsError> {
+        context: CallOrigin,
+    ) -> Result<FrameHandle<Live>, JsError> {
         let function = &p.function(id as usize);
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active.program, parent, this, self.with_stack.len(), self.enter_region());
+        frame.place(
+            id,
+            self.active.program,
+            parent,
+            this,
+            self.with_stack.len(),
+            self.enter_region(),
+        );
         self.bind_module_environment(id, &mut frame);
         self.push_inherited_with_scopes(parent, function, p.kind);
         if id == super::super::ROOT_FUNCTION_ID {
@@ -155,12 +161,11 @@ impl Vm {
             captured_this,
             observable,
         );
-        self.frames.push(frame);
-        let frame_index = self.frames.len() - 1;
+        let live = self.push_frame(frame);
         if id == super::super::ROOT_FUNCTION_ID {
-            self.promote_module_frame(frame_index);
+            self.promote_module_frame(live.index());
         }
-        Ok(frame_index)
+        Ok(live)
     }
 
     /// The receiver a general activation of `function` binds, with the `this` an arrow captures from its
@@ -171,7 +176,7 @@ impl Vm {
         parent: Value,
         this: Value,
     ) -> Result<(Value, Option<Value>), JsError> {
-        let captured_this = if function.is_arrow {
+        let captured_this = if function.kind.is_arrow() {
             self.captured_lexical_this(parent)
         } else {
             None
@@ -216,7 +221,7 @@ impl Vm {
         &mut self,
         frame: &mut Frame,
         function: &crate::bytecode::Function,
-        context: CallContext,
+        context: CallOrigin,
         args: &[Value],
         captured_this: Option<Value>,
         observable: bool,
@@ -224,7 +229,12 @@ impl Vm {
         let new_target = self
             .take_construction_target(context)
             .unwrap_or(Value::UNDEFINED);
-        self.initialize_activation_bindings(frame, function.is_arrow, new_target, observable);
+        self.initialize_activation_bindings(
+            frame,
+            function.kind.is_arrow(),
+            new_target,
+            observable,
+        );
         // An arrow whose creator's `this` binding is initialized keeps that receiver: the
         // binding never changes once initialized (`Vm::lexical_this`).
         frame.fixed_this |= captured_this.is_some_and(|this| this_is_fixed(false, this));
@@ -244,7 +254,7 @@ impl Vm {
         parent: Value,
         this: Value,
         args: &[Value],
-        context: CallContext,
+        context: CallOrigin,
     ) -> Result<(), JsError> {
         let function = &p.function(id as usize);
         let placeholder = self.pooled_frame();
@@ -254,7 +264,14 @@ impl Vm {
         Self::recycle_frame(&mut frame);
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;
         let (this, captured_this) = self.general_receiver(function, parent, this)?;
-        frame.place(id, self.active.program, parent, this, self.with_stack.len(), self.enter_region());
+        frame.place(
+            id,
+            self.active.program,
+            parent,
+            this,
+            self.with_stack.len(),
+            self.enter_region(),
+        );
         self.push_inherited_with_scopes(parent, function, p.kind);
         let observable = Self::bindings_observed(p, id, function);
         self.bind_activation_registers(
@@ -300,7 +317,7 @@ impl Vm {
         p: &ResidualProgram,
         frame: &mut Frame,
         function: &crate::bytecode::Function,
-        context: CallContext,
+        context: CallOrigin,
         args: &[Value],
     ) {
         frame.context = context;

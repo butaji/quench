@@ -5,22 +5,25 @@
 use super::{Abstract, Location};
 use crate::compile::aot_facts::Blocks;
 
+/// The call edge a body is entered from: the caller, and the pc of the call in the caller.
+pub(in crate::staged) type Edge = (u32, u32);
+
 #[derive(Clone, Copy, Default)]
 pub(super) enum Activation {
     #[default]
     Unseen,
     Entry,
-    Direct(u32),
+    Direct(Edge),
     Repeated,
 }
 
 impl Activation {
     /// Re-solving one edge supplies the same evidence. A callback, a loop
     /// or a distinct incoming edge permanently widens it to repeated.
-    fn observe(&mut self, edge: Option<u32>) -> bool {
+    fn observe(&mut self, edge: Option<Edge>) -> bool {
         match (*self, edge) {
-            (Self::Unseen, Some(pc)) => *self = Self::Direct(pc),
-            (Self::Direct(old), Some(pc)) if old == pc => {}
+            (Self::Unseen, Some(from)) => *self = Self::Direct(from),
+            (Self::Direct(old), Some(from)) if old == from => {}
             (Self::Repeated, _) => {}
             (old, _) => {
                 *self = Self::Repeated;
@@ -28,6 +31,10 @@ impl Activation {
             }
         }
         false
+    }
+
+    pub(super) const fn is_once_per_activation(self, open: bool) -> bool {
+        open || matches!(self, Self::Entry | Self::Direct(_))
     }
 }
 
@@ -40,19 +47,19 @@ pub(super) struct Body {
 impl Abstract {
     pub(in crate::staged) fn enter_once(&mut self, entry: u32) {
         let bindings = self.bindings_mut();
-        bindings.once = Some(entry);
+        bindings.once.insert(entry as usize);
         bindings.bodies[entry as usize].activation = Activation::Entry;
     }
 
-    pub(in crate::staged) fn observe_call(&mut self, source: u32, edge: Option<u32>) {
+    pub(in crate::staged) fn observe_call(&mut self, source: u32, edge: Option<Edge>) {
         if !self.bindings_mut().bodies[source as usize]
             .activation
             .observe(edge)
         {
             return;
         }
-        if self.bindings().once == Some(source) {
-            self.bindings_mut().once = None;
+        if self.bindings().once.contains(source as usize) {
+            self.bindings_mut().once.remove(source as usize);
             self.mark_grown();
         } else {
             self.changed(Location::Activation(source));
@@ -60,7 +67,8 @@ impl Abstract {
     }
 
     /// No instruction before the first backward target can execute twice
-    /// within an activation. Include handler and table edges in the proof.
+    /// within an activation, however many activations the body has. Include
+    /// handler and table edges in the proof.
     pub(in crate::staged) fn allocation_prefix(&mut self, index: u32, blocks: &Blocks) {
         // An open solve enters its body once per activation, whatever calls it: the prefix alone bounds its allocations.
         let open = !self.closed();
@@ -71,7 +79,7 @@ impl Abstract {
         let Some(body) = bindings.bodies.get_mut(index as usize) else {
             return;
         };
-        if !(open || matches!(body.activation, Activation::Entry | Activation::Direct(_))) {
+        if !body.activation.is_once_per_activation(open) {
             return;
         }
         body.prefix.get_or_insert_with(|| {
@@ -86,31 +94,12 @@ impl Abstract {
         });
     }
 
-    pub(in crate::staged) fn entry_edge(&self, (owner, pc): (u32, u32)) -> Option<u32> {
+    pub(in crate::staged) fn entry_edge(&self, (owner, pc): (u32, u32)) -> Option<(u32, u32)> {
         let bindings = self.bindings();
-        if bindings.once != Some(owner) {
+        if !bindings.once.contains(owner as usize) {
             return None;
         }
-        ((pc as usize) < bindings.bodies[owner as usize].prefix?).then_some(pc)
-    }
-
-    pub(in crate::staged) fn allocated_once(&mut self, owner: u32, pc: u32) -> bool {
-        let bindings = self.bindings();
-        if bindings.once.is_none() {
-            return false;
-        }
-        let body = &bindings.bodies[owner as usize];
-        if !body.prefix.is_some_and(|end| (pc as usize) < end) {
-            return false;
-        }
-        match body.activation {
-            Activation::Entry => true,
-            Activation::Direct(_) => {
-                self.watch(Location::Activation(owner));
-                true
-            }
-            _ => false,
-        }
+        ((pc as usize) < bindings.bodies[owner as usize].prefix?).then_some((owner, pc))
     }
 
     /// Whether the instruction at `pc` runs at most once per activation of `owner`: it lies before the first backward
@@ -119,7 +108,44 @@ impl Abstract {
         let Some(body) = self.bindings().bodies.get(owner as usize) else {
             return false;
         };
-        let once_per_activation = !self.closed() || matches!(body.activation, Activation::Entry | Activation::Direct(_));
-        once_per_activation && body.prefix.is_some_and(|end| (pc as usize) < end)
+        body.activation.is_once_per_activation(!self.closed())
+            && body.prefix.is_some_and(|end| (pc as usize) < end)
+    }
+
+    pub(in crate::staged) fn allocated_once(&mut self, owner: u32, pc: u32) -> bool {
+        let body = &self.bindings().bodies[owner as usize];
+        if !body.prefix.is_some_and(|end| (pc as usize) < end) {
+            return false;
+        }
+        if matches!(body.activation, Activation::Direct(_)) {
+            self.watch(Location::Activation(owner));
+        }
+        self.runs_once_activation(owner)
+    }
+
+    /// Whether the activations of body `index` run at most once in total: it is a run-once entry, or it is only
+    /// called from the allocation prefix of a run-once entry, which still runs once. The caller
+    /// watches a direct body's activation (`allocated_once`).
+    fn runs_once_activation(&self, index: u32) -> bool {
+        matches!(
+            self.bindings().bodies[index as usize].activation,
+            Activation::Entry | Activation::Direct(_)
+        )
+    }
+
+    /// Whether the allocation at `pc` of `owner` runs at most once in each activation of `owner`,
+    /// whatever their count: it precedes every backward target (`allocation_prefix`).
+    pub(in crate::staged) fn allocated_per_activation(&self, owner: u32, pc: u32) -> bool {
+        self.bindings().bodies[owner as usize]
+            .prefix
+            .is_some_and(|end| (pc as usize) < end)
+    }
+
+    /// Whether body `index` runs at most once in a run of the program and holds no backward target, so no
+    /// instruction of it repeats: the entry, or a body only called from the entry's allocation prefix, while the
+    /// entry is still run once. Read after the solve.
+    pub fn runs_once(&self, index: u32) -> bool {
+        self.bindings().bodies[index as usize].prefix == Some(usize::MAX)
+            && self.runs_once_activation(index)
     }
 }

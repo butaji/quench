@@ -14,9 +14,14 @@ use super::call_plan::builtin::{self, BuiltinCall};
 use super::call_plan::inline::{Callee, Context, InlineSite};
 use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::*;
+
+#[path = "callees/effects.rs"]
+mod effects;
+use quench_facts::call_facts::ReturnFact;
+use quench_rows::effects::CallEffects;
 use quench_runtime::bytecode::Function;
-use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::compile::liveness::RegisterMasks;
+use quench_runtime::staged::row_facts::RowFacts;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::vm::pinned::Pinned;
 use std::rc::Rc;
@@ -24,7 +29,7 @@ use std::rc::Rc;
 /// What a callee's feedback holds, by its PC: the kinds its specializations read (`Vm::region_operand_specializations`),
 /// and the owners of its sites (`SpecializedRegion::site_owner`), a gained bit at one of which retires the code that
 /// read it. A body that inlines the callee reads the kinds as its own rows' (`row_kinds`), and subscribes to the owners.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Feedback {
     pub kinds: Box<[quench_rows::specialization::Specialization]>,
     pub sites: Box<[u32]>,
@@ -37,8 +42,8 @@ pub struct InlineBody {
     registers: u16,
     homes: Vec<(u16, Register)>,
     live: Rc<RegisterMasks>,
-    /// The callee's feedback, which its rows' variants and widening read (`Feedback`).
-    feedback: Feedback,
+    /// The callee's feedback, which its rows' variants and widening read (`Feedback`); shared by the sites that inline it.
+    feedback: std::rc::Rc<Feedback>,
     /// The Number constants the callee's instructions name, by pool index: its rows fold them as the
     /// caller's rows fold the caller's (the caller's region holds only its own).
     numbers: Vec<Option<f64>>,
@@ -59,7 +64,7 @@ impl InlineBody {
         let home = |argument: u16| {
             function
                 .parameter_registers
-                .map(|base| base + argument)
+                .map(|base| base.offset(argument))
                 .or_else(|| function.promoted_register(argument))
         };
         let homes = (0..function.params)
@@ -73,7 +78,7 @@ impl InlineBody {
             registers: function.registers,
             homes,
             live: live?.clone(),
-            feedback,
+            feedback: std::rc::Rc::new(feedback),
             numbers,
             values,
         })
@@ -108,9 +113,8 @@ fn immediate(value: quench_runtime::value::Value) -> Option<quench_runtime::valu
 fn named_constants(instruction: WideInstruction) -> impl Iterator<Item = usize> {
     let loaded = quench_runtime::staged::Operation::<(), ()>::decode_constant_load(instruction)
         .map(|(_, index)| index);
-    let operand = |operand: quench_runtime::bytecode::Operand| {
-        operand.constant_index().map(usize::from)
-    };
+    let operand =
+        |operand: quench_runtime::bytecode::Operand| operand.constant_index().map(usize::from);
     let binary = RowFacts::of(instruction).binary_arithmetic
         || quench_runtime::staged::meaning_facts::is_compare_jump_operation(
             crate::compiled::decoded(instruction).as_ref(),
@@ -138,6 +142,10 @@ pub struct Callees {
     /// the one a stitch may inline, every one a direct row of the call's chain calls.
     at: Vec<Option<std::ops::Range<usize>>>,
     bodies: Vec<Option<InlineBody>>,
+    /// What each owned callee's body may do to its caller's proofs, aligned with `owned` (`Function::call_effects`).
+    effects: Vec<CallEffects>,
+    /// What each owned callee's published body proves of its returned value, aligned with `owned` (`LaneMethod::returns`).
+    returns: Vec<ReturnFact>,
     /// By PC, what holds the callee its call site recorded (`Vm::stable_callees`).
     stable: Vec<Option<Held>>,
     /// By PC, the native function the call site's callee register holds, where a field read defines it
@@ -153,6 +161,8 @@ pub struct Callees {
     /// image's body calls it: through the site's image record (`Symbol::CallRecord`), whose run-time
     /// words the loader binds (`aot_image::bound::BoundCalls::bind`). Empty for a body of this process.
     proven: Vec<Option<DirectFacts>>,
+    /// The keyed direct callees and demands the body's plans choose (`keyed_calls::choose`).
+    pub keyed: super::keyed_calls::KeyedCalls,
 }
 
 /// What holds a call site's callee register, so that the register need not be checked: a Stable global cell
@@ -192,8 +202,8 @@ impl ThisForm {
     /// (`Vm::bind_ahead_calls`): the one derivation of both.
     pub fn of(callee: &Function) -> Self {
         Self {
-            sloppy: !callee.strict && !callee.is_arrow,
-            lexical: callee.is_arrow,
+            sloppy: !callee.strict && !callee.kind.is_arrow(),
+            lexical: callee.kind.is_arrow(),
         }
     }
 }
@@ -224,6 +234,8 @@ impl Callees {
         code: &[WideInstruction],
         candidates: &[DirectCandidates],
         body_of: &dyn Fn(&DirectCallee) -> Option<InlineBody>,
+        effects_of: &dyn Fn(&DirectCallee) -> CallEffects,
+        returns_of: &dyn Fn(&DirectCallee) -> ReturnFact,
         stable: Vec<Option<Held>>,
         natives: Vec<
             Option<(
@@ -245,13 +257,18 @@ impl Callees {
             })
             .collect();
         let bodies = owned.iter().map(body_of).collect();
+        let effects = owned.iter().map(effects_of).collect();
+        let returns = owned.iter().map(returns_of).collect();
         Self {
             owned: owned.into_boxed_slice(),
             at,
             bodies,
+            effects,
+            returns,
             stable,
             natives,
             proven: Vec::new(),
+            keyed: Default::default(),
         }
     }
 
@@ -382,7 +399,7 @@ impl Callees {
                 .or_else(|| region.number_constant(index))
         };
         let inlinable = Callee {
-            feedback: &body.feedback,
+            feedback: body.feedback.clone(),
             function: callee.target.function,
             identity: callee.callee,
             code: &body.code,

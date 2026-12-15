@@ -2,6 +2,7 @@
 //! then the bound function object made over the target and the bound values.
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// SetFunctionLength's value for a bound function of a target whose `length` is
 /// `target_length`, past `bound_count` bound values: 0 for a non-number.
@@ -88,8 +89,8 @@ impl Vm {
     fn bound_function_with_shapes(
         &mut self,
         parts: BoundFunctionParts,
-        shape: u32,
-        env_shape: u32,
+        shape: ShapeId,
+        env_shape: ShapeId,
     ) -> Value {
         let (storage, inline) = self.heap.initial_object_storage(
             env_shape,

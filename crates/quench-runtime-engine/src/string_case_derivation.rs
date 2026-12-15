@@ -131,10 +131,10 @@ pub(crate) fn specialize(
         };
         rewrite::draft(&mut records[pc], lane_row!(
             generated_row;
-            quench_runtime::staged::STRING_CASE_INDEX_ROW,
+            quench_runtime::bytecode::index::STRING_CASE_INDEX,
             super::super::ACC_NONE,
-            super::super::lane_frame::FLAG_CASE_FILTER
-        ), rewrite::Rule::Install);
+            super::super::lane_frame::FLAG_CASE_FILTER, false
+        ), crate::dispatch_fast::rewrite::Why::INSTALL.rule());
     }
     filters
 }

@@ -1,4 +1,5 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{SEVENTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -24,7 +25,13 @@ fn name_function(
 ) -> Result<(), RootedError> {
     let key = context.string_rooted("name");
     let text = context.string_rooted(name);
-    context.define_data_property_rooted(function, key, text, false, false, true)?;
+    install_members(
+        context,
+        function,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[text],
+    )?;
     Ok(())
 }
 /// The `crypto` internal binding: SecureContext and the native crypto operations.
@@ -33,7 +40,13 @@ fn crypto_binding(context: &mut NativeContext<'_>, native: RootId) -> Result<Roo
     #[cfg(quench_openssl_provider)]
     super::super::crypto_provider_shared_vm::install(context, binding)?;
     let key = context.string_rooted("SecureContext");
-    context.define_data_property_rooted(binding, key, native, true, true, true)?;
+    install_members(
+        context,
+        binding,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[native],
+    )?;
     if super::super::crypto_engine_shared_vm::SUPPORTED {
         let function =
             context.host_function(crate::host::shared_vm::operation!("cryptoSetEngineBinding"))?;
@@ -112,7 +125,13 @@ fn install_context_method(
 ) -> Result<(), RootedError> {
     name_function(context, function, name)?;
     let key = context.string_rooted(name);
-    context.define_data_property_rooted(prototype, key, function, true, true, true)?;
+    install_members(
+        context,
+        prototype,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[function],
+    )?;
     Ok(())
 }
 fn protocol_json(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {
@@ -191,35 +210,31 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let receiver = args.first().copied().unwrap_or_else(|| context.undefined());
     let existing = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let values = (THIRD_ARGUMENT..SEVENTH_ARGUMENT)
-        .map(|index| {
-            args.get(index)
-                .copied()
-                .unwrap_or_else(|| context.undefined())
-        })
-        .collect::<Vec<_>>();
+    let values: [RootId; SEVENTH_ARGUMENT - THIRD_ARGUMENT] = std::array::from_fn(|offset| {
+        args.get(THIRD_ARGUMENT + offset)
+            .copied()
+            .unwrap_or_else(|| context.undefined())
+    });
     let api = install(context)?;
     if !context.truthy_rooted(existing)? {
         let constructor = get(context, api, "SecureContext")?;
         return context.construct_rooted(constructor, constructor, &values);
     }
-    let [protocol, options, minimum, maximum] = values.as_slice() else {
-        unreachable!()
-    };
-    check_protocol_conflicts(context, *protocol, *minimum, *maximum)?;
-    let minimum = version(context, api, *minimum, true)?;
-    let maximum = version(context, api, *maximum, false)?;
+    let [protocol, options, minimum, maximum] = values;
+    check_protocol_conflicts(context, protocol, minimum, maximum)?;
+    let minimum = version(context, api, minimum, true)?;
+    let maximum = version(context, api, maximum, false)?;
     let constructor = get(context, api, "contextConstructor")?;
     let inner = context.construct_rooted(constructor, constructor, &[])?;
     set(context, receiver, "context", inner)?;
     let inner = get(context, receiver, "context")?;
     let init = get(context, inner, "init")?;
-    context.call_rooted(init, inner, &[*protocol, minimum, maximum])?;
-    if context.truthy_rooted(*options)? {
-        validate_options(context, *options)?;
+    context.call_rooted(init, inner, &[protocol, minimum, maximum])?;
+    if context.truthy_rooted(options)? {
+        validate_options(context, options)?;
         let inner = get(context, receiver, "context")?;
         let setter = get(context, inner, "setOptions")?;
-        context.call_rooted(setter, inner, &[*options])?;
+        context.call_rooted(setter, inner, &[options])?;
     }
     Ok(context.undefined())
 }
@@ -274,8 +289,7 @@ fn validate_options(context: &mut NativeContext<'_>, value: RootId) -> Result<()
         let message = format!(
             "The value of \"secureOptions\" is out of range. It must be {rule}. Received {received}"
         );
-        let error = super::super::node_errors_shared_vm::out_of_range_error(context, &message)?;
-        return Err(context.throw(error));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
     }
     Ok(())
 }

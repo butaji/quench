@@ -199,7 +199,30 @@ impl Machine for ConcreteWasm {
             Conversion::DemoteF64 => u64::from((f64::from_bits(value) as f32).to_bits()),
             Conversion::ReinterpretF32I32 | Conversion::ReinterpretI32F32 => u64::from(low),
             Conversion::ReinterpretF64I64 | Conversion::ReinterpretI64F64 => value,
-            _ => int_to_float(operator, value, low),
+            Conversion::TruncateF32SignedI32 { .. } |
+            Conversion::TruncateF32UnsignedI32 { .. } |
+            Conversion::TruncateF64SignedI32 { .. } |
+            Conversion::TruncateF64UnsignedI32 { .. } |
+            Conversion::TruncateF32SignedI64 { .. } |
+            Conversion::TruncateF32UnsignedI64 { .. } |
+            Conversion::TruncateF64SignedI64 { .. } |
+            Conversion::TruncateF64UnsignedI64 { .. } |
+            Conversion::SaturateF32SignedI32 { .. } |
+            Conversion::SaturateF32UnsignedI32 { .. } |
+            Conversion::SaturateF64SignedI32 { .. } |
+            Conversion::SaturateF64UnsignedI32 { .. } |
+            Conversion::SaturateF32SignedI64 { .. } |
+            Conversion::SaturateF32UnsignedI64 { .. } |
+            Conversion::SaturateF64SignedI64 { .. } |
+            Conversion::SaturateF64UnsignedI64 { .. } |
+            Conversion::ConvertI32SignedF32 { .. } |
+            Conversion::ConvertI32UnsignedF32 { .. } |
+            Conversion::ConvertI64SignedF32 { .. } |
+            Conversion::ConvertI64UnsignedF32 { .. } |
+            Conversion::ConvertI32SignedF64 { .. } |
+            Conversion::ConvertI32UnsignedF64 { .. } |
+            Conversion::ConvertI64SignedF64 { .. } |
+            Conversion::ConvertI64UnsignedF64 { .. } => int_to_float(operator, value, low),
         }
     }
 }
@@ -289,7 +312,31 @@ fn int_to_float(operator: ScalarConversionOperator, value: u64, low: u32) -> u64
         Conversion::ConvertI32UnsignedF64 => f64::from(low).to_bits(),
         Conversion::ConvertI64SignedF64 => (value as i64 as f64).to_bits(),
         Conversion::ConvertI64UnsignedF64 => unsigned_to_f64(value).to_bits(),
-        _ => unreachable!("only integer-to-float conversions reach here"),
+        Conversion::WrapI64 { .. } |
+        Conversion::ExtendI32Signed { .. } |
+        Conversion::ExtendI32Unsigned { .. } |
+        Conversion::TruncateF32SignedI32 { .. } |
+        Conversion::TruncateF32UnsignedI32 { .. } |
+        Conversion::TruncateF64SignedI32 { .. } |
+        Conversion::TruncateF64UnsignedI32 { .. } |
+        Conversion::TruncateF32SignedI64 { .. } |
+        Conversion::TruncateF32UnsignedI64 { .. } |
+        Conversion::TruncateF64SignedI64 { .. } |
+        Conversion::TruncateF64UnsignedI64 { .. } |
+        Conversion::SaturateF32SignedI32 { .. } |
+        Conversion::SaturateF32UnsignedI32 { .. } |
+        Conversion::SaturateF64SignedI32 { .. } |
+        Conversion::SaturateF64UnsignedI32 { .. } |
+        Conversion::SaturateF32SignedI64 { .. } |
+        Conversion::SaturateF32UnsignedI64 { .. } |
+        Conversion::SaturateF64SignedI64 { .. } |
+        Conversion::SaturateF64UnsignedI64 { .. } |
+        Conversion::PromoteF32 { .. } |
+        Conversion::DemoteF64 { .. } |
+        Conversion::ReinterpretF32I32 { .. } |
+        Conversion::ReinterpretF64I64 { .. } |
+        Conversion::ReinterpretI32F32 { .. } |
+        Conversion::ReinterpretI64F64 { .. } => unreachable!("only integer-to-float conversions reach here"),
     }
 }
 

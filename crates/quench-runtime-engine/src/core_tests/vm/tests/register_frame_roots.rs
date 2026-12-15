@@ -52,14 +52,13 @@ fn unrepresentable_register_maps_keep_the_conservative_frame_roots() {
 /// Pushes a frame that owns `registers` and whose original argument is `original`.
 fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile, original: Value) {
     vm.frames.push(Box::new(super::super::Frame {
-        context: super::super::activation::CallContext::Internal,
+        context: super::super::activation::CallOrigin::Internal,
         reflected_parameters: 0,
         original_arguments: vec![original],
         program: super::super::program_store::ProgramId::MAIN,
         function: 0,
         pc: 0,
         pc_is_resume: true,
-        js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
         env: Value::NULL,
@@ -73,7 +72,6 @@ fn push_frame(vm: &mut Vm, registers: super::super::register_file::RegisterFile,
         active_iterators: vec![],
         with_objects: Vec::new(),
         with_base: 0,
-        js_jit_interpreter_started: None,
         fixed_this: false,
         region_base: Default::default(),
     }));
@@ -134,12 +132,12 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
     frame.prepare_registers(2, quench_runtime::bytecode::InitialRegister::I32Zero);
     assert_eq!(frame.registers, [Value::integer(0), Value::integer(0)]);
     assert_eq!(frame.original_arguments, [Value::heap(14)]);
-    frame.context = super::super::activation::CallContext::Function(Value::heap(15));
+    frame.context = super::super::activation::CallOrigin::Function(Value::heap(15));
     let mut recycled = frame;
     Vm::recycle_frame(&mut recycled);
     assert_eq!(
         recycled.context,
-        super::super::activation::CallContext::Internal
+        super::super::activation::CallOrigin::Internal
     );
     assert!(recycled.original_arguments.is_empty());
     assert!(recycled.with_objects.is_empty());
@@ -147,14 +145,13 @@ fn pooled_frame_registers_are_reset_when_their_length_is_reused() {
 
 fn pooled_test_frame() -> super::super::Frame {
     super::super::Frame {
-        context: super::super::activation::CallContext::Internal,
+        context: super::super::activation::CallOrigin::Internal,
         reflected_parameters: 0,
         original_arguments: vec![Value::heap(14)],
         program: super::super::program_store::ProgramId::MAIN,
         function: 0,
         pc: 0,
         pc_is_resume: true,
-        js_jit_skip_entry_once: false,
         source_field: None,
         binding_site_pc: None,
         env: Value::NULL,
@@ -171,7 +168,6 @@ fn pooled_test_frame() -> super::super::Frame {
         active_iterators: vec![],
         with_objects: vec![Value::heap(16)],
         with_base: 0,
-        js_jit_interpreter_started: None,
         fixed_this: false,
         region_base: Default::default(),
     }
@@ -187,8 +183,8 @@ fn wasm_retirement_invalidates_register_reuse_after_shrinking() {
     ));
     frame.prepare_registers(u16::MAX, quench_runtime::bytecode::InitialRegister::I32Zero);
     let prior_capacity = frame.registers.capacity();
-    vm.frames.push(frame);
-    vm.retire_wasm_frame();
+    let callee = vm.push_frame(frame);
+    vm.retire_wasm_frame(callee);
     let mut frame = vm.pooled_frame();
     assert!(frame.registers.capacity() < prior_capacity);
     assert_eq!(frame.initialized_registers, 0);
@@ -256,7 +252,7 @@ fn function_named(program: &quench_runtime::ResidualProgram, name: &str) -> u32 
             function
                 .header()
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                .is_some_and(|atom| &program.atoms[atom.index()] == name)
         })
         .unwrap() as u32
 }
@@ -297,6 +293,8 @@ fn assert_numeric_callee_entered(vm: &Vm, add: u32, lane_methods: bool) {
     }
 }
 
+/// A function the tier claims stays a frameless lane target: its activations start at the tier prologue (the tier
+/// prologue row (`PrologueFrame::tier_prologue`)), and a lane caller continues after the callee returns.
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_callers_continue_after_a_callee_returns() {

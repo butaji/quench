@@ -33,7 +33,7 @@ pub fn flags_at(function: &mut ir::Function, access: Access, offset: i32) -> Mem
         return flags(access);
     }
     declare_regions(function);
-    let (user_id, description) = match access.property {
+    let (user_id, description) = match access.property.map(quench_runtime::bytecode::Atom::raw) {
         Some(atom) => (PROPERTY_REGIONS + atom, format!("Property{atom}")),
         None => (FIELD_REGIONS + offset as u32, format!("Field{offset}")),
     };

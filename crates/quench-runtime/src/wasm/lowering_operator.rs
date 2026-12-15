@@ -127,7 +127,7 @@ impl Lowering<'_> {
 
     /// A selector-coded operator over the operands it pops, whose result it pushes.
     fn selector_binary(&mut self, family: SelectorFamily, selector: u32) -> Result<(), Diagnostic> {
-        let right = if family.takes_right() { self.pop()? } else { 0 };
+        let right = family.takes_right().then(|| self.pop()).transpose()?;
         let left = self.pop()?;
         let result = self.push()?;
         self.emit_emission(family.emit(result, left, right, selector))?;
@@ -217,7 +217,7 @@ impl Lowering<'_> {
             return Ok(());
         }
         match self.local_base {
-            Some(base) => self.register_local_access(operator, base + local_index as Register),
+            Some(base) => self.register_local_access(operator, base.offset(local_index as u16)),
             // The bound above keeps the local index within the local count, a u16.
             None => self.frame_local_access(operator, local_index as u16),
         }

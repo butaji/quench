@@ -27,7 +27,7 @@ pub fn global(
         Storage::Handle => return None,
     };
     let (index, area) = (u64::from(index), world.globals_offset);
-    let register = slot(instruction.a());
+    let register = slot(instruction.register_a());
     let (kind, holes) = match step {
         // D = area[index][0]: hole 0 is D, hole B the environment slot, hole FOURTH the offset
         // of the context's `globals`.

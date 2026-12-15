@@ -27,7 +27,7 @@ pub fn numeric_unary(op: u32) -> bool {
 
 impl Vm {
     pub fn typeof_value(&mut self, value: Value) -> Value {
-        let mut stage = crate::staged::Concrete::new(std::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         let names = self.atom.typeof_names.as_ptr() as u64;
         match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ())
         {
@@ -245,7 +245,7 @@ impl Vm {
             Some(Cell::Date { milliseconds, .. }) => return Ok(*milliseconds),
             _ if self.heap.is_symbol(value) => {
                 return Err(
-                    self.type_error(program, "Cannot convert a Symbol value to a number".into())
+                    self.expected_error(program, Expected::CannotConvertASymbolValueToANumber)
                 );
             }
             Some(Cell::BigInt(_)) => {
@@ -276,7 +276,7 @@ impl Vm {
             Some(Cell::ExactInt64(value)) => Some(Ok(value.to_string())),
             Some(Cell::BigInt(value)) => Some(Ok(value.to_string())),
             _ if self.heap.is_symbol(value) => Some(Err(
-                self.type_error(program, "Cannot convert a Symbol value to a string".into())
+                self.expected_error(program, Expected::CannotConvertASymbolValueToAString)
             )),
             Some(Cell::Date { milliseconds, .. }) => Some(Ok(milliseconds.to_string())),
             _ => None,
@@ -328,7 +328,7 @@ impl Vm {
             if !method.is_undefined() && !method.is_null() {
                 if !self.is_function(method) {
                     return Err(
-                        self.type_error(program, "Symbol.toPrimitive is not callable".into())
+                        self.expected_error(program, Expected::SymbolToPrimitiveIsNotCallable)
                     );
                 }
                 let hint = self.heap.alloc_string(hint.into());
@@ -337,7 +337,7 @@ impl Vm {
                     return Ok(result);
                 }
                 return Err(
-                    self.type_error(program, "Cannot convert object to primitive value".into())
+                    self.expected_error(program, Expected::CannotConvertObjectToPrimitiveValue)
                 );
             }
         }
@@ -365,7 +365,7 @@ impl Vm {
                 }
             }
         }
-        Err(self.type_error(program, "Cannot convert object to primitive value".into()))
+        Err(self.expected_error(program, Expected::CannotConvertObjectToPrimitiveValue))
     }
 
     pub fn strict_equal(&self, a: Value, b: Value) -> bool {
@@ -387,7 +387,7 @@ impl Vm {
             crate::staged::TruthRule::Coercive => self.truthy(v),
             crate::staged::TruthRule::NullishOrFalse => {
                 crate::staged::value::nullish_or_false_truthy(
-                    &mut crate::staged::Concrete::new(std::ptr::null()),
+                    &mut crate::staged::Concrete::new(),
                     v.to_bits(),
                 )
             }

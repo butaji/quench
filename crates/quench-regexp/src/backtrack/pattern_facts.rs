@@ -5,7 +5,7 @@ use super::*;
 /// set per position, for as many positions as every match is known to consume units at;
 /// `None` where nothing is known of them (a non-ASCII literal under case folding, a
 /// backreference). Zero-width parts are skipped: they consume nothing.
-pub(super) fn lookahead_units(expr: &Expr, flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+pub(super) fn lookahead_units(expr: &Expr, flags: RegExpFlags, units: &mut Vec<u128>) -> Option<Known> {
     if units.len() >= LOOKAHEAD_UNITS {
         return Some(Known::Partly);
     }
@@ -25,9 +25,9 @@ pub(super) fn lookahead_units(expr: &Expr, flags: Flags, units: &mut Vec<u128>) 
 
 /// `lookahead_units` for a one-unit expression: its ASCII set, unless a class is not one unit, or
 /// a non-ASCII literal under case folding has no set at all.
-pub(super) fn single_unit_units(expr: &Expr, flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+pub(super) fn single_unit_units(expr: &Expr, flags: RegExpFlags, units: &mut Vec<u128>) -> Option<Known> {
     if let Expr::Literal(value) = expr {
-        if flags.ignore_case && *value >= ASCII_UNITS {
+        if flags.contains(RegExpFlags::IGNORE_CASE) && *value >= ASCII_UNITS {
             return None;
         }
     }
@@ -41,7 +41,7 @@ pub(super) fn single_unit_units(expr: &Expr, flags: Flags, units: &mut Vec<u128>
 }
 
 /// `lookahead_units` for a sequence: its parts in turn, until one is not known whole.
-pub(super) fn sequence_units(parts: &[Expr], flags: Flags, units: &mut Vec<u128>) -> Option<Known> {
+pub(super) fn sequence_units(parts: &[Expr], flags: RegExpFlags, units: &mut Vec<u128>) -> Option<Known> {
     for part in parts {
         if lookahead_units(part, flags, units)? == Known::Partly {
             return Some(Known::Partly);
@@ -54,7 +54,7 @@ pub(super) fn sequence_units(parts: &[Expr], flags: Flags, units: &mut Vec<u128>
 /// union over them, and whole only if every alternative is.
 pub(super) fn alternation_units(
     alternatives: &[Expr],
-    flags: Flags,
+    flags: RegExpFlags,
     units: &mut Vec<u128>,
 ) -> Option<Known> {
     let start = units.len();
@@ -85,7 +85,7 @@ pub(super) fn alternation_units(
 pub(super) fn repeat_units(
     body: &Expr,
     (min, max): (usize, Option<usize>),
-    flags: Flags,
+    flags: RegExpFlags,
     units: &mut Vec<u128>,
 ) -> Option<Known> {
     for _ in 0..min {
@@ -110,7 +110,7 @@ pub(super) enum Known {
 
 /// A superset of the positions where a match of `expr` can start, or `None` where any
 /// position may start one, as for an expression that can match empty anywhere.
-pub(super) fn starts(expr: &Expr, flags: Flags) -> Option<Starts> {
+pub(super) fn starts(expr: &Expr, flags: RegExpFlags) -> Option<Starts> {
     match expr {
         Expr::Sequence(parts) => sequence_starts(parts, flags),
         Expr::Alternation(alternatives) => {
@@ -131,7 +131,7 @@ pub(super) fn starts(expr: &Expr, flags: Flags) -> Option<Starts> {
 /// A superset of the positions where a match of `expr` that consumes a unit can start, or
 /// `None` where any position may; an expression that never consumes starts nowhere.
 /// `consuming_starts` of a literal unit matched without case folding.
-pub(super) fn literal_starts(value: u32, flags: Flags) -> Starts {
+pub(super) fn literal_starts(value: u32, flags: RegExpFlags) -> Starts {
     Starts::new(
         false,
         false,
@@ -142,26 +142,26 @@ pub(super) fn literal_starts(value: u32, flags: Flags) -> Starts {
             } else {
                 Beyond::Literal {
                     value,
-                    unicode: flags.unicode,
+                    unicode: flags.contains(RegExpFlags::UNICODE),
                 }
             },
         ),
     )
 }
 
-pub(super) fn consuming_starts(expr: &Expr, flags: Flags) -> Option<Starts> {
+pub(super) fn consuming_starts(expr: &Expr, flags: RegExpFlags) -> Option<Starts> {
     let units = |beyond| Some(Starts::new(false, false, UnitSet::new(beyond)));
     match expr {
-        Expr::Literal(value) if !flags.ignore_case => Some(literal_starts(*value, flags)),
+        Expr::Literal(value) if !flags.contains(RegExpFlags::IGNORE_CASE) => Some(literal_starts(*value, flags)),
         Expr::Literal(value) => units(Beyond::Literal {
             value: *value,
-            unicode: flags.unicode,
+            unicode: flags.contains(RegExpFlags::UNICODE),
         }),
         Expr::Dot => units(Beyond::Dot {
-            dot_all: flags.dot_all,
+            dot_all: flags.contains(RegExpFlags::DOT_ALL),
         }),
         Expr::Class(class) if class_is_single_unit(class) => {
-            units(Beyond::class(class, flags.ignore_case, flags.unicode))
+            units(Beyond::class(class, flags.contains(RegExpFlags::IGNORE_CASE), flags.contains(RegExpFlags::UNICODE)))
         }
         Expr::Sequence(parts) => sequence_consuming_starts(parts, flags)
             .map(|(found, _)| found.unwrap_or_else(Starts::none)),
@@ -180,7 +180,7 @@ pub(super) fn consuming_starts(expr: &Expr, flags: Flags) -> Option<Starts> {
 /// `starts` of a sequence: a match starts where its first part that consumes a unit does,
 /// or where an anchor met after only empty parts holds; one whose parts can all match
 /// empty without an anchor can start anywhere.
-pub(super) fn sequence_starts(parts: &[Expr], flags: Flags) -> Option<Starts> {
+pub(super) fn sequence_starts(parts: &[Expr], flags: RegExpFlags) -> Option<Starts> {
     match sequence_consuming_starts(parts, flags)? {
         (found, true) => found,
         (_, false) => None,
@@ -190,7 +190,7 @@ pub(super) fn sequence_starts(parts: &[Expr], flags: Flags) -> Option<Starts> {
 /// The units a match of a pattern anchored at the subject's start can consume first: the
 /// starts (`sequence_consuming_starts`) of the parts after its leading anchor, when they
 /// stop at a part that must consume a unit and admit neither end of the subject.
-pub(super) fn anchored_first_units(expr: &Expr, flags: Flags) -> Option<UnitSet> {
+pub(super) fn anchored_first_units(expr: &Expr, flags: RegExpFlags) -> Option<UnitSet> {
     let Expr::Sequence(parts) = expr else {
         return None;
     };
@@ -236,7 +236,7 @@ pub(super) fn prefix_entry(
 
 /// The code of `expr` compiled for a program with `capture_count` captures, or `None` when it
 /// does not compile or its registers overflow.
-pub(super) fn code_of(expr: &Expr, flags: Flags, capture_count: usize) -> Option<Compiler> {
+pub(super) fn code_of(expr: &Expr, flags: RegExpFlags, capture_count: usize) -> Option<Compiler> {
     let mut compiler = Compiler {
         registers: u32::try_from(REGISTERS_PER_CAPTURE * capture_count).ok()?,
         ..Compiler::default()
@@ -248,7 +248,7 @@ pub(super) fn code_of(expr: &Expr, flags: Flags, capture_count: usize) -> Option
 
 /// The starts of `expr`, whether a match can only start at the subject's start, and the ASCII
 /// scan its starts allow.
-pub(super) fn start_facts(expr: &Expr, flags: Flags) -> (Option<Starts>, bool, AsciiScan) {
+pub(super) fn start_facts(expr: &Expr, flags: RegExpFlags) -> (Option<Starts>, bool, AsciiScan) {
     let starts = starts(expr, flags);
     let anchored = starts.as_ref().is_some_and(|starts| starts.only_at_start);
     let scan = starts.as_ref().map_or(AsciiScan::Nothing, |starts| {
@@ -273,7 +273,7 @@ pub(super) fn possessive_plan(
 /// The set of the first unit of an anchored program, when `anchored` and `expr` has one.
 pub(super) fn anchored_first_set(
     expr: &Expr,
-    flags: Flags,
+    flags: RegExpFlags,
     anchored: bool,
 ) -> Option<Box<MatchSet>> {
     anchored

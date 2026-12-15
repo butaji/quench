@@ -3,13 +3,10 @@
 use super::*;
 
 impl PackedHeader {
-    pub(super) const ARROW: u8 = 1 << 0;
-    pub(super) const ASYNC: u8 = 1 << 1;
-    pub(super) const GENERATOR: u8 = 1 << 2;
-    pub(super) const CLASS_CONSTRUCTOR: u8 = 1 << 3;
-    pub(super) const CONSTRUCTIBLE: u8 = 1 << 4;
-    pub(super) const PROTOTYPE_UNOBSERVABLE: u8 = 1 << 5;
-    pub(super) const INHERITED_WITH_SCOPE: u8 = 1 << 6;
+    /// The kind's code (`FunctionKind::code`) in the low four bits.
+    pub(super) const KIND_MASK: u8 = 0b1111;
+    pub(super) const PROTOTYPE_UNOBSERVABLE: u8 = 1 << 4;
+    pub(super) const INHERITED_WITH_SCOPE: u8 = 1 << 5;
 
     #[inline]
     pub(super) fn word(value: Option<u32>) -> u32 {
@@ -34,17 +31,13 @@ impl PackedHeader {
         };
         Self {
             parent: Self::word(header.parent),
-            name: Self::word(header.name),
-            inferred_name: Self::word(header.inferred_name),
+            name: Self::word(header.name.map(Atom::raw)),
+            inferred_name: Self::word(header.inferred_name.map(Atom::raw)),
             span_start,
             span_end,
             length: header.length,
             dispatch: header.dispatch,
-            flags: flag(header.is_arrow, Self::ARROW)
-                | flag(header.is_async, Self::ASYNC)
-                | flag(header.is_generator, Self::GENERATOR)
-                | flag(header.is_class_constructor, Self::CLASS_CONSTRUCTOR)
-                | flag(header.constructible, Self::CONSTRUCTIBLE)
+            flags: header.kind.code()
                 | flag(header.prototype_unobservable, Self::PROTOTYPE_UNOBSERVABLE)
                 | flag(header.inherited_with_scope, Self::INHERITED_WITH_SCOPE),
         }
@@ -54,20 +47,17 @@ impl PackedHeader {
     pub(super) fn unpack(self) -> FunctionHeader {
         let flag = |bit: u8| self.flags & bit != 0;
         FunctionHeader {
+            kind: FunctionKind::from_code(self.flags & Self::KIND_MASK)
+                .expect("a packed header holds a kind code"),
             parent: Self::option(self.parent),
-            name: Self::option(self.name),
-            inferred_name: Self::option(self.inferred_name),
+            name: Self::option(self.name).map(Atom::from_raw),
+            inferred_name: Self::option(self.inferred_name).map(Atom::from_raw),
             source_span: Self::option(self.span_start).map(|start| SourceSpan {
                 start,
                 end: self.span_end,
             }),
             length: self.length,
             dispatch: self.dispatch,
-            is_arrow: flag(Self::ARROW),
-            is_async: flag(Self::ASYNC),
-            is_generator: flag(Self::GENERATOR),
-            is_class_constructor: flag(Self::CLASS_CONSTRUCTOR),
-            constructible: flag(Self::CONSTRUCTIBLE),
             prototype_unobservable: flag(Self::PROTOTYPE_UNOBSERVABLE),
             inherited_with_scope: flag(Self::INHERITED_WITH_SCOPE),
         }
@@ -181,7 +171,6 @@ impl UnlowerCell {
     pub(super) fn take(&self) -> Option<Unlowered> {
         self.0.take()
     }
-
 }
 
 impl Clone for UnlowerCell {

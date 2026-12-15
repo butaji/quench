@@ -10,6 +10,7 @@ use std::hash::{Hash, Hasher};
 use std::marker::PhantomData;
 use std::mem::MaybeUninit;
 use std::ptr::NonNull;
+use quench_edge::ShapeId;
 
 /// Direct-mapped entries: a power of two. Memory-first (TOD-123): 1024 entries, a quarter
 /// of the 4096 sized for the Node HTTP stack's working set.
@@ -168,7 +169,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
 
 /// One question kind about shapes: `K` names what is asked of a shape, `V` is the answer.
 pub(super) struct ShapeMemo<K: Copy + Eq + Hash, V: Copy> {
-    entries: DirectMappedTable<(u32, K, V), SHAPE_MEMO_ENTRIES>,
+    entries: DirectMappedTable<(ShapeId, K, V), SHAPE_MEMO_ENTRIES>,
 }
 
 /// The slot a property key has in a shape, or `None` for its absence.
@@ -177,32 +178,75 @@ pub(super) type ShapeSlotMemo = ShapeMemo<super::property_key::PropertyKey, Opti
 pub(super) type ShapeAttributeMemo = ShapeMemo<u32, Option<super::ShapeAttributes>>;
 /// The shape an empty object of a shape reaches by a plain copy (`Vm::copy_plain_properties`)
 /// of a source of the keyed shape: its enumerable data properties added in order.
-pub(super) type PlainCopyShapeMemo = ShapeMemo<u32, u32>;
-/// What `PlainAssignShapeMemo` answers for a target: the shape the copy reached, the cell of
-/// the target prototype's chain it was proved over (`heap::ChainCell`), and, for a source whose contiguous slot words
-/// encode as the reached shape's (`Heap::slot_encodings_match`), the owner epoch that proof holds
+pub(super) type PlainCopyShapeMemo = ShapeMemo<ShapeId, ShapeId>;
+/// What `PlainAssignShapeMemo` answers for a target: the shape the copy reached, and, for a source whose contiguous
+/// slot words encode as the reached shape's (`Heap::slot_encodings_match`), the owner epoch that proof holds
 /// under (`words`), so the words may be copied as they are.
 #[derive(Clone, Copy)]
 pub(super) struct PlainAssignShape {
     /// The shape the copy reached.
-    pub(super) shape: u32,
-    /// The cell of the target prototype's chain the copy proved intercepts none of the keys.
-    pub(super) cell: crate::heap::ChainCell,
+    pub(super) shape: ShapeId,
     /// The owner epoch under which the source's words are the reached shape's words, if proved.
     pub(super) words: Option<u64>,
 }
 
-/// `PlainCopyShapeMemo` for `Set` (`Object.assign`): keyed also by the target's prototype,
-/// whose chain the copy proved intercepts none of the keys, and valid while that chain's cell
-/// holds (`heap::ChainCell`).
-pub(super) type PlainAssignShapeMemo = ShapeMemo<(u32, super::Value), PlainAssignShape>;
-/// The shape an empty ordinary target of the keyed shape takes when it adopts a source of the
-/// second key's shape (`Vm::adopt_source_shape`), a source whose shape is a chain of default
-/// string-key data adds from the root. Keyed by the target's shape, which must be the root, and
-/// the source's; the value is the shape the target takes. The chain is a fact of the source
-/// shape alone, so a hit skips the walk; the target and source object checks still run on
-/// every call. Entries are dropped with the other shape memos on shape compaction and VM reset.
-pub(super) type AdoptedShapeMemo = ShapeMemo<u32, u32>;
+/// The pre-copy identities. A Set depends on the target prototype as well as both shapes.
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+pub(super) struct CopySite {
+    pub(super) target: ShapeId,
+    pub(super) source: ShapeId,
+    pub(super) prototype: super::Value,
+}
+
+type HeldAssignment = super::cache_dependents::HeldCache<PlainAssignShape>;
+
+/// A chain retirement empties the answer at the write. Only a successful Set can publish one.
+#[derive(Default)]
+pub(super) struct PlainAssignShapeMemo {
+    entries: std::cell::RefCell<Vec<Option<(CopySite, HeldAssignment)>>>,
+}
+
+impl PlainAssignShapeMemo {
+    #[inline(always)]
+    pub(super) fn get(&self, site: CopySite) -> Option<PlainAssignShape> {
+        let entries = self.entries.borrow();
+        let (recorded, held) = entries.get(direct_mapped_index(site, SHAPE_MEMO_ENTRIES))?.as_ref()?;
+        if *recorded != site {
+            return None;
+        }
+        held.with(|value| *value)
+    }
+
+    fn record(&self, site: CopySite, held: HeldAssignment) {
+        let mut entries = self.entries.borrow_mut();
+        if entries.is_empty() {
+            entries.resize_with(SHAPE_MEMO_ENTRIES, || None);
+        }
+        entries[direct_mapped_index(site, SHAPE_MEMO_ENTRIES)] = Some((site, held));
+    }
+
+    pub(super) fn clear(&self) {
+        self.entries.borrow_mut().clear();
+    }
+}
+
+impl super::Vm {
+    /// Publish once after a copy into an empty non-prototype. Its writes preserved the chain
+    /// we walked. Raw words additionally require the entire storage in order and matching owners.
+    pub(super) fn record_assign_shape_proof(
+        &mut self,
+        site: CopySite,
+        shape: ShapeId,
+        slots: &super::enumerable_key_memo::EnumerableSlots,
+    ) {
+        let words = (slots.contiguous() && self.heap.slot_encodings_match(site.source, shape, slots.len()))
+            .then(|| self.heap.slot_encoding_epoch());
+        let entry = PlainAssignShape { shape, words };
+        if let Some(held) = HeldAssignment::hold(entry, |dep| self.hold_chain_to_end(site.prototype, dep)) {
+            self.shape.plain_assign.record(site, held);
+        }
+    }
+}
 
 impl<K: Copy + Eq + Hash, V: Copy> Default for ShapeMemo<K, V> {
     fn default() -> Self {
@@ -242,9 +286,9 @@ pub fn direct_mapped_index_by_shift(key: impl Hash, shift: u32) -> usize {
 /// `bits` bits (Fibonacci hashing: one multiply, every input bit reaches the top bits). Every
 /// table keyed by a shape and an atom shares this index, so each site chooses only its size.
 #[inline(always)]
-pub(crate) const fn shape_key_index(shape: u32, key: u32, bits: u32) -> usize {
+pub(crate) const fn shape_key_index<F: quench_edge::IdFamily>(shape: quench_edge::Id<F>, key: u32, bits: u32) -> usize {
     debug_assert!(bits > 0 && bits < u64::BITS);
-    (((shape as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
+    (((shape.raw() as u64) << u32::BITS | key as u64).wrapping_mul(SHAPE_KEY_MULTIPLIER)
         >> (u64::BITS - bits)) as usize
 }
 
@@ -253,13 +297,13 @@ const SHAPE_KEY_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
 impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
     #[inline(always)]
-    fn index(shape: u32, key: K) -> usize {
+    fn index(shape: ShapeId, key: K) -> usize {
         direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES)
     }
 
     /// The memoized answer for `key` in `shape`, if one is recorded.
     #[inline(always)]
-    pub(super) fn get(&self, shape: u32, key: K) -> Option<V> {
+    pub(super) fn get(&self, shape: ShapeId, key: K) -> Option<V> {
         match self.entries.get(Self::index(shape, key)) {
             Some((recorded, recorded_key, value)) if recorded == shape && recorded_key == key => {
                 Some(value)
@@ -268,7 +312,7 @@ impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
         }
     }
 
-    pub(super) fn record(&self, shape: u32, key: K, value: V) {
+    pub(super) fn record(&self, shape: ShapeId, key: K, value: V) {
         self.entries
             .set(Self::index(shape, key), (shape, key, value));
     }

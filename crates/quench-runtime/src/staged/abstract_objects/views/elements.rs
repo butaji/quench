@@ -2,6 +2,8 @@
 //! bytes only while the final use check proves their order and isolation.
 use super::*;
 use crate::bitset::BitSet;
+use crate::staged::program_set::{ProgramSet};
+use quench_facts::ids::{ConstantId};
 use crate::staged::typed_elements::{
     NATIVE_LITTLE_ENDIAN, NativeKind, element_number, element_word,
 };
@@ -10,7 +12,7 @@ use crate::typed_ir::IntRange;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Initial {
     Zero,
-    Constants(u32),
+    Constants(ConstantId),
     Unknown,
 }
 
@@ -176,7 +178,7 @@ impl Contents {
     pub(in crate::staged) fn read(
         &mut self,
         stage: &Abstract,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
         site: Site,
         range: IntRange,
     ) -> Option<(Site, Value)> {
@@ -195,14 +197,14 @@ impl Contents {
         if !access.fixed {
             return None;
         }
-        let number = self.load(stage, program, root, initial, access)?;
+        let number = self.load(stage, set, root, initial, access)?;
         Some((backing, Value::number(number)))
     }
 
     fn load(
         &self,
         stage: &Abstract,
-        program: &ResidualProgram,
+        set: &ProgramSet<'_>,
         root: Site,
         initial: Initial,
         access: Access,
@@ -211,7 +213,7 @@ impl Contents {
         let bytes = &mut word[..access.kind.width()];
         if let Initial::Constants(first) = initial {
             literal_bytes(
-                program,
+                set,
                 first,
                 stage.element_kind(root)?,
                 access.start,
@@ -229,16 +231,17 @@ impl Contents {
     }
 }
 
+/// The bytes of the constants from `first` on, each typed under the file that holds it (`ProgramSet::constant_at`).
 fn literal_bytes(
-    program: &ResidualProgram,
-    first: u32,
+    set: &ProgramSet<'_>,
+    first: ConstantId,
     kind: TypedArrayKind,
     mut start: usize,
     mut bytes: &mut [u8],
 ) -> Option<()> {
     let width = kind.width();
     while !bytes.is_empty() {
-        let constant = Constant::from_pool(program, first as usize + start / width)?;
+        let constant = set.constant_at(first, start / width)?;
         let word = element_word(kind, constant.value.as_number()?);
         let offset = start % width;
         let count = bytes.len().min(width - offset);

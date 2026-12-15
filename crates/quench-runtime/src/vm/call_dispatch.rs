@@ -285,7 +285,7 @@ impl Vm {
             return result;
         }
         let program = self.programs.get(program_id).ok_or_else(|| {
-            self.type_error(p, "function belongs to an unavailable program".into())
+            self.expected_error(p, Expected::FunctionBelongsToAnUnavailableProgram)
         })?;
         let active_program = self.replace_active_program(program_id);
         let current_global = self.enter_callee_realm(callee);
@@ -315,13 +315,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let uncallable_class = program
             .function_get(id as usize)
-            .is_some_and(|function| function.is_class_constructor)
+            .is_some_and(|function| function.kind.is_class_constructor())
             && !self
                 .call
                 .construct_target
                 .is_some_and(|target| target.callee == callee);
         if uncallable_class {
-            return Err(self.type_error(p, "class constructor cannot be called without new".into()));
+            return Err(self.expected_error(p, Expected::ClassConstructorCannotBeCalledWithoutNew));
         }
         self.call_user_maybe_async(
             program,
@@ -329,7 +329,7 @@ impl Vm {
             env,
             this,
             args,
-            CallContext::user_function(id, callee),
+            CallOrigin::user_function(id, callee),
         )
     }
 
@@ -373,13 +373,13 @@ impl Vm {
                     (program_id, id, record.env, self.record_realm(record))
                 }
                 FunctionKind::Native(_) => {
-                    return Err(self.type_error(p, "constructor is not a user function".into()));
+                    return Err(self.expected_error(p, Expected::ConstructorIsNotAUserFunction));
                 }
             },
-            None => return Err(self.type_error(p, "constructor is not a user function".into())),
+            None => return Err(self.expected_error(p, Expected::ConstructorIsNotAUserFunction)),
         };
         let program = self.programs.get(program_id).ok_or_else(|| {
-            self.type_error(p, "function belongs to an unavailable program".into())
+            self.expected_error(p, Expected::FunctionBelongsToAnUnavailableProgram)
         })?;
         let previous_program = self.replace_active_program(program_id);
         let previous_global = self.switch_realm_global(realm);
@@ -388,7 +388,7 @@ impl Vm {
             id,
             env,
             args,
-            CallContext::user_function(id, callee),
+            CallOrigin::user_function(id, callee),
         );
         self.set_active_program(previous_program);
         self.switch_realm_global(previous_global);

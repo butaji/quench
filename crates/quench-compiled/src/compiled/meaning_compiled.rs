@@ -40,7 +40,7 @@ pub fn is_call_rejection(opcode: u16) -> bool {
 /// atom in `imm` (`GetField`). A rewrite builds its reads with this, not by naming the opcode.
 #[inline(always)]
 pub fn field_read_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_get_field(a, b, c, imm)
+    quench_runtime::staged::Operation::<u64, ()>::encode_get_field(a, Register::from_raw(b), c, imm)
 }
 
 /// The record that does nothing (`Nop`): a marker a rewrite leaves or a slot a residual clears.
@@ -53,13 +53,13 @@ pub fn nop_record() -> WideInstruction {
 /// immediate `imm` lays them out (`Call`).
 #[inline(always)]
 pub fn call_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_call(a, b, c, imm)
+    quench_runtime::staged::Operation::<u64, ()>::encode_call(a, Register::from_raw(b), c, imm)
 }
 
 /// The construct record over the same operands as the original construction (`Construct`).
 #[inline(always)]
 pub fn construct_record(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-    quench_runtime::staged::Operation::<u64, ()>::encode_construct(a, b, c, imm)
+    quench_runtime::staged::Operation::<u64, ()>::encode_construct(a, Register::from_raw(b), c, imm)
 }
 
 /// Whether the record is a `super(...)` construction (the catalog's own trait for it).

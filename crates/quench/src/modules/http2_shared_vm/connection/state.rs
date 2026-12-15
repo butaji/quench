@@ -31,17 +31,10 @@ impl Connection {
                 local_window_size: 0.0,
             };
         };
-        let phase = match (stream.reserved_local, stream.promised, stream.close) {
-            (true, _, _) => StreamPhase::ReservedLocal,
-            (_, true, _) => StreamPhase::ReservedRemote,
-            (_, _, HalfClose::LocalClosed | HalfClose::Closed) => StreamPhase::HalfClosedLocal,
-            (_, _, HalfClose::RemoteClosed) => StreamPhase::HalfClosedRemote,
-            (_, _, HalfClose::Open) => StreamPhase::Open,
-        };
         StreamState {
-            phase,
-            local_close: stream.close.is_local_closed(),
-            remote_close: stream.close.is_remote_closed(),
+            phase: stream.state,
+            local_close: stream.state.is_local_closed(),
+            remote_close: stream.state.is_remote_closed(),
             local_window_size: (i64::from(self.local.initial_window_size) - stream.recv_unacked)
                 as f64,
         }

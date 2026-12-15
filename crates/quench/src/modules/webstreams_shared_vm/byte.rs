@@ -6,8 +6,9 @@ use super::readable::field::{
     QUEUE, QUEUE_SIZE, REQUESTS, SELF, STARTED, STREAM,
 };
 use super::readable::{
-    self, ReadSteps, State, add_request, cancel, desired_size_value, fulfill_request,
-    has_byob_reader, has_default_reader, new_request, queued_requests, reset_queue, state,
+    self, Fulfillment, ReadSteps, State, add_request, cancel, desired_size_value,
+    fulfill_request, has_byob_reader, has_default_reader, new_request, queued_requests,
+    reset_queue, state,
 };
 use super::readable::{request, tee};
 use super::{
@@ -238,12 +239,12 @@ fn construct_illegal(c: &mut Context<'_>, member: Member) -> Outcome {
     } else {
         Brand::ByobRequest
     };
-    super::require_new(c, brand.name())?;
+    crate::modules::util_shared_vm::require_new(c, brand.name(), None)?;
     Err(throw(c, WebError::IllegalConstructor))
 }
 
 fn reader_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    super::require_new(c, Brand::ByobReader.name())?;
+    crate::modules::util_shared_vm::require_new(c, Brand::ByobReader.name(), None)?;
     let stream = arg(c, args, 0);
     readable::construct_byob_reader(c, this, stream)?;
     Ok(c.undefined())
@@ -273,7 +274,29 @@ fn controller_member(
             error(c, controller, failure)?;
             Ok(c.undefined())
         }
-        _ => inspect_controller(c, this, args),
+        Member::ControllerConstruct
+        | Member::ControllerInspect
+        | Member::RequestConstruct
+        | Member::RequestView
+        | Member::Respond
+        | Member::RespondWithNewView
+        | Member::RequestInspect
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::TeePull1
+        | Member::TeePull2
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeReaderError => inspect_controller(c, this, args),
     }
 }
 
@@ -341,7 +364,31 @@ fn request_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
         }
         Member::Respond => respond_method(c, this, args),
         Member::RespondWithNewView => respond_with_new_view_method(c, this, args),
-        _ => inspect_request(c, this, args),
+        Member::ControllerConstruct
+        | Member::ByobRequestGetter
+        | Member::DesiredSize
+        | Member::Close
+        | Member::Enqueue
+        | Member::Error
+        | Member::ControllerInspect
+        | Member::RequestConstruct
+        | Member::RequestInspect
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::TeePull1
+        | Member::TeePull2
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeReaderError => inspect_request(c, this, args),
     }
 }
 
@@ -414,7 +461,30 @@ fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
             let reason = arg(c, args, 0);
             readable::reader_cancel(c, this, Brand::ByobReader, reason)
         }
-        _ => readable::reader_inspect(
+        Member::ControllerConstruct
+        | Member::ByobRequestGetter
+        | Member::DesiredSize
+        | Member::Close
+        | Member::Enqueue
+        | Member::Error
+        | Member::ControllerInspect
+        | Member::RequestConstruct
+        | Member::RequestView
+        | Member::Respond
+        | Member::RespondWithNewView
+        | Member::RequestInspect
+        | Member::ReaderConstruct
+        | Member::ReaderInspect
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::TeePull1
+        | Member::TeePull2
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeReaderError => readable::reader_inspect(
             c,
             this,
             Brand::ByobReader,
@@ -439,7 +509,31 @@ fn source_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcom
             error(c, controller, failure)?;
             Ok(c.undefined())
         }
-        _ => {
+        Member::ControllerConstruct
+        | Member::ByobRequestGetter
+        | Member::DesiredSize
+        | Member::Close
+        | Member::Enqueue
+        | Member::Error
+        | Member::ControllerInspect
+        | Member::RequestConstruct
+        | Member::RequestView
+        | Member::Respond
+        | Member::RespondWithNewView
+        | Member::RequestInspect
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::PullFulfilled
+        | Member::TeePull1
+        | Member::TeePull2
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeReaderError => {
             let [controller] = captured(c)?;
             put_flag(c, controller, PULLING, false)?;
             if flag(c, controller, PULL_AGAIN)? {
@@ -468,7 +562,29 @@ fn tee_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
             tee_chunk_task(c, request, chunk)?;
             Ok(c.undefined())
         }
-        _ => tee_reader_error(c, args),
+        Member::ControllerConstruct
+        | Member::ByobRequestGetter
+        | Member::DesiredSize
+        | Member::Close
+        | Member::Enqueue
+        | Member::Error
+        | Member::ControllerInspect
+        | Member::RequestConstruct
+        | Member::RequestView
+        | Member::Respond
+        | Member::RespondWithNewView
+        | Member::RequestInspect
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::TeeReaderError => tee_reader_error(c, args),
     }
 }
 

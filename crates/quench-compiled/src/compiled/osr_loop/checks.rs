@@ -8,7 +8,7 @@ pub fn register_roles(admission: &Admission<'_>) -> (Vec<Register>, Vec<Register
     let numbers = admission
         .roles
         .iter()
-        .filter(|(_, role)| **role == Role::Scalar(Representation::Float64))
+        .filter(|(_, role)| **role == Role::Scalar(Rep::Float64))
         .map(|(register, _)| *register)
         .collect();
     let tagged = admission
@@ -17,9 +17,9 @@ pub fn register_roles(admission: &Admission<'_>) -> (Vec<Register>, Vec<Register
         .filter(|(_, role)| {
             matches!(
                 role,
-                Role::Scalar(Representation::Tagged)
+                Role::Scalar(Rep::Tagged)
                     | Role::Array {
-                        elements: Representation::Tagged,
+                        elements: Rep::Tagged,
                         ..
                     }
             )
@@ -147,7 +147,7 @@ pub fn check_field_stores(
             if !store.matches(field)
                 || field.tagged
                 || admission.roles.get(&instructions[offset].register_a())
-                    != Some(&Role::Scalar(Representation::Float64))
+                    != Some(&Role::Scalar(Rep::Float64))
             {
                 return Err(RegionAnalysisFailure::at(
                     RegionRejection::FieldMutation,
@@ -247,7 +247,7 @@ pub fn check_role_limits(
     if admission
         .roles
         .keys()
-        .any(|register| usize::from(*register) >= registers)
+        .any(|register| register.index() >= registers)
         || admission.roles.len() > MAX_REGION_REGISTERS
     {
         return Err(RegionAnalysisFailure {

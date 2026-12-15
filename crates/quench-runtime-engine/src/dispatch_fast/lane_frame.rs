@@ -2,25 +2,27 @@
 //! jump, an allocation, a suspension (`suspends`).
 
 use super::completions::return_record_in_lane;
+use quench_runtime::staged::Arenas;
 use super::lane_reads::Reads;
 use super::*;
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 use quench_runtime::bytecode::RegisterWindow;
-use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::bytecode::{Atom, Operand, Register};
 use quench_runtime::staged::{
-    Allocation, ArithFrame, Concrete, Constant, Edge, EdgeEvent, EnvironmentFrame,
-    FactEdge, Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, IntFact, LocalStep,
+    Allocation, ArithFrame, Concrete, Constant, Edge, EnvironmentFrame,
+    Float64, Form, Frame, GeneralBinary, GlobalBinding, Int32, LocalStep,
     NumberOperation, NumericFrame, Operation, Protocol, Step, WasmFrame, WasmRep,
 };
+use quench_facts::fact_edge::{EdgeEvent, FactEdge};
 use quench_runtime::typed_ir::Type;
 
-/// A record and its run ID belong to the same heap. Bind the tables only when
-/// the frame requests records, so a proven span needs neither lookup.
+/// Binds the stage to the lane's heap, whose arenas (the array, object and extras records among them)
+/// the stage's ids resolve against. Bound only when the frame requests records, so a proven span needs
+/// no lookup.
 #[inline(always)]
-fn bind_array_records(stage: &mut Concrete, machine: &Vm) -> u64 {
+fn bind_arenas(stage: &mut Concrete<Arenas>, machine: &Vm) {
     *stage = Concrete::storing_in(machine);
-    machine.heap_reads().live_array_records() as u64
 }
 
 /// How a by-name load's record reads its name once resolved (`name_resolution`).
@@ -102,41 +104,42 @@ pub(crate) use jumps::*;
 mod property_misses;
 pub(crate) use property_misses::{property_miss_of, reads_this};
 #[path = "lane_frame/compare_flags.rs"]
-mod compare_flags;
+pub(crate) mod compare_flags;
 use compare_flags::*;
 #[path = "lane_frame/compare_jumps.rs"]
-mod compare_jumps;
+pub(crate) mod compare_jumps;
 pub(crate) use compare_jumps::*;
-/// A standalone or composed dense store. Its proof is acquired on demand,
-/// independently of how the installer found the span. A miss resumes at
-/// this link, after preceding effects and before any following ones.
-macro_rules! span_store {
-    ($op:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident) => {
-        span_store!($op, $cx, $r, $ip, $i, $view, None)
+/// Run a dense store at its own record, including its observation and miss.
+#[inline(always)]
+fn span_store<const OP: u16, const TYPED: bool>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+    known: Option<crate::dispatch_fast::operand_feedback::OperandKinds>,
+) -> Result<(), Handler> {
+    use crate::dispatch_fast::operand_feedback::{OperandKinds, note_element, note_element_kinds};
+    let mut stage = read_stage(cx);
+    let mut frame = row_frame::<OP, ACC_NONE, FLAG_SET>(cx, r, ip, i, view);
+    // The span belongs to the frame. Strictness belongs to the instruction.
+    let Some(operation) = LaneFields::<OP>(i).decode() else {
+        return Err(general_step_in_lane);
     };
-    ($op:ident, $cx:ident, $r:ident, $ip:ident, $i:ident, $view:ident, $known:expr) => {{
-        use crate::dispatch_fast::operand_feedback::{OperandKinds, note_element};
-        let mut stage = Concrete::new(std::ptr::null());
-        let mut frame = row_frame::<$op, ACC_NONE, FLAG_SET>($cx, $r, $ip, $i, $view);
-        // The span belongs to the frame. Strictness belongs to the instruction.
-        let Some(operation) = LaneFields::<$op>($i).decode() else {
-            sibling!(general_step_in_lane, $r, $ip, $view)
-        };
-        let Step::Value(word) = step_row::<$op, _>(&mut stage, &mut frame, operation) else {
-            // SAFETY: the row finished using the lane's span. An in-place
-            // append may have extended the backing beyond its proved prefix.
-            unsafe { (*$cx).proofs.forget_prefix($i.b) };
-            sibling!(crate::dispatch_fast::element_protocol_row(false).dispatch(),
-                $r, $ip, Carried::script_in($cx, $view))
-        };
-        // SAFETY: this is the store's record, even in a chain. The dense
-        // row returns the original tagged word and never a converted payload.
-        if let Some(kinds) = $known {
-            unsafe { crate::dispatch_fast::operand_feedback::note_element_kinds($cx, $ip, kinds) };
-        } else {
-            unsafe { note_element($cx, $ip, OperandKinds::DENSE, Value::from_bits(word)) };
+    let Step::Value(word) = step_row::<OP, _>(&mut stage, &mut frame, operation) else {
+        // SAFETY: the row finished using the lane's span. An in-place
+        // append may have extended the backing beyond its proved prefix.
+        unsafe { (*cx).proofs.forget_prefix(i.b) };
+        return Err(crate::dispatch_fast::element_protocol_row(false, TYPED).dispatch());
+    };
+    // SAFETY: this is the store's record, including in a fused sequence.
+    unsafe {
+        match known {
+            Some(kinds) => note_element_kinds(cx, ip, kinds),
+            None => note_element(cx, ip, OperandKinds::DENSE, Value::from_bits(word)),
         }
-    }};
+    }
+    Ok(())
 }
 
 #[path = "lane_frame/generated_shards.rs"]
@@ -216,9 +219,27 @@ pub(crate) struct LaneCall {
     base: Value,
 }
 
+/// The slots a local row addresses (`LaneFrame::local_slot`): the address of local 0 and how many locals
+/// it bounds. A window's or a Wasm activation's locals are `UNBOUNDED`, as the window holds every slot a
+/// row names; a frame's are its live locals.
+#[derive(Clone, Copy)]
+pub(crate) struct LocalSlots {
+    first: *mut Value,
+    len: usize,
+}
+
+impl LocalSlots {
+    /// The bound of slots a window holds: every slot a local row names is inside it.
+    pub(crate) const UNBOUNDED: usize = usize::MAX;
+}
+
+/// The plain lane frame: a row of the live activation.
+pub(crate) const MODE_PLAIN: u8 = 0;
+
 /// The interpreter's frame: the live register file and the accumulator view a producer
-/// carries. `ACC` names the record's accumulator field (`read`).
-pub(crate) struct LaneFrame<const ACC: u8> {
+/// carries. `ACC` names the record's accumulator field (`read`); `MODE` is the row kind the frame steps
+/// (`MODE_PLAIN`, `MODE_OPERATOR`, `MODE_LITERAL`), whose differing answers are const-folded.
+pub(crate) struct LaneFrame<const ACC: u8, const MODE: u8 = MODE_PLAIN> {
     registers: Registers,
     view: Carried,
     /// The register the carried accumulator stands for (the record's field B where `ACC` is
@@ -233,8 +254,8 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// `dispatch_fast::note_lane_this`): the lane checked it once where it bound it, so a read through
     /// `this` takes its record with no tag test.
     trust_this: bool,
-    /// The activation's local slots and their count, for a staged local operation.
-    locals: Option<(*mut Value, usize)>,
+    /// The activation's local slots, for a staged local operation (`local_slot`); `None` where the row has none.
+    locals: Option<LocalSlots>,
     /// The lane context and what it makes, for a staged allocation or deletion row.
     host: Option<LaneHost>,
     /// The capture stores of the running lane, for a staged capture store.
@@ -243,7 +264,7 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     decisions: Option<Decisions>,
     /// The slots the running function's captures read from (`capture_reads`), for a staged capture read.
     capture_slots: Option<*const usize>,
-    /// The heap whose records a row reads in place (`Frame::heap_records`), where the row is one
+    /// The heap whose records a row reads in place (`Frame::for_in_valid_flags`), where the row is one
     /// that does (`Decoder::Names`).
     heap: Option<*const Vm>,
     /// The running frame's `this` where the lane's context word does not hold it (`this_in_lane`),
@@ -295,6 +316,8 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     memories: Option<WasmMemories>,
     /// The lane context for the proof span of a proved element row (`FLAG_SET`, `proof_span`).
     element_span: Option<*mut LaneContext>,
+    /// Whether the row rests on the ordinary-elements proof of its array (`FLAG_ORDINARY`), so it adds elements.
+    rests_ordinary: bool,
     /// The lane context's vector heap callbacks, for a SIMD row (`Decoder::WasmVector`).
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.
@@ -302,10 +325,6 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     /// The lane context and the record whose feedback byte an arithmetic row notes where it leaves int32
     /// (`ArithFrame::observe_operands`), where the record has one (`notes_number_operands`).
     pub(crate) feedback: Option<(*mut LaneContext, super::Ip)>,
-    /// The window of an environment activation's run, where a window record reads its locals
-    /// (`FLAG_WINDOW`): the register at its base, whose locals follow its environment and slots
-    /// words (`WINDOW_LOCALS`). `None` in a frame's run.
-    window: Option<*mut Value>,
     /// The plan of the named read the frame runs, as its record holds it (`RecordPlan`).
     plan: Option<RecordPlan>,
     /// The call record a call row runs (`LaneCall`), for the frame's call hooks.

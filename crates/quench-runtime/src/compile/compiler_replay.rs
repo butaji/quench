@@ -48,14 +48,15 @@ impl<'a> Compiler<'a> {
         FunctionOptions {
             defaults: Some(&function.params),
             source_span: self.source_span(context.property_span),
-            async_function: function.r#async,
-            generator: function.generator,
+            kind: FunctionKind::Method(Body::of(function.r#async, function.generator)),
             with_depth: context.with_depth,
-            non_constructible: true,
             prototype_unobservable: false,
             super_home: true,
             super_home_atom: Some(context.home_atom),
-            strict: Self::function_is_strict(context.inherited_strict, function),
+            strictness: Strictness::of(Self::function_is_strict(
+                context.inherited_strict,
+                function,
+            )),
             ..FunctionOptions::default()
         }
     }

@@ -1,9 +1,14 @@
 //! The proved plans a named read or store site runs: `FieldPlan` and `StorePlan` as static data,
 //! the arms and joins they hold, and the `PlanSource` a frame answers them from.
 
-use super::super::Form;
+use crate::bytecode::Atom;
+use quench_edge::ShapeId;
+use quench_edge::types::StoreAdmission;
+
 use super::super::ic::IcOp;
 use super::super::sealed::Place;
+use super::super::{ArenaStage, Form};
+use super::PropertyFrame;
 use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::typed_ir::Type;
 
@@ -32,18 +37,18 @@ impl Owner {
 /// read from the record the shapes already matched.
 #[derive(Clone, Copy)]
 pub struct Arm<'a> {
-    pub shapes: &'a [u32],
+    pub shapes: &'a [ShapeId],
     pub ops: &'a [IcOp<'a>],
     /// The exact shape of the prototypes whose values `ops` fold as constants, which a code
     /// dependency holds (`PropertyFrame::hold_prototype`).
-    pub holds: Option<u32>,
+    pub holds: Option<ShapeId>,
 }
 
 /// Which of the VM's entry lookups a read takes where its plan has no op for the receiver: the
 /// VM's polymorphic entries, its hashed entries, a prototype holder's entry, or an inherited
 /// entry's chain walk. Each is one frame host call (`PropertyFrame::field_entry`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum EntryKind {
+pub enum EntryLookup {
     /// The site's inline megamorphic entries, own or of the immediate prototype.
     Polymorphic,
     /// The site's hashed entries past the inline ones (`Vm::polymorphic_field_hit`).
@@ -59,7 +64,7 @@ pub enum EntryKind {
 pub enum PrototypeProof {
     /// The holder is subscribed (`PropertyFrame::hold_prototype`): a change of its values retires the
     /// constant, and the read checks the link only through `IcOp::PrototypeConstants`.
-    Watched { holder: u32 },
+    Watched { holder: ShapeId },
     /// The receiver's prototype link is `expected_link`, checked on each read (`entry::held_constant`)
     /// for a Stable fact a code's live check holds rather than a holder subscription.
     Linked { expected_link: u32 },
@@ -77,25 +82,25 @@ pub enum FieldPlan<'a> {
     /// rather than in a list it addresses. `form` is the storage form the site fixed (the layout's
     /// own, `ic::layout_form`), which the read takes as a constant; `None` reads it from the layout.
     Own {
-        layout: u32,
+        layout: quench_edge::LayoutId,
         slot: u16,
         form: Option<u32>,
     },
     /// The VM's entry lookup of `kind` for the receiver (`PropertyFrame::field_entry`), with no
     /// op over its record.
-    Entry(EntryKind),
+    Entry(EntryLookup),
     /// `ops` over the receiver's record (its hint) first; where they miss, the VM's entry lookup
     /// of `entry` (`PropertyFrame::entried`).
     Hinted {
         ops: &'a [IcOp<'a>],
-        entry: EntryKind,
+        entry: EntryLookup,
     },
     /// The first arm whose shape set holds the receiver's exact shape reads; none leaves.
     Arms(&'a [Arm<'a>]),
     /// A receiver of exact `shape` whose prototype holds the values `constants` pair with the
     /// receiver's prototype link; `proof` says what holds that link to the folded holder.
     Inherited {
-        shape: u32,
+        shape: ShapeId,
         constants: &'a [(u32, u64)],
         proof: PrototypeProof,
     },
@@ -105,7 +110,7 @@ pub enum FieldPlan<'a> {
     /// The plan; where it misses, the VM's own read of `atom` through cache `site`.
     Probed {
         fast: &'a FieldPlan<'a>,
-        atom: u32,
+        atom: Atom,
         site: u16,
     },
     /// The value an earlier read of this owner's field proved, which the frame holds
@@ -115,31 +120,28 @@ pub enum FieldPlan<'a> {
     Chain(&'a [FieldPlan<'a>]),
     /// The VM's own cached read of `atom` through cache `site`: a dictionary object, a
     /// deeper holder, an accessor, a proxy.
-    Host { atom: u32, site: u16 },
+    Host { atom: Atom, site: u16 },
     /// The intrinsic geometry getter of `atom` on the receiver, where the frame's VM read proves
     /// it (`PropertyFrame::geometry_read`): a typed view's, DataView's, Map's or Set's geometry.
     /// Its value is a host proof (a cache of the getter's native), so it is a frame callout, not
     /// an op of `staged::ic`, which runs over records.
-    Geometry { atom: u32 },
+    Geometry { atom: Atom },
     /// The `length` of a receiver that is no array or string: an arguments object's or a user
     /// function's own data `length`, or a typed view's geometry (`PropertyFrame::length_read`).
     Length,
     /// A private name's read of the frame's record (`PropertyFrame::private_field`): the
     /// object's private field under the name's brand, which no field cache records.
-    Private { atom: u32 },
+    Private { atom: Atom },
     /// A field of a sealed record (`staged::sealed`, a closed program's class): its place is a Static
     /// fact of the layout, so the read is the one load there, with no shape test.
     Sealed(Place),
 }
 
 /// One own data slot a store site proved: objects of exact `shape` keep the field at `slot`.
-/// `holds` is `None` where the value stored is of a type the slot's type holds. Otherwise it
-/// is the type the row tests the value for before it stores in place, so the slot's
-/// representation never widens under the raw write; a value of any other type stores through
-/// the VM, which joins the slot's type.
+/// The admission determines the value check independently of the receiver guard.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct StoreArm {
-    pub(crate) shape: u32,
+    pub(crate) shape: ShapeId,
     pub(crate) slot: u16,
     pub holds: Option<Type>,
     /// Whether `shape` is an ahead image's layout id of a plain arena run (`ImageWord::Layout`):
@@ -148,28 +150,12 @@ pub struct StoreArm {
 }
 
 impl StoreArm {
-    /// The arm for the slot `slot` of objects of `shape`, whose type is `slot_ty`, under a
-    /// value of type `fact`. A slot that holds the value's type stores it as is. Otherwise
-    /// the arm admits an int32, or for a slot that holds any direct object, that type; `None`
-    /// where the slot's type holds no such value, so every store of it goes through the VM.
-    pub fn of((shape, slot): (u32, u16), slot_ty: Type, fact: Type) -> Option<Self> {
-        if fact.is_subtype(slot_ty) {
-            return Some(Self {
-                shape,
-                slot,
-                holds: None,
-                layout: false,
-            });
-        }
-        let holds = if slot_ty.direct_object_part() == Some(Type::DIRECT_OBJECT_FAMILY) {
-            slot_ty
-        } else {
-            Type::INT32
-        };
-        holds.is_subtype(slot_ty).then_some(Self {
+    /// Specialize a store of `fact` into a slot of observed type `slot_ty`.
+    pub fn of((shape, slot): (ShapeId, u16), slot_ty: Type, fact: Type) -> Option<Self> {
+        Some(Self {
             shape,
             slot,
-            holds: Some(holds),
+            holds: StoreAdmission::of(slot_ty, fact)?.check(slot_ty),
             layout: false,
         })
     }
@@ -198,7 +184,7 @@ pub enum StorePlan<'a> {
         arms: &'a [StoreArm],
         join: StoreJoin,
     },
-    /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_shape`) stores
+    /// A receiver whose layout id is `id` (a site's layout hint, `Object::hint_layout`) stores
     /// at `slot` in place: one compare of the record's own word proves its shape, form and
     /// flags, and the form the id's entry names picks the store with no test
     /// (`store::own_store`, hinted). Every other store runs through `join`. The generated
@@ -236,6 +222,11 @@ pub enum StorePlan<'a> {
     /// A store the build already made (a Static fact of a closed program, a method a prototype
     /// holds): no code.
     Folded,
+    /// A field of a record the frame keeps in variables (`Placement::Register`): the frame's callout
+    /// writes the variable from the value's register, with the proof its lifetime carries
+    /// (`PropertyFrame::variable_store`). Only a frame that keeps such variables plans it; every
+    /// other frame declines it, as it declines a sealed store with no register.
+    Variable,
 }
 
 impl<'a> StorePlan<'a> {
@@ -251,6 +242,18 @@ impl<'a> StorePlan<'a> {
     }
 }
 
+/// A read specialized by its source, after the shared base resolution.
+pub trait ReadPlan: Copy {
+    fn read<S: ArenaStage, F: PropertyFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+        owner: Owner,
+        object: S::Word,
+        miss: S::Miss,
+    ) -> Option<S::Word>;
+}
+
 /// The plans a frame's tier proved, by site. A frame with none answers `None`, and the
 /// operation is left to the host path.
 pub trait PlanSource {
@@ -258,10 +261,21 @@ pub trait PlanSource {
     /// before LLVM inlines the property protocol into each frame.
     const ALWAYS_EMPTY: bool = false;
 
+    /// A source with a fixed plan need not instantiate unrelated readers.
+    type Read<'a>: ReadPlan
+    where
+        Self: 'a;
+
     /// The read plan of `lookup`.
-    fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>>;
+    fn field_plan(&self, lookup: FieldLookup) -> Option<Self::Read<'_>>;
     /// The store plan of cache site `site`.
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>>;
+    /// The proof a sealed store at cache site `site` carries (`StoredProof`): a plan that names a sealed place gives
+    /// it, so the store writes its word only with that proof. `None` where the plan names no sealed place.
+    #[inline]
+    fn stored_proof(&self, _site: u16) -> Option<quench_facts::held::StoredProof> {
+        None
+    }
     /// The two own hops `(guard, slot, form)` of a nested read `a.b.c` the source holds as data (a
     /// lane record's hint and its site's second entry): the guard an exact shape's compare
     /// (`IcOp::GuardShape`), or a layout id's that proves the form too (`IcOp::GuardFormed`); each form
@@ -273,13 +287,21 @@ pub trait PlanSource {
 }
 
 impl<P: PlanSource> PlanSource for &P {
+    type Read<'a>
+        = P::Read<'a>
+    where
+        Self: 'a;
     const ALWAYS_EMPTY: bool = P::ALWAYS_EMPTY;
 
-    fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>> {
+    fn field_plan(&self, lookup: FieldLookup) -> Option<Self::Read<'_>> {
         (**self).field_plan(lookup)
     }
     fn store_plan(&self, site: u16) -> Option<StorePlan<'_>> {
         (**self).store_plan(site)
+    }
+    #[inline(always)]
+    fn stored_proof(&self, site: u16) -> Option<quench_facts::held::StoredProof> {
+        (**self).stored_proof(site)
     }
     #[inline(always)]
     fn nested_hops(&self) -> Option<[(IcOp<'static>, u16, Form); 2]> {
@@ -292,6 +314,8 @@ impl<P: PlanSource> PlanSource for &P {
 pub struct NoPlans;
 
 impl PlanSource for NoPlans {
+    type Read<'a> = FieldPlan<'a>;
+
     const ALWAYS_EMPTY: bool = true;
 
     fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {

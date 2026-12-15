@@ -10,7 +10,7 @@ impl FunctionCompiler<'_, '_> {
 
     pub(in crate::compile::ast) fn parameter_binding_atom(&self, atom: Atom) -> Atom {
         if self.parameters.context
-            && &self.owner.atoms[atom as usize] == "arguments"
+            && &self.owner.atoms[atom.index()] == "arguments"
             && let Some(slot) = self.parameters.arguments_slot
         {
             self.locals[usize::from(slot)]
@@ -49,7 +49,7 @@ impl FunctionCompiler<'_, '_> {
         self.with_depth == 0
             && self.owner.names.dynamic_binding_scopes == 0
             && self.owner.eval_context.is_none()
-            && &self.owner.atoms[atom as usize] == "undefined"
+            && &self.owner.atoms[atom.index()] == "undefined"
     }
 
     /// By-name fallback for a read the compiler cannot place in a slot. A nested function's read of
@@ -71,17 +71,17 @@ impl FunctionCompiler<'_, '_> {
         {
             let dst = self.reg();
             let cache = self.owner.cache_site();
-            self.emit(Op::LoadGlobalLexical, dst, 0, cache, declaration);
+            self.emit_load_global_lexical(dst, cache, declaration);
             return dst;
         }
         let dst = self.reg();
         let cache = self.owner.cache_site();
         match receiver {
             Some(receiver) => {
-                self.emit(Op::LoadNameCall, dst, receiver, cache, atom);
+                self.emit_load_name_call(dst, receiver, cache, atom);
             }
             None => {
-                self.emit(Op::LoadName, dst, 0, cache, atom);
+                self.emit_load_name(dst, cache, atom);
             }
         }
         dst
@@ -151,9 +151,21 @@ impl FunctionCompiler<'_, '_> {
         }
         let dst = self.reg();
         if self.reads_own_callee(atom) {
-            self.emit(Op::LoadCallee, dst, 0, 0, 0);
+            self.emit(
+                Op::LoadCallee,
+                dst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         } else {
-            self.emit(Op::LoadLocal, dst, 0, 0, u32::from(slot));
+            self.emit(
+                Op::LoadLocal,
+                dst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                u32::from(slot),
+            );
         }
         dst
     }
@@ -170,7 +182,7 @@ impl FunctionCompiler<'_, '_> {
             return register;
         }
         let copy = self.reg();
-        self.emit(Op::Move, copy, register, 0, 0);
+        self.emit(Op::Move, copy, register, Register::from_raw(0), 0);
         copy
     }
 
@@ -180,9 +192,9 @@ impl FunctionCompiler<'_, '_> {
     /// capture the name needs no local slot for it (`frame_registers::drop_unread_self_binding`).
     /// A generator or async body resumes after its call returned, so it keeps reading its slot.
     pub(super) fn reads_own_callee(&self, atom: Atom) -> bool {
-        !self.generator
-            && !self.async_function
-            && self.owner.atoms[atom as usize].contains(crate::bytecode::SELF_BINDING_MARKER)
+        !self.kind.is_generator()
+            && !self.kind.is_async()
+            && self.owner.atoms[atom.index()].contains(crate::bytecode::SELF_BINDING_MARKER)
     }
 
     pub(in crate::compile::ast) fn annex_b_outer_binding_allowed(
@@ -209,7 +221,7 @@ impl FunctionCompiler<'_, '_> {
     /// The kind of the nearest captured binding of `atom`: an inner binding shadows outer
     /// ones, so only the first scope that binds the name decides.
     pub(super) fn captured_binding_kind(&self, atom: Atom) -> Option<LexicalBindingKind> {
-        let name = &self.owner.atoms[atom as usize];
+        let name = &self.owner.atoms[atom.index()];
         let markers = LexicalBindingKind::ALL.map(|kind| {
             let marker = self
                 .owner
@@ -238,9 +250,15 @@ impl FunctionCompiler<'_, '_> {
         let constructor = self.load_name(crate::bytecode::INTRINSIC_TYPE_ERROR_BINDING);
         let message = self.literal(Constant::String(ASSIGNMENT_TO_CONSTANT.into()));
         let argument = self.reg();
-        self.emit(Op::Move, argument, message, 0, 0);
+        self.emit(Op::Move, argument, message, Register::from_raw(0), 0);
         let error = self.reg();
         self.emit(Op::Construct, error, constructor, argument, 1);
-        self.emit(Op::Throw, error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
     }
 }

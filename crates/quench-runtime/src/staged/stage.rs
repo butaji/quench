@@ -2,19 +2,28 @@
 //! stencil build (`quench-bjit/build.rs`) compiles the same trait the interpreter and the
 //! specializers use.
 
+use quench_edge::ShapeId;
+
 #[path = "stage/arena.rs"]
 mod arena;
+#[path = "stage/cells.rs"]
+mod cells;
 #[path = "stage/table.rs"]
 mod table;
 #[path = "stage/window.rs"]
 mod window;
 #[path = "stage/words.rs"]
 mod words;
+#[path = "stage/kinds.rs"]
+mod kinds;
+
+pub use kinds::{AllocKind, CallKind};
 
 pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
 
-pub use arena::{Family, Id, IdField, Resolve};
+pub use arena::{ArenaStage, Family, Id, IdField, Resolve, family_base};
 pub(crate) use arena::{id_of_bits, id_of_index, load_id};
+pub use cells::{LoadCell, StoreCell};
 pub use table::{ImageWord, Table};
 pub use window::{Passed, fill_by_rows};
 
@@ -28,7 +37,7 @@ use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 /// a failed guard goes. A 32-bit load zero-extends. Sealed: see `crate::projection`.
 pub trait Stage: Machine + crate::projection::Sealed {
     /// The layout proof a field operation carries (a projection for Emit, `()` for Concrete).
-    type Proof: Copy;
+    type Proof;
     type Cond: Copy;
     /// Where a failed guard leaves: nowhere for the interpreter, which knows the value; a
     /// native exit for a specializer.
@@ -44,8 +53,8 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// lowering a shape id tagged `ic::SYMBOLIC_SHAPE` names the image's shape recipe of that
     /// number, which the Cranelift stage emits as the symbol its loader resolves.
     #[inline(always)]
-    fn shape_site(&mut self, shape: u32) -> Self::Imm {
-        self.site(u64::from(shape))
+    fn shape_site(&mut self, shape: ShapeId) -> Self::Imm {
+        self.site(u64::from(shape.raw()))
     }
     /// A word of an ahead image's link (`ImageWord`) for holder guard key `key`, as this stage's
     /// `Imm`: the symbol the image's loader resolves. Only an ahead image's lowering, the
@@ -57,12 +66,26 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// The loads and stores say which alias region they touch and whether it can change while
     /// code runs (`Access`): a specializer tags the access so Cranelift may reorder and hoist
     /// it, and Concrete and the stencil stage ignore it.
-    fn load_u32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
-    fn load_u64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
+    fn load_cell(&mut self, cell: LoadCell, at: Access, base: Self::Word, offset: i32)
+        -> Self::Word;
+    #[inline]
+    fn load_u32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::U32, at, base, offset)
+    }
+    #[inline]
+    fn load_u64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::U64, at, base, offset)
+    }
     /// An 8-bit load, zero-extended (a narrow string's unit).
-    fn load_u8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
+    #[inline]
+    fn load_u8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::U8, at, base, offset)
+    }
     /// A 16-bit load, zero-extended (a wide string's unit).
-    fn load_u16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
+    #[inline]
+    fn load_u16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::U16, at, base, offset)
+    }
     /// A 64-bit load at the per-site offset `offset` (`site`).
     fn load_site(&mut self, at: Access, base: Self::Word, offset: Self::Imm) -> Self::Word;
     /// A load from a table that never changes while the process runs.
@@ -147,18 +170,47 @@ pub trait Stage: Machine + crate::projection::Sealed {
     }
     /// `then` where `cond` holds, else `otherwise`, both already computed.
     fn select(&mut self, cond: Self::Cond, then: Self::Word, otherwise: Self::Word) -> Self::Word;
+    fn store_cell(
+        &mut self,
+        cell: StoreCell,
+        at: Access,
+        base: Self::Word,
+        offset: i32,
+        value: Self::Word,
+    );
     /// Stores the low 32 bits of `value`.
-    fn store_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
-    fn store_u64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
+    #[inline]
+    fn store_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+        self.store_cell(StoreCell::U32, at, base, offset, value)
+    }
+    #[inline]
+    fn store_u64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+        self.store_cell(StoreCell::U64, at, base, offset, value)
+    }
     /// A byte (`load_i8`) or a 16-bit element (`load_i16`, `load_u16`'s address need not be
     /// aligned) as an int32 word, sign-extended; `load_i32` is `load_u32`'s bits as an int32.
-    fn load_i8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
-    fn load_i16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
-    fn load_i32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
+    #[inline]
+    fn load_i8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::I8, at, base, offset)
+    }
+    #[inline]
+    fn load_i16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::I16, at, base, offset)
+    }
+    #[inline]
+    fn load_i32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::I32, at, base, offset)
+    }
     /// A binary32 element: an `f32` word, which only `f32_to_f64` and `store_f32` take.
-    fn load_f32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
+    #[inline]
+    fn load_f32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::F32, at, base, offset)
+    }
     /// A binary64 element: an `f64` word (the IEEE bits in an interpreter's word).
-    fn load_f64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word;
+    #[inline]
+    fn load_f64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        self.load_cell(LoadCell::F64, at, base, offset)
+    }
     /// The binary64 word whose IEEE bits are the 64-bit word `bits` (a double's value word): one
     /// `load_u64` serves both a test of an element's bits and its number.
     fn f64_from_bits(&mut self, bits: Self::Word) -> Self::Word;
@@ -172,10 +224,22 @@ pub trait Stage: Machine + crate::projection::Sealed {
         self.box_number(number)
     }
     /// Stores the low 8 (`store_u8`) or 16 (`store_u16`) bits of `value`.
-    fn store_u8(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
-    fn store_u16(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
-    fn store_f32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
-    fn store_f64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word);
+    #[inline]
+    fn store_u8(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+        self.store_cell(StoreCell::U8, at, base, offset, value)
+    }
+    #[inline]
+    fn store_u16(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+        self.store_cell(StoreCell::U16, at, base, offset, value)
+    }
+    #[inline]
+    fn store_f32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+        self.store_cell(StoreCell::F32, at, base, offset, value)
+    }
+    #[inline]
+    fn store_f64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+        self.store_cell(StoreCell::F64, at, base, offset, value)
+    }
     /// The `f64` word of an `f32` word, exactly: `Machine::convert` of `PromoteF32`.
     #[inline(always)]
     fn f32_to_f64(&mut self, a: Self::Word) -> Self::Word {
@@ -227,11 +291,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// skips `store_gate`. The interpreter answers `true`, as no heap keeps counts; native code
     /// still reads the counts bit of the gate word (`STORE_WATCH_COUNTS`).
     fn immediate_store_open(&mut self) -> Self::Cond;
-    /// Whether the dependency named by `watch` (a per-site operand) still holds: the interpreter
-    /// tests it, a specializer proves it once at publication and its code pays no check (the
-    /// assumption registry retires the code when it breaks); a stage without a registry answers
-    /// no, and the read leaves at its miss.
-    fn assumption(&mut self, watch: Self::Imm) -> Self::Cond;
     fn not(&mut self, cond: Self::Cond) -> Self::Cond;
     /// Whether either condition holds.
     fn any(&mut self, a: Self::Cond, b: Self::Cond) -> Self::Cond;
@@ -247,10 +306,17 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// ToBoolean of the Number whose IEEE double bits are `bits` (`number_truthiness` at f64).
     fn number_truthy(&mut self, bits: Self::Word) -> Self::Cond;
     /// Whether the shape word `shape` is one of `shapes`, sorted.
-    fn shape_in(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
     /// `shape_in` of a site's shapes, each a per-site operand: a stage with holes takes one hole
     /// per entry, in entry order whatever the shapes are; Concrete and Emit take `shape_in`.
-    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    fn shape_in_site(&mut self, shape: Self::Word, shapes: &[ShapeId]) -> Self::Cond;
+    /// The effect a row declares: a callee of `kind` runs here.
+    fn call(&mut self, kind: CallKind);
+    /// The effect a row declares: storage of `kind` is allocated here, and a collection may come due.
+    fn allocate(&mut self, kind: AllocKind);
+    /// The effect a row declares: the row reads or writes the heap at this point.
+    fn heap_read(&mut self);
+    fn heap_write(&mut self);
     /// The word `then` computes where `cond` holds, else `otherwise`'s.
     fn choose(
         &mut self,
@@ -267,19 +333,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
         then: impl FnOnce(&mut Self),
         cold: impl FnOnce(&mut Self),
     ) {
-        self.choose(
-            cond,
-            #[inline(always)]
-            |stage| {
-                then(stage);
-                stage.constant(0)
-            },
-            #[inline(always)]
-            |stage| {
-                cold(stage);
-                stage.constant(0)
-            },
-        );
+        words::effect_if_by_rows(self, cond, then, cold);
     }
     /// `effect_if` on two conditions where the second is computed only past the first: `then` runs where `first`
     /// holds and then `second` does, else `cold`, which a specializer lays out once, out of line.
@@ -291,8 +345,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
         then: impl FnOnce(&mut Self),
         cold: impl FnOnce(&mut Self),
     ) {
-        // Where the stage knows the first condition (the interpreter's and the stencils' words), the second is
-        // computed only past it; a specializer overrides this with a branch to one cold block.
+        // Where the stage knows `first`, `second` is computed only past it.
         let both = match self.known(first) {
             Some(false) => first,
             Some(true) => second(self),
@@ -322,31 +375,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
         then: impl FnOnce(&mut Self) -> Option<Self::Word>,
         otherwise: impl FnOnce(&mut Self) -> Option<Self::Word>,
     ) -> Option<Self::Word> {
-        let left = std::cell::Cell::new(false);
-        let word = self.choose(
-            cond,
-            #[inline(always)]
-            |stage| {
-                then(stage).unwrap_or_else(
-                    #[inline(always)]
-                    || {
-                        left.set(true);
-                        stage.constant(0)
-                    },
-                )
-            },
-            #[inline(always)]
-            |stage| {
-                otherwise(stage).unwrap_or_else(
-                    #[inline(always)]
-                    || {
-                        left.set(true);
-                        stage.constant(0)
-                    },
-                )
-            },
-        );
-        (!left.get()).then_some(word)
+        words::choose_leaving_by_rows(self, cond, then, otherwise)
     }
     /// Continues where `cond` holds; `None` where it does not, so nothing runs past it.
     fn guard(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()>;
@@ -359,10 +388,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `cond`'s value where this stage knows it: the interpreter always does, a specializer
     /// never does for a value read from the heap.
     fn known(&self, cond: Self::Cond) -> Option<bool>;
-    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
-    /// code can make, so a table base is reached through a family's id and nowhere else.
-    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
-
     /// A call's window of `registers` words at `top`: the `prefix` constants (a bound function's
     /// arguments), then the `passed` arguments, the rest `undefined` (a word the caller made). A
     /// stage with a tuned fill runs it instead (`Concrete`).
@@ -468,23 +493,11 @@ pub trait Stage: Machine + crate::projection::Sealed {
         super::spans::case_first_change_by_rows(self, source, length, upper)
     }
 
-    /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
-    /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
-    /// first are followed, in the object record table at `records`, and a link naming no object
-    /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
-    /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
-    /// specializer emits it; a stage that knows its words loops.
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: Self::Word,
-        object: Self::Word,
-        target: Self::Word,
-        max_depth: u32,
-    ) -> (Self::Cond, Self::Cond)
-    where
-        Self: Sized,
-    {
-        super::object::walk_prototypes(self, records, object, target, max_depth)
-    }
 }
+
+/// The tagless-final algebra of the staged rows, under the name the analyses use: one `Sem` per
+/// interpretation. A row written over `Sem` runs as the interpreter (`Concrete`), a stencil
+/// (`StencilStage`), Cranelift (`Emit`), the fact solver (`Abstract`), a recorder (`Trace`), or the
+/// effect and cost summaries (`sem_effects`, `sem_cost`); an analysis is one more instance, not a
+/// second walk over the opcodes. `Trace` is the pretty instance: it prints each primitive a row runs.
+pub use self::Stage as Sem;

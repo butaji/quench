@@ -86,7 +86,7 @@ impl Vm {
             .constant(self.frames[f].program, i.constant_index())
             .ok_or_else(|| JsError::validation("constant index is outside program".into()))?;
         // The registers the staged fill names (`Instance::Fill`).
-        for register in Instance::Fill.constant_registers(i).into_iter().flatten() {
+        for register in i.register_window().registers() {
             self.write(f, register, value);
         }
         Ok(())
@@ -391,12 +391,12 @@ impl Vm {
     pub(super) fn wasm_atomic_result(
         &mut self,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Value, JsError> {
         use crate::wasm::atomic::{AtomicInput, AtomicOperator};
         let operator = AtomicOperator::from_tag(i.imm()).expect("validated atomic operator");
         let window = i.register_window();
-        let input = |role: AtomicInput| read(&*self, window.base + role as u16);
+        let input = |role: AtomicInput| read(&*self, window.base.offset(role as u16));
         let memory = input(AtomicInput::Memory);
         let address = self.wasm_i64_operand(input(AtomicInput::Address))? as u64;
         let value = if window.count > AtomicInput::Value as u16 {
@@ -424,14 +424,14 @@ impl Vm {
     pub(super) fn wasm_exception_from_window(
         &mut self,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Value, JsError> {
         use crate::wasm::tag::ExceptionInput;
         let window = i.register_window();
         if window.count < ExceptionInput::MIN_COUNT {
             return Err(JsError::validation("missing Wasm exception tag".into()));
         }
-        let tag = read(&*self, window.base + ExceptionInput::Tag as u16);
+        let tag = read(&*self, window.base.offset(ExceptionInput::Tag as u16));
         self.wasm_exception_payload_from_window(tag, window, read)
     }
 
@@ -444,11 +444,11 @@ impl Vm {
         &mut self,
         tag: Value,
         window: crate::bytecode::RegisterWindow,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<Value, JsError> {
         use crate::wasm::tag::ExceptionInput;
         let payload: Vec<Value> = (ExceptionInput::Payload as u16..window.count)
-            .map(|offset| read(&*self, window.base + offset))
+            .map(|offset| read(&*self, window.base.offset(offset)))
             .collect();
         self.wasm_exception_new(tag, payload)
     }

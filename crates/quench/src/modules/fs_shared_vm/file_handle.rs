@@ -1,11 +1,13 @@
 //! `FileHandle` (`internal/fs/promises.js`): an `EventEmitter` owning one descriptor, whose
 //! methods are the promise API over it.
 
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
 use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{RootId, RootedError};
 
 /// The descriptor of a closed handle.
@@ -66,7 +68,7 @@ pub(crate) fn define_prototype(c: &mut Context<'_>, prototype: RootId) -> Result
             Member::Promise(name, length, op, _) => {
                 let function = api::function(c, op, Flavor::Handle, name, length)?;
                 let key = c.string_rooted(name);
-                c.define_data_property_rooted(prototype, key, function, true, false, true)?;
+                define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
             }
             Member::Method(name, operation) => {
                 let key = if name.starts_with('[') {
@@ -81,7 +83,7 @@ pub(crate) fn define_prototype(c: &mut Context<'_>, prototype: RootId) -> Result
                     crate::host::shared_vm::operation!("fsHandleFd"),
                     "get fd",
                 )?;
-                classes::accessor(c, prototype, "fd", getter, None, false)?;
+                classes::hidden_accessor(c, prototype, "fd", getter, None)?;
             }
         }
     }
@@ -109,7 +111,7 @@ pub(crate) fn create(c: &mut Context<'_>, fd: i32) -> Outcome {
 
 /// `FileHandle` is not constructible by scripts: Node's takes an internal handle.
 pub(crate) fn construct(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
-    classes::require_new(c, "FileHandle")?;
+    crate::modules::util_shared_vm::require_new(c, "FileHandle", None)?;
     let error = c.type_error_rooted("Illegal constructor")?;
     Err(c.throw(error))
 }
@@ -163,10 +165,12 @@ pub(crate) fn call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
             .iter()
             .find_map(|member| match member {
                 Member::Promise(_, _, candidate, syscall) if *candidate == op => Some(*syscall),
-                _ => None,
+                Member::Promise(..)
+                | Member::Method(..)
+                | Member::Fd => None,
             })
             .unwrap_or_default();
-        let error = plain_coded(c, Plain::Error, "EBADF", "file closed")?;
+        let error = plain_text_coded(c, Plain::Error, "EBADF", "file closed")?;
         let syscall = c.string_rooted(syscall);
         put(c, error, "syscall", syscall)?;
         let promise = c.pending_promise_rooted()?;

@@ -1,5 +1,5 @@
 use super::net_connect_error::TcpConnectFailure;
-use crate::modules::node_errors_shared_vm::{plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use crate::{
     host::shared_vm::marked_operation,
     modules::js::{node_host, node_state},
@@ -55,7 +55,7 @@ pub(crate) use types::*;
 /// OS handles for that execution path.
 pub(crate) struct Transport {
     native_tcp_connecting: FxHashMap<u64, NativeConnecting>,
-    native_tcp_unbound: FxHashMap<u64, super::tcp_owned::TcpOwned>,
+    native_tcp_unbound: FxHashMap<u64, NativeTcp>,
     next_id: u64,
     listeners: FxHashMap<u64, Listener>,
     sockets: FxHashMap<u64, SharedSocket>,
@@ -122,17 +122,18 @@ impl Transport {
 
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{require_quiescent, HostSnap};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use quench_runtime::snapshot::Snap;
+        use crate::host::startup_snapshot::require_quiescent;
         require_quiescent(self.is_quiescent(), "a TCP socket")?;
-        self.next_id.write(writer)
+        self.next_id.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        self.next_id = crate::host::startup_snapshot::HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

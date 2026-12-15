@@ -5,8 +5,16 @@
 use super::wasm_jump::WasmJump;
 use super::*;
 
+#[cfg(not(stencil_build))]
+const ZERO: u16 = 0;
+
+#[cfg(not(stencil_build))]
 #[path = "operation/variants.rs"]
 mod variants;
+#[cfg(stencil_build)]
+mod variants {
+    include!(concat!(env!("OUT_DIR"), "/operation_kinds.rs"));
+}
 pub use variants::Operation;
 
 /// Each `Operation` variant as a number, for the dispatchers' compile-time choice of arm (`step_of` and the other
@@ -18,12 +26,10 @@ pub mod kind;
 /// The compare-and-jump row: a jump on the failing comparison of two operands, which `decode_generic`
 /// reads as `CompareJump` (`decode_compare`). A tier names the row by this constant.
 #[cfg(not(stencil_build))]
-pub const COMPARE_JUMP_ROW: u16 = Op::JumpBinaryFalse as u16;
 
 /// The method-call row: a call whose callee is a property of its receiver, through a method site, which
 /// `decode_call` reads as a call site (`Invocation::of`, its `method` form). A tier names the row by this constant.
 #[cfg(not(stencil_build))]
-pub const METHOD_CALL_ROW: u16 = Op::CallMethod as u16;
 
 /// Decoding reads instructions and the opcode catalog, which the stencil build (`quench-bjit`) does
 /// not have: a stencil row builds its operation from its holes instead.
@@ -42,14 +48,39 @@ impl<W, P> Operation<W, P> {
             .then(|| (instruction.result_register(), instruction.constant_index()))
     }
 
+    #[cfg(not(stencil_build))]
+    /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and the
+    /// tier prologue and body entry records.
+    #[inline(always)]
+    pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
+        Some(match instruction.op() {
+            Op::StringCaseIndex => Self::StringCaseIndex {
+                destination: instruction.result_register(),
+                source: instruction.register_c(),
+                start: instruction.imm(),
+                count: instruction.element_count(),
+            },
+            Op::TierPrologue => Self::Prologue {
+                function: instruction.imm(),
+                parameters: instruction.a(),
+            },
+            Op::BodyEntry => Self::BodyEntry {
+                function: instruction.imm(),
+                binds_this: instruction.b() != 0,
+            },
+            _ => return None,
+        })
+    }
+
     /// The record the `Op::Move` arm of `decode_flow` reads as `Move { destination: a, source: b }`:
     /// that arm's inverse, which a tier's rewrite writes a copy with.
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_move(a: Register, b: Register) -> WideInstruction {
-        let record = WideInstruction::new(Op::Move, a, b, 0, 0);
-        debug_assert!(matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::Move { destination, source }) if destination == record.result_register() && source == b));
+        let record = WideInstruction::new(Op::Move, a.raw(), b.raw(), ZERO, 0);
+        debug_assert!(Operation::<u64, ()>::of(record)
+            .and_then(Operation::as_move)
+            .is_some_and(|m| m.destination == record.result_register() && m.source == b));
         record
     }
 
@@ -58,9 +89,9 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_jump(target: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Jump, 0, 0, 0, target);
+        let record = WideInstruction::new(Op::Jump, ZERO, ZERO, ZERO, target);
         debug_assert!(
-            matches!(Operation::<u64, ()>::of(record), Some(Operation::Jump))
+            Operation::<u64, ()>::of(record).and_then(Operation::as_jump).is_some()
                 && record.imm() == target
         );
         record
@@ -71,11 +102,8 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_nop() -> WideInstruction {
-        let record = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Nop)
-        ));
+        let record = WideInstruction::new(Op::Nop, ZERO, ZERO, ZERO, 0);
+        debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_nop).is_some());
         record
     }
 
@@ -97,24 +125,19 @@ impl<W, P> Operation<W, P> {
     /// receiver and arguments from `c` as `imm` lays them out.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_call(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Call, a, b, c, imm);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Call(_))
-        ));
+    pub fn encode_call(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::Call, a.raw(), b.raw(), c, imm);
+        debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_call).is_some());
         record
     }
 
     /// The construction record `decode_call` reads, over the operands of an original construction.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_construct(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::Construct, a, b, c, imm);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Call(_) | Operation::SuperCall { .. })
-        ));
+    pub fn encode_construct(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::Construct, a.raw(), b.raw(), c, imm);
+        debug_assert!(Operation::<u64, ()>::of(record)
+            .is_some_and(|op| op.as_call().is_some() || op.as_super_call().is_some()));
         record
     }
 
@@ -122,7 +145,7 @@ impl<W, P> Operation<W, P> {
     /// over once the call site is hot.
     #[inline]
     pub const fn is_call_index(opcode: u16) -> bool {
-        opcode == super::CALL_ROW
+        opcode == crate::bytecode::index::CALL
     }
 
     /// The record `decode_get_field` reads as `GetField`: a named read into `a` through the base in
@@ -130,13 +153,14 @@ impl<W, P> Operation<W, P> {
     /// the decode leaves to the frame, as it leaves any such read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_get_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::GetField, a, b, c, imm);
+    pub fn encode_get_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::GetField, a.raw(), b.raw(), c, imm);
         debug_assert!(
             record.result_flags() != 0
                 || record.field_lookup().is_none()
-                || matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::GetField { destination, .. }) if destination == record.result_register())
+                || Operation::<u64, ()>::of(record)
+                    .and_then(Operation::as_get_field)
+                    .is_some_and(|g| g.destination == record.result_register())
         );
         record
     }
@@ -145,8 +169,8 @@ impl<W, P> Operation<W, P> {
     /// object in `b`, through the lookup in `c` and atom `imm`.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_set_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::SetField, a, b, c, imm);
+    pub fn encode_set_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::SetField, a.raw(), b.raw(), c, imm);
         debug_assert!(Self::stores_field(record, a));
         record
     }
@@ -155,8 +179,8 @@ impl<W, P> Operation<W, P> {
     /// `this` field named by the site in `c` and atom `imm`: the sink of a fused read.
     #[cfg(not(stencil_build))]
     #[inline(always)]
-    pub fn encode_set_this_field(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::SetThisField, a, b, c, imm);
+    pub fn encode_set_this_field(a: Register, b: Register, c: u16, imm: u32) -> WideInstruction {
+        let record = WideInstruction::new(Op::SetThisField, a.raw(), b.raw(), c, imm);
         debug_assert!(Self::stores_field(record, a));
         record
     }
@@ -164,8 +188,11 @@ impl<W, P> Operation<W, P> {
     /// Whether `record` decodes as the field store of `value` with the atom and site it holds.
     #[cfg(not(stencil_build))]
     fn stores_field(record: WideInstruction, value: Register) -> bool {
-        matches!(Operation::<u64, ()>::of(record), Some(Operation::SetField { value: stored, atom, site, .. })
-            if stored == value && atom == record.atom_index() && site == record.cache_site_index())
+        Operation::<u64, ()>::of(record)
+            .and_then(Operation::as_set_field)
+            .is_some_and(|s| s.value == value
+                && s.atom == record.atom_index()
+                && s.site == record.cache_site_index())
     }
 
     /// The record the `Op::LoadCapture` arm of `decode_value` reads as `LoadCapture` into `a` at the
@@ -173,12 +200,14 @@ impl<W, P> Operation<W, P> {
     #[cfg(not(stencil_build))]
     #[inline(always)]
     pub fn encode_load_capture(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
-        let record = WideInstruction::new(Op::LoadCapture, a, b, c, imm);
+        let record = WideInstruction::new(Op::LoadCapture, a.raw(), b, c, imm);
         debug_assert!(
             record.result_flags() != 0
-                || matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::LoadCapture { destination, depth, slot, .. })
-                if destination == record.result_register() && depth == record.capture_depth() && slot == record.capture_slot())
+                || Operation::<u64, ()>::of(record)
+                    .and_then(Operation::as_load_capture)
+                    .is_some_and(|l| l.destination == record.result_register()
+                        && l.depth == record.capture_depth()
+                        && l.slot == record.capture_slot())
         );
         record
     }
@@ -223,31 +252,40 @@ impl Operation<u64, ()> {
     pub fn number_of(instruction: WideInstruction) -> Option<NumberOperation> {
         match Self::of(instruction)? {
             Self::Number(operation) => Some(operation),
-            _ => None,
+            Self::Move { .. } | Self::LoadConst { .. } | Self::LoadLocalPlain { .. } |
+            Self::StoreLocalPlain { .. } | Self::LoadLocalChecked { .. } |
+            Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } | Self::Jump { .. } | Self::CountedLoop { .. } |
+            Self::JumpIf { .. } | Self::LoadThis { .. } | Self::LoadCallee { .. } |
+            Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } |
+            Self::LogicalNot { .. } | Self::TypeofIndex { .. } | Self::TypeofTest { .. } |
+            Self::TypeofString { .. } | Self::IndexWrite { .. } | Self::AddSite { .. } |
+            Self::NamingSite { .. } | Self::InstanceOf { .. } | Self::DirectArray { .. } |
+            Self::ArrayLength { .. } | Self::TypedLength { .. } | Self::ArrayAppend { .. } |
+            Self::Allocate { .. } | Self::SuperConstArrayObject2 { .. } |
+            Self::DefineElement { .. } | Self::Safepoint { .. } | Self::GuardIdentity { .. } |
+            Self::GuardRealm { .. } | Self::GuardDeclared { .. } | Self::GuardPrototype { .. } |
+            Self::GuardShape { .. } | Self::GuardStores { .. } | Self::BackEdge { .. } |
+            Self::IndexSetHelper { .. } | Self::LoadName { .. } | Self::Void { .. } |
+            Self::Unary { .. } | Self::PropertyKey { .. } | Self::Equality { .. } |
+            Self::Binary { .. } | Self::LoadEnvLocal { .. } | Self::StoreEnvLocal { .. } |
+            Self::ArgumentsLength { .. } | Self::ArgumentGet { .. } | Self::CloneEnv { .. } |
+            Self::GlobalTypeof { .. } | Self::SetFunctionName { .. } | Self::GlobalWrite { .. } |
+            Self::GlobalLexicalLoad { .. } | Self::GlobalLexicalStore { .. } |
+            Self::Protocol { .. } | Self::ForInNext { .. } | Self::EnumeratedGet { .. } |
+            Self::FieldStoreMiss { .. } | Self::IteratorCleanupPush { .. } |
+            Self::IteratorCleanupPop { .. } | Self::StringCaseIndex { .. } |
+            Self::Suspend { .. } | Self::Nop { .. } | Self::GetField { .. } |
+            Self::SetField { .. } | Self::StoreField { .. } | Self::FieldGetHost { .. } |
+            Self::FieldAdd { .. } | Self::Delete { .. } | Self::IndexGetHost { .. } |
+            Self::Call { .. } | Self::SpreadCall { .. } | Self::SuperCall { .. } |
+            Self::Return { .. } | Self::Throw { .. } | Self::ElementRead { .. } |
+            Self::ElementReadOperand { .. } | Self::IncDecLocal { .. } |
+            Self::ElementWrite { .. } | Self::LoadCapture { .. } | Self::StoreCapture { .. } |
+            Self::CompareJump { .. } | Self::WasmFloat { .. } | Self::WasmInt { .. } |
+            Self::WasmJump { .. } | Self::BranchTable { .. } | Self::WasmState { .. } |
+            Self::WasmAccess { .. } | Self::WasmVector { .. } | Self::Prologue { .. } |
+            Self::BodyEntry { .. } => None,
         }
-    }
-
-    /// The lane's own rows (`Decoder::Lane`): a string-case index over the constants the record names, and the
-    /// tier prologue and body entry records.
-    #[inline(always)]
-    pub fn decode_lane(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
-            Op::StringCaseIndex => Self::StringCaseIndex {
-                destination: instruction.result_register(),
-                source: instruction.register_c(),
-                start: instruction.imm(),
-                count: instruction.element_count(),
-            },
-            Op::TierPrologue => Self::Prologue {
-                function: instruction.imm(),
-                parameters: instruction.a(),
-            },
-            Op::BodyEntry => Self::BodyEntry {
-                function: instruction.imm(),
-                binds_this: instruction.b() != 0,
-            },
-            _ => return None,
-        })
     }
 
     /// Whether `instruction` is a call through its callee register (`Call`, including the eval

@@ -136,7 +136,7 @@ impl Vm {
 
     pub(super) fn in_class_initializer(&self, p: &ResidualProgram) -> bool {
         self.eval_caller_function(p)
-            .is_some_and(|function| function.class_initializer)
+            .is_some_and(|function| function.kind.in_class_initializer())
     }
 
     pub(super) fn direct_eval_function_context(&self, p: &ResidualProgram) -> bool {
@@ -175,9 +175,9 @@ impl Vm {
                 this,
                 &[],
                 if direct {
-                    CallContext::DirectEval(callee)
+                    CallOrigin::DirectEval(callee)
                 } else {
-                    CallContext::IndirectEval(callee)
+                    CallOrigin::IndirectEval(callee)
                 },
             )
         });
@@ -186,7 +186,7 @@ impl Vm {
     }
 
     pub(in crate::vm) fn private_home_binding_atom(&mut self, private: Atom) -> Atom {
-        self.intern_atom(&format!("\0quench:private-home:{private}"))
+        self.intern_atom(&format!("\0quench:private-home:{}", private.raw()))
     }
 
     pub(super) fn direct_eval_context(
@@ -208,7 +208,7 @@ impl Vm {
                     self.programs.get(program).and_then(|program| {
                         program
                             .function_get(function as usize)
-                            .map(|f| f.derived_constructor)
+                            .map(|f| f.kind.derived())
                     })
                 })
                 .unwrap_or(false);

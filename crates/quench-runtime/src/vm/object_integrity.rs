@@ -1,6 +1,7 @@
 use crate::heap::mutation::Integrity;
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 
 mod extensibility_integrity;
 mod property_deletion;
@@ -13,9 +14,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let source = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !self.is_object_like(source) {
-            return Err(self.type_error(p, "delete target is not an object".into()));
-        }
+        self.require_object(p, source, Expected::DeleteTargetIsNotAnObject)?;
         let key = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         if let Some(deleted) = self.plain_string_key_delete(source, key) {
             return Ok(deleted);
@@ -65,7 +64,7 @@ impl Vm {
             return self.object_get_prototype_of(p, self.heap.root_value(target).unwrap());
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy getPrototypeOf trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyGetPrototypeOfTrapIsNotCallable));
         }
         let result = self.call_value(
             p,
@@ -74,10 +73,7 @@ impl Vm {
             &[self.heap.root_value(target).unwrap()],
         )?;
         if !result.is_null() && !self.is_object_like(result) {
-            return Err(self.type_error(
-                p,
-                "proxy getPrototypeOf trap must return an object or null".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetPrototypeOfTrapMustReturnAnObjectOrNull));
         }
         let result = self.heap.root(result);
         *result_root = Some(result);
@@ -99,10 +95,7 @@ impl Vm {
         let target_prototype =
             self.object_get_prototype_of(p, self.heap.root_value(target).unwrap())?;
         if !self.same_value(target_prototype, self.heap.root_value(result).unwrap()) {
-            return Err(self.type_error(
-                p,
-                "proxy getPrototypeOf trap changed a non-extensible target".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetPrototypeOfTrapChangedANonExtensibleTarget));
         }
         Ok(())
     }
@@ -138,7 +131,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_object_coercible(p, target)?;
         if !proto.is_null() && !self.is_object_like(proto) {
-            return Err(self.type_error(p, "Object prototype is not an object".into()));
+            return Err(self.expected_error(p, Expected::ObjectPrototypeIsNotAnObject));
         }
         if !self.is_object_like(target) {
             return Ok(target);
@@ -146,7 +139,7 @@ impl Vm {
         let target = self.heap.root(target);
         let outcome = (|| {
             if !self.set_prototype_of(p, self.heap.root_value(target).unwrap(), proto)? {
-                return Err(self.type_error(p, "cannot set object prototype".into()));
+                return Err(self.expected_error(p, Expected::CannotSetObjectPrototype));
             }
             Ok(self.heap.root_value(target).unwrap())
         })();
@@ -166,7 +159,7 @@ impl Vm {
         let source = self.heap.root(source);
         let outcome = (|| {
             if !self.prevent_extensions(p, self.heap.root_value(source).unwrap())? {
-                return Err(self.type_error(p, "cannot prevent object extensions".into()));
+                return Err(self.expected_error(p, Expected::CannotPreventObjectExtensions));
             }
             Ok(self.heap.root_value(source).unwrap())
         })();
@@ -237,7 +230,7 @@ impl Vm {
             return self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()]);
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy isExtensible trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxyIsExtensibleTrapIsNotCallable));
         }
         let result = self.call_value(
             p,
@@ -249,7 +242,7 @@ impl Vm {
         let target_result =
             self.object_is_extensible(p, &[self.heap.root_value(target).unwrap()])?;
         if self.truthy(target_result) != result {
-            return Err(self.type_error(p, "proxy isExtensible trap disagreed with target".into()));
+            return Err(self.expected_error(p, Expected::ProxyIsExtensibleTrapDisagreedWithTarget));
         }
         Ok(Self::integrity_bool(result))
     }
@@ -347,7 +340,7 @@ impl Vm {
 
     /// Whether each own property of the non-extensible ordinary object `target`, of shape `shape`,
     /// is non-configurable, and non-writable too when `freeze`.
-    fn ordinary_integrity_level_holds(&self, target: Value, shape: u32, freeze: bool) -> bool {
+    fn ordinary_integrity_level_holds(&self, target: Value, shape: ShapeId, freeze: bool) -> bool {
         let named_ok = self.own_named_keys(target).into_iter().all(|atom| {
             let attributes = self
                 .property_attributes(target, PropertyKey::string(atom))

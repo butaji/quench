@@ -1,6 +1,7 @@
 //! Heap and collector tests: memory census.
 
 use super::*;
+use crate::heap::BufferState;
 use crate::heap::EnvironmentRead;
 use crate::heap::mutation::Integrity;
 
@@ -18,11 +19,7 @@ fn array_buffer_backing_is_accounted_until_owner_collection() {
     let buffer = heap.alloc(Cell::ArrayBuffer {
         object: Box::new(plain_object()),
         bytes: vec![0; 16].into(),
-        shared: false,
-        detached: false,
-        max_byte_length: 16,
-        resizable: false,
-        immutable: false,
+        state: BufferState::Fixed,
     });
     assert_eq!(heap.stats().5, 16);
     heap.collect([buffer]);
@@ -66,8 +63,7 @@ fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
 
     // A double has no narrow form, so the collection below keeps the grown backing wide.
     {
-        let (elements, arena) = heap.array_elements_and_arena(direct).unwrap();
-        elements.make_mut(arena).push(arena, Value::number(0.5));
+        heap.array_mutation(direct).unwrap().push_element(Value::number(0.5));
     }
     let grown = heap.array_elements(direct).unwrap();
     let grown_capacity = grown.capacity(&heap.element_arena);
@@ -84,8 +80,7 @@ fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     assert_eq!(detached.dense_array_headers_bytes, header_bytes);
 
     {
-        let (elements, arena) = heap.array_elements_and_arena(direct).unwrap();
-        elements.make_mut(arena).truncate(arena, 0);
+        heap.array_mutation(direct).unwrap().truncate_elements(0);
     }
     assert!(heap.array_elements(direct).unwrap().is_empty(&heap.element_arena));
     assert_census_after_release(&mut heap, grown_payload_bytes, header_bytes);
@@ -149,7 +144,7 @@ fn memory_census_accounts_for_direct_and_legacy_vectors_across_collection() {
 
 #[test]
 fn object_publication_admits_preinitialized_slots_after_census() {
-    use crate::typed_ir::Type;
+    use crate::typed_ir::{Type, TypeOfValue};
     let publishers: [(&str, fn(&mut Heap, Object) -> Value); 1] = [("object", Heap::alloc_object)];
     for (publisher, publish) in publishers {
         for storage in ["inline", "arena", "extras"] {

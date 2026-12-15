@@ -1,6 +1,8 @@
 //! Polymorphic and megamorphic field lookups and the uncached get paths.
 
+use quench_rows::SlotIndex;
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `polymorphic_field_hit`, probing the hashed entries where `HASHED`, after `hint`, an own
@@ -24,11 +26,11 @@ impl Vm {
         // Exact shapes: a match proves a layout outside dictionary storage, so each hit
         // reads its slot flat (`Object::exact_shape`).
         // The hint is a layout id (`form_hint`); the entries record exact shapes.
-        if hint.receiver == receiver.hint_shape() {
+        if hint.receiver == receiver.hint_layout().raw() {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe {
                 self.heap
-                    .property_get_flat(receiver, usize::from(hint.slot))
+                    .property_get_flat(receiver, hint.slot.index())
             };
             return Some((value, PolymorphicHit::Hint));
         }
@@ -72,22 +74,22 @@ impl Vm {
     ) -> Option<(Value, PolymorphicHit)> {
         let shape = receiver.exact_shape();
         if set.holds_own
-            && let Some(entry) = set.get(shape, NO_FIELD_HOLDER)
+            && let Some(entry) = set.get(shape.raw(), NO_FIELD_HOLDER)
         {
             // SAFETY: as for `cached_field_hit`.
             let value = unsafe {
                 self.heap
-                    .property_get_flat(receiver, usize::from(entry.slot))
+                    .property_get_flat(receiver, entry.slot.index())
             };
             return Some((value, PolymorphicHit::own(receiver, entry.slot)));
         }
         let holder = self.heap.record_prototype(receiver)?;
-        let entry = set.get(shape, holder.exact_shape())?;
-        debug_assert!(cached_holder_matches(holder, &self.heap.extras_arena, entry.holder));
+        let entry = set.get(shape.raw(), holder.exact_shape().raw())?;
+        debug_assert!(cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(entry.holder)));
         // SAFETY: as for the inline holder entries below.
         let value = unsafe {
             self.heap
-                .holder_property_get_flat(holder, usize::from(entry.slot))
+                .holder_property_get_flat(holder, entry.slot.index())
         };
         Some((value, PolymorphicHit::Holder(entry)))
     }
@@ -101,27 +103,27 @@ impl Vm {
     ) -> Option<(Value, PolymorphicHit)> {
         let shape = receiver.exact_shape();
         for entry in set.recorded() {
-            if entry.receiver != shape {
+            if entry.receiver != shape.raw() {
                 continue;
             }
             if entry.holder == NO_FIELD_HOLDER {
                 // SAFETY: as for `cached_field_hit`.
                 let value = unsafe {
                     self.heap
-                        .property_get_flat(receiver, usize::from(entry.slot))
+                        .property_get_flat(receiver, entry.slot.index())
                 };
                 return Some((value, PolymorphicHit::own(receiver, entry.slot)));
             }
             // A prototype outside the records takes the slow path.
             let holder = self.heap.record_prototype(receiver)?;
-            if !cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) {
+            if !cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(entry.holder)) {
                 continue;
             }
             // SAFETY: both immutable shapes and the property slot were recorded together
             // after confirming an immediate-prototype data property.
             let value = unsafe {
                 self.heap
-                    .holder_property_get_flat(holder, usize::from(entry.slot))
+                    .holder_property_get_flat(holder, entry.slot.index())
             };
             return Some((value, PolymorphicHit::Holder(*entry)));
         }
@@ -168,7 +170,7 @@ impl Vm {
     /// An own-data slot from a site's inline megamorphic entries; the hashed overflow is
     /// left to `cached_field_value`.
     #[inline(always)]
-    pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: u32) -> Option<u16> {
+    pub(super) fn inline_megamorphic_field_slot(&self, site: usize, receiver: ShapeId) -> Option<SlotIndex> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors;
         // every non-sentinel index was installed together with its table.
         let table_index = unsafe { self.field.megamorphic_indices.get_unchecked(site) };
@@ -181,7 +183,7 @@ impl Vm {
         }
         let slot = set
             .recorded()
-            .find(|entry| entry.receiver == receiver && entry.holder == NO_FIELD_HOLDER)?
+            .find(|entry| entry.receiver == receiver.raw() && entry.holder == NO_FIELD_HOLDER)?
             .slot;
         Some(slot)
     }
@@ -195,8 +197,8 @@ impl Vm {
     pub(super) fn hashed_megamorphic_own_field_slot(
         &self,
         site: usize,
-        receiver: u32,
-    ) -> Option<u16> {
+        receiver: ShapeId,
+    ) -> Option<SlotIndex> {
         // SAFETY: as for `inline_megamorphic_field_slot`.
         let table_index = unsafe { self.field.megamorphic_indices.get_unchecked(site) };
         if table_index == NO_MEGAMORPHIC_FIELD {
@@ -204,7 +206,7 @@ impl Vm {
         }
         let set = unsafe { self.field.megamorphic.get_unchecked(table_index as usize) };
         set.overflow.as_ref()?;
-        set.get(receiver, NO_FIELD_HOLDER).map(|entry| entry.slot)
+        set.get(receiver.raw(), NO_FIELD_HOLDER).map(|entry| entry.slot)
     }
 
     /// `get_field_cached`'s miss path past `cached_field_hit`, which already probed the

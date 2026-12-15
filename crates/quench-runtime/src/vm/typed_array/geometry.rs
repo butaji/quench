@@ -1,6 +1,7 @@
 //! TypedArray builtins: geometry.
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 impl Vm {
     /// A read of a geometry name (`AtomClass::VIRTUAL_FIELD`) from typed array, DataView,
@@ -21,11 +22,14 @@ impl Vm {
             return None;
         }
         let layout = data.layout_id();
-        let native = match self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].get() {
-            Some(proof) if proof.layout == layout && proof.atom == atom && proof.cell.holds() => {
-                proof.native
-            }
-            _ => {
+        let proven = self.shape.typed_array_geometry.0[geometry_slot(atom, layout)]
+            .borrow()
+            .as_ref()
+            .filter(|proof| proof.layout == layout && proof.atom == atom && proof.cell.holds())
+            .map(|proof| proof.native);
+        let native = match proven {
+            Some(native) => native,
+            None => {
                 let (shape, prototype) = (data.shape(), data.proto());
                 self.prove_geometry_getter(layout, shape, prototype, atom)?
             }
@@ -51,8 +55,8 @@ impl Vm {
     #[inline(never)]
     pub(super) fn prove_geometry_getter(
         &mut self,
-        layout: u32,
-        shape: u32,
+        layout: LayoutId,
+        shape: ShapeId,
         prototype: Value,
         atom: Atom,
     ) -> Option<Native> {
@@ -65,16 +69,16 @@ impl Vm {
         // retires the proof's cell; marking one that was no prototype yet changes no layout.
         if let Some(cell) = u8::try_from(depth)
             .ok()
-            .and_then(|depth| self.chain_cell(prototype, depth))
+            .and_then(|depth| self.heap.chain_subjects(prototype, depth))
+            .map(|subjects| self.heap.dependencies().chain_cell(&subjects))
         {
-            self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].set(Some(
-                TypedArrayGeometryProof {
+            *self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].borrow_mut() =
+                Some(TypedArrayGeometryProof {
                     layout,
                     atom,
                     cell,
                     native,
-                },
-            ));
+                });
         }
         Some(native)
     }

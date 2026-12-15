@@ -2,6 +2,37 @@
 //! received-value descriptions and the integer and range checks.
 
 use super::*;
+use crate::modules::codes::Code;
+use crate::modules::node_errors_shared_vm::throw_coded_type_error;
+
+/// An argument or property name in an error message, as UTF-16 code units.
+pub(crate) trait ArgName {
+    fn units(&self) -> Vec<u16>;
+}
+
+impl ArgName for &str {
+    fn units(&self) -> Vec<u16> {
+        self.encode_utf16().collect()
+    }
+}
+
+impl ArgName for &String {
+    fn units(&self) -> Vec<u16> {
+        self.encode_utf16().collect()
+    }
+}
+
+impl ArgName for &[u16] {
+    fn units(&self) -> Vec<u16> {
+        self.to_vec()
+    }
+}
+
+impl ArgName for &Vec<u16> {
+    fn units(&self) -> Vec<u16> {
+        self.to_vec()
+    }
+}
 
 /// Shared Node AbortSignal shape validation. HasProperty observes Proxy traps
 /// and inherited aborted properties; functions and null are rejected.
@@ -51,10 +82,10 @@ pub(crate) fn require_string(
 
 /// `ERR_INVALID_ARG_TYPE` with Node's formatted list of accepted types, as a thrown error
 /// (or the error building it raised).
-pub(crate) fn invalid_type(
+pub(crate) fn invalid_type<N: ArgName>(
     context: &mut NativeContext<'_>,
     value: RootId,
-    name: &str,
+    name: N,
     expected: &str,
 ) -> RootedError {
     match argument_type_error_with_expected(context, value, name, expected) {
@@ -64,10 +95,10 @@ pub(crate) fn invalid_type(
 
 /// `ERR_INVALID_ARG_VALUE`: `The argument 'name' reason. Received <inspected>`, as a thrown
 /// error (or the error building it raised).
-pub(crate) fn invalid_value(
+pub(crate) fn invalid_value<N: ArgName>(
     context: &mut NativeContext<'_>,
     value: RootId,
-    name: &str,
+    name: N,
     reason: &str,
 ) -> RootedError {
     match argument_value_error(context, value, name, reason) {
@@ -76,18 +107,48 @@ pub(crate) fn invalid_value(
 }
 
 /// Node's `validateBoolean(value, name)`: the flag, or `ERR_INVALID_ARG_TYPE`.
-pub(crate) fn validate_boolean(
+pub(crate) fn validate_boolean<N: ArgName>(
     context: &mut NativeContext<'_>,
     value: RootId,
-    name: &str,
+    name: N,
 ) -> Result<bool, RootedError> {
     match context
         .rooted_value(value)
         .and_then(|value| value.as_bool())
     {
         Some(flag) => Ok(flag),
-        None => Err(argument_type_error(context, value, name, "boolean")?),
+        None => Err(validator_type_error(context, value, name, "boolean")?),
     }
+}
+
+/// `validateBoolean` for an optional flag: `None` when `value` is `undefined`.
+pub(crate) fn validate_optional_boolean<N: ArgName>(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: N,
+) -> Result<Option<bool>, RootedError> {
+    if context
+        .rooted_value(value)
+        .is_some_and(|value| value.is_undefined())
+    {
+        return Ok(None);
+    }
+    validate_boolean(context, value, name).map(Some)
+}
+
+/// The `ERR_INVALID_ARG_TYPE` of a validator, with the validator's own stack frames hidden.
+pub(crate) fn validator_type_error<N: ArgName>(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: N,
+    expected: &str,
+) -> Result<RootedError, RootedError> {
+    let error = argument_type_error(context, value, name, expected)?;
+    crate::modules::net_options_shared_vm::validator_error(
+        context,
+        error,
+        crate::modules::codes::INVALID_ARG_TYPE,
+    )
 }
 
 /// Node's `validateNumber(value, name)`: the number, or `ERR_INVALID_ARG_TYPE`.
@@ -105,6 +166,32 @@ pub(crate) fn validate_number(
     }
 }
 
+/// Node's `validateObject(value, name)`: a non-array object, or `ERR_INVALID_ARG_TYPE`.
+/// Functions, arrays and primitives are rejected.
+pub(crate) fn validate_object<N: ArgName>(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: N,
+) -> Result<(), RootedError> {
+    let object = context.value_type_rooted(value) == Some(quench_runtime::ValueType::Object);
+    if object && !context.is_array_rooted(value)? {
+        return Ok(());
+    }
+    Err(validator_type_error(context, value, name, "Object")?)
+}
+
+/// Node's `validateInt32(value, name)`: an integer in the `i32` range, as an `i32`.
+pub(crate) fn validate_int32(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<i32, RootedError> {
+    let maximum = context.number(f64::from(i32::MAX));
+    let number = validate_integer(context, value, name, f64::from(i32::MIN), maximum)?;
+    // `validate_integer` proved `number` is integral and within the `i32` range.
+    Ok(number as i32)
+}
+
 /// Node's `validateFunction(value, name)`: a callable, or `ERR_INVALID_ARG_TYPE`.
 pub(crate) fn validate_function(
     context: &mut NativeContext<'_>,
@@ -117,24 +204,12 @@ pub(crate) fn validate_function(
     Err(argument_type_error(context, value, name, "function")?)
 }
 
-pub(crate) fn argument_type_error(
+/// Node's `ERR_INVALID_ARG_TYPE` for `name` holding `root`, which must be `expected`
+/// (`Object` names the object type). Thrown.
+pub(crate) fn argument_type_error<N: ArgName>(
     context: &mut NativeContext<'_>,
     root: RootId,
-    name: &str,
-    expected: &str,
-) -> Result<RootedError, RootedError> {
-    argument_type_error_units(
-        context,
-        root,
-        &name.encode_utf16().collect::<Vec<_>>(),
-        expected,
-    )
-}
-
-pub(crate) fn argument_type_error_units(
-    context: &mut NativeContext<'_>,
-    root: RootId,
-    name: &[u16],
+    name: N,
     expected: &str,
 ) -> Result<RootedError, RootedError> {
     // Node treats the validator's "Object" token as the object primitive type.
@@ -145,37 +220,25 @@ pub(crate) fn argument_type_error_units(
     } else {
         format!("of type {expected}")
     };
-    argument_type_error_with_expected_units(context, root, name, &expected)
+    argument_type_error_with_expected(context, root, name, &expected)
 }
 
-/// Already formatted union of accepted Node argument types.
-pub(crate) fn argument_type_error_with_expected(
+/// `ERR_INVALID_ARG_TYPE` with an already formatted union of accepted Node argument types.
+/// Thrown.
+pub(crate) fn argument_type_error_with_expected<N: ArgName>(
     context: &mut NativeContext<'_>,
     root: RootId,
-    name: &str,
-    expected: &str,
-) -> Result<RootedError, RootedError> {
-    argument_type_error_with_expected_units(
-        context,
-        root,
-        &name.encode_utf16().collect::<Vec<_>>(),
-        expected,
-    )
-}
-
-pub(crate) fn argument_type_error_with_expected_units(
-    context: &mut NativeContext<'_>,
-    root: RootId,
-    name: &[u16],
+    name: N,
     expected: &str,
 ) -> Result<RootedError, RootedError> {
     let received = argument_type_description(context, root)?;
+    let name = name.units();
     let mut units = "The ".encode_utf16().collect::<Vec<_>>();
     if name.ends_with(&" argument".encode_utf16().collect::<Vec<_>>()) {
-        units.extend_from_slice(name);
+        units.extend_from_slice(&name);
     } else {
         units.push(u16::from(b'"'));
-        units.extend_from_slice(name);
+        units.extend_from_slice(&name);
         units.extend(
             if name.contains(&u16::from(b'.')) {
                 "\" property"
@@ -193,42 +256,29 @@ pub(crate) fn argument_type_error_with_expected_units(
     Ok(context.throw(error))
 }
 
-/// Node's value error inspects the original input and caps UTF-16 presentation.
-pub(crate) fn argument_value_error(
+/// Node's value error inspects the original input and caps UTF-16 presentation. Thrown.
+pub(crate) fn argument_value_error<N: ArgName>(
     context: &mut NativeContext<'_>,
     value: RootId,
-    name: &str,
-    reason: &str,
-) -> Result<RootedError, RootedError> {
-    argument_value_error_units(
-        context,
-        value,
-        &name.encode_utf16().collect::<Vec<_>>(),
-        reason,
-    )
-}
-
-pub(crate) fn argument_value_error_units(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &[u16],
+    name: N,
     reason: &str,
 ) -> Result<RootedError, RootedError> {
     let inspected =
         crate::modules::console_format_shared_vm::inspect(context, value, Default::default())?;
     let inspected = context.string_rooted(&inspected);
-    argument_value_error_inspected_units(context, name, reason, inspected)
+    argument_value_error_inspected(context, name, reason, inspected)
 }
 
 /// Finish a value error from an already inspected value. Callers with a proven primitive
 /// presentation share the same message, truncation and coded-error construction.
-pub(crate) fn argument_value_error_inspected_units(
+pub(crate) fn argument_value_error_inspected<N: ArgName>(
     context: &mut NativeContext<'_>,
-    name: &[u16],
+    name: N,
     reason: &str,
     inspected: RootId,
 ) -> Result<RootedError, RootedError> {
     const MAX_INSPECTED_VALUE_UNITS: usize = 128;
+    let name = name.units();
     let mut detail = context
         .string_code_units(inspected)?
         .ok_or_else(|| RootedError::host("inspect returned a non-string"))?;
@@ -242,7 +292,7 @@ pub(crate) fn argument_value_error_inspected_units(
         "argument"
     };
     let mut units = format!("The {kind} '").encode_utf16().collect::<Vec<_>>();
-    units.extend_from_slice(name);
+    units.extend_from_slice(&name);
     units.extend(format!("' {reason}. Received ").encode_utf16());
     units.extend(detail);
     let message = context.string_units_rooted(&units);
@@ -329,129 +379,62 @@ fn object_description(
     Ok(format!("an instance of {}", context.to_string(name)?))
 }
 
-/// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be range. Received value`.
-pub(crate) fn out_of_range_error(
-    context: &mut NativeContext<'_>,
-    name: &str,
-    range: &str,
-    value: RootId,
-) -> Result<RootedError, RootedError> {
-    let received = range_error_received(context, value)?;
-    let error = context.range_error_rooted(&format!(
-        "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
-    ))?;
-    crate::modules::node_errors_shared_vm::decorate_range_error(
-        context,
-        error,
-        crate::modules::codes::OUT_OF_RANGE,
-    )?;
-    Ok(context.throw(error))
+/// A string encoding: `Buffer` for raw bytes, or a canonical text encoding name.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Encoding {
+    Buffer,
+    Text(&'static str),
 }
 
-/// ERR_OUT_OF_RANGE rendering shares Node inspection and integer separators.
-pub(crate) fn range_error_received(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-) -> Result<String, RootedError> {
-    if let Some(number) = context
-        .rooted_value(value)
-        .and_then(|value| value.as_number())
-    {
-        return number_received(context, value, number);
-    }
-    let text =
-        crate::modules::console_format_shared_vm::inspect(context, value, Default::default())?;
-    if context.is_object_rooted(value)? {
-        return Ok(text);
-    }
-    Ok(grouped_bigint(&text).unwrap_or(text))
-}
-
-/// A number's text: `-0` for negative zero, and digit groups past `u32::MAX + 1`.
-fn number_received(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    number: f64,
-) -> Result<String, RootedError> {
-    let text = context.to_string(value)?;
-    if number == 0.0 && number.is_sign_negative() {
-        return Ok("-0".to_owned());
-    }
-    if number.fract() == 0.0 && number.abs() > f64::from(u32::MAX) + 1.0 {
-        return Ok(integer_separators(&text));
-    }
-    Ok(text)
-}
-
-/// A bigint literal past `u32::MAX + 1`, its digits grouped; any other text is `None`.
-fn grouped_bigint(text: &str) -> Option<String> {
-    let integer = text.strip_suffix('n')?;
-    let magnitude = integer.strip_prefix('-').unwrap_or(integer);
-    let boundary = (u32::MAX as u64 + 1).to_string();
-    let beyond = magnitude.len() > boundary.len()
-        || (magnitude.len() == boundary.len() && magnitude > boundary.as_str());
-    beyond.then(|| format!("{}n", integer_separators(integer)))
-}
-
-/// Digits per `_` in Node's integer separators.
-const NODE_DIGITS_PER_SEPARATOR: usize = 3;
-
-fn integer_separators(text: &str) -> String {
-    let start = usize::from(text.starts_with('-'));
-    let mut result = String::with_capacity(text.len() + text.len() / NODE_DIGITS_PER_SEPARATOR);
-    for (index, character) in text.char_indices() {
-        if index > start && (text.len() - index).is_multiple_of(NODE_DIGITS_PER_SEPARATOR) {
-            result.push('_');
+impl Encoding {
+    /// The name the encoding is written as: `buffer`, or the canonical name.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Buffer => "buffer",
+            Self::Text(name) => name,
         }
-        result.push(character);
     }
-    result
 }
 
-/// `validateInteger(value, name, minimum, maximum)` with a numeric maximum.
-pub(crate) fn validate_integer_in(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-    minimum: f64,
-    maximum: f64,
-) -> Result<f64, RootedError> {
-    let maximum = context.number(maximum);
-    validate_integer(context, value, name, minimum, maximum)
+/// Whether `buffer` is an accepted encoding name beside the canonical text encodings.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Accepts {
+    Text,
+    TextOrBuffer,
 }
 
-/// Node integer validators reject coercion of the value, then compare original bounds.
-pub(crate) fn validate_integer(
+/// Node's encoding option: a canonical encoding name (and `buffer` when `accepts` allows it).
+/// Any other value is `ERR_INVALID_ARG_VALUE` for `name`, thrown.
+pub(crate) fn validate_encoding<N: ArgName>(
     context: &mut NativeContext<'_>,
     value: RootId,
-    name: &str,
-    minimum: f64,
-    maximum: RootId,
-) -> Result<f64, RootedError> {
-    let Some(number) = context.rooted_value(value).and_then(|v| v.as_number()) else {
-        return Err(argument_type_error(context, value, name, "number")?);
-    };
-    let requirement = if !number.is_finite() || number.fract() != 0.0 {
-        Some("an integer".to_owned())
-    } else if number < minimum || context.greater_than_rooted(value, maximum)? {
-        Some(format!(
-            ">= {minimum} && <= {}",
-            context.to_string(maximum)?
-        ))
-    } else {
-        None
-    };
-    if let Some(requirement) = requirement {
-        let received = range_error_received(context, value)?;
-        let error = context.range_error_rooted(&format!(
-            "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
-        ))?;
-        crate::modules::node_errors_shared_vm::decorate_range_error(
-            context,
-            error,
-            crate::modules::codes::OUT_OF_RANGE,
-        )?;
-        return Err(context.throw(error));
+    name: N,
+    accepts: Accepts,
+) -> Result<Encoding, RootedError> {
+    if let Some(text) = context.string_text(value)? {
+        if accepts == Accepts::TextOrBuffer && text == "buffer" {
+            return Ok(Encoding::Buffer);
+        }
+        if let Some(canonical) = crate::modules::buffer_codec::canonical_encoding(&text) {
+            return Ok(Encoding::Text(canonical));
+        }
     }
-    Ok(number)
+    Err(argument_value_error(context, value, name, "is invalid encoding")?)
+}
+
+/// Node's `requireNew` for a class constructor: its new target, or the `TypeError` for a call
+/// without `new`. `code` is the Node code the error carries, if any.
+pub(crate) fn require_new(
+    context: &mut NativeContext<'_>,
+    name: &str,
+    code: Option<Code>,
+) -> Result<RootId, RootedError> {
+    if let Some(target) = context.new_target_rooted() {
+        return Ok(target);
+    }
+    let message = format!("Class constructor {name} cannot be invoked without 'new'");
+    Err(match code {
+        Some(code) => throw_coded_type_error(context, code, &message),
+        None => crate::modules::js::type_error(context, &message),
+    })
 }

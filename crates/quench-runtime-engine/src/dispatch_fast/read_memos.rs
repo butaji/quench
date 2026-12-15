@@ -1,5 +1,6 @@
 //! dispatch_fast: read memos.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 
@@ -98,7 +99,7 @@ pub(super) unsafe fn read_capture_in_lane(vm: &mut Vm, target: &ScriptCallTarget
 /// The values a call that a read answers passed (`call_read_in_lane`): parameter `k` is the
 /// call window's register `base + k` while `k < passed`, else unpassed. A concrete value,
 /// not a closure, so the reads it feeds are one copy whatever forwarded them.
-/// `call_read_in_lane` of the call at `site`, memoized when it answers (`note_read_in_lane`). Out
+/// `call_read_in_lane` of the call at `site`, memoized when it answers (`memoize_read_in_lane`). Out
 /// of line: the read's calls take stack temporaries, which a handler inlining them would hold
 /// on its common path.
 ///
@@ -116,7 +117,7 @@ pub(super) unsafe fn answered_call_in_lane(
     let value = unsafe { read_answer_in_lane(cx, target, arguments, this) };
     // A mutating operation must never enter the pure read memo.
     if value.is_some() && target.entry != CallEntry::AppendsCapture {
-        note_read_in_lane(cx, site, target, arguments, this);
+        memoize_read_in_lane(cx, site, target, arguments, this);
     }
     value
 }
@@ -146,7 +147,7 @@ pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len(
     }
     macro_rules! row {
         ($site:expr) => {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site)
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, $site, false)
         };
     }
     own_sites!(row)
@@ -158,18 +159,18 @@ pub(super) fn own_bound_handlers() -> [LaneRow; OWN_FORMS.len() + OWN_FORMS.len(
 pub(super) fn memo_first_step(
     vm: &Vm,
     field: quench_runtime::vm::FieldCache,
-    base: u16,
+    base: Register,
     arguments: ReadArguments,
     this: Value,
     this_record: Option<&quench_runtime::tier_surface::Object>,
 ) -> Option<Value> {
     match this_record {
-        Some(record) if base == quench_runtime::bytecode::FieldBase::THIS.0 => {
+        Some(record) if base.raw() == quench_runtime::bytecode::FieldBase::THIS.0 => {
             vm.record_field_formed_hit_in(field, record)
         }
         _ => vm.record_field_formed_hit(
             field,
-            read_base_in_lane(quench_runtime::bytecode::FieldBase(base), arguments, this)?,
+            read_base_in_lane(super::memo_leaves::field_base(base), arguments, this)?,
         ),
     }
 }
@@ -180,7 +181,7 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
     macro_rules! shapes {
         ($($shape:expr),*) => {
             match shape {
-                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
+                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::index::CALL as u16 }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
                 _ => unreachable!("a memo shape is a leaf step, forwarded or not"),
             }
         };
@@ -197,36 +198,30 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
     )
 }
 
-/// The memo the call record `site` made, in the slot it names (`CallOperand::memo`); `None`
-/// before its first, or once the table refilled and gave the slot to another site.
+/// The memo the call record `site` made, in the slot it names (`CallOperand::memo`). Only a site whose row
+/// is its memo row reads it: the table retires every site's row when it empties (`retire_read_memos`), so
+/// the slot names this site's own memo whenever the row is a memo row.
 #[inline(always)]
-pub(super) fn site_read_memo<'a>(
-    memos: &'a [ReadMemo],
-    site: &LaneInstruction,
-) -> Option<&'a ReadMemo> {
+pub(super) fn site_read_memo<'a>(memos: &'a [ReadMemo], site: &LaneInstruction) -> Option<&'a ReadMemo> {
     // SAFETY: a memo's site is a call record (`Op::makes_script_call`), whose operand is `call`.
     let slot = unsafe { site.operand.call.memo };
-    memos
-        .get(slot as usize)
-        .filter(|held| std::ptr::eq(held.site, site))
+    memos.get(slot as usize)
 }
 
-/// Records `target`'s read at the call record `site` (`memoize_read_in_lane`) unless the site's
-/// own memo of this generation missed, which keeps the full form until the generation ends.
-#[inline(always)]
-pub(super) fn note_read_in_lane(
-    cx: *mut LaneContext,
-    site: Ip,
-    target: &ScriptCallTarget,
-    arguments: ReadArguments,
-    this: Value,
-) {
-    let stack = unsafe { &vm(cx).lane_stack };
-    // SAFETY: `site` is a call record of the running view.
-    if site_read_memo(&stack.resolved.read_memos, unsafe { &*site })
-        .is_none_or(|held| held.admission.generation() != stack.generation)
-    {
-        memoize_read_in_lane(cx, site, target, arguments, this);
+/// Requickens each site of `memos` back to its full call row (`Why::RETIRE`) and empties the table: the
+/// event that makes every memo stale (`CallOperand::memo` slots name nothing after it).
+pub(crate) fn retire_read_memos(memos: &mut Vec<ReadMemo>) {
+    for memo in memos.drain(..) {
+        // SAFETY: a memo's view is the first record of the view its site lies in, which is alive while the
+        // table holds the memo: a collection retires the table before it frees any program's views.
+        unsafe {
+            requicken_at(
+                memo.view,
+                memo.site,
+                call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
+                crate::dispatch_fast::rewrite::Why::RETIRE,
+            )
+        };
     }
 }
 
@@ -257,25 +252,21 @@ impl<'a, const SHAPE: u8> MemoLane<'a, SHAPE> {
     }
 }
 
-impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
+impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete<Arenas>>
     for MemoLane<'_, SHAPE>
 {
     #[inline(always)]
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         _arguments: u64,
         _miss: (),
     ) -> Option<u64> {
         let (vm, held, i) = (self.vm, self.held, self.i);
-        // A pending construction refuses every memo (`LaneStack::set_refused`). A memo's steps read
-        // `this` only as a field base, which hits on a direct object alone: the receiver binds
-        // itself then (`receiver_this_in_lane`), and any other receiver, whatever it binds, misses
-        // the step as its binding would, so the receiver stands for `this` untested.
-        if held.admission != vm.lane_stack.admission || held.this_binding == ThisBinding::Lexical {
-            return None;
-        }
+        // A memo's steps read `this` only as a field base, which hits on a direct object alone: the
+        // receiver binds itself then (`receiver_this_in_lane`), and any other receiver, whatever it
+        // binds, misses the step as its binding would, so the receiver stands for `this` untested.
         let arguments = ReadArguments {
             registers: self.r,
             base: ImmediateLayout::call_window_base(i.imm()),
@@ -308,7 +299,7 @@ fn run_memo_steps<const SHAPE: u8>(
             read,
         } if SHAPE & MEMO_FORWARD != 0 => {
             let base =
-                read_base_in_lane(quench_runtime::bytecode::FieldBase(*base), arguments, this)?;
+                read_base_in_lane(quench_runtime::bytecode::FieldBase(base.raw()), arguments, this)?;
             let receiver = vm.record_field_formed_hit(*field, base)?;
             let record = vm
                 .heap_reads()
@@ -381,7 +372,7 @@ pub(super) fn operation_in_place(
 ) -> Result<Value, Ip> {
     let operator = i.imm();
     if unary {
-        let operand = r.get(i.b);
+        let operand = r.get(Register::from_raw(i.b));
         return unwound_in_place(cx, ip, |vm, code| vm.unary(code, operator, operand));
     }
     let (Some(left), Some(right)) = (
@@ -425,14 +416,14 @@ pub(super) fn returning_field_first_kind<const LEAF: u8>(
     code: &ResidualProgram,
     i: &LaneInstruction,
 ) -> LaneRow {
-    if i.b != quench_runtime::bytecode::FieldBase::NESTED && vm.is_private_name(i.imm()) {
+    if i.b != quench_runtime::bytecode::FieldBase::NESTED && vm.is_private_name(Atom::from_raw(i.imm())) {
         return field_return_row::<LEAF>(RETURNING_FIELD_PRIVATE);
     }
-    if is_single_field_base(i.b) && !vm.reads_function_info(i.imm()) {
+    if is_single_field_base(FieldBase(i.b)) && !vm.reads_function_info(Atom::from_raw(i.imm())) {
         by_leaf!(LEAF, |L| single_base_handler(
-            i.b,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, L)),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, L)),
+            FieldBase(i.b),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, L), false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, L), false),
             lane_row!(returning_row; quench_runtime::bytecode::FIELD_READ as u16, L, protocol_family::RETURN | (returning_code(RETURNING_FIELD, L) as u16))
         ))
     } else if field_site_tier_in_lane(vm, code, i) == FieldSiteTier::Nested {

@@ -1,4 +1,5 @@
 //! Public endpoint views follow original handle methods and Node's lazy caches.
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
 use crate::modules::js::{get, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -137,13 +138,16 @@ fn define_endpoint_getter(
         data,
     )?;
     let getter = super::net_internal_shared_vm::method(context, operation, name)?;
-    let descriptor = context.null_object_rooted()?;
-    set(context, descriptor, "get", getter)?;
-    let yes = context.boolean(true);
-    set(context, descriptor, "enumerable", yes)?;
-    let no = context.boolean(false);
-    set(context, descriptor, "configurable", no)?;
     let key = context.string_rooted(name);
-    context.define_property_descriptor_rooted(prototype, key, descriptor)?;
-    Ok(())
+    install_members(
+        context,
+        prototype,
+        &[Member::AccessorValues {
+            key: Key::Rooted(key),
+            get: Some(0),
+            set: None,
+        }],
+        Attrs::of(&[Attr::Enumerable]),
+        &[getter],
+    )
 }

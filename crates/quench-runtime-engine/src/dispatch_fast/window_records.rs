@@ -89,9 +89,9 @@ fn unplain_local_handler(op: Op, environment_slot: bool) -> Option<LaneRow> {
 /// `None` for any other record.
 fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<LaneRow> {
     // A clone is its generated row, which clones the window's environment (`LocalStep::Clone`).
-    if op as u16 == quench_runtime::staged::CLONE_ENV_ROW {
+    if op as u16 == quench_runtime::bytecode::index::CLONE_ENV {
         return Some(
-            lane_row!(generated_row; quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD),
+            lane_row!(generated_row; quench_runtime::bytecode::index::CLONE_ENV, ACC_NONE, FLAG_UNREAD, false),
         );
     }
     if op.makes_closure() {
@@ -124,35 +124,35 @@ fn scoped_store_handler(function: &Function, op: Op, own: usize, scoped: bool) -
 fn plain_local_row(op: Op) -> Option<LaneRow> {
     let row = quench_runtime::staged::local_access_row(op)?;
     Some(match row {
-        quench_runtime::staged::LOCAL_LOAD_ROW => lane_row!(
+        quench_runtime::bytecode::index::LOAD_LOCAL => lane_row!(
             generated_row;
-            quench_runtime::staged::LOCAL_LOAD_ROW,
+            quench_runtime::bytecode::index::LOAD_LOCAL,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
-        quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW => lane_row!(
+        quench_runtime::bytecode::index::LOAD_LOCAL_PLAIN => lane_row!(
             generated_row;
-            quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW,
+            quench_runtime::bytecode::index::LOAD_LOCAL_PLAIN,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
-        quench_runtime::staged::LOCAL_STORE_ROW => lane_row!(
+        quench_runtime::bytecode::index::STORE_LOCAL => lane_row!(
             generated_row;
-            quench_runtime::staged::LOCAL_STORE_ROW,
+            quench_runtime::bytecode::index::STORE_LOCAL,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
-        quench_runtime::staged::STORE_LOCAL_PLAIN_ROW => lane_row!(
+        quench_runtime::bytecode::index::STORE_LOCAL_PLAIN => lane_row!(
             generated_row;
-            quench_runtime::staged::STORE_LOCAL_PLAIN_ROW,
+            quench_runtime::bytecode::index::STORE_LOCAL_PLAIN,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
-        quench_runtime::staged::LOCAL_INITIALIZE_ROW => lane_row!(
+        quench_runtime::bytecode::index::INITIALIZE_TDZ => lane_row!(
             generated_row;
-            quench_runtime::staged::LOCAL_INITIALIZE_ROW,
+            quench_runtime::bytecode::index::INITIALIZE_TDZ,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
         _ => return None,
     })

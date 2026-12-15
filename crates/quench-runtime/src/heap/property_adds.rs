@@ -2,6 +2,7 @@
 
 use super::*;
 use super::property_writes::joined_referent;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Whether the arena keeps slot representations, which observe every store (`ValueArena::tracks`).
@@ -20,7 +21,7 @@ impl Heap {
     pub(crate) unsafe fn cell_property_set_exact(
         &mut self,
         object: Value,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         value: Value,
         layout: PropertyStoreLayout,
@@ -41,11 +42,12 @@ impl Heap {
     fn legacy_property_set_exact(
         &mut self,
         index: usize,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
+        let stage = crate::staged::Concrete::reading(self);
         let Self {
             slots,
             properties,
@@ -66,7 +68,7 @@ impl Heap {
             // Carries the exotic bit: a match proves it ordinary.
             return false;
         }
-        let stored = store_exact_slot(data, properties, extras, elements, slot, value, layout, referent);
+        let stored = store_exact_slot(stage, data, properties, extras, elements, slot, value, layout, referent);
         if stored && value.heap_index().is_some() {
             self.remember(index);
         }
@@ -78,11 +80,12 @@ impl Heap {
     fn array_property_set_exact(
         &mut self,
         id: u32,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         value: Value,
         layout: PropertyStoreLayout,
     ) -> bool {
+        let stage = crate::staged::Concrete::reading(self);
         let Self {
             array_records,
             object_records,
@@ -97,7 +100,7 @@ impl Heap {
         let data = unsafe { array_records.get_live_mut_storing(id, value) };
         // Carries the exotic bit: a match proves the store ordinary.
         data.exact_shape() == shape
-            && store_exact_slot(data, properties, extras, elements, slot, value, layout, referent)
+            && store_exact_slot(stage, data, properties, extras, elements, slot, value, layout, referent)
     }
 
     /// Appends `value` as the next property of `object`, which moves to `shape`, whose
@@ -106,7 +109,7 @@ impl Heap {
     /// lookup, which passes the write barrier only for a stored reference; the arena borrow
     /// is disjoint from the owner.
     #[inline(always)]
-    pub fn property_add(&mut self, object: Value, value: Value, shape: u32) {
+    pub fn property_add(&mut self, object: Value, value: Value, shape: ShapeId) {
         let slot = self.storage_len(object);
         let referent = self.stored_referent_at(shape, slot, value);
         if let Some(record_id) = object.direct_object_index() {
@@ -147,7 +150,7 @@ impl Heap {
         object: Value,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
     ) {
         self.record_property_add_wanting(object, slot, value, shape, 0);
     }
@@ -160,7 +163,7 @@ impl Heap {
         object: Value,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
         want: usize,
     ) {
         let Some(record_id) = object.direct_object_index() else {
@@ -191,7 +194,7 @@ impl Heap {
         object: Value,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
         want: usize,
     ) {
         self.record_property_add_wanting(object, slot, value, shape, want);
@@ -207,7 +210,7 @@ impl Heap {
         record_id: u32,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
     ) -> bool {
         let referent = self.stored_referent_at(shape, slot, value);
         self.append_unlogged(record_id, value, |data, properties, extras| {

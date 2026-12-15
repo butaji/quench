@@ -18,6 +18,7 @@ use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_table_ops::TableOp;
+use quench_runtime::bytecode::Register;
 
 /// The OP bits of the callout row an operation takes: whether it writes a result, and whether
 /// that result is an i32 (`TableOp::Size`, `TableOp::Grow`, wrapped as the u-jit's `WrapI64`).
@@ -30,7 +31,7 @@ fn callout_flags(op: TableOp) -> u32 {
 }
 
 /// The frame offset of `register`, or the absent offset for none.
-fn offset(register: Option<u16>) -> Option<u32> {
+fn offset(register: Option<Register>) -> Option<u32> {
     match register {
         None => Some(codes::CALLOUT_ABSENT),
         Some(register) => u32::try_from(slot(register)).ok(),
@@ -67,7 +68,7 @@ pub fn table(
     let (a, b, c) = (offset(w0)?, offset(w1)?, offset(w2)?);
     let value = offset(op.value(instruction))?;
     let flags = callout_flags(op);
-    let destination = offset((flags & codes::CALLOUT_RESULT != 0).then_some(instruction.a()))?;
+    let destination = offset((flags & codes::CALLOUT_RESULT != 0).then(|| instruction.register_a()))?;
     let length = u32::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
     let holes = [
         world.table_callout,

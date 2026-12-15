@@ -143,7 +143,7 @@ fn assert_truthiness_loop_compiled(vm: &Vm, function_id: usize) {
         diagnostics.currently_compiled_sites, 1,
         "truthiness loop did not retain native code"
     );
-    if quench_runtime::trace::Channel::JsJit.on() {
+    if quench_runtime::trace::Trace::JsJit.on() {
         assert!(
             diagnostics.runs > 0,
             "loop OSR code never ran"
@@ -247,7 +247,7 @@ fn assert_strict_null_loop_compiled(vm: &Vm, function_id: usize) {
         diagnostics.admitted_sites,
         diagnostics.runs,
     );
-    if quench_runtime::trace::Channel::JsJit.on() {
+    if quench_runtime::trace::Trace::JsJit.on() {
         assert!(
             diagnostics.runs > 0,
             "native OSR region never ran; diagnostics: {:?}",

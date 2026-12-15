@@ -6,30 +6,30 @@ fn wide_coverage(
     classes: &mut Classes,
     defined: &[Option<u32>],
     row: &[Option<u32>],
-    wide_uses: &[u16],
-    wide_definitions: &[u16],
-    neutral_uses: &[u16],
+    wide_uses: &[Register],
+    wide_definitions: &[Register],
+    neutral_uses: &[Register],
 ) -> (RegisterSet, RegisterSet, u32) {
     let mut covered_uses = RegisterSet::default();
     let mut covered_definitions = RegisterSet::default();
     for &register in neutral_uses {
-        covered_uses.insert(usize::from(register));
+        covered_uses.insert(register.index());
     }
     let wide = classes.add();
     for &register in wide_uses {
         let node = row
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .flatten()
             .unwrap_or_else(|| classes.add());
         classes.union(node, wide);
-        covered_uses.insert(usize::from(register));
+        covered_uses.insert(register.index());
     }
     for &register in wide_definitions {
-        if let Some(node) = defined.get(usize::from(register)).copied().flatten() {
+        if let Some(node) = defined.get(register.index()).copied().flatten() {
             classes.union(node, wide);
         }
-        covered_definitions.insert(usize::from(register));
+        covered_definitions.insert(register.index());
     }
     (covered_uses, covered_definitions, wide)
 }
@@ -40,22 +40,22 @@ fn copy_coverage(
     classes: &mut Classes,
     defined: &[Option<u32>],
     row: &[Option<u32>],
-    destination: u16,
-    sources: &[u16],
+    destination: Register,
+    sources: &[Register],
 ) -> (RegisterSet, RegisterSet) {
     let mut covered_uses = RegisterSet::default();
     let mut covered_definitions = RegisterSet::default();
-    if let Some(node) = defined.get(usize::from(destination)).copied().flatten() {
+    if let Some(node) = defined.get(destination.index()).copied().flatten() {
         for &source in sources {
             let from = row
-                .get(usize::from(source))
+                .get(source.index())
                 .copied()
                 .flatten()
                 .unwrap_or_else(|| classes.add());
             classes.union(node, from);
-            covered_uses.insert(usize::from(source));
+            covered_uses.insert(source.index());
         }
-        covered_definitions.insert(usize::from(destination));
+        covered_definitions.insert(destination.index());
     }
     (covered_uses, covered_definitions)
 }

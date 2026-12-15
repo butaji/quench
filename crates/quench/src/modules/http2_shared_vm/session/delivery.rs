@@ -42,11 +42,8 @@ pub(super) fn drive_object(c: &mut Context<'_>, session: RootId) -> Result<(), R
 /// delivery that submits more continues this loop rather than nesting its own.
 pub(in super::super) fn drive(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let started = with_state(c, |state| match state.sessions.get_mut(&key) {
-        Some(handle) if !handle.driving => {
-            handle.driving = true;
-            true
-        }
-        _ => false,
+        Some(handle) => handle.driving.start(),
+        None => false,
     });
     if !started {
         return Ok(());
@@ -54,7 +51,7 @@ pub(in super::super) fn drive(c: &mut Context<'_>, key: u64) -> Result<(), Roote
     let result = deliver(c, key);
     with_state(c, |state| {
         if let Some(handle) = state.sessions.get_mut(&key) {
-            handle.driving = false;
+            handle.driving.finish();
         }
     });
     result?;
@@ -68,7 +65,7 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
         let handle = state.sessions.get_mut(&key)?;
         let arrived = handle.connection.as_mut()?.take_events();
         handle.deferred.extend(arrived);
-        if handle.continuation_scheduled {
+        if handle.continuation.is_scheduled() {
             return None;
         }
         let event = handle.deferred.pop_front()?;
@@ -85,7 +82,7 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
                 .connection
                 .as_ref()
                 .is_some_and(Connection::has_events);
-        (more && !std::mem::replace(&mut handle.continuation_scheduled, true))
+        (more && handle.continuation.schedule())
             .then_some(handle.object)
     });
     if let Some(session) = continuation {
@@ -101,7 +98,7 @@ fn schedule_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let session = with_state(c, |state| {
         let handle = state.sessions.get_mut(&key)?;
         let wants = handle.connection.as_ref()?.wants_write();
-        (wants && !std::mem::replace(&mut handle.write_scheduled, true)).then_some(handle.object)
+        (wants && handle.write.schedule()).then_some(handle.object)
     });
     let Some(session) = session else {
         return Ok(());
@@ -115,7 +112,7 @@ fn schedule_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
 pub(super) fn flush_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let step = with_state(c, |state| {
         let handle = state.sessions.get_mut(&key)?;
-        handle.write_scheduled = false;
+        handle.write.clear();
         let output = handle.connection.as_mut()?.take_output();
         Some((output, handle.socket, handle.object))
     });
@@ -144,7 +141,7 @@ pub(super) fn continue_delivery(c: &mut Context<'_>, session: RootId) -> Result<
     if let Some(key) = handle_of(c, session)? {
         with_state(c, |state| {
             if let Some(handle) = state.sessions.get_mut(&key) {
-                handle.continuation_scheduled = false;
+                handle.continuation.clear();
             }
         });
         drive(c, key)?;

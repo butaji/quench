@@ -2,6 +2,7 @@
 //! declared accesses (`MemoryLoad::read`, `MemoryStore::write`, `checked_range`), the order of
 //! a bulk operation's checks on a probe stage, and the opcode table.
 
+use crate::bytecode::Register;
 use super::wasm_machine::ConcreteInstance;
 use super::wasm_memory::{
     Access, Memory, WasmMemory, WasmMemoryWrite, copy, fill, load, size, store,
@@ -244,7 +245,8 @@ fn an_access_checks_its_extent_unless_the_guard_covers_it() {
             guarded,
             ..Probe::default()
         };
-        load(&mut probe, access, 0, 8, proven).expect("the probe never traps");
+        let proof = if proven { probe.reservation() } else { None };
+        load(&mut probe, access, 0, 8, proof).expect("the probe never traps");
         probe.log
     };
     let mut full = vec!["constant I64 12".to_owned()];
@@ -358,8 +360,8 @@ fn an_address_that_wraps_the_word_is_out_of_bounds() {
 fn a_growth_names_its_memory_and_page_count_and_calls_out() {
     assert_eq!(Memory::of(Op::WasmMemoryGrow), Some(Memory::Grow));
     let grow = WideInstruction::new(Op::WasmMemoryGrow, 1, 2, 3, 0);
-    assert_eq!(Memory::Grow.memories(grow), [Some(2), None]);
-    assert_eq!(Memory::Grow.operands(grow), [Some(3), None, None]);
+    assert_eq!(Memory::Grow.memories(grow), [Some(Register::from_raw(2)), None]);
+    assert_eq!(Memory::Grow.operands(grow), [Some(Register::from_raw(3)), None, None]);
     assert!(Memory::Grow.needs_compiled_memory());
     let callouts: Vec<_> = [Memory::Size, Memory::Fill, Memory::Copy, Memory::Grow]
         .into_iter()

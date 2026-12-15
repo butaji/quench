@@ -56,9 +56,6 @@ impl Host for TestHost {
     fn clock_millis(&mut self) -> f64 {
         0.0
     }
-    fn proper_tail_calls(&self) -> bool {
-        true
-    }
     fn functions(&self) -> &[HostFunction] {
         GLOBAL_HOST_FNS
     }

@@ -9,7 +9,7 @@
 //! Two status domains share numbers: a helper's return (`LaneCall`) and a body's status
 //! (`LaneStatus`) both use `1` (`LANE_CALL_MISSED`, `NATIVE_JS_STOPPED`).
 
-use super::call_outcome::{LANE_BODY_THREW, NATIVE_JS_STOPPED, TERMINATED_STATUS};
+use super::call_outcome::{LANE_BODY_RETIRED, LANE_BODY_THREW, NATIVE_JS_STOPPED, TERMINATED_STATUS};
 
 /// What a helper call returned (`vm::compiled::LANE_CALL_*`): completed with its result in the
 /// call's register, missed before any effect, left the lane inside the callee's activation,
@@ -27,6 +27,9 @@ pub enum LaneCall {
     Holds = 4,
     Raised = 5,
     Branched = 6,
+    /// The step ran guest code that retired the body it was called from: the value is the lane's
+    /// accumulator (`callee_acc`), which the lane resumes the caller with (`LANE_BODY_RETIRED`).
+    Retired = 7,
 }
 
 /// The result word of a stop inside a callee's activation (`LaneExit::Callee`), with `NATIVE_JS_STOPPED`.
@@ -39,6 +42,7 @@ pub const LANE_CALL_TERMINATED: u64 = LaneCall::Terminated as u64;
 pub const LANE_CALL_HOLDS: u64 = LaneCall::Holds as u64;
 pub const LANE_CALL_RAISED: u64 = LaneCall::Raised as u64;
 pub const LANE_CALL_BRANCHED: u64 = LaneCall::Branched as u64;
+pub const LANE_CALL_RETIRED: u64 = LaneCall::Retired as u64;
 
 /// Where a helper call's status sends the call row (`call_helper`'s successors).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,6 +66,8 @@ pub enum Leave {
     Raised,
     /// The run terminated.
     Terminated,
+    /// The caller's body was retired during the call: the lane resumes the caller at the call's return PC.
+    Retired,
 }
 
 impl Leave {
@@ -71,6 +77,7 @@ impl Leave {
             Leave::Callee => (NATIVE_JS_STOPPED, CALLEE_EXIT),
             Leave::Raised => (LANE_BODY_THREW, 0),
             Leave::Terminated => (TERMINATED_STATUS, 0),
+            Leave::Retired => (LANE_BODY_RETIRED, 0),
         }
     }
 }
@@ -84,6 +91,7 @@ pub fn helper_outcome(status: u64) -> Outcome {
         LANE_CALL_MISSED => Outcome::Missed,
         LANE_CALL_LEFT => Outcome::Leaves(Leave::Callee),
         LANE_CALL_RAISED => Outcome::Leaves(Leave::Raised),
+        LANE_CALL_RETIRED => Outcome::Leaves(Leave::Retired),
         _ => Outcome::Leaves(Leave::Terminated),
     }
 }

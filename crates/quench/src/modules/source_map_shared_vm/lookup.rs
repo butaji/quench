@@ -2,6 +2,7 @@
 //! `findOrigin` reports.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// The fields of a mapping entry, in Node's order.
 const ENTRY_FIELDS: [&str; 6] = [
@@ -69,7 +70,17 @@ pub(crate) fn find_entry(
     if let Some(entry) = entry_at(c, this, line, column)? {
         for (index, name) in ENTRY_FIELDS.iter().enumerate() {
             let value = entry_field(c, entry, index)?;
-            define(c, result, name, value)?;
+            let install_key = c.string_rooted(name);
+            install_members(
+                c,
+                result,
+                &[Member::Data(
+                    Key::Rooted(install_key),
+                    DataValue::Capture(0),
+                )],
+                Attrs::ENUMERABLE,
+                &[value],
+            )?;
         }
     }
     Ok(result)

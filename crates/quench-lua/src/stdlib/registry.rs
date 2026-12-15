@@ -2,7 +2,8 @@
 
 use super::helpers::raise_msg;
 use quench_runtime::{
-    HostClosure, HostFunctionId, HostIntrinsic, META_HOOK_COUNT, NativeContext, RootId, RootedError,
+    HostClosure, HostFunctionId, HostIntrinsic, META_HOOK_COUNT, MetaHook, NativeContext, RootId,
+    RootedError,
 };
 
 /// The metatable field each `MetaHook` names, by the hook's index.
@@ -120,7 +121,7 @@ pub(super) fn library_names() -> Vec<&'static str> {
 
 fn string_prototype(cx: &mut NativeContext<'_>, string: RootId) -> Result<(), RootedError> {
     let metatable = cx.create_bare_object();
-    let index = cx.string_rooted("__index");
+    let index = cx.string_rooted(METAMETHOD_NAMES[MetaHook::Index as usize]);
     cx.raw_set(metatable, index, string)?;
     cx.install_host_functions(metatable, entries::STRING_ARITH)?;
     cx.set_string_prototype(metatable);

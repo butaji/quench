@@ -11,6 +11,7 @@ mod views;
 pub(crate) use views::{EntriesView, EntriesViewMut};
 
 use super::{CollectionEntry, HOLE, index};
+use quench_facts::collection::ArenaEntries;
 use crate::heap::side_arena::{ArenaId, ArenaReader, NO_PART, Relocatable, SideArena};
 use crate::heap::{ArenaImage, ArenaKind};
 use crate::value::Value;
@@ -146,33 +147,6 @@ impl Default for CollectionArenas {
     }
 }
 
-/// A Map's or Set's entries as a record of run ids and counts. A run id is `NO_PART` where no
-/// run is held: a Set holds no values, and empty entries hold no runs.
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default)]
-pub struct ArenaEntries {
-    keys: u32,
-    values: u32,
-    hashes: u32,
-    index_tags: u32,
-    index_slots: u32,
-    iterators: u32,
-    /// Slots each slot run holds.
-    capacity: u32,
-    /// Slots in use, holes included.
-    len: u32,
-    /// Live entries.
-    live: u32,
-    /// No live entry sits before this slot.
-    head: u32,
-    /// Active walks; compaction waits for them to end.
-    walks: u32,
-    /// Buckets of the key index, which its tag and slot runs hold; 0 where there is no index.
-    buckets: u32,
-    /// Iterators registered, and the slots of the iterator run.
-    iterator_count: u32,
-    iterator_capacity: u32,
-}
 
 /// The record's words, in declaration order: what a snapshot writes.
 pub(crate) const RECORD_WORDS: usize = 14;
@@ -212,56 +186,31 @@ fn run_of_mut<T: Relocatable>(arena: &mut SideArena<T>, raw: u32, len: u32) -> &
     }
 }
 
-impl ArenaEntries {
-    /// The number of live entries.
-    pub(crate) fn live_count(&self) -> usize {
-        self.live as usize
-    }
+/// The arena bytes the entries own, which allocation and live weight charge
+/// (`Cell::payload_bytes`).
+pub(crate) fn payload_bytes_of(entries: &ArenaEntries) -> usize {
+    let value_bytes = if entries.values == NO_PART {
+        0
+    } else {
+        size_of::<Value>()
+    };
+    let slot_bytes = size_of::<Value>() + value_bytes + size_of::<u32>();
+    entries.capacity as usize * slot_bytes + index::bytes_of(entries.buckets as usize)
+}
 
-    /// Whether a walk holds slot positions, which a snapshot refuses.
-    pub(crate) fn is_walked(&self) -> bool {
-        self.walks != 0
-    }
-
-    /// Starts a walk that holds slot positions; pair with `end_walk`.
-    pub(crate) fn begin_walk(&mut self) {
-        self.walks += 1;
-    }
-
-    pub(crate) fn end_walk(&mut self) {
-        self.walks = self
-            .walks
-            .checked_sub(1)
-            .expect("a walk ends after it began");
-    }
-
-    /// The arena bytes the entries own, which allocation and live weight charge
-    /// (`Cell::payload_bytes`).
-    pub(crate) fn payload_bytes(&self) -> usize {
-        let value_bytes = if self.values == NO_PART {
-            0
-        } else {
-            size_of::<Value>()
-        };
-        let slot_bytes = size_of::<Value>() + value_bytes + size_of::<u32>();
-        self.capacity as usize * slot_bytes + index::bytes_of(self.buckets as usize)
-    }
-
-    /// Returns every run this record holds to its arenas, for the record's sweep or for a copy
-    /// it is replaced by. The record is not used afterwards.
-    pub(crate) fn release(&self, arenas: &mut CollectionArenas) {
-        release_run(&mut arenas.keys, self.keys, self.capacity);
-        release_run(&mut arenas.values, self.values, self.capacity);
-        release_run(&mut arenas.hashes, self.hashes, self.capacity);
-        release_run(&mut arenas.tags, self.index_tags, self.buckets);
-        release_run(&mut arenas.slots, self.index_slots, self.buckets);
-        release_run(
-            &mut arenas.iterators,
-            self.iterators,
-            self.iterator_capacity,
-        );
-    }
-
+/// Returns every run this record holds to its arenas, for the record's sweep or for a copy
+/// it is replaced by. The record is not used afterwards.
+pub(crate) fn release_entries(entries: &ArenaEntries, arenas: &mut CollectionArenas) {
+    release_run(&mut arenas.keys, entries.keys, entries.capacity);
+    release_run(&mut arenas.values, entries.values, entries.capacity);
+    release_run(&mut arenas.hashes, entries.hashes, entries.capacity);
+    release_run(&mut arenas.tags, entries.index_tags, entries.buckets);
+    release_run(&mut arenas.slots, entries.index_slots, entries.buckets);
+    release_run(
+        &mut arenas.iterators,
+        entries.iterators,
+        entries.iterator_capacity,
+    );
 }
 
 /// An entry an arena holds: a Set's key alone, or a Map's key with its value in a second run.

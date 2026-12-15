@@ -12,15 +12,16 @@ fn frame(words: &[u64]) -> ConcreteFrame<'static> {
 
 #[test]
 fn projecting_a_sequence_preserves_write_order_and_branch() {
-    let mut stage = Concrete::new(std::ptr::null());
+    let heap = Heap::new();
+    let mut stage = Concrete::reading(&heap);
     for taken in [false, true] {
-        for destination in [0, 1] {
+        for destination in [0, 1].map(Register::from_raw) {
             let mut separate = frame(&[0, 0]);
-            separate.write(&mut stage, 0, 11, ());
+            separate.write(&mut stage, Register::from_raw(0), 11, ());
             separate.write(&mut stage, destination, 22, ());
             let edge = separate.branch(&mut stage, taken);
             let mut composed = frame(&[0, 0]);
-            let result = Row::write(0, 11, ())
+            let result = Row::write(Register::from_raw(0), 11, ())
                 .seq(Row::write(destination, 22, ()))
                 .branch(&mut stage, &mut composed, taken);
             assert!(matches!(result, Step::Control(actual) if actual == edge));
@@ -31,21 +32,23 @@ fn projecting_a_sequence_preserves_write_order_and_branch() {
 
 #[test]
 fn specializing_a_counted_row_preserves_edges_and_registers() {
-    let mut stage = Concrete::new(std::ptr::null());
+    let heap = Heap::new();
+    let mut stage = Concrete::reading(&heap);
     for (first, limit, stride) in [(1, 4, 1), (4, 1, -2), (4, 1, 1), (1, 4, 0)] {
         let words = [first, limit, stride, 0, 0, 0].map(|n| Value::integer(n).to_bits());
         let mut general = frame(&words);
         let mut specialized = frame(&words);
         let prep = LoopPhase::Prep { static_range: false };
-        let advance = LoopPhase::Step { register: 5 };
+        let advance = LoopPhase::Step { register: Register::from_raw(5) };
         for phase in [prep, advance, advance] {
-            let op = Operation::CountedLoop {
+            let op = Operation::CountedLoop(CountedLoop {
                 phase,
-                window: crate::bytecode::LoopWindow::from_base(0),
-            };
+                window: crate::bytecode::LoopWindow::from_base(Register::from_raw(0)),
+                target: 15,
+            });
             let expected = step(&mut stage, &mut general, op);
             let actual =
-                step_of::<{ op_kind::COUNTED_LOOP }, _, _>(&mut stage, &mut specialized, op);
+                step_of::<op_kind::kind_types::CountedLoop_, _, _>(&mut stage, &mut specialized, op);
             assert_eq!(general.registers, specialized.registers);
             match (expected, actual) {
                 (Step::Unresolved, Step::Unresolved) => {
@@ -70,14 +73,14 @@ fn relocating_a_counted_edge_preserves_the_row_and_its_window() {
     use crate::bytecode::{LoopWindow, Op, WideInstruction};
     let decode = |op, a, b, c, target| {
         let instruction = WideInstruction::new(op, a, b, c, target);
-        let Some(Operation::CountedLoop { phase, window }) =
+        let Some(Operation::CountedLoop(CountedLoop { phase, window, .. })) =
             Operation::<u64, ()>::decode(instruction, DecodeContext::EMPTY)
         else {
             panic!("counted row did not decode");
         };
         (phase, window)
     };
-    let window = LoopWindow::from_base(7);
+    let window = LoopWindow::from_base(Register::from_raw(7));
     for target in [0, 1, 1024] {
         for static_range in [false, true] {
             assert_eq!(
@@ -87,7 +90,7 @@ fn relocating_a_counted_edge_preserves_the_row_and_its_window() {
         }
         assert_eq!(
             decode(Op::CountedLoopStep, 12, 7, 0, target),
-            (LoopPhase::Step { register: 12 }, window)
+            (LoopPhase::Step { register: Register::from_raw(12) }, window)
         );
     }
 }

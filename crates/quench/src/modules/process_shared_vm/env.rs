@@ -1,5 +1,6 @@
 //! `process.env`: the environment object, its property traps and `process.loadEnvFile`.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::modules::js::{THIRD_ARGUMENT, node_state};
 use crate::modules::node_errors_shared_vm::throw_with_code;
@@ -104,7 +105,13 @@ pub(crate) fn initialize_env(
     copy_environment_entries(context, env)?;
     let env = install_env_proxy(context, env)?;
     let key = context.string_rooted("env");
-    context.define_data_property_rooted(process, key, env, true, true, true)?;
+    install_members(
+        context,
+        process,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[env],
+    )?;
     Ok(context.undefined())
 }
 
@@ -190,14 +197,18 @@ fn env_store(
     text: &str,
 ) -> Result<RootId, RootedError> {
     let value = context.string_rooted(text);
-    let stored = context.define_data_property_rooted(target, key, value, true, true, true)?;
-    if stored {
-        let missing = context.undefined();
-        let name = context.to_string(key)?;
-        let name = context.string_rooted(&name);
-        set_env(context, missing, &[name, value])?;
-    }
-    Ok(context.boolean(stored))
+    install_members(
+        context,
+        target,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
+    let missing = context.undefined();
+    let name = context.to_string(key)?;
+    let name = context.string_rooted(&name);
+    set_env(context, missing, &[name, value])?;
+    Ok(context.boolean(true))
 }
 
 /// `process.env`'s `set` trap.
@@ -275,7 +286,7 @@ fn invalid_env_descriptor(
     Ok(throw_with_code(
         context,
         error,
-        crate::modules::codes::INVALID_OBJECT_DEFINE_PROPERTY,
+        crate::modules::codes::INVALID_OBJECT_DEFINE_PROPERTY.as_str(),
     ))
 }
 

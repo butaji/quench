@@ -180,7 +180,7 @@ pub(crate) const LANE_YIELD: Suspension = Suspension::Yield {
 pub(crate) fn yield_star_kind(i: &LaneInstruction) -> Suspension {
     let (state, next) = ImmediateLayout::register_pair(i.imm());
     Suspension::YieldStar {
-        iterator: i.c,
+        iterator: Register::from_raw(i.c),
         state,
         next,
     }

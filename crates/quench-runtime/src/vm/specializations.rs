@@ -4,17 +4,22 @@
 //! a row is the memo's entry for `guard(fact, leaf)` under the site's stamp, admitted by the cost model and
 //! generation-checked, and a change to the dependency it rests on evicts it (`retire`).
 
+use quench_edge::ArgFactBits;
+use std::ops::RangeInclusive;
 use crate::vm::engine_types::{LaneRow, LoopRegion};
 use crate::vm::field_stubs::FieldStubs;
 use crate::vm::{Atom, FieldCache, Vm};
 use quench_rows::admission::{Admission, CodeBudget};
-use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Pending, Plan, publish};
+use quench_rows::depth_state::{Full, Zero};
+use quench_rows::lifecycle::{AffectedFrames, Change, Decline, Plan, publish};
 use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
+use quench_rows::residual::Certificate;
 use quench_rows::snapshot::Snapshot;
-use quench_rows::specialization::{Observed, Site, SiteFact, observe};
+use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
+use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
+use quench_edge::SiteId;
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -35,19 +40,19 @@ const META_ASSUMPTIONS: [Dep; 2] = [META_HOOKS, PROTOTYPE_AFTER_NIL];
 
 /// The instruction at `pc` of `function`, as the site its specialization names; `None` past a `u32` pc.
 pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
-    Some(Instr { function: FunctionId(function), pc: u32::try_from(pc).ok()? })
+    Some(Instr { function: FunctionId::from_raw(function), pc: SiteId::from_raw(u32::try_from(pc).ok()?) })
 }
 
 /// A quickened form adds no code (its row is one of the staged rows) and costs one record write to install; it
 /// saves its generic row's dispatch on the fact at least once.
 const QUICKENED: Admission = Admission {
-    remaining: 1,
-    saving: Cost::ir(1),
-    compile: Cost::ZERO,
-    publish: Cost::ZERO,
-    entry: Cost::ZERO,
-    exit: Cost::ZERO,
-    invalidation: Cost::ZERO,
+    remaining: quench_rows::cost::Runs::ONE,
+    saving: Ir::measured(1),
+    compile: Ir::ZERO,
+    publish: Ir::ZERO,
+    entry: Ir::ZERO,
+    exit: Ir::ZERO,
+    invalidation: Ir::ZERO,
     code: 0,
 };
 /// The code quickened forms may add: none, since every form's row is already compiled.
@@ -56,13 +61,14 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 /// The memo. Private: a row is installed only through `install`.
 #[derive(Default)]
 pub struct Specializations {
-    installed: Memo<Key<GuardedLeaf>, LaneRow>,
+    installed: Memo<Key<GuardedLeaf>, Zero, LaneRow>,
     /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry. The
     /// residual names its site, so a retirement reports which sites it evicted.
-    facts: Memo<Site, (Site, SiteFact)>,
+    facts: Memo<Site, Zero, Specialization>,
+    call_owners: rustc_hash::FxHashMap<Site, u32>,
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
     /// operand feedback, so a retired feedback misses.
-    regions: Memo<Key, Rc<LoopRegion>>,
+    regions: Memo<Key, Full, Rc<LoopRegion>>,
     /// The megamorphic read stub cache (`field_stubs`): copies of site entries by receiver shape and name, each
     /// resting on its receiver's shape in the registry, so a retirement of the shape evicts it.
     pub(in crate::vm) stubs: FieldStubs,
@@ -83,8 +89,9 @@ impl Specializations {
         site: impl Into<Site>,
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
-    ) -> Option<Specialization> {
-        registry(|registry| Edge::scope(|edge| observe(edge, registry, site, dependency, fact, &seen)))
+    ) -> Option<Observation> {
+        let proven = quench_edge::prove_site(fact, seen)?;
+        registry(|registry| observe(registry, site, dependency, proven))
     }
 
     /// The row `specialization` quickens `combinator` to: the memo's live entry, or the one `build` specializes from
@@ -93,15 +100,15 @@ impl Specializations {
         &mut self,
         specialization: &Specialization,
         leaf: RowRef,
-        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
+        build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
+        let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
         registry(|registry| {
             self.installed
-                .get_or_specialize(registry, &QUICKENED, &mut budget, key, || {
-                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
+                .get_or_specialize(registry, &QUICKENED, &mut budget, key, Certificate::exact(), || {
+                    let snapshot = Snapshot::single((*specialization).into());
                     build(&request, &snapshot)
                 })
                 .ok()
@@ -117,11 +124,11 @@ impl Specializations {
         let site = specialization.site();
         registry(|registry| {
             let stamps = fact_stamps(specialization, &*registry);
-            let Ok(entry) = publish((site, specialization.fact()), &stamps, registry) else {
+            let Ok(entry) = publish(*specialization, Certificate::exact(), &stamps, registry) else {
                 return false;
             };
             if let Some(old) = self.facts.remove(&site) {
-                registry.release(old.frame());
+                old.release(registry);
             }
             self.facts.insert(site, entry);
             true
@@ -140,6 +147,30 @@ impl Specializations {
         Retired { affected, sites }
     }
 
+    /// The argument observation of the call site `site`, if it has one: the kinds its calls were seen to hold, widened
+    /// over them (`observe_call_arguments`), resting on the site's own dependency.
+    pub fn observed_call(&self, site: Site) -> Option<Specialization> {
+        self.facts.get(&site).copied().filter(|spec| args_of(*spec).is_some())
+    }
+
+    /// The argument observations of the call sites among `pcs` of `function`, by PC: what a body's plan keys its
+    /// callees by (`ArgFacts::with_seen`), and what it subscribes to.
+    pub fn observed_calls(&self, function: u32, pcs: RangeInclusive<usize>) -> Vec<(u32, Specialization)> {
+        pcs.filter_map(|pc| {
+            let site = Site::Instr(instr_site(function, pc)?);
+            Some((u32::try_from(pc).ok()?, self.observed_call(site)?))
+        })
+        .collect()
+    }
+
+    /// The dependency of `site`'s argument observation. Owners are dense, numbered in the order sites are first
+    /// observed, so the registry keeps one flat table for the space.
+    pub fn call_site_dependency(&mut self, site: Site) -> Dep {
+        let next = self.call_owners.len() as u32;
+        let owner = *self.call_owners.entry(site).or_insert(next);
+        Dep::owner(crate::code_dependencies::space::CALL_ARGUMENTS, owner)
+    }
+
     /// Records `entry` as the stub answer of reads of `atom` (`FieldStubs::insert`), enrolled on its receiver's shape.
     pub(in crate::vm) fn record_field_stub(&mut self, atom: Atom, entry: FieldCache) {
         registry(|registry| self.stubs.insert(registry, atom, entry));
@@ -156,9 +187,9 @@ impl Specializations {
     pub fn region_key(&self, function: u32, header: u32) -> Option<Key> {
         let site = instr_site(function, header as usize)?;
         let fact = SiteFact::Target(function);
-        let specialization = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
-        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId(function)));
-        Some(Key::single(combinator, specialization.stamp()))
+        let observation = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
+        let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
+        Some(Key::single(combinator, observation.stamp()))
     }
 
     /// The published region under `key`: a region whose stamp has retired misses.
@@ -179,7 +210,7 @@ impl Specializations {
             return false;
         }
         registry(|registry| {
-            let Ok(entry) = publish(region, key.evidence(), registry) else {
+            let Ok(entry) = publish(region, Certificate::exact(), key.evidence(), registry) else {
                 return false;
             };
             self.regions.insert(key, entry);
@@ -190,12 +221,48 @@ impl Specializations {
 
 /// The stamps a site's fact rests on: the shape its specialization stamped, then each meta assumption at its current
 /// generation.
-fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> Vec<Stamp> {
-    let meta = META_ASSUMPTIONS.map(|dependency| Stamp { dependency, generation: registry.generation(dependency) });
-    std::iter::once(specialization.stamp()).chain(meta).collect()
+fn fact_stamps(specialization: &Specialization, registry: &impl Registry) -> [Stamp; 1 + META_ASSUMPTIONS.len()] {
+    let [hooks, prototype] = META_ASSUMPTIONS.map(|dependency| Stamp::at(dependency, registry));
+    [specialization.stamp(), hooks, prototype]
+}
+
+/// The argument kinds a specialization of a call site holds, if it is one.
+fn args_of(spec: Specialization) -> Option<ArgFactBits> {
+    match spec.fact() {
+        SiteFact::Args(bits) => Some(bits),
+        _ => None,
+    }
 }
 
 impl Vm {
+    /// Observes the argument kinds `seen` of the call at `pc` of `function`: the one minting point of a call site's
+    /// observation (`Specializations::observe`), widened over the calls it has made. A widened observation retires what
+    /// rests on the site's dependency, the compiled callers that keyed their plans by its kinds among them. Returns
+    /// whether it widened, so the caller retires the interpreter's own linked calls too.
+    pub fn observe_call_arguments(&mut self, function: u32, pc: u32, seen: ArgFactBits) -> bool {
+        let Some(instr) = instr_site(function, pc as usize) else {
+            return false;
+        };
+        let site = Site::Instr(instr);
+        let previous = self.specializations().borrow().observed_call(site).and_then(args_of);
+        let next = previous.map_or(seen, |previous| previous.widen(seen));
+        if previous == Some(next) {
+            return false;
+        }
+        let dependency = self.specializations().borrow_mut().call_site_dependency(site);
+        if previous.is_some() {
+            self.retire_dependency(dependency);
+        }
+        let observed = self
+            .specializations()
+            .borrow()
+            .observe(site, dependency, (SiteFact::Args(next), Observed::Args(next)));
+        if let Some(observed) = observed {
+            self.specializations().borrow_mut().publish_fact(&observed.specialization());
+        }
+        previous.is_some()
+    }
+
     /// The one invalidation path. Retires what rests on `dependency` (`Specializations::retire`), clears the per-site
     /// and shape-derived caches and the method caches, then resets each retired store site's record to a generic field
     /// hint, so it requickens generic on its next run. A site names a function and no program, so the record is reset
@@ -207,7 +274,7 @@ impl Vm {
         self.invalidate_method_caches();
         for site in retired.sites {
             if let Site::Instr(Instr { function, pc }) = site {
-                self.programs.reset_field_hint(function.0, pc);
+                self.programs.reset_field_hint(function.raw(), pc.raw());
             }
         }
     }

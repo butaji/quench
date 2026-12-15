@@ -39,7 +39,7 @@ fn program_families(program: &ResidualProgram) -> BuiltinFamilies {
     if (0..program.function_count()).any(|index| {
         program
             .function_get(index)
-            .is_some_and(|function| function.is_async)
+            .is_some_and(|function| function.kind.is_async())
     }) {
         families = families.union(BuiltinFamilies::PROMISE_ASYNC);
     }

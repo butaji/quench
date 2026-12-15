@@ -71,7 +71,7 @@ impl Vm {
     /// own property does.
     pub(super) fn remove_lazy_data_property(&mut self, holder: Value, key: PropertyKey) {
         if let Some((_, slot)) = self.object_property_slot(holder, key) {
-            self.heap.property_set(holder, slot, Value::DELETED);
+            self.heap.property_set(holder, slot.index(), Value::DELETED);
             self.delete_shape_property(holder, key);
         }
     }

@@ -144,7 +144,10 @@ fn akp_private<'a>(
             let expected_len = match descriptor.family {
                 KeyFamily::MlDsa => Some(ML_DSA_PRIVATE_BYTES),
                 KeyFamily::MlKem => Some(ML_KEM_PRIVATE_BYTES),
-                _ => None,
+                KeyFamily::Other
+                | KeyFamily::EdDSA
+                | KeyFamily::Xdh
+                | KeyFamily::SlhDsa => None,
             };
             if expected_len.is_some_and(|len| value.len() != len) {
                 return Err(KeyError::InvalidJwk);

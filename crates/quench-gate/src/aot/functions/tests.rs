@@ -3,7 +3,7 @@ use super::*;
 fn costs(entries: &[(&str, u64)]) -> Costs {
     entries
         .iter()
-        .map(|(name, count)| ((*name).to_owned(), *count))
+        .map(|(name, count)| ((*name).to_owned(), Ir(*count)))
         .collect()
 }
 

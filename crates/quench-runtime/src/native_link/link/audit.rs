@@ -24,7 +24,6 @@ const INTERPRETER_DISPATCH_SYMBOLS: &[&str] = &[
     "::derive_lane_view",
     "::js_step_callout",
     "::step_wasm",
-    "::js_tier_frame_entry",
 ];
 
 #[cfg(test)]

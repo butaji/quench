@@ -53,15 +53,10 @@ impl Vm {
 #[inline]
 pub(super) fn immediate_value_type(value: Value) -> Option<crate::ValueType> {
     use crate::ValueType as T;
-    Some(if value.is_undefined() || value.is_deleted() {
-        T::Undefined
-    } else if value.is_null() {
-        T::Null
-    } else if value.as_bool().is_some() {
-        T::Boolean
-    } else if value.as_number().is_some() {
-        T::Number
-    } else {
-        return None;
+    Some(match quench_edge::immediate_kind(value.to_bits())? {
+        quench_edge::Immediate::Undefined => T::Undefined,
+        quench_edge::Immediate::Null => T::Null,
+        quench_edge::Immediate::Boolean => T::Boolean,
+        quench_edge::Immediate::Number => T::Number,
     })
 }

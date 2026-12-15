@@ -48,7 +48,7 @@ impl Vm {
                 return Ok(Value::number(state.finish(exact_sum)));
             };
             let Some(number) = value.as_number() else {
-                let error = self.type_error(p, "Math.sumPrecise requires Number values".into());
+                let error = self.expected_error(p, Expected::MathSumPreciseRequiresNumberValues);
                 let _ = self.iterator_close(p, iterator);
                 return Err(error);
             };

@@ -3,17 +3,8 @@ set -euo pipefail
 
 root_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 runtime_dir="$root_dir/crates/quench-runtime"
-rg_bin="$(command -v rg || true)"
-for candidate in /opt/homebrew/bin/rg /usr/local/bin/rg /usr/bin/rg; do
-    if [[ -x "$candidate" ]] && "$candidate" --version >/dev/null 2>&1; then
-        rg_bin="$candidate"
-        break
-    fi
-done
-if [[ -z "$rg_bin" ]]; then
-    printf 'ripgrep is required for boundary checks\n' >&2
-    exit 1
-fi
+. "$root_dir/tools/lib/rg.sh"
+rg_require "boundary checks"
 
 # Check actual dependencies independently of names in comments and guest fixtures.
 dependencies=$(cd "$root_dir" && cargo tree --locked -p quench-runtime --edges normal,build --prefix none)

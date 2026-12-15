@@ -6,7 +6,7 @@
 //! `vm/wasm_table_op.rs`): the interpreter decodes its registers into the words
 //! it names here, the u-jit passes the same words to a callout.
 
-use crate::bytecode::{Class, Op, WideInstruction};
+use crate::bytecode::{Class, Op, Register, WideInstruction};
 
 /// The table, element-segment, data-segment and memory-init operations a function body runs.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -77,29 +77,30 @@ impl TableOp {
     /// The registers of the bindings the operation names, first then second: a table, a
     /// segment or (for `memory.init`) a segment, and the second table or segment of a copy or
     /// an init. A binding register holds a `Slot::Binding`, the environment slot it names.
-    pub fn bindings(self, instruction: WideInstruction) -> (Option<u16>, Option<u16>) {
+    pub fn bindings(self, instruction: WideInstruction) -> (Option<Register>, Option<Register>) {
         match self {
             Self::Size | Self::Get | Self::Set | Self::Grow | Self::MemoryInit => {
-                (Some(instruction.b()), None)
+                (Some(instruction.register_b()), None)
             }
-            Self::Fill => (Some(instruction.a()), None),
-            Self::Copy | Self::Init => (Some(instruction.a()), Some(instruction.b())),
+            Self::Fill => (Some(instruction.register_a()), None),
+            Self::Copy | Self::Init => (Some(instruction.register_a()), Some(instruction.register_b())),
             Self::SegmentDrop => (None, None),
         }
     }
 
     /// The registers of the word operands, in the order `Vm::wasm_table_op` takes them: an
     /// index, a length, a delta, or a destination, a source and a length. Each is a 32-bit word.
-    pub fn words(self, instruction: WideInstruction) -> [Option<u16>; 3] {
+    pub fn words(self, instruction: WideInstruction) -> [Option<Register>; 3] {
         let pair = || instruction.register_pair();
+        let c = || Register::from_raw(instruction.c());
         match self {
             Self::Size | Self::SegmentDrop => [None, None, None],
-            Self::Get | Self::Set => [Some(instruction.c()), None, None],
+            Self::Get | Self::Set => [Some(c()), None, None],
             Self::Grow => [Some(pair().0), None, None],
-            Self::Fill => [Some(pair().0), Some(instruction.c()), None],
+            Self::Fill => [Some(pair().0), Some(c()), None],
             Self::Copy | Self::Init | Self::MemoryInit => {
                 let (first, second) = pair();
-                [Some(first), Some(second), Some(instruction.c())]
+                [Some(first), Some(second), Some(c())]
             }
         }
     }
@@ -119,11 +120,11 @@ impl TableOp {
 
     /// The register of the reference the operation stores or initializes with, if any: an `I64`
     /// word holding the reference's bits.
-    pub fn value(self, instruction: WideInstruction) -> Option<u16> {
+    pub fn value(self, instruction: WideInstruction) -> Option<Register> {
         match self {
-            Self::Set => Some(instruction.a()),
-            Self::Fill => Some(instruction.b()),
-            Self::Grow => Some(instruction.c()),
+            Self::Set => Some(instruction.register_a()),
+            Self::Fill => Some(instruction.register_b()),
+            Self::Grow => Some(instruction.register_c()),
             _ => None,
         }
     }

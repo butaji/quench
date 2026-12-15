@@ -11,7 +11,7 @@ impl ProgramReplay {
 
     /// The name-shared sites the load gave out (`Compiler::name_shared_cache_site`), as
     /// (store, atom, site), which a chunk's accesses of the same name take too.
-    pub(crate) fn name_shared_entries(&self) -> Vec<(bool, u32, u16)> {
+    pub(crate) fn name_shared_entries(&self) -> Vec<(bool, Atom, u16)> {
         let mut entries: Vec<_> = self
             .name_shared_sites
             .iter()
@@ -31,7 +31,7 @@ impl ProgramReplay {
         specialized: bool,
         direct_stubs: bool,
         next_site: u16,
-        name_shared: &[(bool, u32, u16)],
+        name_shared: &[(bool, Atom, u16)],
         typescript: bool,
     ) -> Self {
         Self {
@@ -55,8 +55,8 @@ impl ProgramReplay {
 
     /// The name-shared sites of `name_shared`, keyed by the access each one names.
     pub(super) fn named_access_sites(
-        name_shared: &[(bool, u32, u16)],
-    ) -> impl Iterator<Item = ((super::super::NamedAccess, u32), u16)> + '_ {
+        name_shared: &[(bool, Atom, u16)],
+    ) -> impl Iterator<Item = ((super::super::NamedAccess, Atom), u16)> + '_ {
         name_shared.iter().map(|&(store, atom, site)| {
             let access = if store {
                 super::super::NamedAccess::Store

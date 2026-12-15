@@ -15,7 +15,7 @@ pub(super) fn fixed_index(key: Slot) -> Option<u32> {
 fn bound(arg: Option<&Slot>) -> Option<Value> {
     match arg {
         None => Some(Value::UNDEFINED),
-        Some(slot) if slot.ty == Type::UNDEFINED => Some(Value::UNDEFINED),
+        Some(slot) if slot.ty == Type::language(ValueType::Undefined) => Some(Value::UNDEFINED),
         Some(slot) => Some(Value::integer(i32::try_from(fixed_index(*slot)?).ok()?)),
     }
 }

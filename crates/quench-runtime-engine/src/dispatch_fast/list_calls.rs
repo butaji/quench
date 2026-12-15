@@ -49,7 +49,7 @@ pub(crate) fn apply_binding_in_lane<'a>(
     let args = unsafe { call_window_in_lane(r, i) };
     let argument = |index: usize| args.get(index).copied().unwrap_or(Value::UNDEFINED);
     let (callee, receiver, list) = match native {
-        Native::FunctionApply => (r.get(i.c), argument(0), argument(1)),
+        Native::FunctionApply => (r.get(Register::from_raw(i.c)), argument(0), argument(1)),
         _ => (argument(0), argument(1), *args.get(ARRAYLIKE_ARGUMENT)?),
     };
     let absent = native == Native::FunctionApply && (list.is_undefined() || list.is_null());
@@ -82,7 +82,7 @@ pub(crate) fn list_binding_in_lane<'a>(
     }
     // The site's memo slot links the callee's target (`forwarded_target_in_lane`).
     let mut resolved = None;
-    let Some(target) = forwarded_target_in_lane(cx, ip, callee, length, &mut resolved).copied()
+    let Some(target) = forwarded_target_in_lane(cx, ip, callee, &mut resolved).copied()
     else {
         let elements = listed_arguments(vm, list, length);
         return Some(Err(Err(frame_list_call_in_lane(
@@ -160,7 +160,7 @@ fn forwarded_list_binding_in_lane<'a>(
     if !matches!(kind, Some(FunctionKind::User(..))) {
         return None;
     }
-    let Some(activated) = passed_target_in_lane(cx, target, args.len()) else {
+    let Some(activated) = passed_target_in_lane(cx, target) else {
         return Some(Err(Err(frame_list_call_in_lane(
             cx,
             (r, ip),

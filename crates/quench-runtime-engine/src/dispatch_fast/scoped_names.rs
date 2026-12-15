@@ -40,7 +40,7 @@ pub(crate) fn window_scope(
     let body = code.function(activation.function() as usize);
     // SAFETY: the activation's window follows its registers (`activate_environment_in_lane`).
     let entries = unsafe { r.0.add(usize::from(body.registers)) };
-    let (env, captured) = capture_environment(r, body.registers);
+    let (env, captured) = capture_environment(r, Register::from_raw(body.registers));
     Some(WindowScope {
         function: activation.function(),
         program: unsafe { (*cx).program },
@@ -59,8 +59,8 @@ pub(crate) fn window_scope(
 
 /// The environment an environment window's captures read from, and whether it is the window's own (made
 /// when a closure captured its locals) rather than its closure's: registers `r` of a function of `registers`.
-fn capture_environment(r: Registers, registers: u16) -> (Value, bool) {
-    let own = r.get(registers + WINDOW_ENVIRONMENT);
+fn capture_environment(r: Registers, registers: Register) -> (Value, bool) {
+    let own = r.get(registers.offset(WINDOW_ENVIRONMENT));
     match own.is_deleted() {
         false => (own, true),
         true => (r.env(), false),
@@ -82,9 +82,11 @@ pub(crate) fn running_environment(cx: *mut LaneContext) -> (Value, bool) {
         // SAFETY: the context's program outlives the lane run.
         Some(_) => capture_environment(
             r,
-            unsafe { &*(*cx).code }
-                .function(activation.function() as usize)
-                .registers,
+            Register::from_raw(
+                unsafe { &*(*cx).code }
+                    .function(activation.function() as usize)
+                    .registers,
+            ),
         ),
         None => (r.env(), false),
     }
@@ -147,7 +149,10 @@ fn scoped_name_read(
 ) -> Option<(Value, Value)> {
     let vm = unsafe { vm(cx) };
     if vm.atom_class(atom).contains(AtomClass::INTERNAL) {
-        return None;
+        return (atom == vm.atom.runtime.new_target)
+            .then(|| innermost_new_target(cx))
+            .flatten()
+            .map(|value| (value, Value::UNDEFINED));
     }
     let scope = window_scope(cx, r, ip, true)?;
     if let Some((object, value)) = vm.window_with_binding(&scope, atom)? {
@@ -160,6 +165,36 @@ fn scoped_name_read(
     let code = unsafe { &*(*cx).code };
     vm.read_past_scopes(code, &scope, atom, site)
         .map(|value| (value, Value::UNDEFINED))
+}
+
+/// `new.target` of the innermost lane activation (`activation_new_target`); `None` with no lane
+/// activation, or where it does not answer, leaving the read to the frame.
+fn innermost_new_target(cx: *mut LaneContext) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    let activation = vm.lane_stack.top_frame()?;
+    // SAFETY: the context's program outlives the lane run.
+    activation_new_target(unsafe { &*(*cx).code }, &activation)
+}
+
+/// The value `new.target` has in the activation `activation` runs, as the frame it would be
+/// answers it (`initialize_activation_bindings`): for a `new F` (`Completion::Constructs`,
+/// `CrossConstructs`) it is the callee `F`; for a plain call (`Plain`, `Cross`) it is `undefined`.
+/// `None` where the completion does not carry it (a forwarded construction runs the method, not
+/// the constructor; the windowed kinds keep it in their record), and for an arrow or the program's
+/// root, whose `new.target` is the enclosing one's.
+fn activation_new_target(code: &ResidualProgram, activation: &ActivationView) -> Option<Value> {
+    let script = activation.script()?;
+    let function = activation.function();
+    if function == quench_runtime::vm::ROOT_FUNCTION_ID
+        || code.function_get(function as usize)?.kind.is_arrow()
+    {
+        return None;
+    }
+    match script.completion {
+        Completion::Constructs | Completion::CrossConstructs => Some(script.callee),
+        Completion::Plain | Completion::Cross => Some(Value::UNDEFINED),
+        _ => None,
+    }
 }
 
 /// How a store by name of a window activation went among its `with` objects.
@@ -192,7 +227,7 @@ fn window_closure_environment(
     code: &ResidualProgram,
     cx: *mut LaneContext,
     r: Registers,
-    registers: u16,
+    registers: Register,
     scope: &mut WindowScope,
 ) -> Value {
     let bindings = scope.record_bindings_mut().map(std::mem::take);
@@ -202,7 +237,7 @@ fn window_closure_environment(
         window_environment(
             vm,
             code,
-            r.0.add(usize::from(registers)),
+            r.0.add(registers.index()),
             scope.function,
             (*cx).registers.env(),
             scope.program,
@@ -242,7 +277,7 @@ fn scoped_closure_value(
     r: Registers,
     ip: Ip,
     function: u32,
-    registers: u16,
+    registers: Register,
 ) -> Option<Value> {
     let mut scope = window_scope(cx, r, ip, true)?;
     let vm = unsafe { vm(cx) };
@@ -264,7 +299,7 @@ pub(crate) unsafe fn scoped_name_into(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
-    atom: u32,
+    atom: Atom,
     destination: Register,
     receiver: Option<Register>,
     site: u16,
@@ -287,7 +322,7 @@ pub(crate) unsafe fn scoped_store_into(
     cx: *mut LaneContext,
     r: Registers,
     ip: Ip,
-    atom: u32,
+    atom: Atom,
     value: u64,
 ) -> bool {
     let vm = unsafe { vm(cx) };
@@ -340,7 +375,7 @@ pub(crate) unsafe fn scoped_closure_into(
     r: Registers,
     ip: Ip,
     function: u32,
-    window: u16,
+    window: Register,
 ) -> Option<Value> {
     if unsafe { (*cx).registers }.env().is_deleted() {
         return closure_value_of_in_lane(cx, function);

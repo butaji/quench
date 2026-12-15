@@ -185,18 +185,11 @@ impl TestVariant {
 #[derive(Clone, Debug)]
 pub struct VariantOutcome {
     pub variant: TestVariant,
-    pub outcome: TestOutcome,
+    pub outcome: Verdict,
     pub compilation: Option<NativeCompilation>,
 }
 
-/// Result of dispatching one test source to the engine.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TestOutcome {
-    /// The engine completed without an abrupt completion.
-    Pass,
-    /// The engine rejected or threw while running the test.
-    Fail { reason: String },
-}
+pub use quench_stack::verdict::Verdict;
 
 /// Aggregate result for one runner-selected batch or stage.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -226,15 +219,15 @@ impl StageReport {
     pub fn outcomes(
         report: &StageReport,
         paths: &[std::path::PathBuf],
-    ) -> std::collections::HashMap<std::path::PathBuf, TestOutcome> {
+    ) -> std::collections::HashMap<std::path::PathBuf, Verdict> {
         let mut indexed = std::collections::HashMap::new();
         for path in paths {
-            indexed.insert(path.clone(), TestOutcome::Pass);
+            indexed.insert(path.clone(), Verdict::Pass);
         }
         for (path, _) in &report.failures {
             indexed.insert(
                 path.clone(),
-                TestOutcome::Fail {
+                Verdict::Fail {
                     reason: format!("reported failure for {}", path.display()),
                 },
             );
@@ -274,21 +267,21 @@ fn collect_js_files(directory: &Path, files: &mut Vec<std::path::PathBuf>) -> Re
 
 /// Project variant outcomes to the file outcome. Identical failures retain
 /// their exact reason for pinned Node-waiver matching; records retain labels.
-pub fn aggregate_variants(outcomes: &[VariantOutcome]) -> TestOutcome {
+pub fn aggregate_variants(outcomes: &[VariantOutcome]) -> Verdict {
     if outcomes.is_empty() {
-        return TestOutcome::Fail {
+        return Verdict::Fail {
             reason: "test variant inventory is empty".into(),
         };
     }
     let failures: Vec<_> = outcomes
         .iter()
         .filter_map(|record| match &record.outcome {
-            TestOutcome::Pass => None,
-            TestOutcome::Fail { reason } => Some((record.variant, reason)),
+            Verdict::Pass => None,
+            Verdict::Fail { reason } => Some((record.variant, reason)),
         })
         .collect();
     let Some((_, first)) = failures.first() else {
-        return TestOutcome::Pass;
+        return Verdict::Pass;
     };
     let reason = if failures.iter().all(|(_, reason)| reason == first) {
         (*first).clone()
@@ -299,7 +292,7 @@ pub fn aggregate_variants(outcomes: &[VariantOutcome]) -> TestOutcome {
             .collect::<Vec<_>>()
             .join("\n")
     };
-    TestOutcome::Fail { reason }
+    Verdict::Fail { reason }
 }
 
 // Links the runtime layer crates (quench-layers).
@@ -311,10 +304,10 @@ mod tests {
 
     #[test]
     fn variant_aggregation_preserves_waiver_reasons_and_rejects_missing_records() {
-        use super::{TestOutcome, TestVariant, VariantOutcome, aggregate_variants};
+        use super::{Verdict, TestVariant, VariantOutcome, aggregate_variants};
         let failed = |variant, reason: &str| VariantOutcome {
             variant,
-            outcome: TestOutcome::Fail {
+            outcome: Verdict::Fail {
                 reason: reason.into(),
             },
             compilation: None,
@@ -324,14 +317,14 @@ mod tests {
                 failed(TestVariant::Sloppy, "known failure"),
                 failed(TestVariant::Strict, "known failure")
             ]),
-            TestOutcome::Fail {
+            Verdict::Fail {
                 reason: "known failure".into()
             }
         );
         assert!(
-            matches!(aggregate_variants(&[failed(TestVariant::Sloppy, "known"), failed(TestVariant::Strict, "different")]), TestOutcome::Fail { reason } if reason.contains("sloppy: known") && reason.contains("strict: different"))
+            matches!(aggregate_variants(&[failed(TestVariant::Sloppy, "known"), failed(TestVariant::Strict, "different")]), Verdict::Fail { reason } if reason.contains("sloppy: known") && reason.contains("strict: different"))
         );
-        assert!(matches!(aggregate_variants(&[]), TestOutcome::Fail { .. }));
+        assert!(matches!(aggregate_variants(&[]), Verdict::Fail { .. }));
     }
 
     #[test]

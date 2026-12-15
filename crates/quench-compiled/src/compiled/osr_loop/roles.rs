@@ -298,7 +298,7 @@ pub fn held_paths(
         .iter()
         .filter(|instruction| admitted_store(**instruction))
         .for_each(|instruction| {
-            stored_names.insert_growing(instruction.atom_index() as usize);
+            stored_names.insert_growing(instruction.atom_index().index());
         });
     let rooted: std::collections::BTreeMap<Register, FieldPath> =
         held_registers(instructions, sites, header_live, objects)
@@ -306,7 +306,7 @@ pub fn held_paths(
             .filter(|(_, path)| {
                 path.steps
                     .iter()
-                    .all(|(atom, _)| !stored_names.contains(*atom as usize))
+                    .all(|(atom, _)| !stored_names.contains(atom.index()))
             })
             .collect();
     let paths = rooted

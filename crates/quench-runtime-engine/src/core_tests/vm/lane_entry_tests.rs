@@ -37,10 +37,10 @@ fn a_program_install_that_moves_the_field_cache_table_leaves_lane_entries_readin
     vm.programs.enable_js_lane_methods();
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
     let before = answer(&mut vm, drive, "drive.js");
-    let epoch = vm.cache_epochs.field_entries;
+    let table = quench_runtime::code_dependencies::Validity::until_field_table_moves();
     answer(&mut vm, &format!("var w = {{}}; {wide}"), "wide.js");
     assert!(
-        vm.cache_epochs.field_entries > epoch,
+        !table.is_valid(),
         "installing the wide program grew the table"
     );
     assert!(before.is_some(), "the drive leaves its answer");

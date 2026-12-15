@@ -119,7 +119,7 @@ pub(crate) unsafe fn load<const OP: u32>(s: S) -> Out {
     let index = unsafe { read::<HOLE_A>(&s) };
     let rule = const { vector_load(OP) };
     let mut memory = StencilMemory::of(&s);
-    match load_lane(&mut memory, rule.bytes, index, 0, false) {
+    match load_lane(&mut memory, rule.bytes, index, 0, None) {
         Ok(word) => {
             unsafe { vector_write::<0>(&s, rule.value(word)) };
             Out::Next(s)

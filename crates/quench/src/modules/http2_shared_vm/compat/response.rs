@@ -29,7 +29,68 @@ pub(super) fn route(
         | Member::WritableLength
         | Member::WritableObjectMode
         | Member::WritableNeedDrain => Some(response_state(c, this, args, member)),
-        _ => None,
+        Member::RequestConstruct
+        | Member::RequestAborted
+        | Member::RequestComplete
+        | Member::RequestStream
+        | Member::RequestHeaders
+        | Member::RequestRawHeaders
+        | Member::RequestTrailers
+        | Member::RequestRawTrailers
+        | Member::HttpVersionMajor
+        | Member::HttpVersionMinor
+        | Member::HttpVersion
+        | Member::RequestSocket
+        | Member::RequestRead
+        | Member::Method
+        | Member::SetMethod
+        | Member::Authority
+        | Member::Scheme
+        | Member::Url
+        | Member::SetUrl
+        | Member::RequestSetTimeout
+        | Member::ResponseStream
+        | Member::StatusMessage
+        | Member::SetStatusMessage
+        | Member::SetTrailer
+        | Member::AddTrailers
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::SetHeader
+        | Member::AppendHeader
+        | Member::FlushHeaders
+        | Member::WriteHead
+        | Member::Cork
+        | Member::Uncork
+        | Member::Write
+        | Member::End
+        | Member::Destroy
+        | Member::ResponseSetTimeout
+        | Member::CreatePushResponse
+        | Member::WriteContinue
+        | Member::WriteInformation
+        | Member::WriteEarlyHints
+        | Member::StreamData
+        | Member::StreamTrailers
+        | Member::StreamEnd
+        | Member::StreamError
+        | Member::StreamAbortedRequest
+        | Member::StreamCloseRequest
+        | Member::StreamTimeout
+        | Member::RequestPause
+        | Member::RequestResume
+        | Member::ResumeStream
+        | Member::StreamDrain
+        | Member::StreamCloseResponse
+        | Member::StreamTrailersReady
+        | Member::PushResponse
+        | Member::SocketHas
+        | Member::SocketGet
+        | Member::SocketSet
+        | Member::SocketPrototype => None,
     }
 }
 
@@ -54,7 +115,74 @@ pub(super) fn response_state(
         Member::StatusCode => state_read(c, this, "statusCode"),
         Member::SetStatusCode => undefined_on_ok(set_status_code(c, this, at(0)), undefined),
         Member::ResponseSocket => response_socket(c, this),
-        _ => forward(c, this, forwarded_property(member)),
+        Member::RequestConstruct
+        | Member::RequestAborted
+        | Member::RequestComplete
+        | Member::RequestStream
+        | Member::RequestHeaders
+        | Member::RequestRawHeaders
+        | Member::RequestTrailers
+        | Member::RequestRawTrailers
+        | Member::HttpVersionMajor
+        | Member::HttpVersionMinor
+        | Member::HttpVersion
+        | Member::RequestSocket
+        | Member::RequestRead
+        | Member::Method
+        | Member::SetMethod
+        | Member::Authority
+        | Member::Scheme
+        | Member::Url
+        | Member::SetUrl
+        | Member::RequestSetTimeout
+        | Member::ResponseStream
+        | Member::WritableCorked
+        | Member::WritableHighWaterMark
+        | Member::WritableFinished
+        | Member::WritableLength
+        | Member::WritableObjectMode
+        | Member::WritableNeedDrain
+        | Member::StatusMessage
+        | Member::SetStatusMessage
+        | Member::SetTrailer
+        | Member::AddTrailers
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::SetHeader
+        | Member::AppendHeader
+        | Member::FlushHeaders
+        | Member::WriteHead
+        | Member::Cork
+        | Member::Uncork
+        | Member::Write
+        | Member::End
+        | Member::Destroy
+        | Member::ResponseSetTimeout
+        | Member::CreatePushResponse
+        | Member::WriteContinue
+        | Member::WriteInformation
+        | Member::WriteEarlyHints
+        | Member::StreamData
+        | Member::StreamTrailers
+        | Member::StreamEnd
+        | Member::StreamError
+        | Member::StreamAbortedRequest
+        | Member::StreamCloseRequest
+        | Member::StreamTimeout
+        | Member::RequestPause
+        | Member::RequestResume
+        | Member::ResumeStream
+        | Member::StreamDrain
+        | Member::StreamCloseResponse
+        | Member::StreamTrailersReady
+        | Member::PushResponse
+        | Member::SocketHas
+        | Member::SocketGet
+        | Member::SocketSet
+        | Member::SocketPrototype => forward(c, this, forwarded_property(member)),
     }
 }
 
@@ -72,7 +200,78 @@ fn forwarded_property(member: Member) -> &'static str {
         Member::WritableFinished => "writableFinished",
         Member::WritableLength => "writableLength",
         Member::WritableObjectMode => "writableObjectMode",
-        _ => "writableNeedDrain",
+        Member::RequestConstruct
+        | Member::RequestAborted
+        | Member::RequestComplete
+        | Member::RequestStream
+        | Member::RequestHeaders
+        | Member::RequestRawHeaders
+        | Member::RequestTrailers
+        | Member::RequestRawTrailers
+        | Member::HttpVersionMajor
+        | Member::HttpVersionMinor
+        | Member::HttpVersion
+        | Member::RequestSocket
+        | Member::RequestRead
+        | Member::Method
+        | Member::SetMethod
+        | Member::Authority
+        | Member::Scheme
+        | Member::Url
+        | Member::SetUrl
+        | Member::RequestSetTimeout
+        | Member::ResponseConstruct
+        | Member::Header
+        | Member::WritableEnded
+        | Member::ResponseSocket
+        | Member::ResponseStream
+        | Member::HeadersSent
+        | Member::SendDate
+        | Member::SetSendDate
+        | Member::StatusCode
+        | Member::SetStatusCode
+        | Member::WritableNeedDrain
+        | Member::StatusMessage
+        | Member::SetStatusMessage
+        | Member::SetTrailer
+        | Member::AddTrailers
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::SetHeader
+        | Member::AppendHeader
+        | Member::FlushHeaders
+        | Member::WriteHead
+        | Member::Cork
+        | Member::Uncork
+        | Member::Write
+        | Member::End
+        | Member::Destroy
+        | Member::ResponseSetTimeout
+        | Member::CreatePushResponse
+        | Member::WriteContinue
+        | Member::WriteInformation
+        | Member::WriteEarlyHints
+        | Member::StreamData
+        | Member::StreamTrailers
+        | Member::StreamEnd
+        | Member::StreamError
+        | Member::StreamAbortedRequest
+        | Member::StreamCloseRequest
+        | Member::StreamTimeout
+        | Member::RequestPause
+        | Member::RequestResume
+        | Member::ResumeStream
+        | Member::StreamDrain
+        | Member::StreamCloseResponse
+        | Member::StreamTrailersReady
+        | Member::PushResponse
+        | Member::SocketHas
+        | Member::SocketGet
+        | Member::SocketSet
+        | Member::SocketPrototype => "writableNeedDrain",
     }
 }
 

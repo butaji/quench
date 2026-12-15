@@ -10,7 +10,7 @@ fn reads_this_or_parameter(base: FieldBase, body: &Function) -> bool {
         && base.local_index().is_none()
         && base
             .register_index()
-            .is_none_or(|register| register < body.params)
+            .is_none_or(|register| register.index() < usize::from(body.params))
 }
 
 /// The entry a target's body takes before what its call needs (a frame, an environment,
@@ -22,7 +22,7 @@ pub(crate) fn body_entry(
     body: &Function,
     constants: &[quench_runtime::bytecode::Constant],
 ) -> CallEntry {
-    if body.is_class_constructor {
+    if body.kind.is_class_constructor() {
         CallEntry::Frame
     } else if body
         .code
@@ -63,13 +63,13 @@ fn forwarding_read_body(body: &Function) -> bool {
     };
     let [field, method, call] = [field, method, call].map(|packed| body.widened(*packed));
     let window = ImmediateLayout::call_window_base(call.imm());
-    let window_end = u32::from(window) + u32::from(body.params);
-    let survives_copies = |register: u16| {
-        u32::from(register) < u32::from(window) || u32::from(register) >= window_end
+    let window_end = window.index() + usize::from(body.params);
+    let survives_copies = |register: Register| {
+        register.index() < window.index() || register.index() >= window_end
     };
     reads_receiver_field(field, body, survives_copies)
         && reads_method(method, field, body, survives_copies)
-        && (window == 0 || window >= body.params)
+        && (window == Register::default() || window.index() >= usize::from(body.params))
         && moves_parameters(body, moves, window)
         && calls_method(call, method, field, body)
 }
@@ -79,11 +79,11 @@ fn forwarding_read_body(body: &Function) -> bool {
 fn reads_receiver_field(
     field: WideInstruction,
     body: &Function,
-    survives_copies: impl Fn(u16) -> bool,
+    survives_copies: impl Fn(Register) -> bool,
 ) -> bool {
     quench_runtime::staged::reads_named_field(field.op())
         && field.result_flags() == 0
-        && field.result_register() >= body.params
+        && field.result_register().index() >= usize::from(body.params)
         && survives_copies(field.result_register())
         && reads_this_or_parameter(FieldBase(field.b()), body)
 }
@@ -94,21 +94,21 @@ fn reads_method(
     method: WideInstruction,
     field: WideInstruction,
     body: &Function,
-    survives_copies: impl Fn(u16) -> bool,
+    survives_copies: impl Fn(Register) -> bool,
 ) -> bool {
     quench_runtime::staged::reads_named_field(method.op())
         && method.result_flags() == 0
-        && method.result_register() >= body.params
+        && method.result_register().index() >= usize::from(body.params)
         && method.result_register() != field.result_register()
         && survives_copies(method.result_register())
-        && FieldBase(method.b()).register_index() == Some(field.a())
+        && FieldBase(method.b()).register_index() == Some(Register::from_raw(field.a()))
 }
 
 /// Each parameter, in order, moved to its place in the call window at `window`.
 fn moves_parameters(
     body: &Function,
     moves: &[quench_runtime::bytecode::Instr],
-    window: u16,
+    window: Register,
 ) -> bool {
     moves
         .iter()
@@ -117,7 +117,7 @@ fn moves_parameters(
             let moved = body.widened(packed);
             moved.op().copies_register()
                 && moved.b() == parameter
-                && moved.a() == window + parameter
+                && Register::from_raw(moved.a()) == window.offset(parameter)
         })
 }
 
@@ -175,8 +175,8 @@ fn capture_read_body(body: &Function) -> bool {
 /// Whether `body` is `LoadThis` and `Return` of it (`CallEntry::ReadsThis`): a function's own
 /// `this`, which neither an arrow's lexical one nor a constructor's binding complicates.
 fn this_read_body(body: &Function) -> bool {
-    !body.is_arrow
-        && !body.is_class_constructor
+    !body.kind.is_arrow()
+        && !body.kind.is_class_constructor()
         && leading_pair(body).is_some_and(|[load, done]| {
             quench_runtime::staged::loads_this(load.op())
                 && !load.returns_from_frame()
@@ -188,10 +188,10 @@ fn this_read_body(body: &Function) -> bool {
 /// Whether `body` keeps frame state a leaf's records cannot: locals of a generator or async
 /// function, a constructor's binding, rest parameters, `arguments`, handlers or dynamic scope.
 fn keeps_frame_state(body: &Function) -> bool {
-    body.is_generator
-        || body.is_async
-        || body.is_class_constructor
-        || body.derived_constructor
+    body.kind.is_generator()
+        || body.kind.is_async()
+        || body.kind.is_class_constructor()
+        || body.kind.derived()
         || body.rest
         || body.arguments_slot.is_some()
         || !body.handlers.is_empty()
@@ -319,7 +319,7 @@ fn store_leaf(
     instruction: WideInstruction,
     private: &impl Fn(quench_runtime::bytecode::Atom) -> bool,
 ) -> Option<LeafForm> {
-    if private(instruction.imm()) {
+    if private(quench_runtime::bytecode::Atom::from_raw(instruction.imm())) {
         return None;
     }
     Some(if instruction.field_store_register().is_some() {

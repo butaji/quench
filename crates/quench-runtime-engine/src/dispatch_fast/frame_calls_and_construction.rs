@@ -1,8 +1,8 @@
 //! dispatch_fast: frame calls and construction.
 #![allow(unused_imports)]
+use super::lane_native_calls::call_deferred_native_in_lane;
 use super::*;
 use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
-use super::lane_native_calls::call_deferred_native_in_lane;
 
 /// Whether `args` lie in the running function's registers, as its call record's window does:
 /// the frame parked at the call (the lane's own, or the one the innermost activation becomes,
@@ -168,7 +168,7 @@ pub(super) fn super_forwarded_parent_in_lane(
     };
     let code = vm.programs.residual(program)?;
     let body = code.function_get(function as usize)?;
-    if !body.derived_constructor {
+    if !body.kind.derived() {
         return None;
     }
     // The parent first: a class whose parent is no native the lane constructs, as every
@@ -242,7 +242,7 @@ fn forwarded_arguments_in_lane(
     (0..count)
         .map(|index| {
             if index < argc {
-                r.get(i.c + index as u16)
+                r.get(Register::from_raw(i.c + index as u16))
             } else {
                 Value::UNDEFINED
             }
@@ -273,12 +273,12 @@ pub(super) fn keeping_binding_in_lane<'a>(
     if !unsafe { hosts_script_calls_in_lane(cx) } {
         return Err(Some(exit(cx, LaneExit::At((ip) as usize))));
     }
-    let target = forwarding_target_in_lane(cx, r.get(i.b), i, slot).ok_or(None)?;
+    let target = forwarding_target_in_lane(cx, r.get(Register::from_raw(i.b)), i, slot).ok_or(None)?;
     if !target.forwards() {
         return Err(None);
     }
-    let this =
-        call_this_in_lane(unsafe { vm(cx) }, target, r.get(i.c)).ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
+    let this = call_this_in_lane(unsafe { vm(cx) }, target, r.get(Register::from_raw(i.c)))
+        .ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
     Ok(forwarding_call(cx, (r, ip), i, target, this))
 }
 
@@ -295,7 +295,7 @@ fn forwarding_call<'a>(
     let window = ImmediateLayout::call_window_base(i.imm());
     if gathers_window(target) {
         // SAFETY: the call's window of `r` holds its `argc` values.
-        let passed = unsafe { r.0.add(usize::from(window)).cast_const() };
+        let passed = unsafe { r.0.add(window.index()).cast_const() };
         let argc = ImmediateLayout::argument_count(i.imm());
         return ForwardingCall::Window(LaneWindowCall::gathering(
             cx,

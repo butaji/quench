@@ -1,3 +1,4 @@
+use crate::bytecode::Emit as _;
 use super::destructure::AssignmentReference;
 use super::static_constants::StaticKey;
 use super::*;
@@ -42,7 +43,11 @@ impl FunctionCompiler<'_, '_> {
         self.current_source_position = previous;
         // An expression hands its consumer one register: every temporary it allocated
         // besides its result is dead once it completes, and the next one reuses them.
-        self.regs.next_reg = if result >= start { result + 1 } else { start };
+        self.regs.next_reg = if result >= start {
+            result.offset(1)
+        } else {
+            start
+        };
         result
     }
 
@@ -73,7 +78,7 @@ impl FunctionCompiler<'_, '_> {
         if value >= start && self.retarget_final_result(first_pc, value, dst) {
             return;
         }
-        self.emit(Op::Move, dst, value, 0, 0);
+        self.emit(Op::Move, dst, value, Register::from_raw(0), 0);
     }
 
     /// Makes the last instruction emitted since `first_pc` write `dst` instead of `value`, when
@@ -90,7 +95,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         }
         let instruction = self.code[last];
-        if dst > crate::bytecode::REGISTER_MASK {
+        if dst.raw() > crate::bytecode::REGISTER_MASK {
             return false;
         }
         if instruction.is_wide() {
@@ -118,10 +123,12 @@ impl FunctionCompiler<'_, '_> {
 
     fn retarget_wide_result(&mut self, index: usize, value: Register, dst: Register) -> bool {
         let wide = self.wide[index];
-        if !crate::compile::rewrite::plain_producer(wide.op()) || wide.a() != value {
+        if !crate::compile::rewrite::plain_producer(wide.op())
+            || Register::from_raw(wide.a()) != value
+        {
             return false;
         }
-        self.wide[index].set_a(dst);
+        self.wide[index].set_a(dst.raw());
         true
     }
 
@@ -254,7 +261,7 @@ impl FunctionCompiler<'_, '_> {
                 let atom = self.owner.private_name_atom(value.left.span);
                 let object = self.expression(&value.right);
                 let result = self.reg();
-                self.emit(Op::PrivateIn, result, object, 0, atom);
+                self.emit_private_in(result, object, atom);
                 result
             }
             Expression::UnaryExpression(value) => self.unary(value),
@@ -282,16 +289,18 @@ impl FunctionCompiler<'_, '_> {
                 self.expression_with_debug_name(&value.expression, debug_name)
             }
             Expression::ImportExpression(value) => self.dynamic_import(value),
-            Expression::AwaitExpression(value) if self.async_function => {
+            Expression::AwaitExpression(value) if self.kind.is_async() => {
                 let source = self.expression(&value.argument);
                 let destination = self.reg();
-                self.emit(Op::Await, destination, source, 0, 0);
+                self.emit(Op::Await, destination, source, Register::from_raw(0), 0);
                 destination
             }
-            Expression::YieldExpression(value) if self.generator && value.delegate => {
+            Expression::YieldExpression(value) if self.kind.is_generator() && value.delegate => {
                 self.delegated_yield(value)
             }
-            Expression::YieldExpression(value) if self.generator => self.yield_value(value),
+            Expression::YieldExpression(value) if self.kind.is_generator() => {
+                self.yield_value(value)
+            }
             _ => {
                 self.owner.reject(
                     expression.span(),
@@ -320,7 +329,13 @@ impl FunctionCompiler<'_, '_> {
             );
         }
         let result = self.reg();
-        self.emit(Op::LoadImportMeta, result, 0, 0, 0);
+        self.emit(
+            Op::LoadImportMeta,
+            result,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         result
     }
 
@@ -334,7 +349,7 @@ impl FunctionCompiler<'_, '_> {
         if value.id.is_none()
             && let Some(name) = debug_name
         {
-            self.emit(Op::SetFunctionDebugName, function, 0, 0, name);
+            self.emit_set_function_debug_name(function, name);
         }
         function
     }
@@ -347,7 +362,7 @@ impl FunctionCompiler<'_, '_> {
     ) -> Register {
         let function = self.arrow_function_expression(value);
         if let Some(name) = debug_name {
-            self.emit(Op::SetFunctionDebugName, function, 0, 0, name);
+            self.emit_set_function_debug_name(function, name);
         }
         function
     }
@@ -373,7 +388,7 @@ impl FunctionCompiler<'_, '_> {
         let count = arguments.len() as u16;
         for argument in arguments {
             let slot = self.reg();
-            self.emit(Op::Move, slot, argument, 0, 0);
+            self.emit(Op::Move, slot, argument, Register::from_raw(0), 0);
         }
         let result = self.reg();
         self.emit(
@@ -395,13 +410,19 @@ impl FunctionCompiler<'_, '_> {
         };
         let destination = self.reg();
         let undefined = self.literal(Constant::Undefined);
-        self.emit(Op::Move, destination, undefined, 0, 0);
+        self.emit(Op::Move, destination, undefined, Register::from_raw(0), 0);
         let iterator = self.reg();
-        self.emit(Op::Move, iterator, undefined, 0, 0);
+        self.emit(Op::Move, iterator, undefined, Register::from_raw(0), 0);
         let awaited_result = self.reg();
-        self.emit(Op::Move, awaited_result, undefined, 0, 0);
+        self.emit(
+            Op::Move,
+            awaited_result,
+            undefined,
+            Register::from_raw(0),
+            0,
+        );
         let next_method = self.reg();
-        self.emit(Op::Move, next_method, undefined, 0, 0);
+        self.emit(Op::Move, next_method, undefined, Register::from_raw(0), 0);
         let state =
             crate::bytecode::ImmediateLayout::register_pair_immediate(awaited_result, next_method);
         self.emit(Op::YieldStar, destination, source, iterator, state);
@@ -415,7 +436,7 @@ impl FunctionCompiler<'_, '_> {
             self.literal(Constant::Undefined)
         };
         let destination = self.reg();
-        self.emit(Op::Yield, destination, source, 0, 0);
+        self.emit(Op::Yield, destination, source, Register::from_raw(0), 0);
         destination
     }
 }

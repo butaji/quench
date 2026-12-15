@@ -9,7 +9,7 @@
 //! answers neither (the general path never sees these records), so both defaults leave the entry
 //! `Unresolved` there, to the record's own hand body.
 
-use super::{Frame, Operation, Stage, Step};
+use super::{CallKind, Frame, Operation, Stage, Step};
 
 /// The effects an activation's entry makes on its frame.
 pub trait PrologueFrame<S: Stage>: Frame<S> {
@@ -52,12 +52,58 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
         Operation::Prologue {
             function,
             parameters,
-        } => frame.tier_prologue(stage, function, parameters),
+        } => {
+            // The tier enters the function's compiled body, which runs guest code.
+            stage.call(CallKind::Guest);
+            frame.tier_prologue(stage, function, parameters)
+        }
         Operation::BodyEntry {
             function,
             binds_this,
-        } => frame.body_entry(stage, function, binds_this),
-        _ => None,
+        } => {
+            stage.call(CallKind::Guest);
+            frame.body_entry(stage, function, binds_this)
+        }
+        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
+        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
+        Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
+        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop { .. } |
+        Operation::LoadThis { .. } |
+        Operation::LoadCallee { .. } | Operation::Number { .. } |
+        Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
+        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
+        Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
+        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
+        Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
+        Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
+        Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
+        Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
+        Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
+        Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
+        Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
+        Operation::GuardStores { .. } | Operation::BackEdge { .. } |
+        Operation::IndexSetHelper { .. } | Operation::LoadName { .. } | Operation::Void { .. } |
+        Operation::Unary { .. } | Operation::PropertyKey { .. } | Operation::Equality { .. } |
+        Operation::Binary { .. } | Operation::LoadEnvLocal { .. } |
+        Operation::StoreEnvLocal { .. } | Operation::ArgumentsLength { .. } |
+        Operation::ArgumentGet { .. } | Operation::CloneEnv { .. } |
+        Operation::GlobalTypeof { .. } | Operation::SetFunctionName { .. } |
+        Operation::GlobalWrite { .. } | Operation::GlobalLexicalLoad { .. } |
+        Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
+        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
+        Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
+        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
+        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::GetField { .. } |
+        Operation::SetField { .. } | Operation::StoreField { .. } |
+        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
+        Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
+        Operation::SuperCall { .. } | Operation::Return { .. } | Operation::Throw { .. } |
+        Operation::ElementRead { .. } | Operation::ElementReadOperand { .. } |
+        Operation::IncDecLocal { .. } | Operation::ElementWrite { .. } |
+        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
+        Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
+        Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
+        Operation::WasmAccess { .. } | Operation::WasmVector { .. } => None,
     };
     match control {
         Some(control) => Step::Control(control),
@@ -67,8 +113,8 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
 
 /// `step` of an entry row (`RowStep::Entry`) on the interpreter's word stage, whose frame is a lane frame.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn step_entry<F: PrologueFrame<super::Concrete>>(
-    stage: &mut super::Concrete,
+pub fn step_entry<F: PrologueFrame<super::Concrete<super::Arenas>>>(
+    stage: &mut super::Concrete<super::Arenas>,
     frame: &mut F,
     operation: Operation<u64, ()>,
 ) -> Step<u64, F::Control> {

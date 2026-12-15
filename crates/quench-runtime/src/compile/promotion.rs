@@ -18,7 +18,7 @@ pub(super) fn parameters_only_promotion(
     !async_body
         && facts.makes_closures_only()
         && own_arguments.is_some_and(|(_, parameters)| {
-            facts.closures_spare(parameters.iter().map(|atom| &atoms[*atom as usize]))
+            facts.closures_spare(parameters.iter().map(|atom| &atoms[atom.index()]))
         })
 }
 
@@ -50,11 +50,11 @@ pub(super) fn promotable_local_slots(
         } else {
             // A function-scope binding that the body's lexical names, its `arguments` and the
             // self binding do not shadow; a compiler-made name (`\0`-led) never promotes.
-            function_scope.contains(atom as usize)
+            function_scope.contains(atom.index())
                 && !lexical_atoms.contains(&atom)
                 && atom != arguments_atom
                 && self_binding_slot != Some(slot)
-                && !atoms[atom as usize].starts_with('\0')
+                && !atoms[atom.index()].starts_with('\0')
         }
     };
     latest_local_slots(locals)

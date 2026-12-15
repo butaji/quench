@@ -1,11 +1,9 @@
 //! Function call, method call, CallArray, and multi-return tail emission.
 
 use super::Compiler;
-use super::scope::{
-    HELPER_PACK_SPREAD, HELPER_PACK_TAIL, HELPER_RET, HELPER_RET_SPREAD, HELPER_RET_TAIL,
-};
+use super::scope::Helper;
 use crate::ast::{CallExpr, Expr};
-use quench_runtime::bytecode::{CallResult, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
+use quench_runtime::bytecode::{CallResult, Pc, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 
 /// A call's result: the caller's own return for a tail call, else `dst`.
@@ -65,9 +63,9 @@ impl Compiler {
 
     /// The explicit arguments fill the suffix after any implicit receiver.
     fn emit_arguments(&mut self, window: Window, args: &[Expr]) {
-        let first = window.base + window.count - args.len() as u16;
-        for (reg, arg) in (first..).zip(args) {
-            self.compile_expr_single(arg, reg);
+        let first = window.base.offset(window.count - args.len() as u16);
+        for (index, arg) in args.iter().enumerate() {
+            self.compile_expr_single(arg, first.offset(index as u16));
         }
     }
 
@@ -86,11 +84,11 @@ impl Compiler {
             ..window
         };
         self.emit_arguments(fixed, prefix);
-        let tail = fixed.base + fixed.count;
+        let tail = fixed.base.offset(fixed.count);
         let helper = self.fn_mut().alloc_reg();
         let (spread, call_tail) = match result {
-            CallResult::To(_) => (HELPER_PACK_SPREAD, HELPER_PACK_TAIL),
-            CallResult::Returned(_) => (HELPER_RET_SPREAD, HELPER_RET_TAIL),
+            CallResult::To(_) => (Helper::PackSpread, Helper::PackTail),
+            CallResult::Returned(_) => (Helper::RetSpread, Helper::RetTail),
         };
         match last {
             Expr::Call(call) => {
@@ -101,7 +99,19 @@ impl Compiler {
                 self.emit_load_helper(spread, helper);
                 self.emit_load_vararg_slot(tail);
             }
-            _ => unreachable!("has_trailing_multival checked"),
+            Expr::Nil(..)
+            | Expr::Bool(..)
+            | Expr::Int(..)
+            | Expr::Float(..)
+            | Expr::Str(..)
+            | Expr::Name(..)
+            | Expr::Paren(..)
+            | Expr::Unary { .. }
+            | Expr::Binary { .. }
+            | Expr::Table { .. }
+            | Expr::Function(..)
+            | Expr::Field { .. }
+            | Expr::Index { .. } => unreachable!("has_trailing_multival checked"),
         }
         self.fn_mut().code.call(result, helper, this, window);
     }
@@ -116,7 +126,7 @@ impl Compiler {
             [value] if !value.is_multival() => {
                 let reg = self.compile_expr_to_reg(value);
                 self.emit_close_list(close);
-                self.fn_mut().code.emit_return(reg, RETURN_ONE_VALUE);
+                self.fn_mut().code.emit_return(reg, RETURN_ONE_VALUE != 0);
             }
             _ => self.compile_multi_return(values, close),
         }
@@ -129,10 +139,10 @@ impl Compiler {
         let this = self.fn_mut().undefined_register();
         if values.is_empty() {
             self.emit_close_list(close);
-            self.fn_mut().code.emit_return(this, RETURN_NO_VALUES);
+            self.fn_mut().code.emit_return(this, RETURN_NO_VALUES != 0);
             return;
         }
-        let result = CallResult::Returned(0);
+        let result = CallResult::Returned(Register::from_raw(0));
         let open = has_trailing_multival(values);
         let window = self.argument_window(values.len());
         if open && close.is_empty() {
@@ -142,10 +152,10 @@ impl Compiler {
         let (helper_name, args) = if open {
             let array = self.argument_window(1);
             self.emit_open_values(window, values, this, CallResult::To(array.base));
-            (HELPER_RET_SPREAD, array)
+            (Helper::RetSpread, array)
         } else {
             self.emit_arguments(window, values);
-            (HELPER_RET, window)
+            (Helper::Ret, window)
         };
         self.emit_close_list(close);
         let helper = self.fn_mut().alloc_reg();
@@ -160,7 +170,7 @@ impl Compiler {
         count: u16,
         dst: Register,
         tail: bool,
-    ) -> usize {
+    ) -> Pc {
         let this_reg = self.fn_mut().undefined_register();
         self.fn_mut().code.call(
             call_result(dst, tail),
@@ -170,15 +180,12 @@ impl Compiler {
         )
     }
 
-    pub(super) fn emit_load_helper(&mut self, name: &'static str, dst: Register) {
-        let idx = super::scope::HELPER_NAMES
-            .iter()
-            .position(|&h| h == name)
-            .expect("registered compiler helper");
+    pub(super) fn emit_load_helper(&mut self, helper: Helper, dst: Register) {
+        let idx = helper as usize;
         let atom = match self.fn_mut().helper_atoms[idx] {
             Some(atom) => atom,
             None => {
-                let atom = self.prog.intern(name);
+                let atom = self.prog.intern(helper.binding());
                 self.fn_mut().helper_atoms[idx] = Some(atom);
                 atom
             }
@@ -193,7 +200,7 @@ impl Compiler {
                 .code
                 .emit_load_local(dst, 0, 0, u32::from(slot));
         } else {
-            self.fn_mut().code.emit_make_array(dst, 0, 0, 0);
+            self.fn_mut().code.emit_make_array(dst, false, false, 0);
         }
     }
 }

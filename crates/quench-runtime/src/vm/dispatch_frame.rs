@@ -3,6 +3,8 @@ mod interpreter_frame;
 mod loop_stack;
 pub(super) use interpreter_frame::{InterpreterFrame, RowRun};
 mod materialized_stops;
+mod frame_handle;
+pub use frame_handle::{FrameHandle, Live};
 
 /// Values a pooled frame's buffers keep across activations; larger buffers are shrunk.
 const RETAINED_FRAME_VALUES: usize = 256;
@@ -56,8 +58,36 @@ mod general_loop_returns;
 mod general_loop_unwind;
 use general_loop::{Flow, GeneralLoop};
 mod lane_exit_frames;
-/// A caller suspended by an in-loop frame push, resumed when its callee completes.
+/// A caller suspended by an in-loop frame push, resumed when its callee completes. The callee's frame is held by
+/// its live handle, which the callee's return or unwind consumes; the record is what the caller resumes from.
 pub struct PendingGeneralCall {
+    pub callee: FrameHandle<Live>,
+    pub record: CallRecord,
+}
+
+impl PendingGeneralCall {
+    /// Splits the pending call into its callee's handle, consumed by the callee's retirement, and its record.
+    pub fn split(self) -> (FrameHandle<Live>, CallRecord) {
+        (self.callee, self.record)
+    }
+}
+
+impl std::ops::Deref for PendingGeneralCall {
+    type Target = CallRecord;
+
+    fn deref(&self) -> &CallRecord {
+        &self.record
+    }
+}
+
+impl std::ops::DerefMut for PendingGeneralCall {
+    fn deref_mut(&mut self) -> &mut CallRecord {
+        &mut self.record
+    }
+}
+
+/// The caller side of a pending call: where it resumes and what its return stores.
+pub struct CallRecord {
     pub caller: usize,
     /// The caller's cursor, still valid on resume: the residual outlives the loop and a hot
     /// decoding, once built, never moves; a cold caller simply keeps reading packed code.
@@ -89,15 +119,15 @@ pub struct RecoveredCalls {
 /// Where a lane run that no general loop started left its frames (`Vm::native_callback_in_lane`):
 /// the program the innermost executes and the error a call the lane made raised there, which
 /// the general loop resumes with as it does after its own lane run.
-pub struct LaneExit {
+pub struct LaneStop {
     pub executing: ExecutingProgram,
     pub raised: Option<JsError>,
 }
 
 /// Where a general loop resumes its entry frame other than at its PC: after a lane run
-/// (`LaneExit`).
+/// (`LaneStop`).
 pub(super) enum GeneralResume {
-    Lane(LaneExit),
+    Lane(LaneStop),
 }
 
 /// The general loop's executing program: its id and the residual keeping it alive (`None`

@@ -1,18 +1,19 @@
 //! Staged name tests: name reads.
 
+use crate::bytecode::Atom;
 use super::*;
 use crate::staged::{GlobalName, HostStep};
 
 #[test]
 fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
-    let mut frame = Probe::new(2);
+    let mut frame = names_frame(2);
     frame.registers[1] = Value::number(2.0).to_bits();
     assert!(matches!(
         run(
             &mut frame,
             Row::GlobalWrite {
                 source: 1,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3,
                 initialize: true
             }
@@ -23,13 +24,13 @@ fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
         frame.global_writes,
         [(3, Value::number(2.0).to_bits(), true)]
     );
-    frame.declines = true;
+    frame.hooks.answers = false;
     assert!(matches!(
         run(
             &mut frame,
             Row::GlobalWrite {
                 source: 1,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3,
                 initialize: false
             }
@@ -40,26 +41,26 @@ fn a_global_store_passes_its_value_to_the_host_and_declines_with_it() {
 
 #[test]
 fn a_typeof_load_defines_its_value_and_declines_with_the_host() {
-    let mut frame = Probe::new(2);
+    let mut frame = names_frame(2);
     assert!(matches!(
         run(
             &mut frame,
             Row::GlobalTypeof {
                 destination: 0,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3
             }
         ),
         Step::Value(_)
     ));
     assert_eq!(Value::from_bits(frame.registers[0]), Value::number(1.0));
-    frame.declines = true;
+    frame.hooks.answers = false;
     assert!(matches!(
         run(
             &mut frame,
             Row::GlobalTypeof {
                 destination: 0,
-                atom: 8,
+                atom: Atom::from_raw(8),
                 site: 3
             }
         ),
@@ -69,7 +70,7 @@ fn a_typeof_load_defines_its_value_and_declines_with_the_host() {
 
 #[test]
 fn a_protocol_step_names_its_operands_defines_its_result_and_declines_with_the_host() {
-    let mut frame = Probe::new(3);
+    let mut frame = names_frame(3);
     let iterator = Row::Protocol {
         step: Protocol::GetIterator,
         destination: Some(2),
@@ -89,7 +90,7 @@ fn a_protocol_step_names_its_operands_defines_its_result_and_declines_with_the_h
     };
     assert!(matches!(run(&mut frame, append), Step::Value(_)));
     assert_eq!(frame.registers[2], 0, "an append defines no register");
-    frame.declines = true;
+    frame.hooks.answers = false;
     assert!(matches!(run(&mut frame, iterator), Step::Unresolved));
 }
 
@@ -151,7 +152,7 @@ fn the_catalog_decodes_each_name_opcode() {
         decode_catalog(Op::LoadNameTypeof, 4),
         Some(Row::GlobalTypeof {
             destination: 1,
-            atom: 4,
+            atom: Atom::from_raw(4),
             site: 1
         })
     ));
@@ -159,7 +160,7 @@ fn the_catalog_decodes_each_name_opcode() {
         decode_catalog(Op::StoreName, 4),
         Some(Row::GlobalWrite {
             source: 1,
-            atom: 4,
+            atom: Atom::from_raw(4),
             site: 1,
             initialize: true
         })
@@ -198,7 +199,7 @@ fn the_catalog_decodes_each_iteration_opcode() {
 
 #[test]
 fn a_delete_the_frame_does_not_answer_is_the_vms_and_defines_its_result() {
-    let mut frame = Probe::new(3);
+    let mut frame = names_frame(3);
     let delete = Row::Delete {
         destination: 0,
         base: 1,
@@ -208,16 +209,16 @@ fn a_delete_the_frame_does_not_answer_is_the_vms_and_defines_its_result() {
     assert!(matches!(run(&mut frame, delete), Step::Value(_)));
     assert_eq!(frame.deletes, [(1, 2, true)]);
     assert_eq!(Value::from_bits(frame.registers[0]), Value::number(9.0));
-    frame.declines = true;
+    frame.hooks.answers = false;
     assert!(matches!(run(&mut frame, delete), Step::Unresolved));
 }
 
 #[test]
 fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_interpreters() {
-    let mut frame = Probe::new(2);
+    let mut frame = names_frame(2);
     let read = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: None,
         proof: (),
@@ -225,11 +226,11 @@ fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
         frame.global_names,
-        [(GlobalName::Load { atom: 8, site: 3 }, None)]
+        [(GlobalName::Load { atom: Atom::from_raw(8), site: 3 }, None)]
     );
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -243,12 +244,12 @@ fn a_name_read_the_frame_does_not_resolve_is_the_vms_and_a_call_receiver_is_the_
 
 #[test]
 fn a_resolved_global_defines_the_name_and_a_calls_receiver_as_undefined() {
-    let mut frame = Probe::new(2);
-    frame.constant = Some(Value::number(5.0));
+    let mut frame = names_frame(2);
+    frame.hooks.immutable = Some(Value::number(5.0));
     frame.registers[1] = Value::number(1.0).to_bits();
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -266,7 +267,7 @@ fn the_name_reads_decode_with_the_tiers_proof() {
         decode(Op::LoadName),
         Some(Row::LoadName {
             destination: 1,
-            atom: 4,
+            atom: Atom::from_raw(4),
             receiver: None,
             proof: 7,
             ..
@@ -288,12 +289,12 @@ fn the_name_reads_decode_with_the_tiers_proof() {
 /// the VM is not asked.
 #[test]
 fn a_name_the_frame_reads_defines_the_name_and_a_calls_receiver_without_the_vm() {
-    let mut frame = Probe::new(2);
-    frame.read = Some(Value::number(6.0));
+    let mut frame = names_frame(2);
+    frame.hooks.global_value = Some(Value::number(6.0));
     frame.registers[1] = Value::number(1.0).to_bits();
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -303,12 +304,12 @@ fn a_name_the_frame_reads_defines_the_name_and_a_calls_receiver_without_the_vm()
     assert_eq!(Value::from_bits(frame.registers[1]), Value::UNDEFINED);
     let read = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: None,
         proof: (),
     };
-    frame.read = Some(Value::number(7.0));
+    frame.hooks.global_value = Some(Value::number(7.0));
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(Value::from_bits(frame.registers[0]), Value::number(7.0));
     assert!(frame.global_names.is_empty());
@@ -319,10 +320,10 @@ fn a_name_the_frame_reads_defines_the_name_and_a_calls_receiver_without_the_vm()
 /// for a plain read, whose residual refills the site, and the interpreter's for a call.
 #[test]
 fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_interpreter() {
-    let mut frame = Probe::new(2);
+    let mut frame = names_frame(2);
     let read = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: None,
         proof: (),
@@ -330,16 +331,16 @@ fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_in
     assert!(matches!(run(&mut frame, read), Step::Value(_)));
     assert_eq!(
         frame.global_names,
-        [(GlobalName::Load { atom: 8, site: 3 }, None)]
+        [(GlobalName::Load { atom: Atom::from_raw(8), site: 3 }, None)]
     );
-    frame.declines = true;
+    frame.hooks.answers = false;
     assert!(
         matches!(run(&mut frame, read), Step::Unresolved),
         "the VM raised (a temporal dead zone, an unresolvable name)"
     );
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -351,12 +352,12 @@ fn a_name_the_frame_cannot_read_leaves_its_refill_to_the_vm_and_a_call_to_the_in
 /// prototype chain the dependency covers) is defined from the fact with no read and no call.
 #[test]
 fn a_global_a_dependency_holds_is_defined_from_the_fact_with_no_read() {
-    let mut frame = Probe::new(2);
-    frame.held = Some(Value::number(3.0));
-    frame.read = Some(Value::number(99.0));
+    let mut frame = names_frame(2);
+    frame.hooks.held = Some(Value::number(3.0));
+    frame.hooks.global_value = Some(Value::number(99.0));
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),
@@ -375,13 +376,13 @@ fn a_global_a_dependency_holds_is_defined_from_the_fact_with_no_read() {
 /// read, whatever the frame's own read would answer.
 #[test]
 fn the_global_undefined_is_a_constant_no_read_or_call_answers() {
-    let mut frame = Probe::new(2);
-    frame.constant = Some(Value::UNDEFINED);
-    frame.read = Some(Value::number(99.0));
+    let mut frame = names_frame(2);
+    frame.hooks.immutable = Some(Value::UNDEFINED);
+    frame.hooks.global_value = Some(Value::number(99.0));
     frame.registers[1] = Value::number(1.0).to_bits();
     let call = Row::LoadName {
         destination: 0,
-        atom: 8,
+        atom: Atom::from_raw(8),
         site: 3,
         receiver: Some(1),
         proof: (),

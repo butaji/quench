@@ -3,6 +3,7 @@
 
 use super::super::{Float64, Int32, NumberOf};
 use super::*;
+use crate::staged::demand::WrapProof;
 
 #[inline(always)]
 fn arithmetic_operation(
@@ -11,9 +12,9 @@ fn arithmetic_operation(
     destination: Register,
     [left, right]: [Operand; 2],
     domain: Domain,
-    truncated_sum: bool,
+    wrap: Option<WrapProof>,
 ) -> NumberOperation {
-    let overflow = if truncated_sum {
+    let overflow = if wrap.is_some() {
         Overflow::Wrap
     } else if domain == Domain::Int32 || (mode == ArithmeticMode::Exact && operation.integral()) {
         Overflow::Exit
@@ -56,7 +57,7 @@ pub fn binary_operation(
             destination,
             [left, right],
             Domain::Float64,
-            false,
+            None,
         ));
     }
     if operator == binary_operator::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
@@ -116,7 +117,7 @@ fn binary64_bitwise_value<S: NumericStage>(
     right: NumberOf<S>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let edge = super::super::FactEdge::core_check_debt();
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
     let (left, right) = (
         Int32::truncating(stage, left, miss, &edge)?,
         Int32::truncating(stage, right, miss, &edge)?,
@@ -142,7 +143,12 @@ pub(crate) fn binary64_number<S: NumericStage>(
     right: NumberOf<S>,
     miss: S::Miss,
 ) -> Option<(S::Word, bool)> {
-    match binary_operation(operator, 0, Operand::register(0), Operand::register(1)) {
+    match binary_operation(
+        operator,
+        Register::from_raw(0),
+        Operand::register(Register::from_raw(0)),
+        Operand::register(Register::from_raw(1)),
+    ) {
         Some(NumberOperation::Arithmetic(ArithmeticOperation {
             operation, mode, ..
         })) => Some((
@@ -194,14 +200,14 @@ pub(crate) fn binary64_value<S: NumericStage>(
 /// A proven truncating use of an exact sum observes only its low word.
 impl NumberOperation {
     #[inline]
-    pub fn by_facts(self, int32: impl Fn(Operand) -> bool, truncated_sum: bool) -> Self {
+    pub fn by_facts(self, int32: impl Fn(Operand) -> bool, proof: Option<WrapProof>) -> Self {
         let fits = |dst, left, right| {
             int32(Operand::register(dst)) && int32(left) && int32(right)
         };
         match self {
             Self::Arithmetic(op) if op.operation.integral() => {
-                let wrap = truncated_sum && op.operation.is_additive();
-                if !wrap && !fits(op.destination, op.left, op.right) {
+                let wrap = proof.filter(|_| op.operation.is_additive());
+                if wrap.is_none() && !fits(op.destination, op.left, op.right) {
                     return self;
                 }
                 arithmetic_operation(
@@ -212,7 +218,7 @@ impl NumberOperation {
                 op.domain = Domain::Int32;
                 Self::Remainder(op)
             }
-            Self::IncDec(op) => Self::IncDec(op.by_result(int32, truncated_sum)),
+            Self::IncDec(op) => Self::IncDec(op.by_result(int32, proof)),
             _ => self,
         }
     }
@@ -222,8 +228,8 @@ impl IncDecOperation {
     /// Updates select their overflow behavior from the result alone. The
     /// increment row checks the source representation when it reads it.
     #[inline]
-    fn by_result(mut self, int32: impl Fn(Operand) -> bool, truncated: bool) -> Self {
-        if truncated {
+    fn by_result(mut self, int32: impl Fn(Operand) -> bool, proof: Option<WrapProof>) -> Self {
+        if proof.is_some() {
             self.overflow = Overflow::Wrap;
         } else if !int32(Operand::register(self.destination)) {
             self.overflow = Overflow::Widen;
@@ -240,5 +246,5 @@ pub fn int32_binary_operation(
     left: Operand,
     right: Operand,
 ) -> Option<NumberOperation> {
-    binary_operation(operator, destination, left, right).map(|op| op.by_facts(|_| true, false))
+    binary_operation(operator, destination, left, right).map(|op| op.by_facts(|_| true, None))
 }

@@ -1,6 +1,8 @@
 //! Decode validated modules for the shared VM. There is no executor here.
 
-use crate::{Error, Module};
+use crate::error::UnsupportedReason;
+use crate::index::FuncIndex;
+use crate::{Module, WasmError};
 
 use quench_runtime::{
     Engine, WasmData, WasmDataMode, WasmFunction, WasmFunctionBody, WasmGlobal,
@@ -22,37 +24,33 @@ impl Module<'_> {
     /// Lower i32 module functions with one selected exported entry into the
     /// JavaScript VM's residual bytecode. Stateful modules and start functions
     /// require instantiation; unsupported operators fail explicitly.
-    pub fn lower_shared_i32(&self, export: &str) -> Result<WasmI32Function, Error> {
+    pub fn lower_shared_i32(&self, export: &str) -> Result<WasmI32Function, WasmError> {
         let function = self.lower_shared(export)?;
-        if function
-            .signature()
+        let signature = function.signature();
+        if signature
             .params
             .iter()
+            .chain(&signature.results)
             .any(|ty| *ty != WasmType::I32)
-            || function
-                .signature()
-                .results
-                .iter()
-                .any(|ty| *ty != WasmType::I32)
         {
-            return Err(Error::Unsupported(
-                "function requires the typed Wasm boundary".into(),
-            ));
+            return Err(WasmError::Unsupported(UnsupportedReason::TypedBoundary));
         }
         Ok(function)
     }
 
     /// Lower validated module functions into the single shared VM.
-    pub fn lower_shared(&self, export: &str) -> Result<WasmFunction, Error> {
+    pub fn lower_shared(&self, export: &str) -> Result<WasmFunction, WasmError> {
         let (module, index) =
             self.lower_shared_definition(Some(export), quench_runtime::ExecutionMode::Interpreted)?;
         index
-            .and_then(|index| module.function(index))
-            .ok_or_else(|| Error::Unsupported(format!("unknown function export: {export}")))
+            .and_then(|index| module.function(index.get()))
+            .ok_or_else(|| {
+                WasmError::Unsupported(UnsupportedReason::UnknownFunctionExport(export.to_owned()))
+            })
     }
 
     /// Lower module facts without requiring a function or an export.
-    pub fn lower_shared_module(&self) -> Result<WasmModule, Error> {
+    pub fn lower_shared_module(&self) -> Result<WasmModule, WasmError> {
         self.lower_shared_module_for(quench_runtime::ExecutionMode::Interpreted)
     }
 
@@ -60,7 +58,7 @@ impl Module<'_> {
     pub fn lower_shared_module_for(
         &self,
         mode: quench_runtime::ExecutionMode,
-    ) -> Result<WasmModule, Error> {
+    ) -> Result<WasmModule, WasmError> {
         self.lower_shared_definition(None, mode)
             .map(|(module, _)| module)
     }
@@ -69,15 +67,15 @@ impl Module<'_> {
         &self,
         export: Option<&str>,
         mode: quench_runtime::ExecutionMode,
-    ) -> Result<(WasmModule, Option<u32>), Error> {
+    ) -> Result<(WasmModule, Option<FuncIndex>), WasmError> {
         let sections = SharedSections::scan(self.bytes(), export)?;
         let name = export.unwrap_or("wasm-instance");
         let lowered = lower_functions(self.bytes(), &sections, name, export, mode)?;
         let module = match sections.start {
-            Some(index) => lowered.with_start(index),
+            Some(index) => lowered.with_start(index.get()),
             None => Ok(lowered),
         }
-        .map_err(|error| Error::Unsupported(error.to_string()))?;
+        .map_err(WasmError::lowering)?;
         let module = module
             .with_exports(sections.exports)
             .with_custom_sections(sections.custom_sections);
@@ -93,7 +91,7 @@ fn lower_functions(
     name: &str,
     export: Option<&str>,
     mode: quench_runtime::ExecutionMode,
-) -> Result<WasmModule, Error> {
+) -> Result<WasmModule, WasmError> {
     let lowered = match sections.lazy_range(export, mode) {
         Some(range) => Engine::lower_wasm_module_lazily(
             name,
@@ -120,21 +118,20 @@ fn lower_functions(
             &sections.tags,
         ),
     };
-    lowered.map_err(|error| Error::Unsupported(error.to_string()))
+    lowered.map_err(WasmError::lowering)
 }
 
-// Decodes the import section: the function, tag, table, memory and global imports.
 /// Decode a global section into `globals` under `types`, checking each initializer.
 pub fn decode_globals(
     reader: wasmparser::GlobalSectionReader<'_>,
     globals: &mut Vec<WasmGlobal>,
     types: &WasmTypes,
-) -> Result<(), Error> {
+) -> Result<(), WasmError> {
     for global in reader {
         let global = global.map_err(parse_error)?;
         let ty = types
             .callable_value_type(global.ty.content_type)
-            .ok_or_else(|| Error::Unsupported("unsupported Wasm global type".into()))?;
+            .ok_or(WasmError::Unsupported(UnsupportedReason::GlobalType))?;
         let initial = WasmGlobalInitializer::Expression(
             Engine::lower_wasm_constant_expression(
                 "wasm-global-initializer",
@@ -142,10 +139,10 @@ pub fn decode_globals(
                 globals,
                 global.init_expr.get_operators_reader(),
             )
-            .map_err(|error| Error::Unsupported(error.to_string()))?,
+            .map_err(WasmError::lowering)?,
         );
         if global.ty.shared {
-            return Err(Error::Unsupported("unsupported shared Wasm global".into()));
+            return Err(WasmError::Unsupported(UnsupportedReason::SharedGlobal));
         }
         globals.push(WasmGlobal {
             initial,
@@ -155,12 +152,12 @@ pub fn decode_globals(
     Ok(())
 }
 
-fn value_type(ty: ValType) -> Result<WasmType, Error> {
-    WasmType::from_wasm(ty).ok_or_else(|| Error::Unsupported("unsupported Wasm value type".into()))
+fn value_type(ty: ValType) -> Result<WasmType, WasmError> {
+    WasmType::from_wasm(ty).ok_or(WasmError::Unsupported(UnsupportedReason::ValueType))
 }
 
-fn parse_error(error: wasmparser::BinaryReaderError) -> Error {
-    Error::Parse(error.to_string())
+fn parse_error(error: wasmparser::BinaryReaderError) -> WasmError {
+    WasmError::Parse(error)
 }
 
 #[cfg(test)]

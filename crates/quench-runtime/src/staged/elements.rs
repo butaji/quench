@@ -23,10 +23,10 @@ use crate::heap::ELEMENT_RUN_OTHERS_OFFSET;
 pub use super::double_view::{double_view, reloaded_double_view};
 use super::region::Region;
 pub use backing::{
-    Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
+    Backing, CollectionLayout, array_backing, array_length, array_record,
     plain_array_of, record_backing, writable_backing,
 };
-pub(crate) use backing::{any_backing_element, resizable_backing};
+pub(crate) use backing::{ArrayRecords, any_backing_element, resizable_backing};
 pub(crate) use backing::array_header;
 #[cfg(not(stencil_build))]
 pub(crate) use concrete::{
@@ -39,8 +39,6 @@ pub use concrete::{concrete_replace_elements, concrete_replace_run};
 pub(super) use concrete::{FillRange, Immediate, immediate};
 pub use view::DenseView;
 pub(crate) use view::{prove_view, read_element, replace_present, replace_with};
-#[cfg(stencil_build)]
-pub(crate) use write::append_in_room;
 pub use write::{
     append_element, store_added, replace_element, replace_uncounted_element, uncount_backing,
 };

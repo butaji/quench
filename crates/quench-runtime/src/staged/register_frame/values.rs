@@ -1,6 +1,7 @@
 //! The values a register frame trades in: an instruction's constant, a Wasm scalar's
 //! representation, a staged instruction's outcome and a vector's width.
 
+use quench_facts::ids::TextId;
 use crate::typed_ir::Type;
 
 /// A constant an instruction materializes: its value and the semantic type a stage that
@@ -9,13 +10,14 @@ use crate::typed_ir::Type;
 pub struct Constant {
     pub value: crate::Value,
     pub ty: Type,
-    /// A literal whose address is assigned only when materializing the program.
-    pub string_index: Option<u32>,
+    /// A literal whose address is assigned only when materializing the program: the set's text id of its text.
+    /// The stencil build has no string constants.
+    pub string_index: Option<TextId>,
 }
 
 impl Constant {
-    /// Pool constants available before materialization. A string has no machine
-    /// address yet, but its pool index still identifies its text.
+    /// The non-string pool constants available before materialization. A string's text is the
+    /// set's to give (`ProgramSet::text`), so a string pool index types as `None` here.
     #[cfg(not(stencil_build))]
     pub fn from_pool(program: &crate::ResidualProgram, index: usize) -> Option<Self> {
         use crate::Value;
@@ -27,20 +29,18 @@ impl Constant {
             Pool::Boolean(boolean) => Value::boolean(*boolean),
             Pool::Null => Value::NULL,
             Pool::Undefined => Value::UNDEFINED,
-            Pool::String(_) | Pool::StringUnits(_) => {
-                return Some(Self::text(u32::try_from(index).ok()?));
-            }
             _ => return None,
         };
         Some(Self::untyped(value))
     }
 
+    /// The string constant of text id `text`, a literal with no machine address yet.
     #[cfg(not(stencil_build))]
-    pub(in crate::staged) fn text(index: u32) -> Self {
+    pub(in crate::staged) fn text(text: TextId) -> Self {
         Self {
             value: crate::Value::UNDEFINED,
             ty: Type::language(crate::ValueType::String),
-            string_index: Some(index),
+            string_index: Some(text),
         }
     }
 

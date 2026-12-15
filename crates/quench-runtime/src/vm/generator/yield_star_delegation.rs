@@ -17,7 +17,7 @@ impl Vm {
         self.attach_promise_reaction(p, source, Value::UNDEFINED, Value::UNDEFINED, target)
     }
 
-    pub(in crate::vm) fn yield_star_iterator(&self, generator: Value) -> Option<(Value, u16)> {
+    pub(in crate::vm) fn yield_star_iterator(&self, generator: Value) -> Option<(Value, Register)> {
         let record = self.heap.iterator_generator(generator)?;
         let continuation = record.continuation()?;
         let program = self.programs.get(continuation.frame.program)?;
@@ -33,7 +33,7 @@ impl Vm {
         let iterator = *continuation
             .frame
             .registers
-            .get(usize::from(iterator_register))?;
+            .get(iterator_register.index())?;
         (!iterator.is_undefined()).then_some((iterator, destination))
     }
 
@@ -53,7 +53,7 @@ impl Vm {
             return self.complete_generator_return(p, generator, value);
         }
         if !self.is_function(method) {
-            let error = self.type_error(p, "iterator return method is not callable".into());
+            let error = self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         let result = match self.call_value(p, method, iterator, &[value]) {
@@ -61,7 +61,7 @@ impl Vm {
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
         };
         if !self.is_object_like(result) {
-            let error = self.type_error(p, "iterator return result is not an object".into());
+            let error = self.expected_error(p, Expected::IteratorReturnResultIsNotAnObject);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         self.finish_yield_star_return(p, generator, result)
@@ -73,7 +73,7 @@ impl Vm {
         generator: Value,
         adapter: Value,
         iterator: Value,
-        destination: u16,
+        destination: Register,
         value: Value,
     ) -> Result<Value, JsError> {
         let promise = self.promise_object()?;
@@ -89,7 +89,7 @@ impl Vm {
             return Ok(promise);
         }
         if !self.is_function(method) {
-            let error = self.type_error(p, "iterator return method is not callable".into());
+            let error = self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable);
             return self.fail_return_delegate(p, generator, promise, error);
         }
         let result = match self.call_value(p, method, iterator, &[value]) {
@@ -99,7 +99,7 @@ impl Vm {
             }
         };
         if !self.is_object_like(result) {
-            let error = self.type_error(p, "iterator return result is not an object".into());
+            let error = self.expected_error(p, Expected::IteratorReturnResultIsNotAnObject);
             return self.fail_return_delegate(p, generator, promise, error);
         }
         let unwrapped = self.async_from_sync_result(p, adapter, result, false)?;
@@ -124,12 +124,12 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         generator: Value,
-        destination: u16,
+        destination: Register,
         unwrapped: Value,
     ) -> Result<Value, JsError> {
         let env = self.heap.alloc_array_of(self.proto.array, &[
                 generator,
-                Value::number(f64::from(destination)),
+                Value::number(f64::from(destination.raw())),
                 Value::FALSE,
                 Value::FALSE,
                 Value::TRUE,
@@ -177,7 +177,7 @@ impl Vm {
             |vm| {
                 let mut first_error = None;
                 for cleanup in continuation.frame.active_iterators.iter().rev() {
-                    let Some(&done) = continuation.frame.registers.get(usize::from(cleanup.done))
+                    let Some(&done) = continuation.frame.registers.get(cleanup.done.index())
                     else {
                         first_error.get_or_insert_with(|| {
                             JsError("invalid iterator cleanup state".into())
@@ -190,7 +190,7 @@ impl Vm {
                     let Some(&iterator) = continuation
                         .frame
                         .registers
-                        .get(usize::from(cleanup.iterator))
+                        .get(cleanup.iterator.index())
                     else {
                         first_error.get_or_insert_with(|| {
                             JsError("invalid iterator cleanup target".into())
@@ -211,7 +211,7 @@ impl Vm {
         p: &ResidualProgram,
         generator: Value,
         iterator: Value,
-        destination: u16,
+        destination: Register,
         value: Value,
     ) -> Result<Value, JsError> {
         let throw_atom = self.intern_atom("throw");
@@ -223,7 +223,7 @@ impl Vm {
             return self.throw_into_outer_generator(p, generator, value);
         }
         if !self.is_function(method) {
-            let error = self.type_error(p, "iterator throw method is not callable".into());
+            let error = self.expected_error(p, Expected::IteratorThrowMethodIsNotCallable);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         let result = match self.call_value(p, method, iterator, &[value]) {
@@ -231,7 +231,7 @@ impl Vm {
             Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
         };
         if !self.is_object_like(result) {
-            let error = self.type_error(p, "iterator throw result is not an object".into());
+            let error = self.expected_error(p, Expected::IteratorThrowResultIsNotAnObject);
             return self.resume_generator(p, generator, &[], Some(error));
         }
         let done_atom = self.atom.runtime.done;
@@ -251,7 +251,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         generator: Value,
-        destination: u16,
+        destination: Register,
         result: Value,
     ) -> Result<Value, JsError> {
         let value_atom = self.atom.runtime.value;
@@ -270,7 +270,7 @@ impl Vm {
             if let Some(register) = continuation
                 .frame
                 .registers
-                .get_mut(usize::from(destination))
+                .get_mut(destination.index())
             {
                 *register = value;
             }
@@ -295,7 +295,7 @@ impl Vm {
         };
         if !method.is_undefined() && !method.is_null() {
             if !self.is_function(method) {
-                let error = self.type_error(p, "iterator return method is not callable".into());
+                let error = self.expected_error(p, Expected::IteratorReturnMethodIsNotCallable);
                 return self.resume_generator(p, generator, &[], Some(error));
             }
             let result = match self.call_value(p, method, iterator, &[]) {
@@ -303,11 +303,11 @@ impl Vm {
                 Err(error) => return self.resume_generator(p, generator, &[], Some(error)),
             };
             if !self.is_object_like(result) {
-                let error = self.type_error(p, "iterator return result is not an object".into());
+                let error = self.expected_error(p, Expected::IteratorReturnResultIsNotAnObject);
                 return self.resume_generator(p, generator, &[], Some(error));
             }
         }
-        let error = self.type_error(p, "delegated iterator has no throw method".into());
+        let error = self.expected_error(p, Expected::DelegatedIteratorHasNoThrowMethod);
         self.resume_generator(p, generator, &[], Some(error))
     }
 }

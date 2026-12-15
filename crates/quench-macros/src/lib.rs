@@ -8,6 +8,8 @@ use syn::{Arm, Expr, ExprMatch, FnArg, ImplItemFn, Pat, Signature, Stmt, parse_m
 mod emitters;
 #[path = "native_exports.rs"]
 mod native_exports;
+#[path = "operation_kinds.rs"]
+mod operation_kinds;
 use native_exports::{NativeExportLayout, derive_native_exports};
 
 /// Generate host exports from the same contiguous opcode inventory as dispatch.
@@ -28,6 +30,14 @@ pub fn opcode_emitters(input: TokenStream) -> TokenStream {
     emitters::derive_emitters(input.into())
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
+}
+
+/// The kind numbers of the staged `Operation` enum: `kinds::NAME` per variant and `kind()`, both
+/// derived from the variants' order (`operation_kinds.rs`).
+#[proc_macro_attribute]
+pub fn operation_kinds(_attribute: TokenStream, input: TokenStream) -> TokenStream {
+    let item = parse_macro_input!(input as syn::ItemEnum);
+    operation_kinds::derive_operation_kinds(item).into()
 }
 
 /// Derive callable semantic operations and a selector from a method whose first

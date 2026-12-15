@@ -8,7 +8,6 @@ pub(super) const JIT_MIN_ARTIFACT_BYTES: usize = crate::vm::engine_types::CODE_G
 #[derive(Clone, Copy)]
 pub(super) enum JitArtifactKind {
     BaselineWasm,
-    JsFunction,
     WasmTierRoot,
 }
 
@@ -25,8 +24,6 @@ pub(super) struct JitCodeCacheBudget {
     /// Eager Wasm module artifacts, bounded apart (`WASM_JIT_MAX_BASELINE_MAPPED_BYTES`).
     pub(super) baseline_artifacts: usize,
     pub(super) baseline_mapped_bytes: usize,
-    pub(super) js_functions: usize,
-    pub(super) js_mapped_bytes: usize,
     pub(super) wasm_tier_roots: usize,
     pub(super) wasm_tier_mapped_bytes: usize,
 }
@@ -38,12 +35,6 @@ impl JitCodeCacheBudget {
                 return self.baseline_mapped_bytes.saturating_add(mapped_bytes)
                     <= WASM_JIT_MAX_BASELINE_MAPPED_BYTES;
             }
-            JitArtifactKind::JsFunction => (
-                self.js_functions,
-                self.js_mapped_bytes,
-                JS_JIT_MAX_FUNCTIONS,
-                JS_JIT_MAX_MAPPED_BYTES,
-            ),
             JitArtifactKind::WasmTierRoot => (
                 self.wasm_tier_roots,
                 self.wasm_tier_mapped_bytes,
@@ -70,10 +61,6 @@ impl JitCodeCacheBudget {
         self.mapped_bytes += mapped_bytes;
         match kind {
             JitArtifactKind::BaselineWasm => {}
-            JitArtifactKind::JsFunction => {
-                self.js_functions += 1;
-                self.js_mapped_bytes += mapped_bytes;
-            }
             JitArtifactKind::WasmTierRoot => {
                 self.wasm_tier_roots += 1;
                 self.wasm_tier_mapped_bytes += mapped_bytes;
@@ -92,10 +79,6 @@ impl JitCodeCacheBudget {
         self.mapped_bytes = self.mapped_bytes.saturating_sub(mapped_bytes);
         match kind {
             JitArtifactKind::BaselineWasm => {}
-            JitArtifactKind::JsFunction => {
-                self.js_functions = self.js_functions.saturating_sub(artifacts);
-                self.js_mapped_bytes = self.js_mapped_bytes.saturating_sub(mapped_bytes);
-            }
             JitArtifactKind::WasmTierRoot => {
                 self.wasm_tier_roots = self.wasm_tier_roots.saturating_sub(artifacts);
                 self.wasm_tier_mapped_bytes =

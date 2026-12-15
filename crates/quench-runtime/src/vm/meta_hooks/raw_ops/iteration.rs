@@ -1,6 +1,8 @@
 //! Stateless table iteration shares the raw lookup continuation. A pending
 //! member crosses the effect boundary only when iteration reaches its key.
 use super::*;
+use quench_edge::ShapeId;
+use quench_rows::SlotIndex;
 
 type Next = Option<(Value, OwnRead)>;
 
@@ -93,7 +95,7 @@ impl Vm {
         self.next_from_shape_start(target, shape, 0)
     }
 
-    fn next_from_shape_start(&mut self, target: Value, shape: u32, start: usize) -> Next {
+    fn next_from_shape_start(&mut self, target: Value, shape: ShapeId, start: usize) -> Next {
         if let Some((atom, val)) = self.next_live_shape_entry(target, shape, start) {
             return Some((self.atom_string(atom), val));
         }
@@ -106,7 +108,7 @@ impl Vm {
             .map(ready_entry)
     }
 
-    fn live_entry(&self, target: Value, atom: Atom, slot: usize) -> Option<OwnRead> {
+    fn live_entry(&self, target: Value, atom: Atom, slot: SlotIndex) -> Option<OwnRead> {
         let value = self.slot_data_value(self.object_data(target)?, slot)?;
         match self.classify_own_data(target, PropertyKey::string(atom), value) {
             OwnRead::Ready(value) if value.is_undefined() => None,
@@ -117,7 +119,7 @@ impl Vm {
     fn next_live_shape_entry(
         &self,
         target: Value,
-        shape: u32,
+        shape: ShapeId,
         start: usize,
     ) -> Option<(Atom, OwnRead)> {
         let entries = &self.shape_lookup_index(shape).entries;
@@ -129,7 +131,7 @@ impl Vm {
             {
                 continue;
             }
-            if let Some(val) = self.live_entry(target, atom, slot as usize) {
+            if let Some(val) = self.live_entry(target, atom, SlotIndex::from_word(slot)) {
                 return Some((atom, val));
             }
         }
@@ -150,7 +152,7 @@ impl Vm {
         &mut self,
         holder: Value,
         key: Atom,
-        slot: usize,
+        slot: SlotIndex,
     ) {
         self.atom.meta_hooks.last_deleted_named = Some(crate::vm::meta_hooks::DeletedName {
             holder,
@@ -164,7 +166,7 @@ impl Vm {
     /// never build one just to remember a cursor.
     fn indexed_successor(&self, holder: Value, atom: Atom) -> Option<Atom> {
         let shape = self.object_data(holder)?.shape();
-        let index = self.shapes[shape as usize].lookup_index.get()?;
+        let index = self.shapes[shape.index()].lookup_index.get()?;
         let pos = index.entry_position(PropertyKey::string(atom))?;
         index.entries[pos + 1..]
             .iter()
@@ -205,7 +207,7 @@ impl Vm {
         let key = PropertyKey::string(atom);
         let mut live_after = Vec::new();
         while let Some(id) = cursor {
-            let shape = &self.shapes[id as usize];
+            let shape = &self.shapes[id.index()];
             match shape.transition {
                 ShapeTransition::Add { key: candidate, .. } if candidate == key => {
                     for (next_atom, next_slot) in live_after.into_iter().rev() {
@@ -220,7 +222,7 @@ impl Vm {
                     slot,
                     ..
                 } if !self.is_internal_property_name(next_atom) => {
-                    live_after.push((next_atom, slot as usize));
+                    live_after.push((next_atom, SlotIndex::from_word(slot)));
                 }
                 _ => {}
             }

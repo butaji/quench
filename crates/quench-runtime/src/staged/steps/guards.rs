@@ -1,12 +1,12 @@
 //! The tier guards and the taken back edge of `step`: each proves a fact where it holds, and leaves
 //! the row at its miss edge where it does not.
-use super::dispatch::GUARD_KINDS;
 use super::*;
+use crate::staged::op_kind::{KindGroup, admitted, route, kind_types::*};
 
 /// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The
 /// b-jit's jump stencils and the interpreter's loop edges (`dispatch_fast::loop_edge_step`) run it.
 #[inline(always)]
-pub fn step_back_edge_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub fn step_back_edge_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     proof: S::Proof,
@@ -17,7 +17,7 @@ pub fn step_back_edge_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// A tier guard, or a taken back edge's poll and count (`step`): `Step::Value` where the proof holds,
 /// `Step::Unresolved` where the row leaves.
 #[inline(always)]
-pub(super) fn guard_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn guard_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -29,108 +29,28 @@ pub(super) fn guard_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
     }
 }
 
-/// The identity and liveness guards, then the rest of `guard_step_of`'s guards.
+/// A declined guard and a kind outside the admitted set both leave the row.
 #[inline(always)]
-fn guard_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn guard_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<()> {
-    match operation {
-        Operation::GuardIdentity { source, expected } => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_IDENTITY],
-            super::guard::identity(stage, source, expected, miss)
-        ),
-        Operation::GuardLive => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_LIVE],
-            super::guard::live(stage, frame, miss)
-        ),
-        rest => guard_realm_held_of::<KIND, S, F>(stage, frame, rest, miss),
-    }
-}
-
-/// The realm and declaration guards of `guard_step_of`.
-#[inline(always)]
-fn guard_realm_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-    miss: S::Miss,
-) -> Option<()> {
-    match operation {
-        Operation::GuardRealm { expected } => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_REALM],
-            super::guard::realm(stage, frame, expected, miss)
-        ),
-        Operation::GuardDeclared { source, mask } => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_DECLARED],
-            super::guard::declared(stage, source, mask, miss)
-        ),
-        rest => guard_shape_held_of::<KIND, S, F>(stage, frame, rest, miss),
-    }
-}
-
-/// The prototype and shape guards of `guard_step_of`.
-#[inline(always)]
-fn guard_shape_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-    miss: S::Miss,
-) -> Option<()> {
-    match operation {
-        Operation::GuardPrototype {
-            source,
-            records,
-            shape,
-            link,
-        } => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_PROTOTYPE],
-            super::guard::prototype(stage, records, source, (shape, link), miss).map(drop)
-        ),
-        Operation::GuardShape {
-            source,
-            records,
-            shape,
-            form,
-        } => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_SHAPE],
-            super::guard::shape(stage, records, source, (shape, form), miss).map(drop)
-        ),
-        rest => guard_stores_held_of::<KIND, S, F>(stage, frame, rest, miss),
-    }
-}
-
-/// The store-set guard and the back edge of `guard_step_of`; any other operation is unresolved.
-#[inline(always)]
-fn guard_stores_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-    miss: S::Miss,
-) -> Option<()> {
-    match operation {
-        Operation::GuardStores { specialized } => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_STORES],
-            super::guard::stores(stage, specialized, miss)
-        ),
-        Operation::BackEdge { proof } => admitted_arm!(
-            KIND,
-            &[super::op_kind::BACK_EDGE],
-            super::guard::back_edge(stage, frame, proof)
-        ),
-        _ => excluded_arm!(
-            KIND,
-            GUARD_KINDS,
-            unreachable!("`guard_step` sends only guards and back edges")
-        ),
-    }
+    route!(KIND, operation, GuardIdentity_, GuardIdentityFields { source, expected } => super::guard::identity(stage, source, expected, miss));
+    route!(KIND, operation, GuardRealm_, GuardRealmFields { expected } => super::guard::realm(stage, frame, expected, miss));
+    route!(KIND, operation, GuardDeclared_, GuardDeclaredFields { source, mask } => super::guard::declared(stage, source, mask, miss));
+    route!(KIND, operation, GuardPrototype_, GuardPrototypeFields {
+        source,
+        shape,
+        link,
+    } => super::guard::prototype(stage, source, (shape, link), miss).map(drop));
+    route!(KIND, operation, GuardShape_, GuardShapeFields {
+        source,
+        shape,
+        form,
+    } => super::guard::shape(stage, source, (shape, form), miss).map(drop));
+    route!(KIND, operation, GuardStores_, GuardStoresFields { specialized } => super::guard::stores(stage, specialized, miss));
+    let BackEdgeFields { proof } = admitted::<KIND, BackEdge_, _, _>(operation)?;
+    super::guard::back_edge(stage, frame, proof)
 }

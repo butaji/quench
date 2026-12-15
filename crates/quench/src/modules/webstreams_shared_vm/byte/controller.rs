@@ -48,9 +48,13 @@ pub(crate) fn close(c: &mut Context<'_>, controller: RootId) -> Done {
 }
 
 pub(super) fn commit(c: &mut Context<'_>, stream: RootId, descriptor: RootId) -> Done {
-    let done = state(c, stream)? == State::Closed;
+    let fulfillment = if state(c, stream)? == State::Closed {
+        Fulfillment::End
+    } else {
+        Fulfillment::Chunk
+    };
     let view = convert(c, descriptor)?;
-    fulfill_request(c, stream, view, done)
+    fulfill_request(c, stream, view, fulfillment)
 }
 
 pub(super) fn commit_all(c: &mut Context<'_>, stream: RootId, descriptors: Vec<RootId>) -> Done {

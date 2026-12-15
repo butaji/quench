@@ -1,10 +1,11 @@
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// The by-name load's binding as the row asks for it: the global `undefined` is a constant; any
 /// other is the lane's own read (`GlobalFrame::global_read`) of what its record resolved.
-impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     #[inline(always)]
-    fn global_binding(&mut self, _proof: ()) -> GlobalBinding {
+    fn global_binding(&mut self, _proof: &()) -> GlobalBinding {
         match self.host.and_then(|host| host.name) {
             Some(NameBinding::Undefined) => GlobalBinding::Constant(Value::UNDEFINED),
             _ => GlobalBinding::Dynamic,
@@ -14,7 +15,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     #[inline(always)]
     fn global_constant(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         destination: Register,
         value: Value,
     ) -> Option<()> {
@@ -25,9 +26,9 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     #[inline(always)]
     fn global_read(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
         _site: u16,
         _ty: Type,
         _proof: (),
@@ -47,9 +48,9 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     #[inline(always)]
     fn global_typeof(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         destination: Register,
-        atom: u32,
+        atom: Atom,
         _site: u16,
     ) -> Option<()> {
         let host = self.host?;
@@ -66,7 +67,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     #[inline(always)]
     fn global_write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _source: Register,
         _site: u16,
         value: u64,
@@ -81,7 +82,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     #[inline(always)]
     fn global_lexical_declared(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         declaration: u32,
     ) -> Option<(u64, Boxing)> {
         let host = self.host?;
@@ -94,7 +95,7 @@ impl<const ACC: u8> quench_runtime::staged::GlobalFrame<Concrete> for LaneFrame<
     #[inline(always)]
     fn global_lexical_assign(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         declaration: u32,
         source: Register,
     ) -> Option<u64> {

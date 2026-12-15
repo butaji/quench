@@ -1,6 +1,7 @@
 //! Deprecation wrappers: `deprecate`, the deprecated exports and one warning per code.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// `util._extend`'s and `util.log`'s deprecations.
 pub(super) const EXTEND_DEPRECATION: (&str, &str) = (
@@ -49,19 +50,41 @@ pub(crate) fn deprecated_wrapper(
 ) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     for (name, value) in [("target", target), ("message", message), ("code", code)] {
-        define(c, state, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            state,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     let wrapper = c.host_constructor_named_with_data(
         crate::host::shared_vm::operation!("utilDeprecated"),
         "deprecated",
         state,
     )?;
-    define(c, state, "wrapper", wrapper)?;
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("wrapper"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[wrapper],
+    )?;
     c.set_prototype_rooted(wrapper, target)?;
     let length = get(c, target, "length")?;
     if type_of(c, length) == ValueType::Number {
         let key = c.string_rooted("length");
-        c.define_data_property_rooted(wrapper, key, length, false, false, true)?;
+        install_members(
+            c,
+            wrapper,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::CONFIGURABLE,
+            &[length],
+        )?;
     }
     let prototype = get(c, target, "prototype")?;
     let key = c.string_rooted("prototype");
@@ -99,7 +122,13 @@ fn warn_deprecation(c: &mut Context<'_>, state: RootId) -> Result<(), RootedErro
         return Ok(());
     }
     let yes = c.boolean(true);
-    define(c, state, "warned", yes)?;
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("warned"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     let message = get(c, state, "message")?;
     let code = get(c, state, "code")?;
     let wrapper = get(c, state, "wrapper")?;

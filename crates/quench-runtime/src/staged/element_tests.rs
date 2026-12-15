@@ -5,16 +5,15 @@ use super::elements::concrete_record_element;
 use super::test_words::{ANSWER, READ, WRITE};
 use super::*;
 use crate::Value;
-use crate::bytecode::Operand;
 use crate::heap::mutation::Integrity;
 use crate::heap::{Heap, Object};
+use crate::staged::tests::ArenaInterpreter as Concrete;
 use crate::typed_ir::Type;
 
 /// A frame over a few registers and the heap's array records, whose host paths log their name.
 struct Probe {
     stage: Concrete,
     registers: Vec<u64>,
-    records: u64,
     chain: Option<u64>,
     span: Option<elements::DenseView<u64>>,
     fact: Type,
@@ -26,10 +25,10 @@ impl Frame<Concrete> for Probe {
     type Control = Edge;
     fn fact(&self, _register: Register) {}
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+        self.registers[register.index()]
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+        self.registers[register.index()] = value;
     }
     fn this(&mut self, _stage: &mut Concrete) -> u64 {
         Value::DELETED.to_bits()
@@ -82,12 +81,12 @@ impl PropertyFrame<Concrete> for Probe {
 }
 
 impl ElementFrame<Concrete> for Probe {
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.span.is_none().then_some(self.records)
+    fn array_records(&mut self, _stage: &mut Concrete) -> Option<()> {
+        self.span.is_none().then_some(())
     }
 
-    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.records)
+    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<()> {
+        Some(())
     }
 
     fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
@@ -164,16 +163,14 @@ fn probe(heap: &Heap, registers: [Value; 3], fact: Type) -> Probe {
         registers: registers.map(Value::to_bits).to_vec(),
         chain: None,
         span: None,
-        records: heap.array_record_base().map_or(0, |base| base as u64),
         fact,
         log: Vec::new(),
     }
 }
 
 /// The row `operation` run on the concrete stage over `frame`.
-fn run(frame: &mut Probe, operation: Operation<u64, ()>) -> Option<Value> {
-    let mut stage = frame.stage;
-    match step(&mut stage, frame, operation) {
+fn run(heap: &Heap, frame: &mut Probe, operation: Operation<u64, ()>) -> Option<Value> {
+    match step(&mut Concrete::reading(heap), frame, operation) {
         Step::Value(word) => Some(Value::from_bits(word)),
         Step::Unresolved => None,
         Step::Control(_) => unreachable!("an element access transfers no control"),
@@ -193,12 +190,8 @@ fn a_read_takes_a_present_element_and_the_host_for_a_hole_or_an_index_past_the_b
         (1, Value::from_bits(ANSWER), true),
         (3, Value::from_bits(ANSWER), true),
     ] {
-        let mut frame = probe(
-            &heap,
-            [array, Value::integer(key), Value::UNDEFINED],
-            Type::ANY,
-        );
-        assert_eq!(run(&mut frame, READ), Some(expected), "index {key}");
+        let mut frame = probe([array, Value::integer(key), Value::UNDEFINED], Type::ANY);
+        assert_eq!(run(&heap, &mut frame, READ), Some(expected), "index {key}");
         assert_eq!(frame.log.contains(&"index_get_host"), host, "index {key}");
     }
 }
@@ -208,17 +201,12 @@ fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5)]);
     let mut frame = probe(
-        &heap,
         [Value::integer(1), Value::integer(0), Value::UNDEFINED],
         Type::ANY,
     );
-    assert_eq!(run(&mut frame, READ), None, "a primitive base");
-    let mut frame = probe(
-        &heap,
-        [array, Value::number(0.5), Value::UNDEFINED],
-        Type::ANY,
-    );
-    assert_eq!(run(&mut frame, READ), None, "a fractional key");
+    assert_eq!(run(&heap, &mut frame, READ), None, "a primitive base");
+    let mut frame = probe([array, Value::number(0.5), Value::UNDEFINED], Type::ANY);
+    assert_eq!(run(&heap, &mut frame, READ), None, "a fractional key");
     assert!(
         frame.log.is_empty(),
         "the host read follows a hole or an index past the backing only"
@@ -229,12 +217,15 @@ fn a_read_leaves_for_a_base_that_is_no_array_and_a_key_that_is_no_int32() {
 fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
     let mut heap = Heap::new();
     let array = array_of(&mut heap, &[Value::integer(5), Value::DELETED]);
-    let mut frame = probe(
-        &heap,
-        [array, Value::integer(0), Value::number(2.5)],
-        Type::NUMBER,
-    );
-    assert_eq!(run(&mut frame, WRITE), Some(Value::number(2.5)));
+    let mut frame = probe([array, Value::integer(0), Value::number(2.5)], Type::NUMBER);
+    // Without a live storage proof the store leaves for the general step.
+    assert_eq!(run(&heap, &mut frame, WRITE), None);
+    let _scope = crate::heap::LaneProofScope::enter();
+    let mut proofs = Box::new(crate::heap::ArrayStorageProofs::new());
+    assert!(heap.prove_array_storage(&mut proofs, 0, array));
+    let span = writable_span(&heap, &proofs, array);
+    frame.span = Some(span);
+    assert_eq!(run(&heap, &mut frame, WRITE), Some(Value::number(2.5)));
     assert!(frame.log.is_empty());
     assert_eq!(
         heap.array(array)
@@ -248,9 +239,10 @@ fn a_store_replaces_a_present_element_in_place_and_leaves_the_rest() {
         (2, Type::NUMBER, Value::number(1.0)),
         (0, Type::ANY, array),
     ] {
-        let mut frame = probe(&heap, [array, Value::integer(key), value], fact);
+        let mut frame = probe([array, Value::integer(key), value], fact);
+        frame.span = Some(span);
         assert_eq!(
-            run(&mut frame, WRITE),
+            run(&heap, &mut frame, WRITE),
             None,
             "index {key}: a hole, an index past the backing or a value that needs the barrier \
              leaves where the frame holds no index-free chain proof"
@@ -309,19 +301,16 @@ fn the_element_instructions_decode_to_their_rows() {
     use crate::bytecode::{Op, WideInstruction};
     let read = WideInstruction::new(Op::GetIndex, 3, 4, 5, 0);
     assert!(
-        matches!(Operation::<u64, ()>::decode(read, crate::staged::DecodeContext::EMPTY),
-        Some(Operation::ElementRead { base: 4, key, .. }) if key.register_index() == Some(5))
+        Operation::<u64, ()>::decode(read, crate::staged::DecodeContext::EMPTY)
+            .and_then(Operation::as_element_read)
+            .is_some_and(|r| r.base == 4 && r.key.register_index() == Some(5))
     );
     let write = WideInstruction::new(Op::SetIndex, 3, 4, 5, 0);
-    assert!(matches!(
-        Operation::<u64, ()>::decode(write, crate::staged::DecodeContext::EMPTY),
-        Some(Operation::ElementWrite {
-            value: 3,
-            base: 4,
-            key: 5,
-            strict: false
-        })
-    ));
+    assert!(
+        Operation::<u64, ()>::decode(write, crate::staged::DecodeContext::EMPTY)
+            .and_then(Operation::as_element_write)
+            .is_some_and(|w| w.value == 3 && w.base == 4 && w.key == 5 && !w.strict)
+    );
 }
 
 #[test]
@@ -330,7 +319,9 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     let mut heap = Heap::new();
     let proto = heap.alloc_object(Object::new(Value::NULL));
     let mut backing = ArrayElements::from_slice(&mut heap.element_arena, &[Value::integer(1)]);
-    backing.make_mut(&mut heap.element_arena).reserve(&mut heap.element_arena, 4);
+    backing
+        .make_mut(&mut heap.element_arena)
+        .reserve(&mut heap.element_arena, 4);
     let array = heap.alloc_fresh_array(proto, backing);
     let mut proofs = Box::new(ArrayStorageProofs::new());
     let _scope = LaneProofScope::enter();
@@ -339,13 +330,13 @@ fn a_span_adds_at_the_live_length_under_one_gate_and_a_live_chain() {
     let mut frame = probe(&heap, [array, Value::integer(1), value], Type::ANY);
     frame.span = Some(write_span(&proofs, array));
     frame.chain = Some(Object::new(proto).proto_link().bits().into());
-    assert_eq!(run(&mut frame, WRITE), Some(value));
+    assert_eq!(run(&heap, &mut frame, WRITE), Some(value));
     assert_eq!(frame.log, ["gate"]);
     frame.registers[1] = Value::integer(2).to_bits();
     assert_eq!(run(&mut frame, WRITE), Some(value));
     frame.registers[1] = Value::integer(3).to_bits();
     frame.chain = Some(0);
-    assert_eq!(run(&mut frame, WRITE), None);
+    assert_eq!(run(&heap, &mut frame, WRITE), None);
     let elements = heap.array(array).unwrap().elements(&heap.extras_arena);
     assert_eq!(elements.len(&heap.element_arena), 3);
 }

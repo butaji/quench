@@ -139,7 +139,7 @@ fn value_read_site(program: &quench_runtime::ResidualProgram, name: &str) -> u16
         .position(|body| {
             body.header()
                 .name
-                .is_some_and(|atom| &program.atoms[atom as usize] == name)
+                .is_some_and(|atom| &program.atoms[atom.index()] == name)
         })
         .unwrap();
     program
@@ -152,7 +152,7 @@ fn value_read_site(program: &quench_runtime::ResidualProgram, name: &str) -> u16
         .find_map(|instruction| match instruction.field_lookup() {
             Some(quench_runtime::bytecode::FieldLookup::Atom {
                 atom, cache_site, ..
-            }) if &program.atoms[atom as usize] == "value" => Some(cache_site),
+            }) if &program.atoms[atom.index()] == "value" => Some(cache_site),
             _ => None,
         })
         .unwrap()

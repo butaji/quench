@@ -24,7 +24,7 @@ impl Vm {
         promise: Value,
     ) -> Result<(), JsError> {
         let Some((state, result)) = self.promise_settlement(promise) else {
-            return Err(self.type_error(p, "module completion promise is unavailable".into()));
+            return Err(self.expected_error(p, Expected::ModuleCompletionPromiseIsUnavailable));
         };
         match state {
             PromiseState::Pending => {
@@ -32,7 +32,7 @@ impl Vm {
                     return Ok(());
                 };
                 let Some(namespace) = record.pending_namespace() else {
-                    return Err(self.type_error(p, "main module namespace is unavailable".into()));
+                    return Err(self.expected_error(p, Expected::MainModuleNamespaceIsUnavailable));
                 };
                 record.begin_async_evaluation(namespace)?;
                 record.track_evaluation_promise(promise);
@@ -75,7 +75,7 @@ impl Vm {
             return Ok(());
         }
         let Some(plan) = self.static_module_plan(module) else {
-            return Err(self.type_error(p, "deferred module metadata is unavailable".into()));
+            return Err(self.expected_error(p, Expected::DeferredModuleMetadataIsUnavailable));
         };
         if plan.has_top_level_await {
             output.push(module.clone());
@@ -88,7 +88,7 @@ impl Vm {
         {
             let dependency = self.resolve_module_request(p, &module.name, request)?;
             let Some(dependency) = dependency else {
-                return Err(self.type_error(p, "static module request was not resolved".into()));
+                return Err(self.expected_error(p, Expected::StaticModuleRequestWasNotResolved));
             };
             self.gather_async_transitive_dependencies(p, &dependency, seen, output)?;
         }
@@ -206,7 +206,7 @@ impl Vm {
         }
         self.copy_fulfilled_deferred_namespace(p, cache_key, state, value)?;
         let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
-            return Err(self.type_error(p, "module record disappeared during evaluation".into()));
+            return Err(self.expected_error(p, Expected::ModuleRecordDisappearedDuringEvaluation));
         };
         let waiters = match state {
             PromiseState::Fulfilled => record.evaluate(value),
@@ -214,7 +214,7 @@ impl Vm {
             PromiseState::Pending => None,
         };
         let Some(waiters) = waiters else {
-            return Err(self.type_error(p, "module record was not evaluating".into()));
+            return Err(self.expected_error(p, Expected::ModuleRecordWasNotEvaluating));
         };
         self.settle_module_waiters(p, cache_key, waiters, state, value)
     }
@@ -240,7 +240,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         let Some(record) = self.realm.promise.modules.get_mut(cache_key) else {
-            return Err(self.type_error(p, "module record disappeared during evaluation".into()));
+            return Err(self.expected_error(p, Expected::ModuleRecordDisappearedDuringEvaluation));
         };
         record.begin_async_evaluation(value)?;
         self.realm
@@ -314,7 +314,7 @@ impl Vm {
         let waiting = self.realm.promise.waiting_static_modules.clone();
         for parent in waiting {
             let Some(plan) = self.static_module_plan(&parent) else {
-                return Err(self.type_error(p, "static module metadata is unavailable".into()));
+                return Err(self.expected_error(p, Expected::StaticModuleMetadataIsUnavailable));
             };
             for request in plan.requests.iter().filter(|request| {
                 request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
@@ -323,7 +323,7 @@ impl Vm {
                 let dependency = self
                     .resolve_module_request(p, &parent.name, request)?
                     .ok_or_else(|| {
-                        self.type_error(p, "static module request was not resolved".into())
+                        self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                     })?;
                 if module_cache_key(&dependency.name, "javascript") == dependency_key {
                     return Ok(true);
@@ -434,7 +434,7 @@ impl Vm {
         module: &ModuleSource,
     ) -> Result<bool, JsError> {
         let Some(plan) = self.static_module_plan(module) else {
-            return Err(self.type_error(p, "static module metadata is unavailable".into()));
+            return Err(self.expected_error(p, Expected::StaticModuleMetadataIsUnavailable));
         };
         for request in plan
             .requests
@@ -447,7 +447,7 @@ impl Vm {
             let dependency = self
                 .resolve_module_request(p, &module.name, request)?
                 .ok_or_else(|| {
-                    self.type_error(p, "static module request was not resolved".into())
+                    self.expected_error(p, Expected::StaticModuleRequestWasNotResolved)
                 })?;
             if self.dependency_awaits_async_evaluation(module, &dependency) {
                 return Ok(true);

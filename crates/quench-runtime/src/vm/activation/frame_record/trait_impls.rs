@@ -33,7 +33,6 @@ impl Clone for FrameRecord {
             traces_live: self.traces_live,
             suspension_live: self.suspension_live.clone(),
             suspended_epoch: self.suspended_epoch,
-            js_jit_skip_entry_once: self.js_jit_skip_entry_once,
             fixed_this: self.fixed_this,
             // A clone runs its own window and plan, so these start unset.
             ..Self::at_rest(self.program, self.function, self.registers.clone())

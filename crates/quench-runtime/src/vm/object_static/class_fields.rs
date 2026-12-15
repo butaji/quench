@@ -2,13 +2,14 @@
 
 use super::*;
 use crate::api::DescriptorFields;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The shape of `target` when it is an extensible ordinary object whose own properties
     /// are all shape properties: wrapper, error and arguments objects carry exotic or virtual
     /// own properties. A non-index descriptor kept outside a shape belongs to one of those
     /// exotic objects, and recording one clears every field cache.
-    pub(in crate::vm) fn ordinary_define_shape(&self, target: Value) -> Option<u32> {
+    pub(in crate::vm) fn ordinary_define_shape(&self, target: Value) -> Option<ShapeId> {
         let object = self.heap.ordinary_object(target)?;
         (object.admits_cached_add(self.heap.extras_arena())
             && self.heap.object_boxed_primitive(target).is_none()

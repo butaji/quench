@@ -11,7 +11,7 @@ fn an_own_plan_reads_its_slot_and_leaves_for_any_other_shape_or_a_primitive() {
         Some(Value::integer(8))
     );
     assert_eq!(
-        read(&heap, own(shape + 1, 1, 2), object),
+        read(&heap, own(ShapeId::from_raw(shape.raw() + 1), 1, 2), object),
         None,
         "another shape"
     );
@@ -24,10 +24,12 @@ fn an_own_plan_reads_its_slot_and_leaves_for_any_other_shape_or_a_primitive() {
 
 #[test]
 fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
-    let mut heap = heap_of(2);
+    const WIDE: usize = crate::value_vec::INLINE_PROPERTY_COUNT + 2;
+    let mut heap = heap_of(WIDE as u32);
     let (first, first_shape) = object_of(&mut heap, &[Value::integer(10)]);
     let (second, second_shape) = object_of(&mut heap, &[Value::integer(20), Value::integer(31)]);
     let (third, _) = object_of(&mut heap, &[]);
+    let (backed, backed_shape) = object_of(&mut heap, &[Value::integer(42); WIDE]);
     let arms: &'static [Arm<'static>] = Box::leak(Box::new([
         Arm {
             shapes: Box::leak(Box::new([first_shape])),
@@ -35,17 +37,17 @@ fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
                 slot: 0,
                 form: Form::Either,
                 storage_len: 1,
-                rep: crate::typed_ir::Representation::Tagged,
+                rep: crate::typed_ir::Rep::Tagged,
             }]),
             holds: None,
         },
         Arm {
-            shapes: Box::leak(Box::new([second_shape])),
+            shapes: Box::leak(Box::new([second_shape, backed_shape])),
             ops: ops(vec![IcOp::LoadSlot {
                 slot: 1,
                 form: Form::Either,
                 storage_len: 2,
-                rep: crate::typed_ir::Representation::Tagged,
+                rep: crate::typed_ir::Rep::Tagged,
             }]),
             holds: None,
         },
@@ -53,6 +55,9 @@ fn a_polymorphic_plan_reads_through_the_arm_that_holds_the_shape() {
     let plan = FieldPlan::Arms(arms);
     assert_eq!(read(&heap, plan, first), Some(Value::integer(10)));
     assert_eq!(read(&heap, plan, second), Some(Value::integer(31)));
+    assert_eq!(read(&heap, plan, backed), Some(Value::integer(42)));
+    heap.property_add(first, Value::integer(12), 2);
+    assert_eq!(read(&heap, plan, first), Some(Value::integer(12)));
     assert_eq!(read(&heap, plan, third), None, "no arm holds the shape");
 }
 
@@ -90,7 +95,7 @@ fn a_guard_is_recorded_as_the_owners_proof_and_a_proven_shape_is_not_tested_agai
         (Some(Value::integer(8)), vec![shape]),
         "a guard that holds is recorded"
     );
-    let (read, proved) = read_owned_by(&heap, own(shape + 1, 1, 2), object, None);
+    let (read, proved) = read_owned_by(&heap, own(ShapeId::from_raw(shape.raw() + 1), 1, 2), object, None);
     assert_eq!(
         (read, proved),
         (None, vec![]),
@@ -98,6 +103,6 @@ fn a_guard_is_recorded_as_the_owners_proof_and_a_proven_shape_is_not_tested_agai
     );
     // A frame that holds the proof makes no guard: the read does not leave for a shape it was
     // told is proved, and records nothing again.
-    let (read, proved) = read_owned_by(&heap, own(shape + 1, 1, 2), object, Some(shape + 1));
+    let (read, proved) = read_owned_by(&heap, own(ShapeId::from_raw(shape.raw() + 1), 1, 2), object, Some(ShapeId::from_raw(shape.raw() + 1)));
     assert_eq!((read, proved), (Some(Value::integer(8)), vec![]));
 }

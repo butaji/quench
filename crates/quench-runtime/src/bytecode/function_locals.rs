@@ -6,7 +6,7 @@ use super::*;
 fn atom_set(atoms: &[Atom]) -> crate::bitset::BitSet {
     let mut set = crate::bitset::BitSet::default();
     for atom in atoms {
-        set.insert_growing(*atom as usize);
+        set.insert_growing(atom.index());
     }
     set
 }
@@ -17,7 +17,7 @@ impl Function {
     /// proper tail call: the caller must still catch the callee's abrupt completion.
     #[inline]
     pub(crate) fn permits_js_tail_call_at(&self, pc: u32) -> bool {
-        self.strict && !self.class_initializer && self.handler_at(pc).is_none()
+        self.strict && !self.kind.in_class_initializer() && self.handler_at(pc).is_none()
     }
 
     #[inline]
@@ -49,7 +49,7 @@ impl Function {
             .enumerate()
             .all(|(index, entry)| {
                 usize::from(entry.local) == index
-                    && usize::from(entry.register) == index
+                    && entry.register.index() == index
                     && entry.local < self.params
                     && !(self.rest && entry.local + 1 == self.params)
             });
@@ -70,19 +70,18 @@ impl Function {
     pub fn rest_view(&self) -> bool {
         self.rest
             && self.lazy_flag(LazyFlag::RestView, || {
-                self.instructions_of(Op::reads_rest_values).next()
-                    .is_some()
+                self.instructions_of(Op::reads_rest_values).next().is_some()
             })
     }
 
     #[inline]
     pub(crate) fn has_restricted_legacy_caller_access(&self) -> bool {
-        self.strict || !self.constructible || self.is_class_constructor
+        self.strict || !self.kind.constructible() || self.kind.is_class_constructor()
     }
 
     #[inline]
     pub(crate) fn arguments_are_mapped(&self) -> bool {
-        !self.is_arrow && !self.strict && self.simple_parameters
+        !self.kind.is_arrow() && !self.strict && self.simple_parameters
     }
 
     /// Whether the `arguments` object's indices alias the parameters: a mapped object
@@ -206,9 +205,9 @@ impl Function {
                 .local_atoms
                 .iter()
                 .map(|atom| SlotDeclaration {
-                    global_var: global_var.contains(*atom as usize),
-                    global_lexical: global_lexical.contains(*atom as usize),
-                    global_immutable: global_immutable.contains(*atom as usize),
+                    global_var: global_var.contains(atom.index()),
+                    global_lexical: global_lexical.contains(atom.index()),
+                    global_immutable: global_immutable.contains(atom.index()),
                 })
                 .collect();
             Box::new(DeclaredAtomSets {
@@ -264,7 +263,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().global_lexical.contains(atom as usize)
+        self.declared_atoms().global_lexical.contains(atom.index())
     }
 
     /// Whether `atom` is among `global_var_atoms`.
@@ -274,7 +273,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().global_var.contains(atom as usize)
+        self.declared_atoms().global_var.contains(atom.index())
     }
 
     /// Whether `atom` is among `global_immutable_atoms`.
@@ -286,7 +285,7 @@ impl Function {
         }
         self.declared_atoms()
             .global_immutable
-            .contains(atom as usize)
+            .contains(atom.index())
     }
 
     /// Whether `atom` is among `environment_atoms`.
@@ -296,7 +295,7 @@ impl Function {
         if atoms.len() <= LOCAL_SLOT_SCAN {
             return atoms.contains(&atom);
         }
-        self.declared_atoms().environment.contains(atom as usize)
+        self.declared_atoms().environment.contains(atom.index())
     }
 
     /// Whether anything can read an activation's implicit `new.target` and lexical-this
@@ -332,26 +331,32 @@ impl Function {
     pub fn maker_bindings_read(&self, code: &ResidualProgram) -> bool {
         self.lazy_flag(LazyFlag::MakerBindings, || {
             self.activation_binding_reads(code)
-                || self
-                    .instructions_of(Op::makes_closure)
-                    .any(|instruction| {
-                        let id = instruction.closure_function_index();
-                        code.function_is_arrow(id as usize)
-                            .is_none_or(|is_arrow| is_arrow)
-                            && arrow_chain_reads_implicit_bindings(code, id)
-                    })
+                || self.instructions_of(Op::makes_closure).any(|instruction| {
+                    let id = instruction.closure_function_index();
+                    code.function_is_arrow(id as usize)
+                        .is_none_or(|is_arrow| is_arrow)
+                        && arrow_chain_reads_implicit_bindings(code, id)
+                })
         })
     }
 
     pub(super) fn derive_activation_bindings_observable(&self, tables: &impl FactTables) -> bool {
         self.activation_binding_reads(tables)
-            || self
-                .instructions_of(Op::makes_closure)
-                .any(|instruction| {
-                    tables
-                        .function_is_arrow(instruction.closure_function_index() as usize)
-                        .is_none_or(|is_arrow| is_arrow)
-                })
+            || self.instructions_of(Op::makes_closure).any(|instruction| {
+                tables
+                    .function_is_arrow(instruction.closure_function_index() as usize)
+                    .is_none_or(|is_arrow| is_arrow)
+            })
+    }
+
+    /// Whether an arrow the body makes reads an implicit binding of the activation, `this` among them
+    /// (`arrow_chain_reads_implicit_bindings`): such an arrow resolves `this` through its environment,
+    /// which a lane window's `this` word does not reach.
+    pub fn makes_arrows_reading_implicit_bindings(&self, tables: &ResidualProgram) -> bool {
+        self.instructions_of(|op| op == Op::MakeClosure)
+            .any(|instruction| {
+                arrow_chain_reads_implicit_bindings(tables, instruction.closure_function_index())
+            })
     }
 
     /// Whether a construction's environment window misses a binding the activation observes: the
@@ -370,11 +375,33 @@ impl Function {
                 })
     }
 
+    /// `construct_reads_bindings_beside_this` for a construction whose `new.target` the activation
+    /// answers itself (`activation_new_target`: the callee of a `new`). The body's own reads of
+    /// `new.target` need no frame; an arrow's still do, as its closure's environment holds none.
+    pub fn construct_reads_bindings_beside_new_target(&self, tables: &ResidualProgram) -> bool {
+        self.kind.is_async()
+            || self.kind.is_generator()
+            || self.evals_in_scope()
+            || self
+                .instructions_of(|op| op == Op::CloneEnv)
+                .next()
+                .is_some()
+            || self.reads_implicit_bindings_but(tables, true)
+            || self
+                .instructions_of(|op| op == Op::MakeClosure)
+                .any(|instruction| {
+                    arrow_chain_reads_bindings_beside_this(
+                        tables,
+                        instruction.closure_function_index(),
+                    )
+                })
+    }
+
     /// Whether the activation itself may read its implicit bindings through a name or scope
     /// operation, or must keep them for its kind of activation.
     #[inline]
     pub(super) fn activation_binding_reads(&self, tables: &impl FactTables) -> bool {
-        self.is_class_constructor || self.binding_reads_beside_class(tables)
+        self.kind.is_class_constructor() || self.binding_reads_beside_class(tables)
     }
 
     /// `activation_binding_reads` but for a class constructor's own kind: a base class
@@ -382,7 +409,7 @@ impl Function {
     /// and the like read hidden names) needs none to run frameless when constructed.
     #[inline]
     pub(super) fn binding_reads_beside_class(&self, tables: &impl FactTables) -> bool {
-        self.is_async || self.is_generator || self.body_binding_reads(tables)
+        self.kind.is_async() || self.kind.is_generator() || self.body_binding_reads(tables)
     }
 
     /// `binding_reads_beside_class` but for a suspendable kind's own: what the body itself
@@ -426,14 +453,25 @@ impl Function {
     /// `this`) the body reads by a hidden name or a scope operation, which a window activation
     /// leaves to the frame it becomes: not those of a direct eval, which its record serves.
     pub(super) fn reads_implicit_bindings(&self, tables: &impl FactTables) -> bool {
-        self.derived_constructor
+        self.reads_implicit_bindings_but(tables, false)
+    }
+
+    /// `reads_implicit_bindings`, where `new_target_answered` leaves out the body's reads of
+    /// `new.target` (`activation_new_target` answers them for a construction).
+    fn reads_implicit_bindings_but(
+        &self,
+        tables: &impl FactTables,
+        new_target_answered: bool,
+    ) -> bool {
+        self.kind.derived()
             // A field initializer or static block keeps its instance's implicit bindings; an
             // arrow inside one (also `class_initializer`) binds none of its own.
-            || (self.class_initializer && !self.is_arrow)
+            || self.kind.class_initializer()
             || self.instance_initializer().is_some()
             || self.inherited_with_scope
             || self.instructions_of(name_bindings::may_read_binding).any(|instruction| {
                 name_bindings::reads_hidden_name(instruction, tables)
+                    && !(new_target_answered && name_bindings::names_new_target(instruction, tables))
                     || instruction.op().updates_implicit_binding()
                         && !crate::staged::strict_reference_step(instruction)
             })

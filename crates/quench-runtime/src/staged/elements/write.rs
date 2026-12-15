@@ -129,17 +129,16 @@ pub(crate) fn append_at_end<S: Stage>(
 }
 
 /// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
-/// (`resizable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
+/// (`writable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
 #[inline(always)]
-pub(super) fn fillable_backing<S: super::super::NumericStage>(
+pub(super) fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     chain: S::Word,
     base: S::Word,
     miss: S::Miss,
 ) -> Option<(Backing<S::Word, Resizable>, [S::Word; 3])> {
     // A wide or a double backing (`new Array(n)`'s holes start double); a narrow one leaves.
-    let flagged = flagged_backing(stage, record_base, base, miss)?;
+    let flagged = flagged_backing(stage, base, miss)?;
     let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
     let mut backing = resizable_backing(stage, flagged, miss)?;
     backing.length = length;
@@ -151,21 +150,20 @@ pub(super) fn fillable_backing<S: super::super::NumericStage>(
 /// needs a direct array with no extras, extensible and free of inherited keys.
 /// These facts may change while a replacement proof remains valid.
 #[inline(always)]
-pub(crate) fn admit_span_hole<S: super::super::NumericStage>(
+pub(crate) fn admit_span_hole<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     chain: impl FnOnce(&mut S) -> Option<S::Word>,
     base: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let record = backing::guarded_array_record(stage, records, base, miss)?;
+    let record = backing::guarded_array_record(stage, base, miss)?;
     backing::plain_run(stage, record, miss)?;
     backing::unbarred_record(stage, record, crate::heap::NATIVE_ARRAY_LAYOUT.integrity_mask, miss)?;
     clear_lookup(stage, record, chain, miss)
 }
 
 #[inline(always)]
-fn clear_lookup<S: super::super::NumericStage>(
+fn clear_lookup<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
     record: S::Word,
     chain: impl FnOnce(&mut S) -> Option<S::Word>,
@@ -175,7 +173,7 @@ fn clear_lookup<S: super::super::NumericStage>(
     let object = stage.add_imm(record, ARRAY.object_offset as u64);
     let link = super::super::object::proto_link(stage, object);
     // A null prototype ends lookup immediately. The empty shape rules out a
-    // metatable, and resizable_backing already excluded extras (including sparse keys).
+    // metatable, and writable_backing already excluded extras (including sparse keys).
     let null = stage.eq_imm(link, u64::from(crate::heap::NATIVE_OBJECT_LAYOUT.proto_mask));
     let shape = super::super::object::exact_shape(stage, object);
     let unnamed = stage.eq_imm(shape, 0u32);
@@ -192,24 +190,23 @@ fn clear_lookup<S: super::super::NumericStage>(
 }
 
 /// Adds `value` as the element at the int32 `key` (a value word) of the direct array `base` among
-/// the array records at `record_base`, whose store the caller proved passes the write barrier
+/// the array records, whose store the caller proved passes the write barrier
 /// unlogged, where the element is absent: OrdinarySet then defines a plain data element, one write
 /// in place, where the backing is wide or double, the array's own, extensible and plain
-/// (`resizable_backing`) and either unnamed with a null prototype or covered by the held
+/// (`writable_backing`) and either unnamed with a null prototype or covered by the held
 /// index-free chain proof (`chain`, zero while none is held). The element is a hole inside
 /// the backing, filled (`fill_present_hole`), or the slot at its length of a wide backing with
 /// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no
 /// `undefined`, its absence. `None` (leaving at `miss`, before any write) for any other store.
 #[inline(always)]
-pub fn store_added<S: super::super::NumericStage>(
+pub fn store_added<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
-    record_base: S::Word,
     chain: S::Word,
     (base, key, value): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
     let index = int32_index(stage, key, miss)?;
-    let (backing, [double, origin, flagged]) = fillable_backing(stage, record_base, chain, base, miss)?;
+    let (backing, [double, origin, flagged]) = fillable_backing(stage, chain, base, miss)?;
     let zero_origin = stage.eq_imm(origin, 0u32);
     let defined = stage.ne_imm(value, crate::Value::UNDEFINED.to_bits());
     let present = stage.either(zero_origin, defined);
@@ -396,7 +393,7 @@ fn capacity<S: Stage>(stage: &mut S, backing: Backing<S::Word, Resizable>) -> S:
 #[cfg(not(stencil_build))]
 #[inline]
 pub(super) fn append_run(
-    stage: &mut super::super::Concrete,
+    stage: &mut super::super::Concrete<super::super::Arenas>,
     backing: Backing<u64, Resizable>,
     flagged: u64,
     element: super::concrete::Immediate,
@@ -440,7 +437,7 @@ pub(in super::super) fn recount<S: Stage>(
 /// One where `value` counts among a backing's others (it is no int32), else zero.
 #[inline(always)]
 pub(in super::super) fn other<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
-    let int = super::super::value::is_int(stage, value);
+    let int = super::super::value::is_kind(stage, value, super::super::value::Kind::Int32);
     let (zero, one) = (stage.constant(0), stage.constant(1));
     stage.select(int, zero, one)
 }

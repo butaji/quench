@@ -1,8 +1,9 @@
 //! Scalar replacement after convergence. The consuming rows decide whether
 //! the payload suffices. Keep the original facts until every use agrees.
-use super::{Abstract, AbstractFrame, Effect, ResidualProgram, Slot, Solved, Type};
+use super::{Abstract, AbstractFrame, Effect, Slot, Solved, Type};
 use crate::bytecode::WideInstruction;
 use crate::staged::abstract_frame::Snapshot;
+use crate::staged::program_set::ProgramSet;
 
 impl AbstractFrame {
     pub(in crate::staged) fn time_copy(&mut self, stage: &Abstract, slot: Slot) {
@@ -15,14 +16,14 @@ impl AbstractFrame {
 #[cold]
 pub(super) fn time_values(
     stage: &Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     solved: &mut [Option<Solved>],
 ) {
     if !stage.has_date_sites() {
         return;
     }
     for body in solved.iter().flatten() {
-        let code = program.function(body.source as usize).instructions();
+        let code = set.record(body.source).instructions();
         for (instruction, before) in code.zip(&body.before) {
             if let Some(row) = before
                 && !admits(stage, instruction, row)
@@ -73,7 +74,7 @@ fn admits(stage: &Abstract, instruction: WideInstruction, row: &Snapshot) -> boo
     let (instruction, _) = instruction.split_return();
     let reads = crate::bytecode::unfold::read_registers(instruction).unwrap_or_else(|named| named);
     reads.iter().all(|&register| {
-        let Some(&slot) = row.slots.get(usize::from(register)) else {
+        let Some(&slot) = row.slots.get(register.index()) else {
             return false;
         };
         let time = stage.reachable_sites(slot.value).iter().any(|&site| {

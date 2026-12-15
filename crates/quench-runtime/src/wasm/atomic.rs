@@ -1,5 +1,6 @@
 //! Atomic access layouts derive from one table; byte rules remain in memory.rs.
 
+use crate::bytecode::Register;
 use super::memory::{MemoryLoad, MemoryStorage, MemoryStore};
 use super::{WasmTrap, WasmType, WasmValue};
 use crate::shared_backing::memory_order;
@@ -271,16 +272,16 @@ impl super::Lowering<'_> {
         for _ in 0..guest_count {
             self.pop()?;
         }
-        let result = self.depth;
+        let result = Register::from_raw(self.depth);
         // Preserve guest inputs until the complete window has read them.
-        self.depth = result + guest_count;
-        let memory = self.atomic_window_memory(arg.memory, result + guest_count)?;
+        self.depth = result.raw() + guest_count;
+        let memory = self.atomic_window_memory(arg.memory, result.offset(guest_count))?;
         let address = self.push()?;
         let offset = self.scalar_constant(WasmValue::I64(arg.offset as i64))?;
         self.emit_emission(wasm_emit::memory_address(address, result, memory, offset))?;
         for index in 1..guest_count {
             let target = self.push()?;
-            self.emit_emission(wasm_emit::move_register(target, result + index))?;
+            self.emit_emission(wasm_emit::move_register(target, result.offset(index)))?;
         }
         self.emit_emission(wasm_emit::atomic_access(
             result,
@@ -288,7 +289,7 @@ impl super::Lowering<'_> {
             operator.input_count(),
             operator as u32,
         ))?;
-        self.depth = result;
+        self.depth = result.raw();
         if operator.returns_value() {
             self.push()?;
         }

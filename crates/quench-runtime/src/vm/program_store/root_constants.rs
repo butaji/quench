@@ -5,8 +5,8 @@
 use super::{ProgramId, ProgramStore};
 use crate::Value;
 use crate::vm::ROOT_FUNCTION_ID;
-use crate::code_dependencies::{self as deps, DependentCode, space};
-use std::rc::Rc;
+use crate::code_dependencies::{self as deps, space};
+use quench_rows::{Dep, Stamps};
 
 #[derive(Default)]
 pub(super) struct RootConstants {
@@ -70,26 +70,17 @@ impl ProgramStore {
         false
     }
 
-    /// Makes `code`, which folded a written-once root slot of program `id`, retire at the root's
-    /// second run (`note_root_run`); `false` where a reader table is full.
-    pub(crate) fn subscribe_root_constant(
-        &self,
-        id: ProgramId,
-        code: &Rc<dyn DependentCode>,
-    ) -> bool {
-        self.entry(id).is_some() && deps::subscribe(space::ROOT_CONSTANT, id.0, code)
-    }
-
-    /// `subscribe_root_constant` for each of `programs`, the programs whose root constants a body
-    /// folds (`LaneDependencies::root_programs`); whether all subscribed.
-    pub fn subscribe_root_constants(
-        &self,
-        programs: &[ProgramId],
-        code: &Rc<dyn DependentCode>,
-    ) -> bool {
-        programs
-            .iter()
-            .all(|program| self.subscribe_root_constant(*program, code))
+    /// Records the stamp of each of `programs`' root constants, the programs whose root constants a body folds
+    /// (`LaneDependencies::root_programs`): the code that folded a written-once root slot retires at the root's second
+    /// run (`note_root_run`). Whether every program is one this store holds.
+    pub fn record_root_constants(&self, programs: &[ProgramId], stamps: &mut Stamps) -> bool {
+        programs.iter().all(|program| {
+            let holds = self.entry(*program).is_some();
+            if holds {
+                stamps.push(deps::current_stamp(Dep::owner(space::ROOT_CONSTANT, program.0)));
+            }
+            holds
+        })
     }
 
     /// Records `environment`, the environment a root activation of program `id` promoted its

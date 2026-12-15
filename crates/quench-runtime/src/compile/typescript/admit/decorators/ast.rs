@@ -9,7 +9,7 @@ mod builders;
 /// What a decoration's calls receive: the class itself (`C`), or a member of the class (its
 /// target `$$quench_t` at the member's key).
 #[derive(Clone, Copy)]
-enum Site<'s> {
+enum DecoratorTarget<'s> {
     Class(&'s str),
     Member(&'s MemberKey),
 }
@@ -115,7 +115,7 @@ impl<'a> Emit<'a> {
         match key {
             None => {
                 statements.extend(self.temporaries(None, values));
-                statements.extend(self.applications(Site::Class(class), metadata, &slots, count));
+                statements.extend(self.applications(DecoratorTarget::Class(class), metadata, &slots, count));
             }
             Some(key) => statements.extend(self.member_statements(
                 class,
@@ -144,7 +144,7 @@ impl<'a> Emit<'a> {
         count: usize,
     ) -> Vec<Statement<'a>> {
         let mut statements = Vec::new();
-        let site = Site::Member(key);
+        let site = DecoratorTarget::Member(key);
         let target = if is_static {
             self.identifier(class)
         } else {
@@ -184,7 +184,7 @@ impl<'a> Emit<'a> {
     }
 
     /// `$$quench_r = Object.getOwnPropertyDescriptor($$quench_t, "key");`'s initializer.
-    fn descriptor(&self, site: Site<'_>) -> Expression<'a> {
+    fn descriptor(&self, site: DecoratorTarget<'_>) -> Expression<'a> {
         let callee = self.member(self.identifier("Object"), "getOwnPropertyDescriptor");
         self.call(callee, vec![self.target(site), self.property_key(site)])
     }
@@ -193,7 +193,7 @@ impl<'a> Emit<'a> {
     /// (the metadata, last first), then the parameter decorators and the decorators.
     fn applications(
         &self,
-        site: Site<'_>,
+        site: DecoratorTarget<'_>,
         metadata: Vec<(&'static str, Runtime)>,
         slots: &[(usize, usize)],
         count: usize,
@@ -212,7 +212,7 @@ impl<'a> Emit<'a> {
 
     fn metadata_block(
         &self,
-        site: Site<'_>,
+        site: DecoratorTarget<'_>,
         metadata: Vec<(&'static str, Runtime)>,
     ) -> Statement<'a> {
         let object = self.compare(
@@ -240,7 +240,7 @@ impl<'a> Emit<'a> {
     }
 
     /// `result = callee(site…) || result;`, the result being the class or the descriptor.
-    fn apply(&self, site: Site<'_>, callee: Expression<'a>) -> Statement<'a> {
+    fn apply(&self, site: DecoratorTarget<'_>, callee: Expression<'a>) -> Statement<'a> {
         let result = Self::result(site);
         let call = self.call(callee, self.applied_arguments(site));
         let value = self.or(call, self.identifier(result));
@@ -248,7 +248,7 @@ impl<'a> Emit<'a> {
     }
 
     /// `$$quench_r && Object.defineProperty($$quench_t, "key", $$quench_r);`
-    fn define(&self, site: Site<'_>) -> Statement<'a> {
+    fn define(&self, site: DecoratorTarget<'_>) -> Statement<'a> {
         let callee = self.member(self.identifier("Object"), "defineProperty");
         let define = self.call(
             callee,
@@ -284,34 +284,34 @@ impl<'a> Emit<'a> {
     }
 
     /// The class (`C`) or the member's target (`$$quench_t`).
-    fn target(&self, site: Site<'_>) -> Expression<'a> {
+    fn target(&self, site: DecoratorTarget<'_>) -> Expression<'a> {
         match site {
-            Site::Class(name) => self.identifier(name),
-            Site::Member(_) => self.identifier("$$quench_t"),
+            DecoratorTarget::Class(name) => self.identifier(name),
+            DecoratorTarget::Member(_) => self.identifier("$$quench_t"),
         }
     }
 
     /// `void 0` for the class, the member's key otherwise.
-    fn property_key(&self, site: Site<'_>) -> Expression<'a> {
+    fn property_key(&self, site: DecoratorTarget<'_>) -> Expression<'a> {
         match site {
-            Site::Class(_) => self.void_zero(),
-            Site::Member(MemberKey::Name(name)) => self.string_literal(name),
-            Site::Member(MemberKey::Computed(binding)) => self.identifier(binding),
+            DecoratorTarget::Class(_) => self.void_zero(),
+            DecoratorTarget::Member(MemberKey::Name(name)) => self.string_literal(name),
+            DecoratorTarget::Member(MemberKey::Computed(binding)) => self.identifier(binding),
         }
     }
 
-    fn result(site: Site<'_>) -> &str {
+    fn result(site: DecoratorTarget<'_>) -> &str {
         match site {
-            Site::Class(name) => name,
-            Site::Member(_) => "$$quench_r",
+            DecoratorTarget::Class(name) => name,
+            DecoratorTarget::Member(_) => "$$quench_r",
         }
     }
 
     /// The arguments of a decorator or metadata call: the class, or the target, key and descriptor.
-    fn applied_arguments(&self, site: Site<'_>) -> Vec<Expression<'a>> {
+    fn applied_arguments(&self, site: DecoratorTarget<'_>) -> Vec<Expression<'a>> {
         match site {
-            Site::Class(name) => vec![self.identifier(name)],
-            Site::Member(_) => vec![
+            DecoratorTarget::Class(name) => vec![self.identifier(name)],
+            DecoratorTarget::Member(_) => vec![
                 self.target(site),
                 self.property_key(site),
                 self.identifier("$$quench_r"),
@@ -320,7 +320,7 @@ impl<'a> Emit<'a> {
     }
 
     /// The arguments of a parameter decorator: the target, the key and the parameter's index.
-    fn parameter_arguments(&self, site: Site<'_>, index: usize) -> Vec<Expression<'a>> {
+    fn parameter_arguments(&self, site: DecoratorTarget<'_>, index: usize) -> Vec<Expression<'a>> {
         vec![
             self.target(site),
             self.property_key(site),

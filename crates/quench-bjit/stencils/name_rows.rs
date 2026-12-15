@@ -37,11 +37,10 @@ fn add_row<const A: u8, const CHAINED: bool>(
         slot,
     };
     let link = CHAINED.then(|| (site >> ADD_LINK_AT) & ((1 << ADD_LINK_BITS) - 1));
-    let records = frame.object_records();
     let object = object(site >> ADD_OBJECT_AT);
     let value = frame.tagged(&mut stage, LEFT);
-    let done = step_add_site_of::<{ op_kind::ADD_SITE }, _, _>(
-        &mut stage, &mut frame, records, object, edge, link, form, value,
+    let done = step_add_site_of::<op_kind::kind_types::AddSite_, _, _>(
+        &mut stage, &mut frame, object, edge, link, form, value,
     );
     finish_fast(frame, done)
 }
@@ -75,11 +74,10 @@ fn name_row(s: S, payload: usize, form: Form) -> Out {
         slot,
     };
     let function = word_at(frame.s.frame, (site >> NAME_FUNCTION_AT) as usize);
-    let records = frame.function_records();
     let naming = (edge, frame.empty_string());
     let name = hole64::<HOLE_A>();
-    let done = step_naming_site_of::<{ op_kind::NAMING_SITE }, _, _>(
-        &mut stage, &mut frame, records, function, naming, form, name,
+    let done = step_naming_site_of::<op_kind::kind_types::NamingSite_, _, _>(
+        &mut stage, &mut frame, function, naming, form, name,
     );
     finish_fast(frame, done)
 }

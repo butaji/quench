@@ -77,16 +77,10 @@ impl Vm {
         name: &str,
         source: Value,
     ) -> Result<(usize, bool), JsError> {
-        let Some(Cell::ArrayBuffer {
-            bytes,
-            detached,
-            resizable,
-            ..
-        }) = self.heap.get(source)
-        else {
+        let Some(Cell::ArrayBuffer { bytes, state, .. }) = self.heap.get(source) else {
             unreachable!("typed array buffer source remains live")
         };
-        let (buffer_length, resizable, detached) = (bytes.len(), *resizable, *detached);
+        let (buffer_length, resizable, detached) = (bytes.len(), state.resizable(), state.detached());
         if detached {
             return Err(self.type_error(p, format!("{name} backing buffer is detached")));
         }

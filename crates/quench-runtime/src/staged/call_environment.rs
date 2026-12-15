@@ -292,7 +292,7 @@ mod tests {
             capture: 9,
         };
         enter_environment(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             registers,
             shape,
             passed,

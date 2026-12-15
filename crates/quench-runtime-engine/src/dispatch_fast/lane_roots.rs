@@ -51,14 +51,8 @@ fn retire_outer_binding(outer: *mut (), collected: bool) {
     if outer.is_null() || !collected {
         return;
     }
-    // SAFETY: every active context has the repr(C) prefix, whose callback owns its Host.
-    unsafe {
-        (outer
-            .cast::<LaneBinding>()
-            .as_ref()
-            .unwrap_unchecked()
-            .retire)(outer)
-    };
+    // SAFETY: every active context is a `LaneContext`, whose binding is its retirement.
+    unsafe { ((*outer.cast::<LaneContext>()).binding.retire)(outer) };
 }
 
 #[quench_macros::ext(LaneRootOps1)]
@@ -201,7 +195,7 @@ impl Vm {
             self.lane.spare_stacks.push(Pinned::from(stack));
         }
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
     }
 
     /// The context of a lane run that starts as `start` says; its other state starts empty.
@@ -229,6 +223,7 @@ impl Vm {
             resumed_acc: Slot::of(Value::UNDEFINED),
             callee: NO_CALLEE_LEAVE,
             callee_warming: false,
+            running_invalidation: 0,
             leaf: NO_LEAF_CALL,
             proofs: quench_runtime::tier_surface::ArrayStorageProofs::new(),
             region_payload: 0,
@@ -276,14 +271,9 @@ impl Vm {
             .then_some(self.programs.tiers().wasm.backedges_per_entry)
     }
 
-    /// The binding a lane run resumes and retires with, at the heap's current object base.
+    /// The binding a lane run retires with: its own Host's retirement of what the run resolved.
     fn lane_binding(&self) -> LaneBinding {
         LaneBinding {
-            object_base: self
-                .heap_reads()
-                .object_record_base()
-                .unwrap_or(std::ptr::null()),
-            resume: resume_lane_binding,
             retire: retire_lane_binding,
         }
     }
@@ -301,11 +291,11 @@ impl Vm {
     ) -> Ip {
         self.lane_stack.refresh_activation_limit();
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
         // The tier's diagnostics, which no proved call runs under (`Admission::DIAGNOSED`).
         self.lane_stack
-            .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
-        let epoch = self.cache_epochs.gc;
+            .set_diagnosed(self.programs.js_jit_diagnostics_enabled().is_on());
+        let uncollected = quench_runtime::code_dependencies::Validity::until_collection();
         let cx: *mut LaneContext = context;
         // The lane's admission takes the run's script-host condition; the outer run's resumes after this one.
         let outer_conditions = self.lane_stack.script_host_condition();
@@ -322,7 +312,7 @@ impl Vm {
         unsafe { self.materialize_lane_exit(cx) };
         std::mem::forget(tls_guard);
         LANE_FUEL.with(|current| current.set(outer_fuel));
-        retire_outer_binding(outer, self.cache_epochs.gc != epoch);
+        retire_outer_binding(outer, !uncollected.is_valid());
         self.leave_lane(outer, entered);
         self.lane_stack.set_script_host_condition(outer_conditions);
         ip
@@ -332,14 +322,6 @@ impl Vm {
     /// restores the floor this run raised (`entered`).
     fn leave_lane(&mut self, outer: *mut (), entered: LaneFloor) {
         LANE_CONTEXT.with(|current| current.set(outer));
-        if !outer.is_null() {
-            // SAFETY: every active context has this repr(C) prefix. Its callback owns the
-            // actual Host type, which may differ from this nested run's Host.
-            let binding = unsafe { &*outer.cast::<LaneBinding>() };
-            if binding.object_base.is_null() {
-                unsafe { (binding.resume)(outer) };
-            }
-        }
         self.leave_lane_floor(entered);
     }
     /// The activation at `depth` of a lane run with `root` becomes a frame whose call is in
@@ -365,7 +347,7 @@ impl Vm {
         script: &ScriptActivation,
         iterators: impl Iterator<Item = quench_runtime::vm::ActiveIterator>,
         with_objects: impl Iterator<Item = Value>,
-    ) {
+    ) -> FrameHandle<Live> {
         match root {
             LaneRoot::Job(job) if script.completion == Completion::ResumesJob => {
                 self.push_job_window_frame(job, iterators, with_objects)

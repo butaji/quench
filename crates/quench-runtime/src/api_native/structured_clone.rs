@@ -144,19 +144,7 @@ impl<'a> NativeContext<'a> {
             M::SharedBuffer(b) => M::SharedBuffer(b),
             M::RegExp(s, f) => M::RegExp(s, f),
             M::Error(s) => M::Error(s),
-            M::Buffer {
-                bytes,
-                shared,
-                detached,
-                maximum,
-                resizable,
-            } => M::Buffer {
-                bytes,
-                shared,
-                detached,
-                maximum,
-                resizable,
-            },
+            M::Buffer { bytes, state } => M::Buffer { bytes, state },
         }
     }
 

@@ -13,7 +13,7 @@ fn method_call(
     instruction: WideInstruction,
     returning: bool,
 ) -> Option<CallShape> {
-    let scratch = Register::try_from(sites.scratch).ok()?;
+    let scratch = sites.scratch;
     super::super::call_plan::method_shape(sites.known.program, instruction, pc, scratch, returning)
 }
 
@@ -30,7 +30,7 @@ pub fn lowered(
     (facts, helpers): (Facts, LaneHelpers),
 ) -> Decoded {
     if instruction.op().raises()
-        && let Some(caught) = throws::caught(sites.function, (pc, sites.registers), instruction)
+        && let Some(caught) = throws::caught(sites.function, (pc, Register::from_raw(sites.registers)), instruction)
     {
         return caught;
     }
@@ -59,14 +59,14 @@ fn called(
         returning,
         ..CallShape::of(pc, instruction, form)
     });
-    Decoded::step(Step::Call(shape), Some(shape.result))
+    super::calls::called_row(sites, pc, shape)
 }
 
 /// The register a `Return` without result flags returns, where it is one of the function's own.
 fn returned_source(sites: &Sites, instruction: WideInstruction) -> Option<Register> {
     let performed = quench_runtime::staged::meaning::performed(instruction);
     quench_runtime::staged::meaning_facts::returned_register(performed.as_ref())
-        .filter(|&source| instruction.result_flags() == 0 && source < sites.registers)
+        .filter(|&source| instruction.result_flags() == 0 && source < Register::from_raw(sites.registers))
 }
 
 /// Whether the row is a fast arm of its instruction: a fast step, a constant written as it is, the value a Stable
@@ -100,7 +100,7 @@ fn own_step(instruction: WideInstruction) -> Option<crate::compiled::LaneHelper>
     }
     // An array literal's element define (`base_body::define_element_step`).
     if staged::meaning_facts::define_element_parts(
-        staged::Operation::<(), ()>::decode_literal(instruction, ()).as_ref(),
+        staged::Operation::<(), ()>::decode_literal(instruction, || ()).as_ref(),
     )
     .is_some()
     {
@@ -171,7 +171,7 @@ impl Sites<'_> {
 /// The rows of an instruction a body makes in the scratch registers past the function's own (`scratch`): the comparison and the jump on it
 /// of an `instanceof` or `in` jump (`sites::compare_jump`). A region reads its entry record, and leaves it to `cover`.
 pub fn expanded(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<Vec<What>> {
-    (sites.ending == Ending::Body && sites.scratch < quench_runtime::bytecode::REGISTER_MASK)
+    (sites.ending == Ending::Body && sites.scratch.raw() < quench_runtime::bytecode::REGISTER_MASK)
         .then_some(())?;
     let rows = compare_jump(sites.known, pc, instruction, sites.scratch)?;
     #[cfg(feature = "test-support")]
@@ -190,7 +190,7 @@ pub fn scratch(rows: &[Decoded], registers: u16) -> usize {
         .iter()
         .flat_map(Decoded::registers)
         .chain(method)
-        .map(|register| usize::from(register) + 1)
+        .map(|register| register.index() + 1)
         .max()
         .unwrap_or(0);
     reach.saturating_sub(usize::from(registers))
@@ -224,8 +224,8 @@ pub fn decode_facts(
 
 /// The row of `instruction` at `pc` where a fold of its type or branch decides it.
 fn folded_row(sites: &Sites, pc: u32, instruction: WideInstruction) -> Option<Decoded> {
-    super::declared::typeof_fold(sites.function, instruction).or_else(|| {
-        super::declared::branch_fold(sites.function, sites.known.constants, pc, instruction)
+    super::declared::typeof_fold(sites.known.guards, instruction).or_else(|| {
+        super::declared::branch_fold(sites.known.guards, sites.known.constants, pc, instruction)
     })
 }
 
@@ -296,18 +296,18 @@ pub fn row_kinds(
     region: &LoopRegion,
     origins: &[Origin],
     specializations: &[quench_rows::specialization::Specialization],
-    frames: &[Feedback],
+    frames: &[std::rc::Rc<Feedback>],
 ) -> Vec<Option<OperandKinds>> {
     origins
         .iter()
         .map(|origin| match origin {
             Origin::Caller(pc) => specializations
                 .get((*pc - region.header) as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
             Origin::Inlined { frame, pc } => frames[*frame]
                 .kinds
                 .get(*pc as usize)
-                .map(OperandKinds::of_specialization),
+                .and_then(OperandKinds::of_specialization),
         })
         .collect()
 }

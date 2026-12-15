@@ -23,6 +23,7 @@ use super::frame;
 use super::protocol::fill_call;
 use super::region::Region;
 use super::{Passed, Stage, word_bytes, word_offset};
+use crate::bytecode::Register;
 
 /// The byte offset of context word `word` below a window's register 0.
 #[inline(always)]
@@ -101,8 +102,8 @@ impl KeepingRecord {
 #[inline(always)]
 pub fn keep_passed<S: Stage>(stage: &mut S, kept: S::Word, arguments: S::Word, argc: u16) {
     for index in 0..argc {
-        let value = stage.load_u64(Region::Frame.readonly(), arguments, word_offset(index));
-        stage.store_u64(Region::Frame.mutable(), kept, word_offset(index), value);
+        let value = stage.load_u64(Region::Frame.readonly(), arguments, word_offset(Register::from_raw(index)));
+        stage.store_u64(Region::Frame.mutable(), kept, word_offset(Register::from_raw(index)), value);
     }
 }
 
@@ -171,7 +172,7 @@ impl<S: Stage> super::call_activation::EntersWindow<S> for KeepingFill<S::Word> 
 /// The rest parameter's register `params - 1` holds the word `rest` (`fill_keeping`).
 #[inline(always)]
 fn store_rest<S: Stage>(stage: &mut S, top: S::Word, params: u16, rest: S::Word) {
-    stage.store_u64(Region::Frame.mutable(), top, word_offset(params - 1), rest);
+    stage.store_u64(Region::Frame.mutable(), top, word_offset(Register::from_raw(params - 1)), rest);
 }
 
 /// The context words of a window the call enters (`frame::CONTEXT_THIS`, `CONTEXT_ENV`,

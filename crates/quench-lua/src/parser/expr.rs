@@ -1,17 +1,18 @@
 //! Pratt expression, postfix suffix, call argument, and table literal parsing for Lua 5.4.
 
 use super::Parser;
+use crate::error::{LuaError, LuaErrorKind};
 use crate::ast::{BinOp, CallExpr, Expr, TableField, UnOp};
 use crate::lexer::{Keyword, Punct, TokenKind};
 
 const UNARY_PREC: u8 = 11;
 
 impl Parser {
-    pub(super) fn parse_expr(&mut self) -> Result<Expr, String> {
+    pub(super) fn parse_expr(&mut self) -> Result<Expr, LuaError> {
         self.parse_subexpr(1)
     }
 
-    pub(super) fn parse_expr_list(&mut self) -> Result<Vec<Expr>, String> {
+    pub(super) fn parse_expr_list(&mut self) -> Result<Vec<Expr>, LuaError> {
         let mut list = vec![self.parse_expr()?];
         while self.eat_punct(Punct::Comma) {
             list.push(self.parse_expr()?);
@@ -19,7 +20,7 @@ impl Parser {
         Ok(list)
     }
 
-    fn parse_subexpr(&mut self, min_prec: u8) -> Result<Expr, String> {
+    fn parse_subexpr(&mut self, min_prec: u8) -> Result<Expr, LuaError> {
         let mut left = if let Some(unop) = self.peek_unop() {
             let span = self.advance().span;
             let operand = self.parse_subexpr(UNARY_PREC)?;
@@ -47,7 +48,7 @@ impl Parser {
         Ok(left)
     }
 
-    fn parse_simple_expr(&mut self) -> Result<Expr, String> {
+    fn parse_simple_expr(&mut self) -> Result<Expr, LuaError> {
         let span = self.span();
         match self.peek().kind.clone() {
             TokenKind::Keyword(Keyword::Nil) => {
@@ -83,11 +84,14 @@ impl Parser {
                 self.advance();
                 Ok(Expr::Function(self.parse_func_body()?))
             }
-            _ => self.parse_suffixed_expr(),
+            TokenKind::Ident(..)
+            | TokenKind::Keyword(..)
+            | TokenKind::Punct(..)
+            | TokenKind::Eof => self.parse_suffixed_expr(),
         }
     }
 
-    pub(super) fn parse_suffixed_expr(&mut self) -> Result<Expr, String> {
+    pub(super) fn parse_suffixed_expr(&mut self) -> Result<Expr, LuaError> {
         let mut expr = self.parse_primary_expr()?;
         loop {
             match self.step_suffixed_expr(expr)? {
@@ -97,7 +101,7 @@ impl Parser {
         }
     }
 
-    fn step_suffixed_expr(&mut self, expr: Expr) -> Result<Result<Expr, Expr>, String> {
+    fn step_suffixed_expr(&mut self, expr: Expr) -> Result<Result<Expr, Expr>, LuaError> {
         let span = self.span();
         if self.eat_punct(Punct::Dot) {
             let (key, _) = self.expect_ident()?;
@@ -109,7 +113,7 @@ impl Parser {
         }
         if self.eat_punct(Punct::LBracket) {
             let key = self.parse_expr()?;
-            self.expect_punct(Punct::RBracket, "']'")?;
+            self.expect_punct(Punct::RBracket)?;
             return Ok(Ok(Expr::Index {
                 table: Box::new(expr),
                 key: Box::new(key),
@@ -138,11 +142,11 @@ impl Parser {
         Ok(Err(expr))
     }
 
-    fn parse_primary_expr(&mut self) -> Result<Expr, String> {
+    fn parse_primary_expr(&mut self) -> Result<Expr, LuaError> {
         let span = self.span();
         if self.eat_punct(Punct::LParen) {
             let inner = self.parse_expr()?;
-            self.expect_punct(Punct::RParen, "')'")?;
+            self.expect_punct(Punct::RParen)?;
             return Ok(Expr::Paren(Box::new(inner), span));
         }
         let (name, span) = self.expect_ident()?;
@@ -156,7 +160,7 @@ impl Parser {
         )
     }
 
-    fn parse_call_args(&mut self) -> Result<Vec<Expr>, String> {
+    fn parse_call_args(&mut self) -> Result<Vec<Expr>, LuaError> {
         match self.peek().kind.clone() {
             TokenKind::Punct(Punct::LParen) => {
                 self.advance();
@@ -165,7 +169,7 @@ impl Parser {
                 } else {
                     self.parse_expr_list()?
                 };
-                self.expect_punct(Punct::RParen, "')'")?;
+                self.expect_punct(Punct::RParen)?;
                 Ok(args)
             }
             TokenKind::Punct(Punct::LBrace) => Ok(vec![self.parse_table_ctor()?]),
@@ -173,12 +177,17 @@ impl Parser {
                 let span = self.advance().span;
                 Ok(vec![Expr::Str(bytes, span)])
             }
-            _ => Err(self.error_here("expected function arguments")),
+            TokenKind::Ident(..)
+            | TokenKind::Keyword(..)
+            | TokenKind::Int(..)
+            | TokenKind::Float(..)
+            | TokenKind::Punct(..)
+            | TokenKind::Eof => Err(self.error_here(LuaErrorKind::ExpectedFunctionArgs)),
         }
     }
 
-    fn parse_table_ctor(&mut self) -> Result<Expr, String> {
-        let span = self.expect_punct(Punct::LBrace, "'{'")?;
+    fn parse_table_ctor(&mut self) -> Result<Expr, LuaError> {
+        let span = self.expect_punct(Punct::LBrace)?;
         let mut fields = Vec::new();
         while !self.at_punct(Punct::RBrace) {
             fields.push(self.parse_table_field()?);
@@ -186,15 +195,15 @@ impl Parser {
                 break;
             }
         }
-        self.expect_punct(Punct::RBrace, "'}'")?;
+        self.expect_punct(Punct::RBrace)?;
         Ok(Expr::Table { fields, span })
     }
 
-    fn parse_table_field(&mut self) -> Result<TableField, String> {
+    fn parse_table_field(&mut self) -> Result<TableField, LuaError> {
         if self.eat_punct(Punct::LBracket) {
             let key = self.parse_expr()?;
-            self.expect_punct(Punct::RBracket, "']'")?;
-            self.expect_punct(Punct::Assign, "'='")?;
+            self.expect_punct(Punct::RBracket)?;
+            self.expect_punct(Punct::Assign)?;
             let val = self.parse_expr()?;
             return Ok(TableField::Indexed(key, val));
         }
@@ -205,7 +214,7 @@ impl Parser {
             )
         {
             let (name, _) = self.expect_ident()?;
-            self.expect_punct(Punct::Assign, "'='")?;
+            self.expect_punct(Punct::Assign)?;
             let val = self.parse_expr()?;
             return Ok(TableField::Named(name, val));
         }
@@ -218,7 +227,13 @@ impl Parser {
             TokenKind::Keyword(Keyword::Not) => UnOp::Not,
             TokenKind::Punct(Punct::Hash) => UnOp::Len,
             TokenKind::Punct(Punct::Tilde) => UnOp::BitNot,
-            _ => return None,
+            TokenKind::Ident(..)
+            | TokenKind::Int(..)
+            | TokenKind::Float(..)
+            | TokenKind::Str(..)
+            | TokenKind::Keyword(..)
+            | TokenKind::Punct(..)
+            | TokenKind::Eof => return None,
         })
     }
 
@@ -230,7 +245,12 @@ impl Parser {
                 .iter()
                 .find(|&&(tok, _, _)| tok == p)
                 .map(|&(_, op, (l, r))| (op, l, r)),
-            _ => None,
+            TokenKind::Ident(..)
+            | TokenKind::Int(..)
+            | TokenKind::Float(..)
+            | TokenKind::Str(..)
+            | TokenKind::Keyword(..)
+            | TokenKind::Eof => None,
         }
     }
 }

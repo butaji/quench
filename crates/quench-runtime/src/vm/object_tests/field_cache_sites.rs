@@ -1,5 +1,7 @@
 //! Object model tests: field cache sites.
 
+use quench_rows::SlotIndex;
+
 use super::*;
 
 #[test]
@@ -14,7 +16,7 @@ fn third_receiver_promotes_field_site_to_megamorphic() {
             FieldCache {
                 receiver,
                 holder: NO_FIELD_HOLDER,
-                slot: 0,
+                slot: SlotIndex::from_word(0),
                 holder_id: NO_FIELD_HOLDER_LAYOUT,
             },
         );
@@ -30,10 +32,10 @@ fn shape_slot_index_is_derived_from_immutable_shape_keys() {
     let mut vm = Vm::new(TestHost::default());
     let first = vm.intern_atom("first");
     let second = vm.intern_atom("second");
-    let first_shape = vm.transition_shape(0, first);
+    let first_shape = vm.transition_shape(quench_rows::ShapeId::from_word(0), first);
     let shape = vm.transition_shape(first_shape, second);
-    assert_eq!(vm.shape_slot(shape, first), Some(0));
-    assert_eq!(vm.shape_slot(shape, second), Some(1));
+    assert_eq!(vm.shape_slot(shape, first).map(SlotIndex::index), Some(0));
+    assert_eq!(vm.shape_slot(shape, second).map(SlotIndex::index), Some(1));
     let missing = vm.intern_atom("missing");
     assert_eq!(vm.shape_slot(shape, missing), None);
 }
@@ -135,7 +137,7 @@ fn an_empty_field_cache_stores_as_zero_words() {
         crate::staged::field_cache_layout::FieldCacheWords {
             receiver: 0,
             holder: 0,
-            slot: 0,
+            slot: SlotIndex::from_word(0),
             holder_id: 0
         }
     );
@@ -150,14 +152,14 @@ fn fresh_names_skip_slot_memo_until_added_even_out_of_order() {
     let older = vm.intern_atom("older");
     let newer = vm.intern_atom("newer");
     let fresh = vm.intern_atom("fresh");
-    let first = vm.transition_shape(0, newer);
+    let first = vm.transition_shape(ROOT_SHAPE, newer);
     let second = vm.transition_shape(first, older);
-    assert_eq!(vm.shape_slot(second, newer), Some(0));
-    assert_eq!(vm.shape_slot(second, older), Some(1));
+    assert_eq!(vm.shape_slot(second, newer), Some(SlotIndex::from_word(0)));
+    assert_eq!(vm.shape_slot(second, older), Some(SlotIndex::from_word(1)));
     assert_eq!(vm.shape_slot(second, fresh), None);
     let key = property_key::PropertyKey::string(fresh);
     assert_eq!(vm.shape.slot_memo.get(second, key), None);
     let third = vm.transition_shape(second, fresh);
-    assert_eq!(vm.shape_slot(third, fresh), Some(2));
+    assert_eq!(vm.shape_slot(third, fresh), Some(SlotIndex::from_word(2)));
     assert_eq!(vm.shape_slot(second, fresh), None);
 }

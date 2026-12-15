@@ -6,7 +6,7 @@ use super::*;
 /// The program's own name decides, so code compiled for no particular VM (a static image's)
 /// reads it as natively as a VM's own compile does.
 pub fn names_length(program: &ResidualProgram, atom: Atom) -> bool {
-    program.atoms.get(atom as usize) == Some("length")
+    program.atoms.get(atom.index()) == Some("length")
 }
 
 /// Whether `instruction` is a plain read of `length`, which its lowering answers for any base

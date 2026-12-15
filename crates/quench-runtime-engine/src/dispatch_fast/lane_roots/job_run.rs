@@ -8,7 +8,7 @@ use crate::dispatch_fast::generator_windows::{
 };
 use quench_runtime::stack::StackGuard;
 use quench_runtime::vm::activation::{FrameRecord, JobResume, JobRoot};
-use quench_runtime::vm::dispatch_frame::{ExecutingProgram, LaneExit};
+use quench_runtime::vm::dispatch_frame::{ExecutingProgram, LaneStop};
 use quench_runtime::vm::engine_types::WindowPlan;
 
 /// The lane start of `job`'s run over `window`, whose root is the job: its function's dispatch class
@@ -155,7 +155,7 @@ impl Vm {
             code,
             frame,
             pending,
-            LaneExit { executing, raised },
+            LaneStop { executing, raised },
         ))
     }
 }

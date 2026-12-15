@@ -46,15 +46,15 @@ const HOUR_CYCLES: [&str; 4] = ["h11", "h12", "h23", "h24"];
 const CASE_FIRST_VALUES: [&str; 3] = ["upper", "lower", "false"];
 
 /// The parts of a locale's base name that the Intl.Locale getters report.
-struct LocaleFields<'a> {
-    language: &'a str,
-    script: Option<&'a str>,
-    region: Option<&'a str>,
-    variants: Vec<&'a str>,
+pub(crate) struct LocaleFields<'a> {
+    pub(crate) language: &'a str,
+    pub(crate) script: Option<&'a str>,
+    pub(crate) region: Option<&'a str>,
+    pub(crate) variants: Vec<&'a str>,
 }
 
 impl<'a> LocaleFields<'a> {
-    fn of(base: &'a str) -> Self {
+    pub(crate) fn of(base: &'a str) -> Self {
         let parts = base.split('-').collect::<Vec<_>>();
         let language = parts.first().copied().unwrap_or_default();
         let script = parts
@@ -81,50 +81,6 @@ impl<'a> LocaleFields<'a> {
             region,
             variants,
         }
-    }
-}
-
-/// The getters that read one extension keyword, with the keyword each reads.
-const KEYWORD_GETTERS: &[(Native, &str)] = &[
-    (Native::IntlLocaleCalendarGetter, "ca"),
-    (Native::IntlLocaleCollationGetter, "co"),
-    (Native::IntlLocaleHourCycleGetter, "hc"),
-    (Native::IntlLocaleFirstDayOfWeekGetter, "fw"),
-    (Native::IntlLocaleNumberingSystemGetter, "nu"),
-];
-
-/// The getters that answer with a subtag string, or `undefined` when the tag lacks it.
-fn locale_text_property(native: Native, locale: &str, fields: &LocaleFields) -> Option<String> {
-    if let Some((_, key)) = KEYWORD_GETTERS.iter().find(|(getter, _)| *getter == native) {
-        return unicode_locale_keyword(locale, key);
-    }
-    match native {
-        Native::IntlLocaleBaseNameGetter => Some(locale_base_name(locale)),
-        Native::IntlLocaleLanguageGetter => Some(fields.language.to_owned()),
-        Native::IntlLocaleScriptGetter => fields.script.map(str::to_owned),
-        Native::IntlLocaleRegionGetter => fields.region.map(str::to_owned),
-        Native::IntlLocaleVariantsGetter => {
-            (!fields.variants.is_empty()).then(|| fields.variants.join("-"))
-        }
-        Native::IntlLocaleCaseFirstGetter => unicode_locale_keyword(locale, "kf").map(|value| {
-            if value == "true" {
-                String::new()
-            } else {
-                value
-            }
-        }),
-        _ => None,
-    }
-}
-
-/// The list getters, each with the keyword it reads and the value used when the tag has none.
-fn locale_list_keyword(native: Native) -> Option<(&'static str, &'static str)> {
-    match native {
-        Native::IntlLocaleGetCalendars => Some(("ca", "gregory")),
-        Native::IntlLocaleGetCollations => Some(("co", "default")),
-        Native::IntlLocaleGetHourCycles => Some(("hc", "h12")),
-        Native::IntlLocaleGetNumberingSystems => Some(("nu", "latn")),
-        _ => None,
     }
 }
 
@@ -219,52 +175,127 @@ impl Vm {
     }
 
     fn locale_in_current_realm(&mut self, locale: String) -> Result<Value, JsError> {
-        let prototype = self.realm.intrinsics.intl_locale_prototypes[&self.realm.globals];
+        let prototype = self.realm.intrinsics.intl_required(
+            self.realm.globals,
+            IntlIntrinsic::LocalePrototype,
+            "Intl.Locale prototype",
+        )?;
         self.new_intl_locale_object(prototype, locale)
     }
 
-    pub(crate) fn intl_locale_native(
+    /// Reads the receiver's tag and the fields its base name parses to, then runs `read` on them.
+    fn with_locale_fields<T>(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         this: Value,
-    ) -> Result<Value, JsError> {
+        read: impl FnOnce(&mut Self, &ResidualProgram, &str, &LocaleFields) -> Result<T, JsError>,
+    ) -> Result<T, JsError> {
         let locale = self
             .hidden_string(this, INTL_LOCALE_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible Intl.Locale receiver".into()))?;
         let base = locale_base_name(&locale);
         let fields = LocaleFields::of(&base);
-        match native {
-            Native::IntlLocaleNumericGetter => Ok(
-                if unicode_locale_keyword(&locale, "kn").is_some_and(|value| value != "false") {
+        read(self, p, &locale, &fields)
+    }
+
+    pub(crate) fn intl_locale_to_string(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |vm, _, locale, _| {
+            Ok(vm.allocate_string(locale.to_owned().into()))
+        })
+    }
+
+    pub(crate) fn intl_locale_maximize(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |vm, _, locale, _| {
+            vm.locale_in_current_realm(maximize_locale(locale))
+        })
+    }
+
+    pub(crate) fn intl_locale_minimize(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |vm, _, locale, _| {
+            vm.locale_in_current_realm(minimize_locale(locale))
+        })
+    }
+
+    pub(crate) fn intl_locale_numeric(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |_, _, locale, _| {
+            Ok(
+                if unicode_locale_keyword(locale, "kn").is_some_and(|value| value != "false") {
                     Value::TRUE
                 } else {
                     Value::FALSE
                 },
-            ),
-            Native::IntlLocaleToString => Ok(self.allocate_string(locale.into())),
-            Native::IntlLocaleMaximize => self.locale_in_current_realm(maximize_locale(&locale)),
-            Native::IntlLocaleMinimize => self.locale_in_current_realm(minimize_locale(&locale)),
-            Native::IntlLocaleGetTimeZones => self.locale_time_zones(fields.region),
-            Native::IntlLocaleGetTextInfo => self.locale_text_info(fields.language),
-            Native::IntlLocaleGetWeekInfo => self.locale_week_info(p, &locale, fields.region),
-            _ => self.locale_string_getter(native, &locale, &fields),
-        }
+            )
+        })
     }
 
-    fn locale_string_getter(
+    pub(crate) fn intl_locale_get_time_zones(
         &mut self,
-        native: Native,
-        locale: &str,
-        fields: &LocaleFields,
+        p: &ResidualProgram,
+        this: Value,
     ) -> Result<Value, JsError> {
-        if let Some((key, default)) = locale_list_keyword(native) {
+        self.with_locale_fields(p, this, |vm, _, _, fields| vm.locale_time_zones(fields.region))
+    }
+
+    pub(crate) fn intl_locale_get_text_info(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |vm, _, _, fields| vm.locale_text_info(fields.language))
+    }
+
+    pub(crate) fn intl_locale_get_week_info(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |vm, p, locale, fields| {
+            vm.locale_week_info(p, locale, fields.region)
+        })
+    }
+
+    /// A list getter: the value of one extension keyword, or its default, as a one-item array.
+    pub(crate) fn intl_locale_keyword_list(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        key: &str,
+        default: &str,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |vm, _, locale, _| {
             let value = unicode_locale_keyword(locale, key).unwrap_or_else(|| default.into());
-            return Ok(self.string_array(vec![value]));
-        }
-        Ok(match locale_text_property(native, locale, fields) {
-            Some(text) => self.allocate_string(text.into()),
-            None => Value::UNDEFINED,
+            Ok(vm.string_array(vec![value]))
+        })
+    }
+
+    /// A text getter: the text `read` finds in the tag, or `undefined` when it has none.
+    pub(crate) fn intl_locale_text_getter(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+        read: fn(&str, &LocaleFields) -> Option<String>,
+    ) -> Result<Value, JsError> {
+        self.with_locale_fields(p, this, |vm, _, locale, fields| {
+            Ok(match read(locale, fields) {
+                Some(text) => vm.allocate_string(text.into()),
+                None => Value::UNDEFINED,
+            })
         })
     }
 
@@ -329,19 +360,12 @@ impl Vm {
         Ok(result)
     }
 
-    pub(crate) fn intl_namespace_construct(
+    pub(crate) fn intl_locale_construct(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        if native != Native::IntlLocale {
-            return Err(self.type_error(
-                p,
-                quench_runtime::vm::call_printer::NOT_CONSTRUCTOR_MESSAGE.into(),
-            ));
-        }
         self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
             let prototype = vm.intl_instance_prototype(p, new_target, Native::IntlLocale)?;
             vm.with_call_roots([prototype], |vm| {

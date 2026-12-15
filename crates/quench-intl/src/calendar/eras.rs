@@ -22,39 +22,63 @@ impl EraYearRule {
 }
 
 /// Calendar and era name to the rule that turns an era year into a calendar year.
-const ERA_YEAR_RULES: &[(&str, &str, EraYearRule)] = &[
-    ("buddhist", "be", Same),
-    ("coptic", "am", Same),
-    ("ethioaa", "aa", Same),
-    ("ethiopic", "aa", Shift(-ETHIOPIC_AMETE_ALEM_YEAR_OFFSET)),
-    ("ethiopic", "am", Same),
-    ("gregory", "ad", Same),
-    ("gregory", "ce", Same),
-    ("gregory", "bc", Mirror),
-    ("gregory", "bce", Mirror),
-    ("hebrew", "am", Same),
-    ("indian", "shaka", Same),
-    ("islamic-civil", "ah", Same),
-    ("islamic-civil", "bh", Mirror),
-    ("islamic-tbla", "ah", Same),
-    ("islamic-tbla", "bh", Mirror),
-    ("islamic-umalqura", "ah", Same),
-    ("islamic-umalqura", "bh", Mirror),
-    ("japanese", "ad", Same),
-    ("japanese", "ce", Same),
-    ("japanese", "bc", Mirror),
-    ("japanese", "bce", Mirror),
-    ("japanese", "reiwa", Shift(JAPANESE_REIWA_YEAR_OFFSET)),
-    ("japanese", "heisei", Shift(JAPANESE_HEISEI_YEAR_OFFSET)),
-    ("japanese", "showa", Shift(JAPANESE_SHOWA_YEAR_OFFSET)),
-    ("japanese", "taisho", Shift(JAPANESE_TAISHO_YEAR_OFFSET)),
-    ("japanese", "meiji", Shift(JAPANESE_MEIJI_YEAR_OFFSET)),
-    ("persian", "ap", Same),
-    ("roc", "roc", Same),
-    ("roc", "broc", Mirror),
+const ERA_YEAR_RULES: &[(CalendarId, &str, EraYearRule)] = &[
+    (CalendarId::Buddhist, "be", Same),
+    (CalendarId::Coptic, "am", Same),
+    (CalendarId::EthiopicAmeteAlem, "aa", Same),
+    (
+        CalendarId::Ethiopic,
+        "aa",
+        Shift(-ETHIOPIC_AMETE_ALEM_YEAR_OFFSET),
+    ),
+    (CalendarId::Ethiopic, "am", Same),
+    (CalendarId::Gregory, "ad", Same),
+    (CalendarId::Gregory, "ce", Same),
+    (CalendarId::Gregory, "bc", Mirror),
+    (CalendarId::Gregory, "bce", Mirror),
+    (CalendarId::Hebrew, "am", Same),
+    (CalendarId::Indian, "shaka", Same),
+    (CalendarId::IslamicCivil, "ah", Same),
+    (CalendarId::IslamicCivil, "bh", Mirror),
+    (CalendarId::IslamicTabular, "ah", Same),
+    (CalendarId::IslamicTabular, "bh", Mirror),
+    (CalendarId::IslamicUmmAlQura, "ah", Same),
+    (CalendarId::IslamicUmmAlQura, "bh", Mirror),
+    (CalendarId::Japanese, "ad", Same),
+    (CalendarId::Japanese, "ce", Same),
+    (CalendarId::Japanese, "bc", Mirror),
+    (CalendarId::Japanese, "bce", Mirror),
+    (
+        CalendarId::Japanese,
+        "reiwa",
+        Shift(JAPANESE_REIWA_YEAR_OFFSET),
+    ),
+    (
+        CalendarId::Japanese,
+        "heisei",
+        Shift(JAPANESE_HEISEI_YEAR_OFFSET),
+    ),
+    (
+        CalendarId::Japanese,
+        "showa",
+        Shift(JAPANESE_SHOWA_YEAR_OFFSET),
+    ),
+    (
+        CalendarId::Japanese,
+        "taisho",
+        Shift(JAPANESE_TAISHO_YEAR_OFFSET),
+    ),
+    (
+        CalendarId::Japanese,
+        "meiji",
+        Shift(JAPANESE_MEIJI_YEAR_OFFSET),
+    ),
+    (CalendarId::Persian, "ap", Same),
+    (CalendarId::Roc, "roc", Same),
+    (CalendarId::Roc, "broc", Mirror),
 ];
 
-pub fn calendar_year_from_era(era: &str, year: i32, calendar: &str) -> Option<i32> {
+pub fn calendar_year_from_era(era: &str, year: i32, calendar: CalendarId) -> Option<i32> {
     let era = era.to_ascii_lowercase();
     ERA_YEAR_RULES.iter().find_map(|&(name, candidate, rule)| {
         (name == calendar && candidate == era.as_str()).then(|| rule.apply(year))

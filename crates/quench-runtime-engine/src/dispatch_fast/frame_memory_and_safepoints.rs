@@ -34,7 +34,7 @@ pub(crate) fn frame_memory_view(
         return MemoryView::script(cx);
     }
     view.memory_register.map_or(MemoryView::NONE, |register| {
-        resolve_memory(cx, registers.get(register))
+        resolve_memory(cx, registers.get(Register::from_raw(register)))
     })
 }
 
@@ -135,7 +135,7 @@ pub(super) fn frame_state_in_lane(
 #[cold]
 #[inline(never)]
 fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a LaneView {
-    if !vm.execution.runs_lane {
+    if !vm.profile.runs_lane {
         unreachable!("a host that runs no lane has no lane frame");
     }
     let image = vm
@@ -144,9 +144,11 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
         .is_some_and(|code| vm.holds_ahead_image(program, code));
     let Some(view_in_lane) =
         vm.programs
-            .view_in_lane(program, function, |code, constants, kind, live, sites| {
+            .view_in_lane(program, function, |code, constants, kind, typed, live, sites| {
                 crate::ahead_runner::view_in_lane(
-                    vm, function, code, constants, kind, live, sites, image,
+                    vm, function, code, constants, kind, typed, live, sites, image,
+                    &|pc| vm.site_placed(program, function, pc),
+                    &|columns| vm.queue_placements(program, function, columns),
                 )
             })
     else {

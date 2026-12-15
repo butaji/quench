@@ -65,8 +65,9 @@ impl Vm {
         let (bytes, atoms) = program.encode_compact();
         atoms
             .iter()
-            .all(|&atom| {
-                let name = &program.atoms[atom as usize];
+            .all(|&raw| {
+                let atom = Atom::from_raw(raw);
+                let name = &program.atoms[atom.index()];
                 let hash = Self::atom_hash_str(name);
                 self.find_atom(hash, |found| self.atom_units_equal_str(found, name)) == Some(atom)
             })
@@ -87,7 +88,7 @@ impl Vm {
         let read = bytes.clone();
         let mut program = crate::ResidualProgram::decode_compact(
             bytes,
-            &mut |name| self.intern_atom(name),
+            &mut |name| self.intern_atom(name).raw(),
             text,
         )?;
         // The decode read the body to check and decode it; the program reads the bytes again
@@ -356,7 +357,7 @@ impl Vm {
     ) -> Result<crate::CompiledScript, JsError> {
         let context = self.embedding_program()?;
         let Some(source) = self.store_prepared_script(&prepared)? else {
-            return Err(self.type_error(&context, "dynamic program store is full".into()));
+            return Err(self.expected_error(&context, Expected::DynamicProgramStoreIsFull));
         };
         let state = Rc::new(crate::api::CompiledScriptState {
             program: prepared.program,

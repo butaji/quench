@@ -1,5 +1,7 @@
 //! The sealed-record and element primitives a closed row emits without a frame: field, element and wide-unit reads and writes.
+//! Field, element and variable accesses go through the lenses of `staged::optic`.
 use super::*;
+use quench_runtime::staged::optic::Lens;
 
 /// The Emit stage over `builder` for a row that needs no frame: a sealed record's place, read or written.
 fn stage<'a, 'b>(builder: &'a mut Builder<'b>) -> Emit<'a, 'b> {
@@ -31,23 +33,24 @@ pub fn cell_bump(
     staged::bump::cell_bump(&mut stage(builder), record, run, cell, size)
 }
 
-/// The field at `place` of the sealed record `record` (`staged::sealed::read`).
+/// The field at `place` of the sealed record `record` (`optic::PlaceLens`).
 pub fn field_read(
     builder: &mut Builder<'_>,
     record: ir::Value,
     place: staged::sealed::Place,
 ) -> ir::Value {
-    staged::sealed::read(&mut stage(builder), record, place)
+    place.field_lens().get(&mut stage(builder), record)
 }
 
-/// Writes `value` to the field at `place` of the sealed record `record` (`staged::sealed::write`).
+/// Writes `value`, with the proof its store carries, to the field at `place` of the sealed record `record`
+/// (`optic::PlaceLens`).
 pub fn field_write(
     builder: &mut Builder<'_>,
     record: ir::Value,
     place: staged::sealed::Place,
-    value: ir::Value,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
-    staged::sealed::write(&mut stage(builder), record, place, value)
+    place.field_lens().put(&mut stage(builder), record, value);
 }
 
 /// The wide code unit at the non-negative int32 `index` of the units at `units` (`staged::code_units::wide_unit`).
@@ -91,23 +94,23 @@ pub fn record_or(
     staged::code_units::record_or(&mut object_slots::emit(builder), records, index, layout, outside)
 }
 
-/// The element at `place` past `address` (`staged::sealed::read_element`).
+/// The element at `place` past `address` (`optic::PlaceLens`).
 pub fn element_read(
     builder: &mut Builder<'_>,
     address: ir::Value,
     place: staged::sealed::Place,
 ) -> ir::Value {
-    staged::sealed::read_element(&mut stage(builder), address, place)
+    place.element_lens().get(&mut stage(builder), address)
 }
 
-/// Writes `value` to the element at `place` past `address` (`staged::sealed::write_element`).
+/// Writes `value`, with the proof its store carries, to the element at `place` past `address` (`optic::PlaceLens`).
 pub fn element_write(
     builder: &mut Builder<'_>,
     address: ir::Value,
     place: staged::sealed::Place,
-    value: ir::Value,
+    value: quench_facts::held::StoredValue<ir::Value>,
 ) {
-    staged::sealed::write_element(&mut stage(builder), address, place, value)
+    place.element_lens().put(&mut stage(builder), address, value);
 }
 
 /// The address of the word at the non-negative int32 `index` of the words at `base` (`staged::sealed::element`).

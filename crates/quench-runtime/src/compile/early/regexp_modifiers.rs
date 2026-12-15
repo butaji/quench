@@ -1,4 +1,5 @@
 use super::*;
+use quench_regexp::{RegExpError, RegExpFlags};
 
 /// The bytes an escape spans (`\` and the escaped character) and the `(?` that opens a group.
 const ESCAPE_LENGTH: usize = 2;
@@ -8,17 +9,12 @@ pub(in crate::compile) fn block_early_error(program: &Program<'_>, strict: bool)
     validate_nested(&program.body, strict)
 }
 
-pub(in crate::compile) enum RegExpEarlyError {
-    Syntax(String),
-    StackExhausted,
-}
-
 /// The early error of the last regular expression literal of `parsed` that has one, found
 /// from the literals the parser listed (`ParserReturn::regexp_literals`), lazily parsed
 /// bodies' included.
 pub(in crate::compile) fn regexp_early_error(
     parsed: &oxc_parser::ParserReturn<'_>,
-) -> Option<RegExpEarlyError> {
+) -> Option<RegExpError> {
     let text = parsed.program.source_text;
     parsed
         .regexp_literals
@@ -32,19 +28,17 @@ pub(in crate::compile) fn regexp_early_error(
         .next_back()
 }
 
-pub(super) fn regexp_literal_error_uncached(text: &str) -> Option<RegExpEarlyError> {
+pub(super) fn regexp_literal_error_uncached(text: &str) -> Option<RegExpError> {
     let separator = text.rfind('/')?;
     let pattern = text.get(1..separator)?;
-    let flags = &text[separator + 1..];
-    if let Err(error) = validate_modifier_groups(pattern, flags.contains('v')) {
-        return Some(RegExpEarlyError::Syntax(error));
+    let flags = match RegExpFlags::parse(&text[separator + 1..]) {
+        Ok(flags) => flags,
+        Err(error) => return Some(RegExpError::Syntax(error.to_string())),
+    };
+    if let Err(error) = validate_modifier_groups(pattern, flags.contains(RegExpFlags::UNICODE_SETS)) {
+        return Some(RegExpError::Syntax(error));
     }
-    let error = crate::compile::regexp::validate_pattern(pattern, flags).err()?;
-    Some(if quench_regexp::is_stack_exhaustion_message(&error) {
-        RegExpEarlyError::StackExhausted
-    } else {
-        RegExpEarlyError::Syntax(error)
-    })
+    crate::compile::regexp::validate_pattern(pattern, flags).err()
 }
 
 /// V8's report for a regular expression whose modifier flags are malformed.

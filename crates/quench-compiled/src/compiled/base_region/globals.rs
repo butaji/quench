@@ -27,6 +27,7 @@ use quench_runtime::code_dependencies::SlotDependency;
 use quench_runtime::tier_surface::{GlobalFact, GlobalLayoutFact};
 use quench_runtime::typed_ir::Type;
 use quench_runtime::vm::global_facts::{GlobalRead, GlobalSlot, LexicalSlot, StableCell};
+use quench_edge::ShapeId;
 
 /// The global object's slot a row holds: the fact the VM took (`Vm::stable_global_slot`) and the
 /// record id the object is named by.
@@ -92,7 +93,12 @@ pub fn global_row(known: Known, pc: u32, instruction: WideInstruction) -> Option
             }),
             ..word_row(instruction, value)
         }),
-        _ => None,
+        GlobalRead::Constant(_)
+        | GlobalRead::Stable { .. }
+        | GlobalRead::Frozen { .. }
+        | GlobalRead::Held(_)
+        | GlobalRead::Dynamic
+        | GlobalRead::NativeMember { .. } => None,
     }
 }
 
@@ -103,6 +109,9 @@ fn slot_row(known: Known, instruction: WideInstruction, access: Access) -> Optio
         Some(Decoded {
             hole: access.offset(),
             global: Some(access),
+            // The slot's direct-object proof: the loaded value is a direct object, of the layout the slot's dependency names
+            // where it does (`proofs::typed_object`), so a flat access of it needs no form compare.
+            typed: access.slot.dependency.filter(|dependency| dependency.ty.is_direct_object_family()),
             also: receiver(instruction),
             ..Decoded::heap(
                 Heap::GlobalRead,
@@ -231,7 +240,7 @@ pub fn receiver_row(homes: &Homes, register: Register, pc: u32) -> Result<Planne
         b: Place::Mem,
         entry: false,
     };
-    let slot = u64::from(homes.orig[usize::from(register)]) * SLOT;
+    let slot = homes.offset(register);
     Ok(Planned::single(
         base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
         quench_bjit::padded_holes([slot, Value::UNDEFINED.to_bits()]),
@@ -298,8 +307,8 @@ pub fn held_slot_types(decoded: &[Decoded]) -> Box<[SlotDependency]> {
 
 /// The exact shapes of the objects a row's typed object read (`Decoded::typed` of one exact shape) loads: the object in
 /// the slot leaves its shape with no store into the slot, so the code holds each shape (`StableFacts::shapes`).
-pub fn held_object_shapes(decoded: &[Decoded]) -> Box<[u32]> {
-    let mut shapes: Vec<u32> = decoded
+pub fn held_object_shapes(decoded: &[Decoded]) -> Box<[ShapeId]> {
+    let mut shapes: Vec<ShapeId> = decoded
         .iter()
         .filter_map(|row| row.typed?.ty.object_shape())
         .collect();

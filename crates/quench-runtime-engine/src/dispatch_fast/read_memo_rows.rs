@@ -4,7 +4,6 @@ use super::field_tier_rows::returning_kind;
 use super::native_calls::in_place_site;
 use super::row_outcome::resolve_returning_miss;
 use super::*;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_native::{InPlaceCall, step_in_place_call_of};
 
 /// Slots of the read memo table (`LaneStack::resolved.read_memos`): it bounds the table's memory, and a
@@ -16,15 +15,15 @@ pub(super) const READ_MEMOS: usize = 4096;
 fn memo_call_value<const SHAPE: u8>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction) -> Option<Value> {
     // The callee admitted against the memo's, then its steps; a returning call writes its own
     // register before it completes.
-    let site = InPlaceCall { result: i.a & quench_runtime::bytecode::REGISTER_MASK, ..in_place_site(i) };
+    let site = InPlaceCall { result: quench_runtime::bytecode::Register::from_raw(i.a & quench_runtime::bytecode::REGISTER_MASK), ..in_place_site(i) };
     let registers = r.0.expose_provenance() as u64;
     let value = unsafe { MemoLane::<SHAPE>::at(cx, r, i) }.and_then(|mut body| {
         let identity = body.held.callee.to_bits();
-        step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, identity, site, ())
+        step_in_place_call_of(&mut read_stage(cx), &mut body, registers, identity, site, ())
     });
     let value = value.map(Value::from_bits);
     if value.is_none() {
-        requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
+        requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), crate::dispatch_fast::rewrite::Why::WIDEN);
     }
     value
 }
@@ -68,7 +67,7 @@ miss_projection! {
     /// lane, as the branching rows decide theirs; a pair it leaves (a relation that converts)
     /// takes the general step.
     pub(super) fn returning_relation_miss<OP: u32, LEAF: u8>(cx, r, ip, i, view)
-        => let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(i.b), i.constant()).map(|holds| if holds { Value::TRUE } else { Value::FALSE }), return LEAF
+        => let Some(holds) = unsafe { vm(cx) }.relation_without_guest(OP, r.get(Register::from_raw(i.b)), i.constant()).map(|holds| if holds { Value::TRUE } else { Value::FALSE }), return LEAF
 }
 
 miss_projection! {
@@ -77,22 +76,24 @@ miss_projection! {
     /// `RETURNING_FIELD`, whose cached read prepares them. Every kind keeps the record's leaf
     /// form (`LEAF`, `LaneView::specialize_leaf_returns`).
     #[inline(never)]
-    pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view)
-        let handler = returning_field_first_kind::<LEAF>(unsafe { vm(cx) }, unsafe { &*(*cx).code }, i);
-        => requicken handler, rewrite::Rule::Quicken
+    pub(super) fn row_returning_field_first<LEAF: u8>(cx, r, ip, i, view) chain [
+        let (handler, proof) = crate::dispatch_fast::proof::sites::prove_returning_first::<LEAF>(cx, i);
+        step requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
+        general
+    ]
 }
 
 /// The row a returning field read's miss moves its record to (`None`: it keeps its own).
-fn returning_field_row<const LEAF: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
+pub(crate) fn returning_field_row<const LEAF: u8>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     // The single-entry tiers read the object records alone; a receiver in a heap cell
     // keeps the general cached read.
-    let cell_receiver = unsafe { single_field_base_in_lane(cx, r, i.b) }
+    let cell_receiver = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) }
         .is_some_and(|object| object.direct_object_index().is_none());
     let kind = returning_kind(
         field_site_tier_in_lane(unsafe { vm(cx) }, code, i),
-        is_single_field_base(i.b),
+        is_single_field_base(FieldBase(i.b)),
         cell_receiver,
     )?;
     Some(field_return_row::<LEAF>(kind))
@@ -106,7 +107,7 @@ fn returning_field_miss_resumed<const LEAF: u8>(cx: *mut LaneContext, r: Registe
     let code = unsafe { &*(*cx).code };
     // The row's own hint is stale: the primary own entry answers as the single-entry kind did,
     // and a direct object's hit rebinds the hint the row reads.
-    if let Some(object) = unsafe { single_field_base_in_lane(cx, r, i.b) } {
+    if let Some(object) = unsafe { single_field_base_in_lane(cx, r, FieldBase(i.b)) } {
         let vm = unsafe { vm(cx) };
         if let Some(value) = vm.primary_own_field_hit(code, object, i.c) {
             if object.direct_object_index().is_some() {
@@ -116,8 +117,8 @@ fn returning_field_miss_resumed<const LEAF: u8>(cx: *mut LaneContext, r: Registe
             return return_value_resumed::<LEAF>(cx, ip, value);
         }
     }
-    if let Some(handler) = returning_field_row::<LEAF>(cx, r, i) {
-        requicken(cx, ip, handler, rewrite::Rule::Quicken);
+    if let Some((handler, proof)) = crate::dispatch_fast::proof::sites::prove_returning_field_row::<LEAF>(cx, r, i) {
+        requicken(cx, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
@@ -154,7 +155,7 @@ miss_projection! {
     /// The frame call row's miss (`CallForm::frame`): a record its row does not admit (a forwarding
     /// or listed call) leaves the lane, its record resolving anew.
     pub(super) fn script_call_frame_miss<>(cx, r, ip, i, view) chain [
-        step requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
+        step requicken(cx, ip, script_call_handler(i.imm()), crate::dispatch_fast::rewrite::Why::WIDEN);
         exit
     ]
 }

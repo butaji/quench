@@ -7,7 +7,8 @@ impl UniqueElements {
     pub(super) fn set_len(&mut self, arena: &mut ElementArena, len: usize) {
         debug_assert!(len <= self.0.capacity(arena));
         if self.0.capacity(arena) != 0 {
-            arena.set_len(self.0.run, len as u32);
+            let header = arena.header_mut(self.0.run);
+            header.len = len as u32 | (header.len & LEN_FLAGS_MASK);
         }
     }
 

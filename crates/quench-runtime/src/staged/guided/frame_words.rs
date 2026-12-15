@@ -14,7 +14,7 @@ use crate::staged::object::{Layout, Packed, Slots};
 use crate::staged::suspend::Suspending;
 use crate::staged::typed_elements::{TypedView, ViewKind};
 use crate::staged::{
-    DelegationStep, Float64, Int32, IntFact, IntOf, NumberFact, NumberOf, Shaped, Stage, Step,
+    DelegationStep, IntOf, NumberOf, Shaped, Stage, Step,
 };
 
 /// An inner word, paired with TOP.
@@ -123,12 +123,12 @@ pub(super) fn map_in_place<W, U>(in_place: InPlace<W>, f: impl FnOnce(W) -> U) -
 
 /// A `Shaped` record, paired with TOP.
 pub(super) fn top_shaped<S: Stage>(shaped: Shaped<S::Word>) -> Shaped<GuidedWord<S>> {
-    Shaped::by_fact(top::<S>(shaped.record()), shaped.fact())
+    shaped.map(top::<S>)
 }
 
 /// A `Shaped` record's inner half.
 pub(super) fn inner_shaped<S: Stage>(shaped: Shaped<GuidedWord<S>>) -> Shaped<S::Word> {
-    Shaped::by_fact(shaped.record().0, shaped.fact())
+    shaped.map(|word| word.0)
 }
 
 /// A `Reached` record's words paired with TOP, its conditions with the unknown condition.
@@ -223,7 +223,7 @@ pub(super) fn map_element_view<W, U>(
 
 /// An int32 of the inner stage, its word paired with `value`.
 pub(super) fn int_pair<S: Stage>(int: IntOf<S>, value: AbstractValue) -> IntOf<Guided<S>> {
-    Int32::by_fact((int.word(), value), IntFact::int32_home())
+    int.map(|word| (word, value))
 }
 
 /// A binary64 of the inner stage, its word paired with `value`.
@@ -231,7 +231,7 @@ pub(super) fn number_pair<S: Stage>(
     number: NumberOf<S>,
     value: AbstractValue,
 ) -> NumberOf<Guided<S>> {
-    Float64::by_fact((number.word(), value), NumberFact::float64_home())
+    number.map(|word| (word, value))
 }
 
 /// An inner word and a fact, the word paired with TOP.

@@ -30,7 +30,7 @@ impl Vm {
             {
                 Ok(self.heap.alloc_string("(?:)".into()))
             }
-            _ => Err(self.type_error(p, "RegExp accessor called on incompatible receiver".into())),
+            _ => Err(self.expected_error(p, Expected::RegExpAccessorCalledOnIncompatibleReceiver)),
         }
     }
 
@@ -53,14 +53,14 @@ impl Vm {
             }
             _ => {
                 return Err(
-                    self.type_error(p, "RegExp accessor called on incompatible receiver".into())
+                    self.expected_error(p, Expected::RegExpAccessorCalledOnIncompatibleReceiver)
                 );
             }
         };
         let flag = REGEXP_FLAG_ACCESSORS
             .iter()
-            .position(|(_, accessor, _)| *accessor == native)
-            .map(RegExpFlags::at)
+            .find(|(_, accessor, _)| *accessor == native)
+            .map(|(_, _, flag)| *flag)
             .ok_or_else(|| JsError("invalid RegExp flag accessor".into()))?;
         Ok(if flags.contains(flag) {
             Value::TRUE
@@ -77,17 +77,17 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver], |vm| {
             if !vm.is_object_like(receiver) {
-                return Err(vm.type_error(p, "RegExp.prototype.flags called on non-object".into()));
+                return Err(vm.expected_error(p, Expected::RegExpPrototypeFlagsCalledOnNonObject));
             }
-            let mut flags = String::new();
+            let mut flags = RegExpFlags::default();
             for (property, _, flag) in REGEXP_FLAG_ACCESSORS {
                 let atom = vm.intern_atom(property);
                 let value = vm.get_property(p, receiver, atom)?;
                 if vm.truthy(value) {
-                    flags.push(*flag);
+                    flags = flags | *flag;
                 }
             }
-            Ok(vm.heap.alloc_string(flags.into()))
+            Ok(vm.heap.alloc_string(flags.to_source_string().into()))
         })
     }
 
@@ -98,12 +98,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         self.with_call_roots([receiver], |vm| {
-            if !vm.is_object_like(receiver) {
-                return Err(vm.type_error(
-                    p,
-                    "RegExp.prototype.toString called on incompatible receiver".into(),
-                ));
-            }
+            vm.require_object(p, receiver, Expected::RegExpPrototypeToStringCalledOnIncompatibleReceiver)?;
             let source_atom = vm.intern_atom("source");
             let flags_atom = vm.atom.runtime.regexp_flags;
             let source = vm.get_property(p, receiver, source_atom)?;
@@ -126,7 +121,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let Some(input) = self.heap.string(value) else {
-            return Err(self.type_error(program, "RegExp.escape requires a string value".into()));
+            return Err(self.expected_error(program, Expected::RegExpEscapeRequiresAStringValue));
         };
         Ok(self.heap.alloc_string(escape_regexp_string(&input)))
     }

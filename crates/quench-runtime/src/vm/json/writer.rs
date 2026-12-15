@@ -2,6 +2,7 @@
 //! plans kept between calls.
 
 use super::*;
+use crate::vm::cache_dependents::HeldCache;
 
 /// The containers being written, inline up to this nesting.
 pub(super) const JSON_PLAIN_INLINE_ANCESTORS: usize = 16;
@@ -35,8 +36,8 @@ impl From<JsError> for JsonStop {
 pub(super) type JsonStep = Result<bool, JsonStop>;
 
 /// The state of one stringification. What a shape and prototype decide (lacking `toJSON`, an
-/// object's members) holds while the collection epoch it was decided under holds and the chain
-/// cell of its prototypes holds (`JsonPlanProof`); the specification's steps report each place
+/// object's members) holds while the collection epoch it was decided under holds and the prototypes'
+/// chains hold (`HeldCache`); the specification's steps report each place
 /// guest code may have run (`JsonWriter::after_guest_code`).
 pub(super) struct JsonWriter {
     pub(super) to_json: Atom,
@@ -51,13 +52,14 @@ pub(super) struct JsonWriter {
     /// Counts the places guest code may have run: a plan or a dense array proved under one
     /// count describes its object while the count holds.
     pub(super) steps: u64,
-    /// That the array (shape, prototype) lacks `toJSON`, and the chain cell of its prototype
-    /// it was proved over.
-    pub(super) array_lacks_to_json: Option<((u32, Value), crate::heap::ChainCell)>,
+    /// That the array (shape, prototype) lacks `toJSON`, held on the chain of its prototype it was
+    /// proved over.
+    pub(super) array_lacks_to_json: Option<((quench_edge::ShapeId, Value), HeldCache<()>)>,
     /// The member plan of each ordinary object's shape, indexed by the shape id (a dense index
     /// into the shape table), with the prototype the plan was proved for: an object of the
-    /// shape under another prototype is planned afresh, and replaces the entry.
-    pub(super) plans: Vec<Option<(Value, JsonPlanProof)>>,
+    /// shape under another prototype is planned afresh, and replaces the entry. The plan, or its
+    /// refusal, is held on the prototype's chain.
+    pub(super) plans: Vec<Option<(Value, HeldCache<Option<std::rc::Rc<[JsonMember]>>>)>>,
     /// The `,"key":` text of every planned member: an object's keys recur across the objects
     /// of a payload, so each shape's are quoted once. Only a new run clears it, so the plans a
     /// run is writing keep their text when the proofs are dropped.
@@ -70,7 +72,7 @@ pub(super) struct JsonWriter {
 #[derive(Clone, Copy)]
 pub(super) struct JsonMember {
     pub(super) atom: Atom,
-    pub(super) slot: u32,
+    pub(super) slot: quench_rows::SlotIndex,
     pub(super) key: (u32, u32),
 }
 
@@ -99,21 +101,13 @@ impl JsonMembers {
 /// buffer and the member plans of the (shape, prototype) pairs met, as V8 keeps a map's "fast
 /// serializable" bit. A plan is a fact of a shape and a prototype chain, so it holds while the
 /// collection epoch (shape ids, prototype records) stays where it was when it was made, and the
-/// chain cell of its prototypes (`JsonPlanProof`) holds: a prototype gaining `toJSON` or an
-/// accessor retires that cell alone.
+/// chain of its prototypes (`HeldCache`) holds: a prototype gaining `toJSON` or an accessor
+/// empties that entry alone.
 #[derive(Default)]
 pub(crate) struct JsonPlainCache {
     /// Boxed so a call moves the state out and back as one pointer; a nested call (from a
     /// `toJSON` or replacer) finds none and makes its own.
     pub(super) write: Option<Box<JsonWriter>>,
-}
-
-/// A member plan (or its refusal, `None`) proved for one (shape, prototype) pair, held while
-/// the chain cell of the prototype it read holds (`JsonWriter::plans`).
-#[derive(Clone)]
-pub(super) struct JsonPlanProof {
-    pub(super) cell: crate::heap::ChainCell,
-    pub(super) plan: Option<std::rc::Rc<[JsonMember]>>,
 }
 
 impl JsonWriter {

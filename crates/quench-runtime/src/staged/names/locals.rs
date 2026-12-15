@@ -1,6 +1,8 @@
 //! The frame-local rows: the arguments, the environment slots, the for-in and enumeration state, and
 //! the iterator cleanup stack. Each is one definition every tier runs, answered by the frame or
 //! left to the VM's callout.
+use crate::staged::CallKind;
+use crate::staged::ArenaStage;
 use super::super::environment::environment_slot;
 use super::super::iteration::for_in_keyed_get;
 use super::*;
@@ -46,24 +48,27 @@ impl LocalStep {
 /// The host's step `step` over its operand register, where it has one, defining `destination` where it
 /// has one.
 #[inline(always)]
-pub(super) fn by_host<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn by_host<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     step: LocalStep,
     (operand, destination): (Option<Register>, Option<Register>),
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.heap_write();
     let answer = frame.local_step(stage, step, operand);
     defining(stage, frame, answer, destination)
 }
 
 /// `ArgumentsLength`: the frame's own length, else the VM's.
 #[inline(always)]
-pub(super) fn arguments_length<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn arguments_length<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     slot: u16,
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
     match frame.arguments_length(stage, slot) {
         Some(length) => defined(stage, frame, destination, Some(length)),
         None => by_host(
@@ -77,7 +82,7 @@ pub(super) fn arguments_length<S: NumericStage, F: NumericFrame<S>>(
 
 /// `ArgumentGet`: the frame's own kept element at `index`, else the VM's read of the binding.
 #[inline(always)]
-pub(super) fn argument_get<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn argument_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -85,6 +90,7 @@ pub(super) fn argument_get<S: NumericStage, F: NumericFrame<S>>(
     slot: u16,
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, index);
+    stage.heap_read();
     match frame.argument(stage, slot, word) {
         Some(read) => defined(stage, frame, destination, Some(read)),
         None => by_host(
@@ -99,12 +105,13 @@ pub(super) fn argument_get<S: NumericStage, F: NumericFrame<S>>(
 /// `IteratorCleanupPush`: the frame's own cleanup entry, which defines no register; a frame with no
 /// cleanup stack leaves it to the general step.
 #[inline(always)]
-pub(super) fn iterator_cleanup_push<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn iterator_cleanup_push<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     iterator: Register,
     done: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     match frame.iterator_push(stage, iterator, done) {
         Some(()) => Step::Value(stage.constant(0)),
         None => Step::Unresolved,
@@ -114,10 +121,11 @@ pub(super) fn iterator_cleanup_push<S: NumericStage, F: NumericFrame<S>>(
 /// `IteratorCleanupPop`: the frame's own top cleanup entry, which defines no register; an empty
 /// stack leaves it to the general step, which raises.
 #[inline(always)]
-pub(super) fn iterator_cleanup_pop<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn iterator_cleanup_pop<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     match frame.iterator_pop(stage) {
         Some(()) => Step::Value(stage.constant(0)),
         None => Step::Unresolved,
@@ -127,7 +135,7 @@ pub(super) fn iterator_cleanup_pop<S: NumericStage, F: NumericFrame<S>>(
 /// `LoadEnvLocal`: the slot of the frame's dense environment storage, read once through the
 /// shared row (`environment::environment_slot`); the VM's binding rules where the frame holds none.
 #[inline(always)]
-pub(super) fn load_environment<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn load_environment<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -148,7 +156,7 @@ pub(super) fn load_environment<S: NumericStage, F: NumericFrame<S>>(
 
 /// Defines `result`, where the store has one, with the stored `value` and the fact `source` holds.
 #[inline(always)]
-fn define_store_result<S: NumericStage, F: NumericFrame<S>>(
+fn define_store_result<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     result: Option<Register>,
@@ -165,7 +173,7 @@ fn define_store_result<S: NumericStage, F: NumericFrame<S>>(
 /// where the instruction has none.
 #[cfg(not(stencil_build))]
 #[inline(always)]
-fn copied_environment_store<S: NumericStage, F: NumericFrame<S>>(
+fn copied_environment_store<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
@@ -180,18 +188,22 @@ fn copied_environment_store<S: NumericStage, F: NumericFrame<S>>(
 /// `StoreEnvLocal`: `source` to the environment slot, and to `result` where the instruction has
 /// one; the VM's binding rules where the frame cannot store.
 #[inline(always)]
-pub(super) fn store_environment<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn store_environment<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (source, slot, initialize): (Register, u16, bool),
     result: Option<Register>,
 ) -> Step<S::Word, F::Control> {
+    stage.allocate(AllocKind::Storage);
+    #[cfg(not(stencil_build))]
+    stage.heap_read();
     #[cfg(not(stencil_build))]
     if frame.environment_copy(stage, slot, source).is_some() {
         return Step::Value(copied_environment_store(stage, frame, source, result));
     }
     let value = frame.tagged(stage, source);
     // A window whose names resolve through its scope stores to the `with` object that has the local's name first.
+    stage.heap_write();
     if frame.scoped_local_store(stage, slot, value).is_some() {
         define_store_result(stage, frame, result, source, value);
         return Step::Value(value);
@@ -214,12 +226,14 @@ pub(super) fn store_environment<S: NumericStage, F: NumericFrame<S>>(
 /// `ForInNext`: the VM's next key, or `Value::DELETED` where none is left, which takes the jump. An
 /// exhausted step writes nothing: the destination keeps the word it held, as the general step leaves it.
 #[inline(always)]
-pub(super) fn for_in_next<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn for_in_next<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     state: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.allocate(AllocKind::Storage);
     match frame.for_in_next(stage, state) {
         Some((key, fact)) => {
             let exhausted = stage.eq_imm(key, Value::DELETED.to_bits());
@@ -232,17 +246,18 @@ pub(super) fn for_in_next<S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `EnumeratedGet`: where the frame reads live records (`Frame::heap_records`), the key's listed
+/// `EnumeratedGet`: where the frame reads live records (`Frame::for_in_valid_flags`), the key's listed
 /// slot under the state's memo (`iteration::for_in_keyed_get`); any other read, and a frame that
 /// reads none, take the element read the VM makes.
 #[inline(always)]
-pub(super) fn enumerated_get<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     [state, base, key]: [Register; 3],
 ) -> Step<S::Word, F::Control> {
-    if let Some((arrays, objects, epoch)) = frame.heap_records(stage) {
+    stage.heap_read();
+    if let Some(flags) = frame.for_in_valid_flags(stage) {
         let (state_word, base_word, key_word) = (
             frame.tagged(stage, state),
             frame.tagged(stage, base),
@@ -251,16 +266,16 @@ pub(super) fn enumerated_get<S: NumericStage, F: NumericFrame<S>>(
         let miss = frame.miss();
         if let Some(value) = for_in_keyed_get(
             stage,
-            (arrays, objects),
             state_word,
             base_word,
             key_word,
-            epoch,
+            flags,
             miss,
         ) {
             return Step::Value(value);
         }
     }
+    stage.heap_read();
     let answer = frame.enumerated_get(stage, base, key);
     defining(stage, frame, answer, Some(destination))
 }

@@ -1,6 +1,7 @@
 //! Destructuring compilation: assignment references.
 
 use super::*;
+use crate::bytecode::Emit as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn load_assignment_reference(
@@ -44,8 +45,8 @@ impl FunctionCompiler<'_, '_> {
             Op::LoadResolvedName,
             value,
             environment,
-            u16::from(self.strict),
-            atom,
+            Register::from_raw(u16::from(self.strict)),
+            atom.raw(),
         );
         value
     }
@@ -61,7 +62,7 @@ impl FunctionCompiler<'_, '_> {
     fn load_field(&mut self, base: FieldBase, atom: Atom) -> Register {
         let value = self.reg();
         let cache = self.owner.cache_site();
-        self.emit(Op::GetField, value, base.0, cache, atom);
+        self.emit_get_field(value, base.0, cache, atom.raw());
         value
     }
 
@@ -102,7 +103,13 @@ impl FunctionCompiler<'_, '_> {
         match reference {
             AssignmentReference::Index { object, key } => {
                 if require_object {
-                    self.emit(Op::RequireObjectCoercible, 0, object, 0, 0);
+                    self.emit(
+                        Op::RequireObjectCoercible,
+                        Register::from_raw(0),
+                        object,
+                        Register::from_raw(0),
+                        0,
+                    );
                 }
                 AssignmentReference::Index { object, key }
             }
@@ -112,10 +119,16 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => {
                 if require_object {
-                    self.emit(Op::RequireObjectCoercible, 0, base, 0, 0);
+                    self.emit(
+                        Op::RequireObjectCoercible,
+                        Register::from_raw(0),
+                        base,
+                        Register::from_raw(0),
+                        0,
+                    );
                 }
                 let converted = self.reg();
-                self.emit(Op::ToPropertyKey, converted, key, 0, 0);
+                self.emit(Op::ToPropertyKey, converted, key, Register::from_raw(0), 0);
                 AssignmentReference::SuperIndex {
                     base,
                     key: converted,
@@ -255,28 +268,38 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => self.super_set(base, key, value, receiver),
             AssignmentReference::PrivateField { object, atom } => {
-                self.emit(Op::CheckPrivate, object, 0, 0, atom);
+                self.emit(
+                    Op::CheckPrivate,
+                    object,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    atom.raw(),
+                );
                 let site = self.owner.cache_site();
                 self.emit_set_field(value, object, site, atom);
             }
             AssignmentReference::Index { object, key } => {
-                self.emit(Op::SetIndex, value, object, key, u32::from(self.strict));
+                self.emit_set_index(value, object, key, self.strict);
             }
         }
     }
 
     /// Stores into the binding `atom`: through the resolved `environment` when the name resolves
     /// at run time, otherwise as an ordinary name.
-    fn store_name_reference(&mut self, atom: Atom, environment: Option<Register>, value: Register) {
+    pub(super) fn store_name_reference(
+        &mut self,
+        atom: Atom,
+        environment: Option<Register>,
+        value: Register,
+    ) {
         match environment {
             Some(environment) => {
-                self.emit(
-                    Op::StoreResolvedName,
-                    value,
-                    environment,
-                    u16::from(self.strict),
-                    atom,
-                );
+                let store = if self.strict {
+                    Op::StoreResolvedNameStrict
+                } else {
+                    Op::StoreResolvedName
+                };
+                self.emit(store, value, environment, Register::from_raw(0), atom.raw());
             }
             None => self.store_atom(atom, value),
         }
@@ -307,9 +330,9 @@ impl FunctionCompiler<'_, '_> {
             self.emit(
                 Op::ResolveName,
                 resolved,
-                u16::from(capture_global_reference),
-                cache,
-                atom,
+                Register::from_raw(u16::from(capture_global_reference)),
+                Register::from_raw(cache),
+                atom.raw(),
             );
             Some(resolved)
         } else {

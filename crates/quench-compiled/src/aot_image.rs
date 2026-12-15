@@ -97,7 +97,7 @@ pub fn lower(
 /// Prints each declined function as one line when the `js-jit` channel is on.
 #[cfg(feature = "jit")]
 fn report_declined(declined: &[(u32, Box<str>)]) {
-    if !quench_runtime::trace::Channel::JsJit.on() {
+    if !quench_runtime::trace::Trace::JsJit.on() {
         return;
     }
     for (function, refusal) in declined {

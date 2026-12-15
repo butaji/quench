@@ -1,5 +1,6 @@
 //! An EventTarget object: its constructor, the brand `isEventTarget` reads, access to its
 //! listener table, and its inspection.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::class::{custom_inspect, Shallow};
 use super::*;
 
@@ -14,10 +15,26 @@ pub(in crate::modules) fn initialize_target(
     attach_slot(c, target, TARGET_SLOT, table)?;
     let data = api(c)?;
     let max_key = get(c, data, "maxKey")?;
-    c.define_data_property_rooted(target, max_key, maximum, true, true, true)?;
+    install_members(
+        c,
+        target,
+        &[
+            Member::Data(Key::Rooted(max_key), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[maximum],
+    )?;
     let warned_key = get(c, data, "warnedKey")?;
     let no = c.boolean(false);
-    c.define_data_property_rooted(target, warned_key, no, true, true, true)?;
+    install_members(
+        c,
+        target,
+        &[
+            Member::Data(Key::Rooted(warned_key), DataValue::Capture(0)),
+        ],
+        Attrs::ENUMERABLE,
+        &[no],
+    )?;
     Ok(())
 }
 
@@ -27,7 +44,7 @@ pub(crate) fn event_target_constructor(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "EventTarget")?;
+    crate::modules::util_shared_vm::require_new(c, "EventTarget", None)?;
     let data = api(c)?;
     let maximum = get(c, data, "defaultMaxListeners")?;
     initialize_target(c, receiver, maximum)?;

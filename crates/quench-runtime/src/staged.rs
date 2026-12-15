@@ -36,7 +36,15 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+pub mod declared_checks;
+#[cfg(not(stencil_build))]
+pub mod edge_checks;
+#[cfg(not(stencil_build))]
+pub mod abstract_modules;
+#[cfg(not(stencil_build))]
 pub mod exits;
+pub mod thrown;
+pub mod error_class;
 mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]
@@ -52,8 +60,24 @@ pub mod abstract_program;
 #[cfg(not(stencil_build))]
 pub mod abstract_host;
 pub mod abstract_realm;
+mod abstract_errors;
+pub mod program_set;
 #[cfg(not(stencil_build))]
+pub mod abstract_half;
 pub mod abstract_stage;
+/// The solve's facts as sealed, decision-shaped answers for the lowering driver (`Proofs::of`).
+#[cfg(not(stencil_build))]
+pub mod proofs;
+/// The closed program's solve, sealed: the one solve, its placements and its storage (`ClosedWorld`).
+#[cfg(not(stencil_build))]
+pub mod closed_world;
+/// The storage each field, cell and element of a closed program keeps, as the solve proves it (`StorageFacts`).
+#[cfg(not(stencil_build))]
+pub mod storage_facts;
+/// The one fold over a closed solve's reached rows: post-solve analyses are `Semantics` (`quench_rows::interpret`)
+/// plugged into it.
+#[cfg(not(stencil_build))]
+pub mod solved_fold;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
 #[cfg(not(stencil_build))]
 pub mod lifetime;
@@ -61,6 +85,10 @@ pub mod lifetime;
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
 pub mod guided;
+pub mod sem_cost;
+pub mod sem_effects;
+pub mod op_summary;
+pub mod sem_fold;
 #[cfg(not(stencil_build))]
 pub mod int32_facts;
 pub mod region_facts;
@@ -70,15 +98,17 @@ pub mod proof;
 #[cfg(not(stencil_build))]
 mod row_queries;
 mod word_ops;
+#[cfg(not(stencil_build))]
+pub use proof::{DependencyStore, Held, HeldLayouts, HeldShapes, HeldViews};
 pub use proof::{
-    Float64, HeldLayouts, HeldShapes, HeldViews, Int32, IntFact, IntOf, Linked, NumberFact,
-    NumberOf, ShapeFact, Shaped, TypedViewFact, Viewed,
+    FactToken, Float64, Implies, Int32, IntOf, Linked, NumberOf, Pinned, ProofTag, Proved, Shaped, Tested, tag,
+    Viewed,
 };
 pub(crate) mod encodings;
 /// The field cache entry's stored words and complement encoding, shared with the stencils.
 pub mod field_cache_layout;
-/// The head of the dispatch payload, which the runtime embeds and the stencils take offsets from.
-pub mod js_step_head;
+/// Shared head/object/string/value layouts from the zero-dependency `quench-layout` crate.
+pub use quench_layout::{js_step_head, object_encoding, string_layout, value_encoding};
 /// The const checks of `layout_offsets` against the runtime's own layouts.
 #[cfg(not(stencil_build))]
 mod layout_offset_checks;
@@ -86,8 +116,6 @@ mod layout_offset_checks;
 pub mod layout_offsets;
 /// The native record layouts `layout_offsets` re-exports, shared with the stencils.
 pub mod native_record_layouts;
-/// The object, array and record words (storage forms, tags, prototype ranges, record blocks), shared with the stencils.
-pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
 pub(crate) mod object_extras;
 pub(crate) mod element_run_layout;
@@ -96,8 +124,6 @@ pub(crate) mod environment_run_layout;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;
-/// The string record and its text's layout, shared with the stencils (`stencils/layout.rs`).
-pub mod string_layout;
 /// The typed-array kinds, one file for the runtime and the stencils (`heap/cell/typed_array_catalog.rs`).
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(feature = "test-support")]
@@ -105,8 +131,6 @@ pub mod typed_array_catalog;
 #[path = "heap/cell/typed_array_catalog.rs"]
 #[cfg(not(feature = "test-support"))]
 pub(crate) mod typed_array_catalog;
-/// The value encoding (tags, handle bits, narrow layout), shared with the stencils.
-pub mod value_encoding;
 /// The narrow decode's upper-word table, exported by name (`value_encoding::NARROW_UPPER_WORDS_SYMBOL`): an AOT
 /// executable's base bodies decode narrow values through it. It is defined here, not in `value_encoding.rs`, because
 /// the stencil crate and the engine's layout tests mount that file, and a `#[no_mangle]` static is defined once per
@@ -152,7 +176,6 @@ pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
 #[cfg(not(stencil_build))]
-pub use operation::{COMPARE_JUMP_ROW, METHOD_CALL_ROW};
 mod binary_class;
 #[allow(unused_imports)]
 pub use binary_class::BinaryClass;
@@ -160,8 +183,7 @@ mod operator_plan;
 pub use operator_plan::{BinaryProbe, RelationProbe, binary_probes, is_relation, relation_probes};
 mod edge;
 pub use edge::{Edge, JumpEffect};
-mod fact_edge;
-pub use fact_edge::{EdgeEvent, FactEdge};
+pub use quench_facts::fact_edge::{EdgeEvent, FactEdge};
 
 mod captures;
 pub mod compare;
@@ -177,7 +199,7 @@ pub mod row_facts;
 pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate};
 #[allow(unused_imports)]
 pub use compare::{Comparison, nullish_of};
-pub use concrete::Concrete;
+pub use concrete::{Arenas, Concrete, NoArenas};
 pub use decode::{DecodeContext, Fields};
 pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
@@ -187,7 +209,7 @@ pub use names::{GlobalLexicalAccess, global_lexical_access};
 pub use names::{GlobalName, LocalStep, Protocol};
 #[allow(unused_imports)]
 pub use numeric::{
-    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumericFrame, NumericStage,
+    ArithFrame, ArithmeticMode, Domain, NegativeZero, NumberOperation, NumberProof, NumericFrame, NumericStage, Proven,
     OperandObservation, Overflow,
 };
 pub use spread::{GatheredCall, OperandValues, Passing};
@@ -220,6 +242,7 @@ pub(crate) mod parse_int;
 #[cfg_attr(stencil_build, allow(dead_code))]
 // the b-jit keeps no sealed records; its property rows name the plan
 pub mod sealed;
+pub mod optic;
 #[cfg(feature = "test-support")]
 pub mod slot_store;
 #[cfg(not(feature = "test-support"))]
@@ -320,10 +343,12 @@ pub mod value;
 pub use apart::step_apart;
 mod control;
 mod generic;
+mod strictness;
+pub use strictness::{Sloppy, Strict, Strictness};
 #[allow(unused_imports)]
 pub use steps::{
     RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,
-    step_literal, step_local, step_names, step_number, step_number_of, step_of, step_out_of_line, step_property,
+    step_literal, step_local, step_names, step_number, step_number_of, step_of, step_out_of_line, step_property, step_property_of,
     step_value,
     step_wasm_access, step_wasm_float, step_wasm_int, step_wasm_jump, step_wasm_state,
     step_wasm_vector,
@@ -338,6 +363,7 @@ pub(crate) mod wasm_jump;
 pub(crate) mod counted_loop;
 #[cfg(not(stencil_build))]
 pub mod affine_store;
+pub use counted_loop::{CountedLoop, LoopPhase, LoopWindow};
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
 pub use wasm_state::step_instance_binding_of;
@@ -354,7 +380,10 @@ pub mod wasm_instance;
 pub mod wasm_invoke;
 pub(crate) mod wasm_lists;
 pub mod wasm_machine;
+pub mod wasm_access_check;
 pub mod wasm_memory;
+#[cfg(not(stencil_build))]
+mod wasm_memory_direct;
 pub mod wasm_memory_bytes;
 pub mod wasm_memory_vector;
 pub mod wasm_operation;
@@ -370,27 +399,29 @@ pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
-#[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
-pub use effects::{Effects, Region, RegionSet};
+pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
     HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hinted_own_field_hit,
-    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_store,
+    concrete_own_field_hit, concrete_site_own_chain, concrete_site_own_read, concrete_site_read,
+    concrete_site_store,
 };
 #[allow(unused_imports)]
-pub use object::{Form, Layout, Slots, arena_extras_layout, concrete_own_read};
+pub use object::{Form, Layout, arena_extras_layout, concrete_own_read};
 #[allow(unused_imports)]
 pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, LoadCell, Passed, Resolve, StoreCell, family_base, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
+pub use object::ObjectRecords;
 
 mod register_frame;
 #[allow(unused_imports)]
 pub use register_frame::{
-    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Step, WasmFrame, WasmRep, jump_if, load_this,
+    AllocationFrame, Constant, EnvironmentFrame, Frame, HostStepFrame, Slots, Step, WasmFrame, WasmRep, jump_if,
+    load_this, slot_define_this, slot_read, slot_write,
     logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
@@ -416,10 +447,6 @@ pub use fused_index::*;
 mod fused_settings;
 pub use fused_settings::*;
 
-#[path = "staged/row_consts.rs"]
-mod row_consts;
-pub use row_consts::*;
-
 #[path = "staged/row_predicates.rs"]
 mod row_predicates;
 pub use row_predicates::*;
@@ -433,12 +460,6 @@ mod meaning_queries;
 pub use meaning_queries::*;
 
 // Row constants of the opcodes the lane's tables name by index.
-/// The opcode whose row increments or decrements a Number (`IncDec`).
-pub const INC_DEC_ROW: u16 = Op::IncDec as u16;
-/// The opcode whose row reads an element by index (`GetIndex`).
-pub const ELEMENT_READ_ROW: u16 = Op::GetIndex as u16;
-/// The opcode whose row writes a capture (`StoreCapture`).
-pub const STORE_CAPTURE_ROW: u16 = Op::StoreCapture as u16;
 
 #[doc(hidden)]
 pub mod alias_pin_tests;
@@ -458,6 +479,10 @@ mod primitive_tests;
 mod property_tests;
 #[cfg(test)]
 mod test_words;
+#[cfg(test)]
+pub(crate) mod test_frame;
+#[cfg(test)]
+mod op_laws;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

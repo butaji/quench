@@ -61,11 +61,13 @@ fn check_collator_construction(
 ) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
-    let constructor = *vm
+    let constructor = vm
         .realm
         .intrinsics
-        .intl_collator_constructors
-        .get(&vm.realm.globals)
+        .intl(
+            vm.realm.globals,
+            quench_runtime::vm::IntlIntrinsic::CollatorConstructor,
+        )
         .unwrap();
     let roots = vm.heap.root_count_for_test();
     let calls = vm.active.call_roots.len();

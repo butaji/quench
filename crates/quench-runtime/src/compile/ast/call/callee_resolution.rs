@@ -1,5 +1,6 @@
 //! Call expression compilation: callee resolution.
 
+use crate::bytecode::Operations as _;
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
@@ -30,13 +31,7 @@ impl FunctionCompiler<'_, '_> {
         let cache = self.owner.cache_site();
         let source = self.static_access_source_offset(member);
         self.with_source_offset(source, |compiler| {
-            compiler.emit(
-                Op::GetField,
-                callee,
-                FieldBase::register(receiver).0,
-                cache,
-                atom,
-            )
+            compiler.get_field(callee, receiver, cache, atom)
         });
         if let Some(end) = end {
             self.patch(end);
@@ -85,13 +80,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.owner.private_name_atom(member.field.span);
         let cache = self.owner.cache_site();
         self.with_source_offset(member.field.span.start, |compiler| {
-            compiler.emit(
-                Op::GetField,
-                callee,
-                FieldBase::register(receiver).0,
-                cache,
-                atom,
-            )
+            compiler.get_field(callee, receiver, cache, atom)
         });
         if let Some(end) = end {
             self.patch(end);
@@ -159,20 +148,26 @@ impl FunctionCompiler<'_, '_> {
             {
                 let value = self.regexp_argument_literal(literal, callee);
                 if value != target {
-                    self.emit(Op::Move, target, value, 0, 0);
+                    self.emit(Op::Move, target, value, Register::from_raw(0), 0);
                 }
                 continue;
             }
             match Self::primitive_literal(expression) {
                 Some(constant) => {
                     let id = self.owner.constant(constant);
-                    self.emit(Op::LoadConst, target, 0, 0, id);
+                    self.emit(
+                        Op::LoadConst,
+                        target,
+                        Register::from_raw(0),
+                        Register::from_raw(0),
+                        id,
+                    );
                 }
                 None => self.expression_into(expression, target),
             }
         }
         // The arguments' temporaries are dead once their values sit in the window.
-        self.regs.next_reg = base + count;
+        self.regs.next_reg = base.offset(count);
         (base, count)
     }
 

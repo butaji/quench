@@ -7,7 +7,7 @@ use super::*;
 /// target and duration are recorded with its outcome. `Err` is the callout's own error; `Ok` is the
 /// instruction's step.
 pub(super) fn execute_instruction(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     operation: Option<&StaticJsOperation>,
     pc: usize,
     instruction: WideInstruction,
@@ -15,7 +15,7 @@ pub(super) fn execute_instruction(
     frame_function: u32,
 ) -> Result<Result<StepResult, JsError>, JsError> {
     let is_call = meaning_compiled::is_ordinary_call(instruction);
-    if !(is_call && site.vm.programs.js_jit_diagnostics_enabled()) {
+    if !(is_call && site.vm.programs.js_jit_diagnostics_enabled().is_on()) {
         return Ok(run_instruction(site, operation, instruction, next, is_call)?.0);
     }
     let target = direct_call_target(site, instruction);
@@ -35,10 +35,10 @@ pub(super) fn execute_instruction(
 }
 
 /// The user function a call in the frame calls directly (its program and function), if it is one.
-fn direct_call_target(site: &Site<'_>, instruction: WideInstruction) -> Option<(u32, u32)> {
+fn direct_call_target(site: &CalloutActivation<'_>, instruction: WideInstruction) -> Option<(u32, u32)> {
     site.vm.frames[site.dispatch.frame]
         .registers
-        .get(usize::from(instruction.register_b()))
+        .get(instruction.register_b().index())
         .copied()
         .and_then(|callee| site.vm.function_record(callee))
         .and_then(|record| match record.kind() {
@@ -51,7 +51,7 @@ fn direct_call_target(site: &Site<'_>, instruction: WideInstruction) -> Option<(
 
 /// The start of a call at `pc` that the JIT diagnostics sample, else `None`.
 fn call_sample_start(
-    site: &Site<'_>,
+    site: &CalloutActivation<'_>,
     pc: usize,
     instruction: WideInstruction,
 ) -> Option<std::time::Instant> {
@@ -67,7 +67,7 @@ fn call_sample_start(
 }
 
 fn run_instruction(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     operation: Option<&StaticJsOperation>,
     instruction: WideInstruction,
     next: &mut usize,
@@ -94,7 +94,7 @@ fn run_instruction(
 
 /// The value a load of a capture reads, where `instruction` is one.
 fn captured_value(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     instruction: WideInstruction,
 ) -> Option<quench_runtime::Value> {
     if !quench_runtime::staged::meaning_facts::is_load_capture_operation(
@@ -111,13 +111,13 @@ fn captured_value(
 
 /// Writes a captured `value` to the capture load's result register.
 fn write_capture(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     instruction: WideInstruction,
     value: quench_runtime::Value,
 ) -> Result<(), JsError> {
     let destination = site.vm.frames[site.dispatch.frame]
         .registers
-        .get_mut(usize::from(instruction.result_register()))
+        .get_mut(instruction.result_register().index())
         .ok_or_else(|| {
             JsError::validation("native JS capture result register is invalid".into())
         })?;
@@ -127,7 +127,7 @@ fn write_capture(
 
 /// The step of the instruction's semantic operation: the entry's resolved operation.
 fn operation_step(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     operation: Option<&StaticJsOperation>,
     instruction: WideInstruction,
     next: &mut usize,
@@ -144,7 +144,7 @@ fn operation_step(
 
 /// A construction the operation pushed completes as a pushed call does.
 fn completed_construction(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     instruction: WideInstruction,
     step: Result<StepResult, JsError>,
 ) -> Result<StepResult, JsError> {

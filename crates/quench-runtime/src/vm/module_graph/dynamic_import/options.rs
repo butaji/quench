@@ -11,9 +11,7 @@ impl Vm {
         if options.is_undefined() {
             return Ok(None);
         }
-        if !self.is_object_like(options) {
-            return Err(self.type_error(p, "dynamic import options must be an object".into()));
-        }
+        self.require_object(p, options, Expected::DynamicImportOptionsMustBeAnObject)?;
         let with_atom = self.intern_atom("with");
         let mut attributes = self.get_property(p, options, with_atom)?;
         if attributes.is_undefined() {
@@ -23,9 +21,7 @@ impl Vm {
         if attributes.is_undefined() {
             return Ok(None);
         }
-        if !self.is_object_like(attributes) {
-            return Err(self.type_error(p, "dynamic import attributes must be an object".into()));
-        }
+        self.require_object(p, attributes, Expected::DynamicImportAttributesMustBeAnObject)?;
         let keys = self.object_own_keys(p, attributes)?;
         let Some(elements) = self.heap.array_elements(keys) else {
             return Err(JsError(
@@ -67,7 +63,7 @@ impl Vm {
         let value = self.get_index(p, attributes, key)?;
         if !self.heap.is_string(value) {
             return Err(
-                self.type_error(p, "dynamic import attribute values must be strings".into())
+                self.expected_error(p, Expected::DynamicImportAttributeValuesMustBeStrings)
             );
         }
         if key_name.as_deref() == Some("type")

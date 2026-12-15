@@ -1,6 +1,7 @@
 //! A finite grammar for a pure text conversion. Each input range selects
 //! a column of four-bit successors. Both the concrete scanner and Emit
 //! read the same transitions. No table addresses survive specialization.
+use crate::staged::optic::Lens;
 use crate::staged::{Concrete, Stage, region::Region, sealed, value_encoding::ValueLayout};
 
 const BYTE_VALUES: usize = 1 << u8::BITS;
@@ -94,7 +95,7 @@ impl Grammar {
         delimiter: Option<&[u8]>,
         mut accepted: impl FnMut(u64, u8),
     ) -> Option<&'a [u8]> {
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut stage = Concrete::new();
         let (mut state, mut start, mut end) = (0, 0, 0);
         for (i, &byte) in bytes.iter().enumerate() {
             let index = self.lookup[usize::from(byte)];
@@ -127,7 +128,7 @@ impl Grammar {
         let length = s.choose(
             present,
             |s| {
-                let header = sealed::read(s, text, sealed::Place::word(0, sealed::Held::Word));
+                let header = sealed::Place::word(0, sealed::Held::Word).field_lens().get(s, text);
                 s.and_imm(header, !ValueLayout::STRING_NON_ASCII)
             },
             |s| s.constant(0),

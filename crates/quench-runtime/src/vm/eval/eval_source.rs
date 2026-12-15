@@ -218,7 +218,8 @@ impl Vm {
         if !self.eval.direct {
             return Vec::new();
         }
-        (0..crate::compile::AtomPrefix::len(self) as Atom)
+        (0..crate::compile::AtomPrefix::len(self) as u32)
+            .map(Atom::from_raw)
             .filter(|atom| {
                 (caller_has_global_variables && self.realm.declares(*atom))
                     || self

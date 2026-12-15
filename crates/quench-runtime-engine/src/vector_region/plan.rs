@@ -10,7 +10,7 @@ use quench_runtime::wasm::simd::SimdKernel;
 mod lanes;
 
 #[derive(Clone, Copy)]
-enum Admitted {
+enum VectorAdmission {
     /// A SIMD operator: its row where it yields a vector; the kernel plans the bank and the
     /// operands, and an i32 result is computed by `Step::Lanes`.
     Simd {
@@ -113,12 +113,12 @@ impl Builder<'_> {
     fn closing_loop(&mut self, jump: WideInstruction, start: usize) -> Option<RegionLoop> {
         let (comparison, right) = loop_comparison(jump)?;
         let left = jump.a();
-        let in_bank = |register: u16| {
-            usize::from(register) < BANK_REGISTERS && register_in(self.bank, usize::from(register))
+        let in_bank = |register: Register| {
+            register.index() < BANK_REGISTERS && register_in(self.bank, register.index())
         };
         let right_in_bank = matches!(right, I32Right::Register(register) if in_bank(register));
         if jump.jump_target() as usize != start
-            || in_bank(left)
+            || in_bank(Register::from_raw(left))
             || right_in_bank
             || self.unboxed & !self.bank != RegisterSet::default()
             || self.unboxed & self.scalar_written != RegisterSet::default()
@@ -149,7 +149,7 @@ impl Builder<'_> {
         if !register_in(self.bank, usize::from(register)) {
             let leave = self.leave(pc);
             self.steps.push(Step::Unbox {
-                register,
+                register: Register::from_raw(register),
                 at: self.at(pc),
                 leave,
             });
@@ -191,7 +191,7 @@ impl Builder<'_> {
     }
 
     /// Whether the registers `a`, `b` and `c` lie in the bank and `admitted` reads no boxed scalar.
-    fn admits(&self, admitted: Admitted, a: u16, b: u16, c: u16) -> bool {
+    fn admits(&self, admitted: VectorAdmission, a: u16, b: u16, c: u16) -> bool {
         let in_bank = [a, b, c]
             .into_iter()
             .all(|register| usize::from(register) < BANK_REGISTERS);
@@ -243,10 +243,10 @@ impl Builder<'_> {
 
     /// Whether `admitted` reads a scalar register of `b` or `c` that the bank holds, which would
     /// need it boxed mid-run.
-    fn reads_boxed_scalar(&self, admitted: Admitted, b: u16, c: u16) -> bool {
+    fn reads_boxed_scalar(&self, admitted: VectorAdmission, b: u16, c: u16) -> bool {
         // A scalar read of a register the bank holds would need it boxed mid-run.
         let scalar_reads: &[u16] = match admitted {
-            Admitted::Simd { kernel, .. } => {
+            VectorAdmission::Simd { kernel, .. } => {
                 match (is_vector(kernel.left), kernel.right.map(is_vector)) {
                     (false, Some(false)) => &[b, c],
                     (false, _) => &[b],
@@ -254,14 +254,14 @@ impl Builder<'_> {
                     (true, _) => &[],
                 }
             }
-            Admitted::I32 {
+            VectorAdmission::I32 {
                 immediate: None, ..
             } => &[b, c],
-            Admitted::I32 {
+            VectorAdmission::I32 {
                 immediate: Some(_), ..
             }
-            | Admitted::Address { .. } => &[b],
-            Admitted::Load | Admitted::Store => &[c],
+            | VectorAdmission::Address { .. } => &[b],
+            VectorAdmission::Load | VectorAdmission::Store => &[c],
             _ => &[],
         };
         scalar_reads.iter().any(|&register| self.in_bank(register))

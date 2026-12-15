@@ -25,7 +25,9 @@ RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(
           'NotifyError:function(n,e){r.push("ERR "+n+" "+e)},NotifyScore:function(s){r.push("Score "+s)}});'
           'console.log(r.join("\\n"))')
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
-V8_V7 = ["richards", "deltablue", "crypto", "raytrace", "earley-boyer", "regexp", "splay", "navier-stokes"]
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from benches import V8_V7
+from tiers import TIERS
 REASON_CHARS = 120  # longest refusal reason printed in a note row
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
@@ -265,25 +267,25 @@ def main():
         open(print_program, "w").write('if (typeof console === "undefined") var console = { log: print };\n' + source)
         section = [f"### {bench}", ""]
         modes = [] if a.aot_only else [
-            ("no-jit", ["--no-jit"],
+            ("no-jit", TIERS["no-jit"], "Quench --no-jit",
              [("Node --jitless", [a.node, "--jitless", program], None), ("Bun (BUN_JSC_useJIT=0)", [a.bun, program], bun_nojit)]
              + [(name, [path, print_program], CLEAN_ENV) for name, path in (("Hermes", a.hermes), ("QuickJS", a.qjs)) if os.path.exists(path)]),
-            ("JIT", [],
+            ("JIT", TIERS["default"], "Quench default",
              [("Node", [a.node, program], None), ("Bun", [a.bun, program], None)]),
         ]
-        for mode, flags, others in modes:
+        for mode, flags, quench_name, others in modes:
             rows = [(name, measure(argv, js_score, e, a.runs)) for name, argv, e in others]
             for name, r in rows:
                 scores.setdefault((mode, name), []).append(r[0])
             best_score = max((r[0] for _, r in rows if r[0] is not None), default=None)
             best_rss = min((r[1] for _, r in rows if r[1] is not None), default=None)
-            mine = [(f"Quench {'--no-jit' if flags else 'default'} ({label})", measure([q] + flags + [program], js_score, env, a.runs, fresh_cache=True))
+            mine = [(f"{quench_name} ({label})", measure([q] + flags + [program], js_score, env, a.runs, fresh_cache=True))
                     for label, q in builds]
             section += [f"| {mode} engine | score | peak RSS (MB) | note |", "|---|---:|---:|---|"]
             for name, r in mine + rows:
                 section.append(f"| {name} | {fmt(r[0])} | {fmt(r[1])} | {r[3]} |")
-            for name, r in mine:
-                scores.setdefault((mode, name.split(" (")[0]), []).append(r[0])
+            for _, r in mine:
+                scores.setdefault((mode, quench_name), []).append(r[0])
             for name, r in mine:
                 sr, sv = ratio_cell(r[0], best_score, 1.5, True)
                 rr, rv = ratio_cell(r[1], best_rss, 0.5, False)

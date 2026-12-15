@@ -2,13 +2,96 @@
 
 use super::*;
 
+/// Observable properties of a host's plain, unnamed callbacks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CallbackSurface {
+    /// Install the standard own name and length properties.
+    JavaScript,
+    /// The guest can call the value but cannot inspect its properties.
+    Opaque,
+}
+
+/// Language-neutral runtime intrinsics that a `Host` may map specific host function indices onto
+/// for direct VM execution without host-callback boxing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HostIntrinsic {
+    FloatSqrt,
+    ExactFloor,
+    ExactCeil,
+    ExactAbs,
+    ReturnMulti,
+    /// Returns every argument (`ReturnMulti`) when the first is neither undefined, null nor
+    /// `false` (Lua's `assert` passing); any other call is left to the host function.
+    ReturnMultiIfFirstHolds,
+    TakeExtraReturns,
+    TakeFirstExtraReturn,
+    /// The arguments of a call whose last argument is a call's values (Lua's `f(a, g())`): the
+    /// leading arguments, then the last call's values, none where it returned none, as a fresh array.
+    PackTrailingReturns,
+    RawNext,
+    SequenceConcatOneBased,
+    SequenceAppendOneBased,
+    /// `table.remove(t, pos)` of a plain one-based sequence: the element at `pos` is taken out
+    /// and the run after it moves down in one memmove. Other shapes are the host's.
+    SequenceRemoveOneBased,
+    /// `table.unpack(t, i, j)` of a plain one-based sequence: its values as the call's returns.
+    /// Other shapes, and ranges past the sequence, are the host's.
+    SequenceUnpackOneBased,
+    StringSliceOneBased,
+    /// Lua's `math.fmod` over two numbers: the remainder of truncated division. A zero integer
+    /// divisor is the host's error.
+    FloatRemainderTruncated,
+    /// Lua's `math.modf` over one number: the integral part and the fraction, as two returns.
+    FloatSplit,
+    /// `select('#', ...)`: the count of the arguments after the selector.
+    RestCount,
+    /// `select(n, ...)`: the arguments from position `n` on, a negative `n` counting back from the
+    /// last. Any other selector, and a zero or out-of-range `n` below the first, is the host's.
+    RestFrom,
+    /// `len`, `byte`, `char` and `rep` have VM fast paths for flat ASCII text; the rest, and the
+    /// `find`/`match`/`gmatch`/`gsub`/`format` calls, run their host function.
+    StringLen, StringByte, StringChar, StringRep,
+    StringFind, StringMatch, StringGmatch, StringGsub, StringFormat,
+    /// Attaches a metatable to a table that has none (Lua's `setmetatable`); a protected or
+    /// present metatable, or an argument of another type, is left to the host function.
+    SetMetaDescriptor,
+}
+
+/// A host's constant execution facts. A VM reads them once, when it is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HostProfile {
+    /// Whether the VM runs bodies in the lane (`dispatch_fast`). A host that exercises no lane
+    /// behaviour turns it off: its VM derives no lane view and the compiler instantiates none
+    /// of the lane for it.
+    pub runs_lane: bool,
+    /// ECMAScript proper tail calls discard strict caller activations. Hosts matching engines
+    /// that retain those observable frames turn it off.
+    pub proper_tail_calls: bool,
+    /// The stage 3 proposal "non-extensible applies to private": adding a private field,
+    /// method or accessor to a non-extensible object throws (Test262
+    /// `nonextensible-applies-to-private`). Hosts matching engines that do not ship it (V8,
+    /// so Node) turn it off.
+    pub nonextensible_applies_to_private: bool,
+    /// V8's `Atomics.wait` may block the thread in this embedding.
+    pub can_block: bool,
+}
+
+impl HostProfile {
+    /// The profile of a host that overrides none of the facts.
+    pub const fn standard() -> Self {
+        Self {
+            runs_lane: cfg!(feature = "lane"),
+            proper_tail_calls: true,
+            nonextensible_applies_to_private: true,
+            can_block: false,
+        }
+    }
+}
+
 pub trait Host: core::any::Any {
-    /// Whether this host's VM runs bodies in the lane (`dispatch_fast`). Every host type
-    /// instantiates the VM, and the lane's generated handlers are most of it, so a test host
-    /// that exercises no lane behaviour answers `false`: its VM derives no lane view and the
-    /// compiler instantiates none of the lane for it (the lib test binary built nine copies).
-    fn runs_lane(&self) -> bool {
-        cfg!(feature = "lane")
+    /// The host's constant execution facts (`HostProfile`), read once when its VM is made.
+    fn profile(&self) -> HostProfile {
+        HostProfile::standard()
     }
 
     /// Whether host function `index` (into `functions`) observes the frame stack only by
@@ -100,24 +183,10 @@ pub trait Host: core::any::Any {
     }
     fn clock_millis(&mut self) -> f64;
 
-    /// ECMAScript proper tail calls discard strict caller activations. Hosts
-    /// matching engines that retain those observable frames can disable them.
-    fn proper_tail_calls(&self) -> bool {
-        true
-    }
-
     /// V8's `--allow-natives-syntax`: eval code may carry its optimization directives
     /// (`%PrepareFunctionForOptimization(f)`), which then evaluate only their argument.
     fn allows_natives_syntax(&self) -> bool {
         false
-    }
-
-    /// The stage 3 proposal "non-extensible applies to private": adding a private field,
-    /// method or accessor to a non-extensible object throws (Test262
-    /// `nonextensible-applies-to-private`). Hosts matching engines that do not ship it (V8,
-    /// so Node) add them as before.
-    fn nonextensible_applies_to_private(&self) -> bool {
-        true
     }
 
     /// Optional retained callback owning the host's Error stack policy,
@@ -451,9 +520,4 @@ pub trait Host: core::any::Any {
     }
 
     fn done(&mut self, _text: Option<&str>) {}
-
-    /// Whether the active embedding permits a synchronous Atomics.wait.
-    fn can_block(&self) -> bool {
-        false
-    }
 }

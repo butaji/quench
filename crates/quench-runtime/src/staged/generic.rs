@@ -4,9 +4,8 @@
 //! code), which the frame makes in place (`NumericFrame::general_binary`) or declines, so every tier shares
 //! the one rule and the one boundary.
 
-use super::value::is_direct_string;
-#[cfg(not(stencil_build))]
-use super::value::is_heap;
+use crate::staged::op_kind::{KindGroup, route, kind_types::*};
+use super::value::{Kind, is_kind};
 use super::*;
 use crate::Value;
 #[cfg(not(stencil_build))]
@@ -123,165 +122,75 @@ impl<W, P> Operation<W, P> {
     }
 }
 
-/// Runs `row` where the dispatcher's kind `KIND` admits the row `ROW`; a kind that excludes the row never reaches it.
-/// A macro for `numeric::gated`'s reason: a closure's body stays out of line, away from the row's facts.
-macro_rules! admitted_row {
-    ($kind:ident, $row:expr, $step:expr) => {
-        if const { super::op_kind::admits($kind, &[$row]) } {
-            $step
-        } else {
-            unreachable!()
-        }
-    };
-}
-
 /// Run the value step `operation`; the other operations are `Unresolved`. A property key is a host step's
 /// (`HostStepFrame::property_key`), the rest are the operator rows' (`operator_step_of`).
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
+pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::PropertyKey {
-            destination,
-            source,
-        } => admitted_row!(KIND, super::op_kind::PROPERTY_KEY, {
-            property_key(stage, frame, destination, source)
-        }),
-        rest => operator_step_of::<KIND, S, F>(stage, frame, rest),
-    }
+    route!(KIND, operation, PropertyKey_, PropertyKeyFields { destination, source } => property_key(stage, frame, destination, source));
+    operator_step_of::<KIND, S, F>(stage, frame, operation)
 }
 
 /// The value steps a `Binary` or `Unary` row reaches (`step_arith`): `void`, an equality, a comparison jump and
 /// the operator callouts, over the operator rows' frame capability alone.
 #[inline(always)]
-pub(super) fn operator_step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::Void { destination } => {
-            admitted_row!(KIND, super::op_kind::VOID, void(stage, frame, destination))
-        }
-        Operation::Equality {
-            destination,
-            left,
-            right,
-            strict,
-            negated,
-        } => admitted_row!(KIND, super::op_kind::EQUALITY, {
-            predicate::equality(stage, frame, destination, [left, right], (strict, negated))
-        }),
-        Operation::CompareJump { .. } => {
-            admitted_row!(KIND, super::op_kind::COMPARE_JUMP, {
-                super::compare::step_of::<KIND, _, _>(stage, frame, operation)
-            })
-        }
-        _ => callout_operator::<KIND, S, F>(stage, frame, operation),
+    route!(KIND, operation, Void_, VoidFields { destination } => void(stage, frame, destination));
+    route!(KIND, operation, Equality_, EqualityFields { destination, left, right, strict, negated } => predicate::equality(stage, frame, destination, [left, right], (strict, negated)));
+    route!(KIND, operation, Unary_, fields => unary_step(stage, frame, fields));
+    route!(KIND, operation, Binary_, fields => binary_row(stage, frame, fields));
+    super::compare::step_of::<KIND, _, _>(stage, frame, operation)
+}
+
+/// The string conversion has its own primitive path before general unary dispatch.
+#[inline(always)]
+fn unary_step<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    fields: UnaryFields,
+) -> Step<S::Word, F::Control> {
+    let UnaryFields { destination, source, operator } = fields;
+    #[cfg(not(stencil_build))]
+    if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING {
+        return unary_add_string(stage, frame, destination, source, operator);
     }
-}
-
-/// The `Binary` and `Unary` operator callouts where the frame takes general operators, and the string
-/// operand of a unary `+`; every other operation is the kind's `unlisted` row.
-#[inline(always)]
-fn callout_operator<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
-) -> Step<S::Word, F::Control> {
-    match operation {
-        #[cfg(not(stencil_build))]
-        Operation::Unary {
-            destination,
-            source,
-            operator,
-        } if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
-            && const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) } =>
-        {
-            unary_add_string(stage, frame, destination, source, operator)
-        }
-        Operation::Binary {
-            destination,
-            left,
-            right,
-            operator,
-        } => {
-            binary_row::<KIND, S, F>(stage, frame, destination, [left, right], operator)
-        }
-        Operation::Unary {
-            destination,
-            source,
-            operator,
-        } if frame.general_operators() => {
-            unary_row::<KIND, S, F>(stage, frame, destination, source, operator)
-        }
-        _ => unlisted::<KIND, S, F>(),
+    if !frame.general_operators() {
+        return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
+    let answer = frame.general_unary(stage, operator, source);
+    super::callout::defining(stage, frame, answer, Some(destination))
 }
 
-/// The VM's binary operator (`NumericFrame::general_binary`), as the `BINARY` row admits it.
+/// First try equality in the stored representation, then the frame's general operator.
 #[inline(always)]
-fn binary_row<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+fn binary_row<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    destination: Register,
-    [left, right]: [Operand; 2],
-    operator: u32,
+    fields: BinaryFields,
 ) -> Step<S::Word, F::Control> {
-    admitted_row!(KIND, super::op_kind::BINARY, {
-        #[cfg(not(stencil_build))]
-        if let comparison @ Comparison::ValueEquality { .. } = Comparison::of_operator(operator)
-            && let Some(step) = super::compare::stored_equality(
-                stage, frame, destination, [left, right], comparison,
-            )
-        {
-            return step;
-        }
-        if !frame.general_operators() {
-            return Step::Unresolved;
-        }
-        let answer = frame.general_binary(stage, GeneralBinary { operator, left, right });
-        super::callout::defining(stage, frame, answer, Some(destination))
-    })
-}
-
-/// The VM's unary operator (`Frame::general_unary`), as the `UNARY` row admits it.
-#[inline(always)]
-fn unary_row<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    source: Register,
-    operator: u32,
-) -> Step<S::Word, F::Control> {
-    admitted_row!(KIND, super::op_kind::UNARY, {
-        let answer = frame.general_unary(stage, operator, source);
-        super::callout::defining(stage, frame, answer, Some(destination))
-    })
-}
-
-/// The row of an operation the kind's dispatch leaves to the VM: `Unresolved`, or unreachable where
-/// the kind's own rows take it.
-#[inline(always)]
-fn unlisted<const KIND: u16, S: NumericStage, F: ArithFrame<S>>() -> Step<S::Word, F::Control> {
-    if const {
-        super::op_kind::outside(
-            KIND,
-            &[
-                super::op_kind::VOID,
-                super::op_kind::PROPERTY_KEY,
-                super::op_kind::EQUALITY,
-                super::op_kind::COMPARE_JUMP,
-            ],
+    let BinaryFields { destination, left, right, operator } = fields;
+    #[cfg(not(stencil_build))]
+    if let comparison @ Comparison::ValueEquality { .. } = Comparison::of_operator(operator)
+        && let Some(step) = super::compare::stored_equality(
+            stage, frame, destination, [left, right], comparison,
         )
-    } {
-        Step::Unresolved
-    } else {
-        unreachable!()
+    {
+        return step;
     }
+    if !frame.general_operators() {
+        return Step::Unresolved;
+    }
+    stage.call(CallKind::Guest);
+    let answer = frame.general_binary(stage, GeneralBinary { operator, left, right });
+    super::callout::defining(stage, frame, answer, Some(destination))
 }
 
 /// `UNARY_ADD_OPERAND_STRING` of a string chain: a Number, a string or a primitive that is not a heap
@@ -312,6 +221,7 @@ fn unary_add_string<S: NumericStage, F: ArithFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
     let answer = frame.general_unary(stage, operator, source);
     super::callout::defining(stage, frame, answer, Some(destination))
 }
@@ -326,8 +236,8 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
     source: Register,
 ) -> Option<()> {
     let bits = frame.tagged(stage, source);
-    let heap = is_heap(stage, bits);
-    let string = is_direct_string(stage, bits);
+    let heap = is_kind(stage, bits, Kind::Heap);
+    let string = is_kind(stage, bits, Kind::DirectString);
     let primitive = stage.not(heap);
     let itself = stage.either(primitive, string);
     let miss = frame.miss();
@@ -336,12 +246,12 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
 
 /// `step_of` for any operation.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
+pub(super) fn step<S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    step_of::<{ super::op_kind::ANY }, S, F>(stage, frame, operation)
+    step_of::<super::op_kind::Any_, S, F>(stage, frame, operation)
 }
 
 /// `undefined` into `destination`.
@@ -370,7 +280,7 @@ fn property_key<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
     source: Register,
 ) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
-    let string = is_direct_string(stage, bits);
+    let string = is_kind(stage, bits, Kind::DirectString);
     let mut converted = None;
     let key = stage.choose_leaving(
         string,

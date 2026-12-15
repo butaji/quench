@@ -1,6 +1,7 @@
 //! value serializer: encode scalars.
 
 use super::*;
+use crate::heap::BufferState;
 
 impl Vm {
     /// Serialize `source` as a message, transferring `transfers` (ArrayBuffers) and
@@ -49,14 +50,11 @@ impl Vm {
         let mut transferred = Vec::with_capacity(transfers.len());
         for transfer in transfers {
             let buffer = self.heap.root_value(*transfer).unwrap();
-            let (bytes, max_byte_length, resizable) = match self.heap.get(buffer) {
-                Some(Cell::ArrayBuffer { detached: true, .. }) => (Default::default(), 0, false),
-                Some(Cell::ArrayBuffer {
-                    bytes,
-                    max_byte_length,
-                    resizable,
-                    ..
-                }) => (bytes.clone(), *max_byte_length, *resizable),
+            let (bytes, state) = match self.heap.get(buffer) {
+                Some(Cell::ArrayBuffer { state, .. }) if state.detached() => {
+                    (Default::default(), BufferState::Fixed)
+                }
+                Some(Cell::ArrayBuffer { bytes, state, .. }) => (bytes.clone(), *state),
                 _ => unreachable!("validated transfer remains an ArrayBuffer"),
             };
             // Detaching drops the source's handle, so the bytes move without a copy.
@@ -64,8 +62,7 @@ impl Vm {
             let bytes: crate::heap::BufferBytes = bytes;
             transferred.push(TransferredBuffer {
                 bytes: bytes.into_vec(),
-                max_byte_length,
-                resizable,
+                state,
             });
         }
         Ok(transferred)

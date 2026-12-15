@@ -1,4 +1,6 @@
+
 use super::*;
+use quench_edge::ShapeId;
 
 /// The record spaces and slots that own property vectors, borrowed apart from the property
 /// arena so an owner's vector can be compacted in place.
@@ -50,8 +52,8 @@ impl Heap {
     /// their representations joined anew from the values live objects hold.
     pub(crate) fn remap_live_object_shapes(
         &mut self,
-        mapping: &[u32],
-        layouts: &[(usize, Option<(u32, usize)>)],
+        mapping: &[Option<ShapeId>],
+        layouts: &[(usize, Option<(ShapeId, usize)>)],
     ) {
         self.dependencies_mut().retire_all(); // renumbered ids; shape readers reset below
         self.renumber_live_shapes(mapping);
@@ -60,37 +62,31 @@ impl Heap {
 
     /// Renumbers the shape of every live object, array, function, promise, iterator,
     /// collection and slot object through `mapping`.
-    fn renumber_live_shapes(&mut self, mapping: &[u32]) {
+    fn renumber_live_shapes(&mut self, mapping: &[Option<ShapeId>]) {
         self.object_records.for_each_live_mut(|_, object| {
-            let old_shape = object.shape() as usize;
-            object.renumber_shape(mapping[old_shape]);
+            object.renumber_shape(remapped(mapping, object.shape()));
         });
         self.array_records.for_each_live_mut(|_, array| {
-            let old_shape = array.shape() as usize;
-            array.renumber_shape(mapping[old_shape]);
+            let shape = remapped(mapping, array.shape());
+            array.renumber_shape(shape);
         });
         self.function_records.for_each_live_mut(|_, function| {
-            let old_shape = function.object.shape() as usize;
-            function.object.renumber_shape(mapping[old_shape]);
+            function.object.renumber_shape(remapped(mapping, function.object.shape()));
         });
         self.promise_records.for_each_live_mut(|_, promise| {
-            let old_shape = promise.object.shape() as usize;
-            promise.object.renumber_shape(mapping[old_shape]);
+            promise.object.renumber_shape(remapped(mapping, promise.object.shape()));
         });
         self.iterator_records.for_each_live_mut(|_, iterator| {
-            let old_shape = iterator.object.shape() as usize;
-            iterator.object.renumber_shape(mapping[old_shape]);
+            iterator.object.renumber_shape(remapped(mapping, iterator.object.shape()));
         });
         self.collection_records.for_each_live_mut(|_, collection| {
-            let old_shape = collection.object.shape() as usize;
-            collection.object.renumber_shape(mapping[old_shape]);
+            collection.object.renumber_shape(remapped(mapping, collection.object.shape()));
         });
         for slot in self.slots.iter_mut() {
             let Some(object) = slot.cell.as_mut().and_then(Cell::object_mut) else {
                 continue;
             };
-            let old_shape = object.shape() as usize;
-            object.renumber_shape(mapping[old_shape]);
+            object.renumber_shape(remapped(mapping, object.shape()));
         }
     }
 
@@ -215,4 +211,9 @@ fn push_compact_owner(
     if properties.has_compact_range() {
         owners.push((properties.start_offset(), direct(record_id)));
     }
+}
+
+/// The new id of a live object's shape, which compaction's `mapping` names (`rebuild_live_shapes`).
+fn remapped(mapping: &[Option<ShapeId>], old: ShapeId) -> ShapeId {
+    mapping[old.index()].expect("a live object's shape is renumbered")
 }

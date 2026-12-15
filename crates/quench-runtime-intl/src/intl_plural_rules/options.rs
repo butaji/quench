@@ -1,4 +1,7 @@
 use super::*;
+use crate::option_read::get_option;
+use quench_intl::LocaleMatcher;
+use quench_temporal::RoundingMode;
 
 struct PluralDigitReads {
     minimum_integer_digits: usize,
@@ -10,18 +13,18 @@ struct PluralDigitReads {
 }
 
 struct PluralOptionReads {
-    rule_type: String,
-    notation: String,
-    compact_display: String,
+    rule_type: PluralType,
+    notation: PluralNotation,
+    compact_display: PluralCompactDisplay,
     minimum_integer_digits: usize,
     minimum_fraction: Option<usize>,
     maximum_fraction: Option<usize>,
     minimum_significant: Option<usize>,
     maximum_significant: Option<usize>,
     rounding_increment: Option<usize>,
-    rounding_mode: String,
-    rounding_priority: String,
-    trailing_zero_display: String,
+    rounding_mode: RoundingMode,
+    rounding_priority: PluralRoundingPriority,
+    trailing_zero_display: PluralTrailingZeroDisplay,
 }
 
 #[quench_macros::ext(IntlPluralRulesOptionsVm)]
@@ -73,24 +76,15 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<(String, String, String), JsError> {
-        self.plural_option_choice(
-            p,
-            options,
-            "localeMatcher",
-            "best fit",
-            PLURAL_LOCALE_MATCHERS,
-        )?;
-        let rule_type = self.plural_option_choice(p, options, "type", "cardinal", PLURAL_TYPES)?;
-        let notation =
-            self.plural_option_choice(p, options, "notation", "standard", PLURAL_NOTATIONS)?;
-        let compact_display = self.plural_option_choice(
-            p,
-            options,
-            "compactDisplay",
-            "short",
-            PLURAL_COMPACT_DISPLAYS,
-        )?;
+    ) -> Result<(PluralType, PluralNotation, PluralCompactDisplay), JsError> {
+        get_option::<LocaleMatcher>(self, p, options, "localeMatcher")?;
+        let rule_type =
+            get_option::<PluralType>(self, p, options, "type")?.unwrap_or(PluralType::Cardinal);
+        let notation = get_option::<PluralNotation>(self, p, options, "notation")?
+            .unwrap_or(PluralNotation::Standard);
+        let compact_display =
+            get_option::<PluralCompactDisplay>(self, p, options, "compactDisplay")?
+                .unwrap_or(PluralCompactDisplay::Short);
         Ok((rule_type, notation, compact_display))
     }
 
@@ -176,28 +170,15 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         options: Value,
-    ) -> Result<(String, String, String), JsError> {
-        let rounding_mode = self.plural_option_choice(
-            p,
-            options,
-            "roundingMode",
-            "halfExpand",
-            PLURAL_ROUNDING_MODES,
-        )?;
-        let rounding_priority = self.plural_option_choice(
-            p,
-            options,
-            "roundingPriority",
-            "auto",
-            PLURAL_ROUNDING_PRIORITIES,
-        )?;
-        let trailing_zero_display = self.plural_option_choice(
-            p,
-            options,
-            "trailingZeroDisplay",
-            "auto",
-            PLURAL_TRAILING_ZERO_DISPLAYS,
-        )?;
+    ) -> Result<(RoundingMode, PluralRoundingPriority, PluralTrailingZeroDisplay), JsError> {
+        let rounding_mode = get_option::<RoundingMode>(self, p, options, "roundingMode")?
+            .unwrap_or(RoundingMode::HalfExpand);
+        let rounding_priority =
+            get_option::<PluralRoundingPriority>(self, p, options, "roundingPriority")?
+                .unwrap_or(PluralRoundingPriority::Auto);
+        let trailing_zero_display =
+            get_option::<PluralTrailingZeroDisplay>(self, p, options, "trailingZeroDisplay")?
+                .unwrap_or(PluralTrailingZeroDisplay::Auto);
         Ok((rounding_mode, rounding_priority, trailing_zero_display))
     }
 
@@ -214,11 +195,8 @@ impl Vm {
         if !VALID_ROUNDING_INCREMENTS.contains(&rounding_increment) {
             return Err(self.range_error(p, "invalid roundingIncrement".into()));
         }
-        let compact_display = if reads.notation == "compact" {
-            reads.compact_display
-        } else {
-            String::new()
-        };
+        let compact_display = (reads.notation == PluralNotation::Compact)
+            .then_some(reads.compact_display);
         Ok(PluralRulesOptions {
             rule_type: reads.rule_type,
             notation: reads.notation,
@@ -301,35 +279,6 @@ impl Vm {
                     .unwrap_or(MAXIMUM_SIGNIFICANT_DIGITS),
             ),
         ))
-    }
-
-    fn plural_option_choice(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        key: &str,
-        default: &str,
-        allowed: &[&str],
-    ) -> Result<String, JsError> {
-        let value = self.plural_option_string(p, options, key, default)?;
-        validate_plural_option(p, &value, allowed, key)?;
-        Ok(value)
-    }
-
-    fn plural_option_string(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        key: &str,
-        default: &str,
-    ) -> Result<String, JsError> {
-        let atom = self.intern_atom(key);
-        let value = self.get_property(p, options, atom)?;
-        if value.is_undefined() {
-            Ok(default.into())
-        } else {
-            self.to_string(p, value)
-        }
     }
 
     fn plural_option_integer(

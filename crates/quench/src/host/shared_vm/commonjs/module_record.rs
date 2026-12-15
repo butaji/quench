@@ -207,7 +207,7 @@ pub(crate) fn create_require(
 
 pub(super) fn require_module_error(
     context: &mut Context<'_>,
-    code: &'static str,
+    code: Code,
     message: &str,
 ) -> Result<RootedError, RootedError> {
     let error = context.error_rooted(message)?;
@@ -226,7 +226,10 @@ pub(super) fn throw_module_load_error(
             context.type_error_rooted(&error.message)?
         }
     };
-    match (error.kind, error.code) {
+    let code = error
+        .code
+        .and_then(crate::modules::node_errors_shared_vm::code_named);
+    match (error.kind, code) {
         (_, None) => {}
         (quench_runtime::ModuleLoadErrorKind::Error, Some(code)) => {
             crate::modules::node_errors_shared_vm::decorate_error(context, exception, code)?

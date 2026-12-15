@@ -3,13 +3,14 @@
 use super::lane_compile::LaneDependencies;
 use super::lane_facts::amortizes_entry;
 use super::*;
+use quench_facts::call_facts::{Forget, ReturnFact};
 
 /// What a lane body's plan and lowering established: everything `finish_lane_method` holds but
 /// its code. An image body linked at its run address has the same facts without a lowering.
 pub struct LaneMethodFacts {
     pub unit: lane_unit::Unit,
     pub stable: region_facts::StableFacts,
-    pub fields: Vec<Option<Vec<NativeFieldLoad>>>,
+    pub fields: Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>>,
     pub direct: Box<[DirectCallee]>,
     pub closed: bool,
     pub function: u32,
@@ -92,7 +93,7 @@ fn lane_dependencies(
 ) -> (LaneDependencies, crate::compiled::lane_interface::LaneRecoverySpace) {
     (
         LaneDependencies::of(
-            facts.fields.iter().flatten().flatten().copied(),
+            facts.fields.iter().flatten().flatten().cloned(),
             &facts.direct,
         ),
         crate::compiled::lane_interface::recovery_space_inlined(&facts.unit.frames),
@@ -103,11 +104,14 @@ fn lane_dependencies(
 fn lane_method_of(code: LaneCode, facts: LaneMethodFacts) -> LaneMethod {
     let amortizes = amortizes_entry(facts.tiers, &facts.unit, facts.function, &facts.direct);
     let (dependencies, recovery_space) = lane_dependencies(&facts);
+    let certificate = crate::compiled::checks_certificate::leaves_certificate(&facts.exits);
     LaneMethod {
+        certificate,
         dependencies,
         entry_facts: quench_runtime::vm::engine_types::EntryFacts::of(facts.addresses_locals),
         stable: facts.stable,
         invalidation: facts.invalidation,
+        returns: ReturnFact::forget(Forget::Imaged),
         _code: Some(code.memory),
         entry: code.entry,
         resumes: Default::default(),

@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 /// How a property bag names its month, once its fields are read.
 enum MonthDaySource {
@@ -10,7 +11,7 @@ enum MonthDaySource {
 
 /// The fields of a PlainMonthDay property bag, read in the order the spec reads them.
 struct MonthDayBag {
-    calendar: String,
+    calendar: CalendarId,
     day: i32,
     month: Option<i32>,
     month_code_text: Option<String>,
@@ -24,13 +25,15 @@ struct MonthDayBag {
 fn month_code_days<'a>(
     fields: &MonthDayBag,
     code: &'a str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<(&'a str, u32)> {
-    let calendar = fields.calendar.as_str();
+    let calendar = fields.calendar;
     match quench_intl::calendar_days_in_month_for_code(fields.year, code, calendar) {
         Some(days) => Some((code, days)),
         None => {
-            let regular = code.strip_suffix('L').filter(|_| constrain)?;
+            let regular = code
+                .strip_suffix('L')
+                .filter(|_| overflow == Overflow::Constrain)?;
             let days =
                 quench_intl::calendar_days_in_month_for_code(fields.year, regular, calendar)?;
             Some((regular, days))
@@ -48,20 +51,18 @@ impl Vm {
         options: Value,
     ) -> Result<Value, JsError> {
         let mut fields = self.read_month_day_bag(p, bag)?;
-        let constrain = self.plain_date_overflow(p, options)?;
+        let overflow = self.plain_date_overflow(p, options)?;
         match self.month_day_source(p, &mut fields)? {
             MonthDaySource::MonthCode(code) => {
-                self.month_day_from_month_code_bag(p, constructor, fields, &code, constrain)
+                self.month_day_from_month_code_bag(p, constructor, fields, &code, overflow)
             }
             MonthDaySource::Ordinal(month) => {
-                self.month_day_from_ordinal_bag(p, constructor, fields, month, constrain)
+                self.month_day_from_ordinal_bag(p, constructor, fields, month, overflow)
             }
             MonthDaySource::BareMonthCode(code) => {
-                self.month_day_from_bare_month_code(p, constructor, fields, &code, constrain)
+                self.month_day_from_bare_month_code(p, constructor, fields, &code, overflow)
             }
-            MonthDaySource::Iso => {
-                self.month_day_from_iso_fields(p, constructor, fields, constrain)
-            }
+            MonthDaySource::Iso => self.month_day_from_iso_fields(p, constructor, fields, overflow),
         }
     }
 
@@ -71,8 +72,10 @@ impl Vm {
         p: &ResidualProgram,
         fields: &mut MonthDayBag,
     ) -> Result<MonthDaySource, JsError> {
-        let non_iso_calendar = !matches!(fields.calendar.as_str(), "iso8601" | "gregory");
-        if fields.calendar != "iso8601" && !fields.year_supplied && fields.month.is_some() {
+        let non_iso_calendar =
+            !matches!(fields.calendar, CalendarId::Iso8601 | CalendarId::Gregory);
+        if fields.calendar != CalendarId::Iso8601 && !fields.year_supplied && fields.month.is_some()
+        {
             return Err(self.type_error(p, "Missing year".into()));
         }
         let year_named = non_iso_calendar && fields.year_supplied;
@@ -100,7 +103,7 @@ impl Vm {
             return Err(self.type_error(p, "Missing day".into()));
         }
         let day = self.plain_date_positive_integer(p, day)?;
-        let (era, era_year) = self.read_calendar_era_fields(p, bag, &calendar)?;
+        let (era, era_year) = self.read_calendar_era_fields(p, bag, calendar)?;
         let month_atom = self.intern_atom("month");
         let month_value = self.get_property(p, bag, month_atom)?;
         let month = self.plain_date_optional_integer(p, month_value)?;
@@ -109,7 +112,7 @@ impl Vm {
         let year_atom = self.intern_atom("year");
         let year_value = self.get_property(p, bag, year_atom)?;
         let supplied_year = self.plain_date_optional_integer(p, year_value)?;
-        let year = self.month_day_bag_year(p, &calendar, supplied_year, era, era_year)?;
+        let year = self.month_day_bag_year(p, calendar, supplied_year, era, era_year)?;
         Ok(MonthDayBag {
             calendar,
             day,
@@ -153,7 +156,7 @@ impl Vm {
     fn month_day_bag_year(
         &mut self,
         p: &ResidualProgram,
-        calendar: &str,
+        calendar: CalendarId,
         supplied_year: Option<i32>,
         era: Option<String>,
         era_year: Option<i32>,
@@ -166,7 +169,7 @@ impl Vm {
         } else {
             DEFAULT_REFERENCE_ISO_YEAR
         };
-        if calendar != "iso8601"
+        if calendar != CalendarId::Iso8601
             && !(crate::temporal_date::MIN_ISO_YEAR..=crate::temporal_date::MAX_ISO_YEAR)
                 .contains(&year)
         {
@@ -182,13 +185,13 @@ impl Vm {
         constructor: Value,
         fields: MonthDayBag,
         code: &str,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
         let iso = quench_intl::calendar_reference_date_from_code(
             code,
             fields.day as u32,
-            &fields.calendar,
-            constrain,
+            fields.calendar,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
         self.make_plain_month_day(p, constructor, iso.1, iso.2, fields.calendar, iso.0)
@@ -201,15 +204,15 @@ impl Vm {
         constructor: Value,
         fields: MonthDayBag,
         code: &str,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
-        let ordinal = self.month_code_ordinal(p, &fields, code, constrain)?;
+        let ordinal = self.month_code_ordinal(p, &fields, code, overflow)?;
         if fields.month.is_some_and(|month| month != ordinal as i32) {
             return Err(self.range_error(p, "month and monthCode must agree".into()));
         }
-        let (reference_code, days_in_month) = month_code_days(&fields, code, constrain)
+        let (reference_code, days_in_month) = month_code_days(&fields, code, overflow)
             .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
-        if fields.day < 1 || (!constrain && fields.day as u32 > days_in_month) {
+        if fields.day < 1 || (overflow == Overflow::Reject && fields.day as u32 > days_in_month) {
             return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
         }
         let day = (fields.day as u32).min(days_in_month);
@@ -217,8 +220,8 @@ impl Vm {
             quench_intl::calendar_reference_date_from_code(
                 reference_code,
                 day,
-                &fields.calendar,
-                constrain,
+                fields.calendar,
+                overflow,
             )
             .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
         self.make_plain_month_day(
@@ -238,26 +241,28 @@ impl Vm {
         p: &ResidualProgram,
         fields: &MonthDayBag,
         code: &str,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<u32, JsError> {
-        let calendar = fields.calendar.as_str();
+        let calendar = fields.calendar;
         quench_intl::calendar_month_from_code(fields.year, code, calendar)
             .or_else(|| {
-                (constrain && code.ends_with('L'))
+                (overflow == Overflow::Constrain && code.ends_with('L'))
                     .then(|| &code[..code.len() - 1])
                     .and_then(|code| {
                         quench_intl::calendar_month_from_code(fields.year, code, calendar)
                     })
             })
             .or_else(|| {
-                (constrain && matches!(calendar, "chinese" | "dangi") && code.ends_with('L'))
-                    .then(|| {
-                        code.strip_prefix('M')?
-                            .strip_suffix('L')?
-                            .parse::<u32>()
-                            .ok()
-                    })
-                    .flatten()
+                (overflow == Overflow::Constrain
+                    && matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
+                    && code.ends_with('L'))
+                .then(|| {
+                    code.strip_prefix('M')?
+                        .strip_suffix('L')?
+                        .parse::<u32>()
+                        .ok()
+                })
+                .flatten()
             })
             .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()))
     }
@@ -269,18 +274,18 @@ impl Vm {
         constructor: Value,
         fields: MonthDayBag,
         requested_month: i32,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
-        let code = self.ordinal_month_code(p, &fields, requested_month, constrain)?;
+        let code = self.ordinal_month_code(p, &fields, requested_month, overflow)?;
         let maximum_day =
-            quench_intl::calendar_days_in_month_for_code(fields.year, &code, &fields.calendar)
+            quench_intl::calendar_days_in_month_for_code(fields.year, &code, fields.calendar)
                 .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
-        if fields.day < 1 || (!constrain && fields.day as u32 > maximum_day) {
+        if fields.day < 1 || (overflow == Overflow::Reject && fields.day as u32 > maximum_day) {
             return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
         }
         let day = (fields.day as u32).min(maximum_day);
         let reference =
-            quench_intl::calendar_reference_date_from_code(&code, day, &fields.calendar, constrain)
+            quench_intl::calendar_reference_date_from_code(&code, day, fields.calendar, overflow)
                 .ok_or_else(|| self.range_error(p, "Invalid PlainMonthDay".into()))?;
         self.make_plain_month_day(
             p,
@@ -299,9 +304,9 @@ impl Vm {
         p: &ResidualProgram,
         fields: &MonthDayBag,
         requested_month: i32,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<String, JsError> {
-        let ordinal = if constrain {
+        let ordinal = if overflow == Overflow::Constrain {
             requested_month.clamp(1, quench_intl::MAX_CALENDAR_MONTHS_PER_YEAR as i32)
         } else {
             requested_month
@@ -314,11 +319,11 @@ impl Vm {
             if let Some(code) = quench_intl::calendar_month_code_for_ordinal(
                 fields.year,
                 candidate,
-                &fields.calendar,
+                fields.calendar,
             ) {
                 return Ok(code);
             }
-            if !constrain || candidate <= 1 {
+            if overflow == Overflow::Reject || candidate <= 1 {
                 return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
             }
             resolved_ordinal = Some(candidate - 1);
@@ -331,19 +336,19 @@ impl Vm {
         p: &ResidualProgram,
         constructor: Value,
         fields: MonthDayBag,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
         let month = self.iso_month_of_bag(p, &fields)?;
         if month < 1 || fields.day < 1 {
             return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
         }
-        let month = if constrain {
+        let month = if overflow == Overflow::Constrain {
             month.clamp(1, crate::temporal_date::ISO_MONTHS_PER_YEAR)
         } else {
             month
         };
         let max_day = iso_days_in_month(fields.year, month).unwrap_or(LONGEST_ISO_MONTH_DAYS);
-        let day = if constrain {
+        let day = if overflow == Overflow::Constrain {
             fields.day.min(max_day)
         } else {
             fields.day

@@ -7,18 +7,19 @@ use quench_runtime::bytecode::{Op, WideInstruction};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot, constant_word};
 use quench_runtime::staged::abstract_stage::Abstract;
 use quench_runtime::staged::abstract_word::AbstractCond;
+use quench_runtime::staged::closed_world::Facts;
 use quench_runtime::staged::guided::{Guided, GuidedFrame};
 use quench_runtime::staged::{Concrete, Constant, DecodeContext, Frame, Operation, Stage, step};
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 
 fn concrete() -> Concrete {
-    Concrete::new(core::ptr::null())
+    Concrete::new()
 }
 
 #[test]
 fn guard_the_abstract_half_proves_holds_never_calls_the_inner_guard() {
     let mut inner = concrete();
-    let facts = RefCell::new(Abstract::default());
+    let facts = Facts::unsolved(Default::default());
     // The inner condition is false, so the inner guard would refuse: the abstract half's proof
     // that it holds means the inner guard is never asked.
     let holds = Guided::run(&mut inner, &facts, |guided| {
@@ -34,7 +35,7 @@ fn guard_the_abstract_half_proves_holds_never_calls_the_inner_guard() {
 #[test]
 fn choose_the_abstract_half_decides_runs_one_arm_only() {
     let mut inner = concrete();
-    let facts = RefCell::new(Abstract::default());
+    let facts = Facts::unsolved(Default::default());
     let then_runs = Cell::new(0_u32);
     let otherwise_runs = Cell::new(0_u32);
     let word = Guided::run(&mut inner, &facts, |guided| {
@@ -72,7 +73,7 @@ fn an_int32_add_of_two_slots_writes_the_slot_of_their_sum() {
         _ => Slot::UNSET,
     });
     let mut stage = Abstract::default();
-    let facts = RefCell::new(Abstract::default());
+    let facts = Facts::unsolved(Default::default());
     let add = WideInstruction::new(Op::NumericAdd, 2, 0, 1, 0);
     Guided::run(&mut stage, &facts, |guided| {
         let operation: Operation<_, _> =
@@ -94,7 +95,7 @@ fn a_guard_the_slots_decide_never_reaches_the_inner_stage() {
     inner.slots[0] = number_slot(3.0);
     let mut frame = GuidedFrame::new(&mut inner, 1, |_, _| number_slot(2.0));
     let mut stage = Abstract::default();
-    let facts = RefCell::new(Abstract::default());
+    let facts = Facts::unsolved(Default::default());
     let decided = Guided::run(&mut stage, &facts, |guided| {
         let word = frame.read(guided, 0);
         let holds = guided.eq_imm(word, 2_u32);
@@ -129,7 +130,7 @@ fn later_reads_see_each_destination_and_its_overwrites() {
     let mut inner = AbstractFrame::new(3, Slot::ANY);
     inner.slots.fill(number_slot(4.0));
     let mut frame = GuidedFrame::new(&mut inner, 3, |_, reg| number_slot(f64::from(reg)));
-    let facts = RefCell::new(Abstract::default());
+    let facts = Facts::unsolved(Default::default());
     Guided::run(&mut Abstract::default(), &facts, |guided| {
         frame.move_register(guided, 1, 0);
         frame.move_register(guided, 0, 2);

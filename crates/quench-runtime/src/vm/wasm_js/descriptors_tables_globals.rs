@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// A `WebAssembly.Table` receiver, checked once by `Vm::wasm_table_receiver`.
+pub(super) struct TableReceiver {
+    pub(super) length: usize,
+    pub(super) element_type: WasmType,
+    pub(super) declarations: crate::WasmTypes,
+}
+
 impl Vm {
     pub(super) fn wasm_descriptor(
         &mut self,
@@ -67,14 +74,24 @@ impl Vm {
         }
     }
 
-    /// The length of table receiver `this`.
+    /// The checked receiver `this` of a `WebAssembly.Table` method: its element count, element
+    /// type and declarations.
     pub(super) fn wasm_table_receiver(
         &mut self,
         p: &ResidualProgram,
         this: Value,
-    ) -> Result<usize, JsError> {
+    ) -> Result<TableReceiver, JsError> {
         match self.heap.get(this) {
-            Some(Cell::WasmTable { elements, .. }) => Ok(elements.len()),
+            Some(Cell::WasmTable {
+                elements,
+                element_type,
+                declarations,
+                ..
+            }) => Ok(TableReceiver {
+                length: elements.len(),
+                element_type: reference_value_type_in(*element_type, declarations),
+                declarations: declarations.clone(),
+            }),
             _ => Err(self.type_error(p, "receiver is not a WebAssembly.Table".into())),
         }
     }
@@ -92,30 +109,11 @@ impl Vm {
         Ok(index)
     }
 
-    /// The declarations of the module that defined `table`'s element type.
-    pub(super) fn wasm_table_declarations(&self, table: Value) -> Option<crate::WasmTypes> {
-        match self.heap.get(table) {
-            Some(Cell::WasmTable { declarations, .. }) => Some(declarations.clone()),
-            _ => None,
-        }
-    }
-
     /// The declarations of the module that defined `global`'s type.
     pub(super) fn wasm_global_declarations(&self, global: Value) -> Option<crate::WasmTypes> {
         match self.heap.get(global) {
             Some(Cell::WasmGlobal { header, .. }) => Some(header.declarations.clone()),
             _ => None,
-        }
-    }
-
-    pub(super) fn wasm_table_element_type(&self, table: Value) -> WasmType {
-        match self.heap.get(table) {
-            Some(Cell::WasmTable {
-                element_type,
-                declarations,
-                ..
-            }) => reference_value_type_in(*element_type, declarations),
-            _ => unreachable!("checked table receiver"),
         }
     }
 

@@ -1,8 +1,6 @@
 //! Calls from the VM core into its engine layer (`quench-runtime-engine`: the lane handlers and
 //! compiled tiers). Each is a link-time symbol the engine defines (`#[unsafe(no_mangle)]`), checked
-//! against `signatures` there, so a signature change fails the engine's build. Generated from the
-//! engine's definitions; the core sees the methods through `EngineVm2`, which the engine itself does
-//! not import, so its own calls stay direct.
+//! against `signatures` there, so a signature change fails the engine's build.
 #![allow(clippy::too_many_arguments)]
 use super::engine_types::*;
 use super::*;
@@ -18,7 +16,7 @@ crate::vm::layer_hooks::engine_hooks! {
         program: &ResidualProgram,
         bindings: &[crate::WasmBindingType],
     ) -> Result<AheadImages, String>;
-    safe fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView) -> ();
+    safe fn quench_engine2_laneview_invalidate_shape_bindings(this: &LaneView, codes: &mut crate::vm::tier_machine::Codes) -> ();
     safe fn quench_engine2_fn_function_candidate(
         function: &Function,
         program: &ResidualProgram,
@@ -57,12 +55,12 @@ impl EngineAheadImages for AheadImages {
 
 /// The engine methods of `LaneView` the core calls.
 pub trait EngineLaneView {
-    fn invalidate_shape_bindings(&self) -> ();
+    fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) -> ();
 }
 impl EngineLaneView for LaneView {
     #[inline(always)]
-    fn invalidate_shape_bindings(&self) {
-        quench_engine2_laneview_invalidate_shape_bindings(self)
+    fn invalidate_shape_bindings(&self, codes: &mut crate::vm::tier_machine::Codes) {
+        quench_engine2_laneview_invalidate_shape_bindings(self, codes)
     }
 }
 
@@ -105,7 +103,7 @@ pub mod signatures {
         &[crate::WasmBindingType],
     ) -> Result<AheadImages, String>;
     #[allow(non_camel_case_types)]
-    pub type quench_engine2_laneview_invalidate_shape_bindings = fn(&LaneView) -> ();
+    pub type quench_engine2_laneview_invalidate_shape_bindings = fn(&LaneView, &mut crate::vm::tier_machine::Codes) -> ();
     #[allow(non_camel_case_types)]
     pub type quench_engine2_fn_function_candidate = fn(&Function, &ResidualProgram) -> bool;
     #[allow(non_camel_case_types)]

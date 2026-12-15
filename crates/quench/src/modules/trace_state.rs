@@ -399,9 +399,10 @@ impl TraceState {
     /// and output file are its own.
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::SnapshotWriter<'_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::{HostSnap, require_quiescent};
+        writer: &mut quench_runtime::snapshot::Writer<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        use crate::host::startup_snapshot::require_quiescent;
+        use quench_runtime::snapshot::Snap;
         let Self {
             started: _,
             cli_categories: _,
@@ -414,16 +415,15 @@ impl TraceState {
             environment_id: _,
         } = self;
         require_quiescent(enabled.is_empty() && events.is_empty(), "trace events")?;
-        next_handle.write(writer)?;
-        category_buffers.write(writer)
+        next_handle.snap(writer)?;
+        category_buffers.snap(writer)
     }
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::SnapshotReader<'_, '_>,
-    ) -> Result<(), String> {
-        use crate::host::startup_snapshot::HostSnap;
-        self.next_handle = HostSnap::read(reader)?;
-        self.category_buffers = HostSnap::read(reader)?;
+        reader: &mut quench_runtime::snapshot::Reader<'_>,
+    ) -> quench_runtime::snapshot::SnapshotResult<()> {
+        self.next_handle = quench_runtime::snapshot::Snap::unsnap(reader)?;
+        self.category_buffers = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

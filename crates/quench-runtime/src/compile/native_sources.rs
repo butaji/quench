@@ -404,7 +404,7 @@ impl NativeJsCompiler {
             let name: Rc<str> = Rc::from(&program.atoms[id]);
             self.atoms
                 .append(crate::vm::wtf16::JsString::from_text(&name));
-            self.index.insert(name, id as Atom);
+            self.index.insert(name, Atom::from_raw(id as u32));
         }
         program.atoms = AtomTable::shared(self.atoms.clone(), self.atoms.len());
     }

@@ -1,7 +1,7 @@
 //! What a constant or immediate denotes, the one reading every tier uses.
 
 use quench_runtime::bytecode::{Constant, Operand};
-use quench_runtime::typed_ir::{IntRange, Type};
+use quench_runtime::typed_ir::{IntRange, Type, TypeOfValue};
 use quench_runtime::value::Value;
 
 /// The value a constant denotes where it is an immediate (no heap allocation): numbers,

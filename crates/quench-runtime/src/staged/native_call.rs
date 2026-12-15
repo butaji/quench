@@ -7,10 +7,12 @@
 //! A native that reaches guest code which observes the frames ends with the status the lane
 //! left with, which `complete_call` takes to the frame's `unfinished` edge.
 
+use crate::staged::{AllocKind, CallKind};
 use super::invoke::{CallFrame, callee_this, fill_arguments};
 use super::plan::{DirectPlan, NativeId};
 use super::protocol::complete_call;
 use super::{Arguments, Invocation, PropertyFrame, Stage, word_bytes};
+use super::ArenaStage;
 
 /// The arguments the native is passed: a word and a count, the caller's own window where the call
 /// passes one, else the call's arguments gathered into a window of the callee's room.
@@ -23,7 +25,7 @@ fn native_arguments<S: Stage, F: CallFrame<S>>(
     (site, plan): (&Invocation, &DirectPlan),
 ) -> Option<(S::Word, u16)> {
     if let (Arguments::Window { first, count }, None) = (site.arguments, plan.bound) {
-        return Some((stage.add_imm(file, word_bytes(first)), count));
+        return Some((stage.add_imm(file, word_bytes(first.raw())), count));
     }
     let count = site.arguments.count() + plan.bound.map_or(0, |bound| bound.arguments.count);
     let room = frame.call_room(stage, miss)?;
@@ -34,7 +36,7 @@ fn native_arguments<S: Stage, F: CallFrame<S>>(
 /// The direct call of `site` to `native` through `plan`: identity, `this`, arguments, link, entry and
 /// completion, each a row. A construction is the VM's.
 #[inline(always)]
-pub(super) fn enter_native<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+pub(super) fn enter_native<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -48,8 +50,11 @@ pub(super) fn enter_native<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     let this = callee_this(stage, frame, file, miss, (site, &plan))?;
     let arguments = native_arguments(stage, frame, file, miss, (site, &plan))?;
     if !native.beside {
+        // Linking makes the lane's activations frames: each is a record the call allocates.
+        stage.allocate(AllocKind::Record);
         frame.call_link(stage, miss)?;
     }
+    stage.call(CallKind::Host);
     let entered = frame.call_native(stage, native, this, arguments, miss)?;
     let value = complete_call(
         stage,

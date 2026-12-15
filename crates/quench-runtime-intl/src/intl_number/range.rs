@@ -32,17 +32,16 @@ impl Vm {
 
     /// The text of a range whose two ends format differently, joined by the locale's separator.
     fn number_range_text(&self, this: Value, locale: &str, first: &str, second: &str) -> String {
-        let style = self
-            .hidden_string(this, NUMBER_FORMAT_STYLE_SLOT)
-            .unwrap_or_default();
+        let style =
+            hidden_option(self, this, NUMBER_FORMAT_STYLE_SLOT).unwrap_or(NumberStyle::Decimal);
         let separator = if locale.starts_with("pt") {
             " - "
-        } else if style == "currency" {
+        } else if style == NumberStyle::Currency {
             " – "
         } else {
             "–"
         };
-        if style != "currency" {
+        if style != NumberStyle::Currency {
             return format!("{first}{separator}{second}");
         }
         let collapsed_separator = if locale.starts_with("pt") {
@@ -50,21 +49,19 @@ impl Vm {
         } else {
             "–"
         };
-        let sign_display = self
-            .hidden_string(this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT)
-            .unwrap_or_else(|| "auto".into());
+        let sign_display =
+            hidden_option(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT).unwrap_or(SignDisplay::Auto);
         let currency = self
             .hidden_string(this, NUMBER_FORMAT_CURRENCY_SLOT)
             .unwrap_or_default();
-        let display = self
-            .hidden_string(this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
-            .unwrap_or_else(|| "symbol".into());
-        let symbol = number_currency_symbol(&currency, &display, locale);
+        let display = hidden_option(self, this, NUMBER_FORMAT_CURRENCY_DISPLAY_SLOT)
+            .unwrap_or(CurrencyDisplay::Symbol);
+        let symbol = number_currency_symbol(&currency, display, locale);
         let prefix = shared_prefix_before_number(first, second);
-        if sign_display == "always" && prefix.contains(&symbol) {
+        if sign_display == SignDisplay::Always && prefix.contains(&symbol) {
             format!("{first}{collapsed_separator}{}", &second[prefix.len()..])
         } else if first.ends_with(&symbol) && second.ends_with(&symbol) {
-            collapse_currency_range(&sign_display, first, second, &symbol, collapsed_separator)
+            collapse_currency_range(sign_display, first, second, &symbol, collapsed_separator)
         } else {
             format!("{first}{separator}{second}")
         }
@@ -151,7 +148,7 @@ impl Vm {
 
 /// A currency range whose two ends share the currency symbol, which is written once.
 fn collapse_currency_range(
-    sign_display: &str,
+    sign_display: SignDisplay,
     first: &str,
     second: &str,
     symbol: &str,
@@ -159,7 +156,7 @@ fn collapse_currency_range(
 ) -> String {
     let suffix = shared_currency_suffix(first, second, symbol);
     let mut second = second[..second.len() - suffix.len()].to_owned();
-    if sign_display == "always" && first.starts_with('+') && second.starts_with('+') {
+    if sign_display == SignDisplay::Always && first.starts_with('+') && second.starts_with('+') {
         second.remove(0);
     }
     format!(

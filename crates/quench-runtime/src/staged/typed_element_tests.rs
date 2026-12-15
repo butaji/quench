@@ -3,6 +3,7 @@
 //! the view proof over the native record a published typed array has, per kind.
 
 use super::element_rows::ElementView;
+use crate::heap::BufferState;
 use super::test_words::{READ, WRITE};
 use super::typed_elements::{NativeKind, TypedView, ViewKind, typed_read, typed_read_integer};
 use super::typed_view::{
@@ -24,47 +25,47 @@ struct Typed {
     view: TypedView<u64>,
 }
 
-impl Frame<Concrete> for Typed {
+impl Frame<Concrete<Arenas>> for Typed {
     type Fact = ();
     type Control = Edge;
     fn fact(&self, _register: Register) {}
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.registers[usize::from(register)]
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
+        self.registers[register.index()]
     }
-    fn write(&mut self, _stage: &mut Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers[usize::from(register)] = value;
+    fn write(&mut self, _stage: &mut Concrete<Arenas>, register: Register, value: u64, _fact: ()) {
+        self.registers[register.index()] = value;
     }
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+    fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
-    fn define_this(&mut self, _stage: &mut Concrete, _destination: Register, _this: u64) {}
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, ()) {
+    fn define_this(&mut self, _stage: &mut Concrete<Arenas>, _destination: Register, _this: u64) {}
+    fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, ()) {
         (constant.value.to_bits(), ())
     }
-    fn truthiness(&mut self, _stage: &mut Concrete, _register: Register) -> Option<bool> {
+    fn truthiness(&mut self, _stage: &mut Concrete<Arenas>, _register: Register) -> Option<bool> {
         None
     }
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> Edge {
+    fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> Edge {
         if condition {
             Edge::Target
         } else {
             Edge::Following
         }
     }
-    fn jump(&mut self, _stage: &mut Concrete) -> Edge {
+    fn jump(&mut self, _stage: &mut Concrete<Arenas>) -> Edge {
         Edge::Target
     }
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, ()) {
+    fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, ()) {
         (Value::boolean(condition).to_bits(), ())
     }
 }
 
-impl GlobalFrame<Concrete> for Typed {}
+impl GlobalFrame<Concrete<Arenas>> for Typed {}
 
-impl EnvironmentFrame<Concrete> for Typed {}
-impl crate::staged::HostStepFrame<Concrete> for Typed {}
+impl EnvironmentFrame<Concrete<Arenas>> for Typed {}
+impl crate::staged::HostStepFrame<Concrete<Arenas>> for Typed {}
 
-impl PropertyFrame<Concrete> for Typed {
+impl PropertyFrame<Concrete<Arenas>> for Typed {
     type Plans = NoPlans;
     fn plans(&self) -> NoPlans {
         NoPlans
@@ -74,10 +75,10 @@ impl PropertyFrame<Concrete> for Typed {
     }
 }
 
-impl ElementFrame<Concrete> for Typed {
+impl ElementFrame<Concrete<Arenas>> for Typed {
     fn kept_view(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _base: u64,
         _writable: bool,
     ) -> Option<ElementView<u64>> {
@@ -85,14 +86,14 @@ impl ElementFrame<Concrete> for Typed {
     }
 }
 
-impl crate::staged::CallFrame<Concrete> for Typed {}
+impl crate::staged::CallFrame<Concrete<Arenas>> for Typed {}
 
-impl crate::staged::AllocationFrame<Concrete> for Typed {}
+impl crate::staged::AllocationFrame<Concrete<Arenas>> for Typed {}
 
-impl ArithFrame<Concrete> for Typed {
+impl ArithFrame<Concrete<Arenas>> for Typed {
     fn int_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Int32<u64>> {
@@ -100,18 +101,17 @@ impl ArithFrame<Concrete> for Typed {
     }
     fn number_operand(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
         Some(crate::staged::Float64::by_fact(
-            self.registers[2],
-            crate::staged::NumberFact::float64_home(),
+            crate::staged::Held::pinned(self.registers[2], crate::staged::Pinned::float64()),
         ))
     }
     fn prove_number(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _register: Register,
         _miss: (),
     ) -> Option<()> {
@@ -122,7 +122,7 @@ impl ArithFrame<Concrete> for Typed {
     fn number_fact(&self) {}
 }
 
-impl NumericFrame<Concrete> for Typed {}
+impl NumericFrame<Concrete<Arenas>> for Typed {}
 
 /// The kinds the rows address, each with the Number its element holds (`read`) and the bytes a
 /// store of a Number leaves (`written`), by Rust's conversions.
@@ -195,7 +195,8 @@ fn run(
         ],
         view,
     };
-    match step(&mut Concrete::new(std::ptr::null()), &mut frame, operation) {
+    let heap = Heap::new();
+    match step(&mut Concrete::reading(&heap), &mut frame, operation) {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,
         Step::Control(_) => unreachable!("an element access transfers no control"),
@@ -215,11 +216,7 @@ fn typed_array(heap: &mut Heap, kind: Kind, bytes: Vec<u8>) -> (Value, Value) {
     let buffer = heap.alloc(Cell::ArrayBuffer {
         object: Box::new(Object::new(Value::NULL)),
         bytes: BufferBytes::from(bytes),
-        shared: false,
-        detached: false,
-        max_byte_length: 0,
-        resizable: false,
-        immutable: false,
+        state: BufferState::Fixed,
     });
     let record = Box::new(BufferViewObject {
         native: crate::heap::NativeView::typed(kind),
@@ -263,7 +260,7 @@ fn proof(heap: &Heap, base: Value, access: ViewAccess) -> Option<TypedView<u64>>
         relocations: crate::heap::buffer_relocations_address().addr() as u64,
     };
     prove_typed_view(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         records,
         base.to_bits(),
         access,

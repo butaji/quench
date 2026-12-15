@@ -131,7 +131,7 @@ fn flow_region(
     let backedge = header + instructions.len() as u32 - 1;
     LoopRegion {
         numbers: (0..registers)
-            .map(|register| register as Register)
+            .map(|register| Register::from_raw(register as u16))
             .collect(),
         ..unroled_region(header, backedge, instructions, live)
     }
@@ -246,7 +246,7 @@ fn canonical_arrays(flow: &LoopRegion, values: &Webs) -> Option<Vec<WideInstruct
         let base = if reads {
             Operand::register(root).0
         } else {
-            root
+            root.raw()
         };
         *instruction = WideInstruction::new(
             instruction.op(),
@@ -278,7 +278,7 @@ fn analysis_roots(values: &Webs, flow: &LoopRegion) -> Vec<Definition> {
 /// receiver's identity is its slot at entry, and a redefined one's reads go through the
 /// canonical instructions' registers.
 fn restore_registers(region: &mut LoopRegion, original: &[Register]) {
-    let vm = |register: Register| original[usize::from(register)];
+    let vm = |register: Register| original[register.index()];
     let tagged: BTreeSet<Register> = region.tagged.iter().map(|register| vm(*register)).collect();
     region.numbers = region
         .numbers
@@ -324,7 +324,7 @@ fn pinned_registers(
     use quench_runtime::bytecode::ImmediateLayout;
     let mut pinned = objects.clone();
     let window = |pinned: &mut BTreeSet<Register>, base: Register, count: u16| {
-        pinned.extend((0..count).map(|index| base + index))
+        pinned.extend((0..count).map(|index| base.offset(index)))
     };
     for instruction in instructions {
         match instruction.op().immediate_layout() {
@@ -354,7 +354,7 @@ fn pinned_registers(
 fn join_pinned(values: &mut Webs, flow: &LoopRegion, pinned: &BTreeSet<Register>) {
     for &register in pinned
         .iter()
-        .filter(|register| usize::from(**register) < flow.entry_count())
+        .filter(|register| register.index() < flow.entry_count())
     {
         let definitions = flow
             .instructions
@@ -363,7 +363,7 @@ fn join_pinned(values: &mut Webs, flow: &LoopRegion, pinned: &BTreeSet<Register>
             .filter(|(_, instruction)| number_definition(**instruction) == Some(register))
             .map(|(offset, _)| flow.entry_count() + offset);
         for definition in definitions.collect::<Vec<_>>() {
-            values.union(usize::from(register), definition);
+            values.union(register.index(), definition);
         }
     }
 }
@@ -379,18 +379,18 @@ fn identities(
 ) -> Option<(BTreeMap<Definition, Register>, Vec<Register>)> {
     let registers = flow.entry_count();
     let mut original: Vec<Register> = (0..registers)
-        .map(|register| register as Register)
+        .map(|register| Register::from_raw(register as u16))
         .collect();
     let mut taken = quench_runtime::bitset::BitSet::new(registers);
     let mut identities = BTreeMap::new();
     for &root in roots {
         let register = values.register(flow, root);
-        let identity = if taken.checked_insert(usize::from(register))? || pinned.contains(&register)
+        let identity = if taken.checked_insert(register.index())? || pinned.contains(&register)
         {
             register
         } else {
             original.push(register);
-            Register::try_from(original.len() - 1).ok()?
+            Register::from_raw(u16::try_from(original.len() - 1).ok()?)
         };
         identities.insert(root, identity);
     }

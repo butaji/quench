@@ -11,6 +11,7 @@ use quench_runtime::staged::wasm_float::{convert, float_binary};
 use quench_runtime::staged::wasm_operation::{Operand, WasmOperation};
 use quench_runtime::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unary};
 use std::convert::Infallible;
+use quench_runtime::bytecode::Register;
 
 /// The value of a result a stage with no exit cannot fail.
 pub fn infallible<T>(result: Result<T, Infallible>) -> T {
@@ -40,7 +41,7 @@ impl Emitter<'_, '_> {
         let left = self.read_typed(left, operation.operand_type());
         let value = match operation {
             WasmOperation::FloatBinary { operator, float } => {
-                let right = self.read_typed(instruction.c(), float.ty());
+                let right = self.read_typed(instruction.register_c(), float.ty());
                 float_binary(self.machine(), operator, float, left, right)
             }
             WasmOperation::FloatUnary { operator, float } => {
@@ -52,7 +53,7 @@ impl Emitter<'_, '_> {
             _ => self.integer_value(instruction, operation, left),
         };
         if operation.writes() {
-            self.write_typed(instruction.a(), operation.result_type(), value);
+            self.write_typed(instruction.register_a(), operation.result_type(), value);
         }
         if operation.jumps() {
             self.branch(pc, value, instruction.jump_target() as usize, pc + 1);
@@ -107,11 +108,11 @@ pub fn transfer(
     registers: u16,
     instruction: WideInstruction,
     operation: WasmOperation,
-    value: impl Fn(&AnalysisState, u16) -> Option<Kind>,
+    value: impl Fn(&AnalysisState, Register) -> Option<Kind>,
 ) -> Option<()> {
     let operand = Kind::of(operation.operand_type())?;
     let holds =
-        |state: &AnalysisState, register: u16| (value(state, register)? == operand).then_some(());
+        |state: &AnalysisState, register: Register| (value(state, register)? == operand).then_some(());
     let (left, right) = operation.reads(instruction);
     holds(state, left)?;
     if let Some(right) = right {
@@ -121,7 +122,7 @@ pub fn transfer(
         return Some(());
     }
     state.set(
-        instruction.a(),
+        instruction.register_a(),
         registers,
         Slot::Value(Kind::of(operation.result_type())?),
     )

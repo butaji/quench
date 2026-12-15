@@ -1,7 +1,7 @@
 //! Specialize a repeated literal write after one successful scalar traversal.
 //! The last iteration stays scalar, including any widening of its post-counter.
-use super::{LoopPhase, LoopWindow, MODE_REM, NumericFrame, Register, advance_effects};
-use super::super::{Concrete, Operation, elements};
+use super::{CountedLoop, LoopPhase, LoopWindow, MODE_REM, NumericFrame, Register, advance_effects};
+use super::super::{Arenas, Concrete, Operation, elements};
 use crate::Value;
 
 /// The counter and its visible copy are in sync at the taken edge.
@@ -43,9 +43,9 @@ impl UnitRun {
     }
 
     #[inline]
-    fn store<F: NumericFrame<Concrete>>(
+    fn store<F: NumericFrame<Concrete<Arenas>>>(
         self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         element: elements::Immediate,
     ) -> Option<u32> {
@@ -61,7 +61,7 @@ impl Operation<u64, ()> {
     /// The literal must reach the indexed write and the latch must supply its key.
     #[inline]
     fn fill_body(self, body: [Self; 2]) -> Option<(LoopWindow, Register, Register, Register, Value)> {
-        let Self::CountedLoop { phase: LoopPhase::Step { register }, window } = self else {
+        let Self::CountedLoop(CountedLoop { phase: LoopPhase::Step { register }, window, .. }) = self else {
             return None;
         };
         let [Self::LoadConst { destination, constant }, Self::ElementWrite { value, base, key, .. }] =
@@ -76,9 +76,9 @@ impl Operation<u64, ()> {
     /// traversals that cannot exit. The literal remains in its destination.
     /// Returns the exact number of additional taken edges to debit.
     #[inline]
-    pub fn repeat_store<F: NumericFrame<Concrete>>(
+    pub fn repeat_store<F: NumericFrame<Concrete<Arenas>>>(
         self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         body: [Self; 2],
         fuel: u32,

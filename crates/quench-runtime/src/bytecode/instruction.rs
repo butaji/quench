@@ -1,5 +1,5 @@
 use super::{
-    ConstructArguments, Effects, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
+    Atom, ConstructArguments, Effects, FieldBase, FieldLayout, FieldLookup, ImmediateLayout,
     ImmediateRole, InstructionField, Op, Operand, REGISTER_MASK, RETURN_REGISTER, Register,
     RegisterWindow, ResultLayout, SET_THIS_REGISTER, Traits,
 };
@@ -33,7 +33,7 @@ const WORD_FIELD_C: u32 = 3;
 pub struct WrittenRegisters {
     single: [Option<Register>; WrittenRegisters::SINGLE],
     next: usize,
-    fill: core::ops::Range<Register>,
+    fill: core::ops::Range<u16>,
 }
 
 impl WrittenRegisters {
@@ -53,11 +53,16 @@ impl Iterator for WrittenRegisters {
                 return register;
             }
         }
-        self.fill.next()
+        self.fill.next().map(Register::from_raw)
     }
 }
 
-#[derive(Clone, Copy, Debug)]
+/// The raw register numbers `base` and the `len` after it, as a range. Saturates at the top of the register file.
+fn register_run(base: u16, len: u16) -> core::ops::Range<u16> {
+    base..base.saturating_add(len)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WideInstruction {
     op: Op,
     a: u16,
@@ -141,6 +146,12 @@ impl WideInstruction {
     #[inline]
     pub const fn imm(self) -> u32 {
         self.imm
+    }
+
+    /// The instruction with its immediate replaced by `imm`, as a set of programs renumbers an atom.
+    #[inline]
+    pub const fn with_imm(self, imm: u32) -> Self {
+        Self { imm, ..self }
     }
 
     pub(crate) fn set_op(&mut self, op: Op) {
@@ -259,11 +270,11 @@ impl Instr {
 
     #[quench_macros::test_visible]
     #[inline(always)]
-    pub fn new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Self {
+    pub fn new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Self {
         Self::try_new(op, a, b, c, imm).expect("instruction exceeds packed domain")
     }
 
-    pub fn try_new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Option<Self> {
+    pub fn try_new(op: Op, a: u16, b: u16, c: u16, imm: u32) -> Option<Self> {
         let a = Self::pack_field(op, 0, a)?;
         let b = Self::pack_field(op, 1, b)?;
         let c = Self::pack_field(op, Self::C_POSITION, c)?;

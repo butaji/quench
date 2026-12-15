@@ -44,11 +44,11 @@ macro_rules! window_chains {
 }
 
 /// The plain chains' install table: derived directly from `staged::with_fused_chains!`, built at compile time.
-static PLAIN_CHAIN_TABLE: [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] =
+pub(super) static PLAIN_CHAIN_TABLE: [ChainRow; quench_runtime::staged::FUSED_CHAINS.len()] =
     quench_runtime::with_fused_chains!(chains);
 
 /// The window chains' install table (`window_chains!`), in `WINDOW_CHAINS` order, built at compile time.
-static WINDOW_CHAIN_TABLE: [ChainRow; WINDOW_CHAIN_COUNT] =
+pub(super) static WINDOW_CHAIN_TABLE: [ChainRow; WINDOW_CHAIN_COUNT] =
     window_chains!(WINDOW_CHAINS[0], WINDOW_CHAINS[1]);
 
 /// The opcodes a chain record runs, in order: the links of its image (`seq` of leaves), up to its last.

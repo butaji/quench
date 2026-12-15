@@ -1,6 +1,7 @@
 //! Construction of an inlined view (N7a): the leaf callees a function's call sites link, spliced into its
 //! unit, derived as a second record array with its call markers, and registered with the callee facts.
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 /// Whether `function` of `code` is a callee N7a inlines: a leaf (no call), straight-line (no
@@ -11,8 +12,8 @@ fn leaf_callee(code: &quench_runtime::ResidualProgram, function: u32) -> bool {
         return false;
     };
     body.handlers.is_empty()
-        && !body.is_generator
-        && !body.is_async
+        && !body.kind.is_generator()
+        && !body.kind.is_async()
         && body.code.len() <= MAX_LEAF_INSTRUCTIONS
         && body.instructions().enumerate().all(|(pc, instruction)| {
             !quench_runtime::staged::calls(instruction.op())
@@ -47,8 +48,8 @@ pub(crate) fn make_inlined_view(
     let (vm, code, program) = unsafe { (super::vm(cx), &*(*cx).code, (*cx).program) };
     let body = code.function_get(function as usize)?;
     if !body.handlers.is_empty()
-        || body.is_generator
-        || body.is_async
+        || body.kind.is_generator()
+        || body.kind.is_async()
         || body.has_dynamic_scope_access()
     {
         return None;
@@ -106,27 +107,31 @@ fn store_inlined_view(
         .register_masks(code, function)
         .map(|masks| std::rc::Rc::new(masks.into_owned()));
     let synthetic = body.with_unit_code(&unit.instructions, unit.registers)?;
-    let proper_tail_calls = vm.execution.proper_tail_calls;
-    let diagnostics = vm.programs.js_jit_diagnostics_enabled();
-    let (heap, tiers, specializations) = (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
-    let view =
-        vm.programs
-            .store_extra_lane_view(program, function, |_, constants, kind, sites| {
-                Some(super::derive_lane_view(
-                    function,
-                    &synthetic,
-                    constants,
-                    (heap, specializations),
-                    kind,
-                    &|| masks.as_ref(),
-                    sites,
-                    crate::compiled::admission::record_plan(vm, kind),
-                    diagnostics,
-                    proper_tail_calls,
-                    tiers,
-                    crate::dispatch_fast::ViewSource::Inlined,
-                ))
-            })?;
+    let proper_tail_calls = vm.profile.proper_tail_calls;
+    let (heap, tiers, specializations) =
+        (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
+    let view = vm.programs.store_extra_lane_view(
+        program,
+        function,
+        |_, constants, kind, typed, sites| {
+            Some(super::derive_lane_view(
+                function,
+                &synthetic,
+                constants,
+                (heap, specializations),
+                kind,
+                &|| masks.as_ref(),
+                sites,
+                crate::compiled::admission::record_plan(vm, kind),
+                proper_tail_calls,
+                typed,
+                tiers,
+                &|_| None,
+                // A unit's columns name its own pcs, not the function's: nothing is published.
+                &|_| {},
+            ))
+        },
+    )?;
     // SAFETY: the program store keeps the view alive with its program.
     mark_unit_calls(unsafe { &*view }, unit, code);
     Some(view)
@@ -142,7 +147,7 @@ fn mark_unit_calls(
         // SAFETY: the marker is a record of the view, which no run has entered yet.
         let record = unsafe { &mut *std::cell::UnsafeCell::raw_get(&derived.records[marker]) };
         let row = mark_call(record, frame, code);
-        rewrite::region(&derived.records, marker, row, rewrite::Rule::Install);
+        rewrite::region(&derived.records, marker, row, Why::INSTALL.rule());
     }
 }
 
@@ -206,12 +211,12 @@ fn mark_call(
             let fill = code
                 .entry_fill(callee)
                 .clamp(passed as u16, frame.registers);
-            record.a = frame.callee_register;
-            record.b = frame.window;
-            record.c = frame.base;
+            record.a = frame.callee_register.raw();
+            record.b = frame.window.raw();
+            record.c = frame.base.raw();
             record.operand.imm = passed as u32
                 | u32::from(fill) << FILL_SHIFT
-                | u32::from(frame.receiver) << RECEIVER_SHIFT;
+                | u32::from(frame.receiver.raw()) << RECEIVER_SHIFT;
             record.mode = identity.to_bits();
             lane_row!(inlined_call_marker)
         }
@@ -230,8 +235,8 @@ fn passes_in_order(
         .passed_registers(callee)
         .enumerate()
         .all(|(k, (home, value))| {
-            usize::from(home) == usize::from(frame.base) + k
-                && usize::from(value) == usize::from(frame.window) + k
+            home.index() == frame.base.index() + k
+                && value.index() == frame.window.index() + k
         })
         && frame.passed_registers(callee).count() == passed
 }
@@ -316,7 +321,7 @@ fn rewrite_inlined_this_stores(unit: &mut crate::compiled::lane_unit::Unit) -> O
             unit.instructions[pc] = quench_runtime::bytecode::WideInstruction::new(
                 op,
                 instruction.a(),
-                unit.frames[frame].receiver,
+                unit.frames[frame].receiver.raw(),
                 instruction.c(),
                 instruction.imm(),
             );

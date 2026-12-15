@@ -2,7 +2,7 @@
 
 mod support;
 
-use quench_node_test::case_process::RunResult;
+use quench_stack::verdict::Verdict;
 use support::{matches_node, observe_node_source, observe_source};
 
 const SOURCE: &str = r#"
@@ -50,7 +50,7 @@ fn deleted_global_read_in_a_warmed_function_raises_reference_error() {
         "ReferenceError"
     );
     let quench = observe_source(DELETED_GLOBAL_READ_SOURCE);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -77,7 +77,7 @@ fn warmed_class_constructor_still_rejects_calls_without_new() {
         "1275 TypeError TypeError true true"
     );
     let quench = observe_source(WARMED_CLASS_CONSTRUCTOR_STILL_REJECTS_CALLS_WITHOUT_NEW_SOURCE);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout);
 }
 
@@ -100,7 +100,7 @@ fn strict_call_followed_by_return_of_another_register_matches_node() {
         observe_source(STRICT_CALL_FOLLOWED_BY_RETURN_OF_ANOTHER_REGISTER_MATCHES_NODE_SOURCE);
     assert_eq!(
         quench.outcome(),
-        RunResult::Pass,
+        Verdict::Pass,
         "Quench failed: {:?}",
         quench.worker
     );
@@ -248,7 +248,7 @@ fn deep_named_calls_raise_catchable_range_error_and_recover() {
     let observation = observe_source(&source);
     assert_eq!(
         observation.outcome(),
-        RunResult::Pass,
+        Verdict::Pass,
         "deep recursion policy failed: {:?}",
         observation.worker
     );
@@ -259,7 +259,7 @@ fn idle_task_combinator_finishes_on_the_shared_worker() {
     let observation = observe_source(include_str!("../../../tests/lanes/idle-task-run.js"));
     assert_eq!(
         observation.outcome(),
-        RunResult::Pass,
+        Verdict::Pass,
         "idle task combinator failed: {:?}",
         observation.worker
     );

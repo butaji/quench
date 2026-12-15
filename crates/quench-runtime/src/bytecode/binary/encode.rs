@@ -309,7 +309,7 @@ fn write_root_record(
 fn write_site_tables(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
     out.u16(program.cache_sites.get());
     write_method_sites(out, program);
-    out.u16s(&program.method_arguments);
+    out.registers(&program.method_arguments);
     write_field_sites(out, program);
     write_object_sites(out, program);
     write_regexp_literal_sites(out, program);

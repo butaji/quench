@@ -1,12 +1,13 @@
 //! A pure index descriptor makes the same link as Vm::attach_descriptor.
 //! Only a proven, immutable table redirect can disappear. An ordinary
 //! property read still needs its own proof that the link was installed.
+use crate::bytecode::Atom;
 use super::super::Invocation;
 use super::super::abstract_frame::Effect;
 use super::*;
 
 /// The receiver's must fact. The actual parent is joined across all installs.
-const LINK: u32 = u32::MAX - 3;
+const LINK: Atom = Atom::from_raw(u32::MAX - 3);
 
 impl AbstractFrame {
     #[cold]
@@ -45,12 +46,12 @@ impl AbstractFrame {
         &mut self,
         stage: &mut Abstract,
         register: Register,
-        atom: u32,
+        atom: Atom,
     ) {
-        stage.mark_field(&mut self.slots[usize::from(register)].value, atom);
+        stage.mark_field(&mut self.slots[register.index()].value, atom);
         for &copy in self.copies.group(&register) {
             if copy != register {
-                stage.mark_field(&mut self.slots[usize::from(copy)].value, atom);
+                stage.mark_field(&mut self.slots[copy.index()].value, atom);
             }
         }
     }
@@ -94,7 +95,14 @@ impl Abstract {
         let allocation = self.allocation(site);
         match allocation {
             Allocation::ObjectLiteral { .. } | Allocation::ObjectPair { .. } => Some(site),
-            _ => allocation.empty_kind().map(|_| site),
+            Allocation::Empty { .. } |
+            Allocation::Array { .. } |
+            Allocation::ArrayOf { .. } |
+            Allocation::RegExp { .. } |
+            Allocation::ConstArray { .. } |
+            Allocation::Closure { .. } |
+            Allocation::Template { .. } |
+            Allocation::Concat { .. } => allocation.empty_kind().map(|_| site),
         }
     }
 
@@ -125,7 +133,7 @@ impl Abstract {
             return None;
         };
         if self.objects.modified.contains(site as usize)
-            || &**self.objects.names.get(key as usize)? != index
+            || &**self.objects.names.get(key.index())? != index
         {
             return None;
         }
@@ -162,21 +170,31 @@ impl Abstract {
         }
     }
 
+    /// A store of `__proto__` replaces the records' chains through the legacy setter, which the
+    /// solve does not model: their links read any value from here on.
+    pub(super) fn redirected(&mut self, base: Slot) {
+        for site in self.sites(base.value).to_vec() {
+            if self.objects.links.insert(site, Slot::ANY) != Some(Slot::ANY) {
+                self.changed(Location::Object(site));
+            }
+        }
+    }
+
     /// A missing own cell may use an inherited closure. Dynamic inherited
     /// data would need an actual parent address, so leave it unresolved.
     pub(super) fn delegated_load(
         &mut self,
         base: Slot,
         site: Site,
-        atom: u32,
+        atom: Atom,
         stored: &[super::super::abstract_bindings::Stored],
         seen: &mut Vec<Site>,
     ) -> Slot {
         let Some(parent) = self.objects.links.get(&site).copied() else {
-            return self.site_load(site, atom, seen);
+            return self.site_load(site, atom, seen, stored);
         };
         if !matches!(self.sites[site as usize].0, Position::Allocation(..)) {
-            return self.site_load(site, atom, seen);
+            return self.site_load(site, atom, seen, stored);
         }
         let own = self.own(site, atom);
         if self.objects.released.contains(site as usize) || !self.has_field(base.value, LINK) {
@@ -192,7 +210,7 @@ impl Abstract {
         &mut self,
         own: Slot,
         parent: Slot,
-        atom: u32,
+        atom: Atom,
         stored: &[super::super::abstract_bindings::Stored],
         seen: &mut Vec<Site>,
     ) -> Slot {
@@ -218,7 +236,7 @@ impl Abstract {
         {
             // The closure may not have been installed yet. Include the
             // ordinary lookup miss so only a proven target becomes Direct.
-            return self.site_load(at, atom, seen);
+            return self.site_load(at, atom, seen, stored);
         }
         inherited
     }

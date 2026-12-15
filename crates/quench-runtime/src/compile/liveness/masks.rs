@@ -1,7 +1,7 @@
 //! A function's register masks: its live registers before each instruction, at the narrowest
 //! width the register file needs, and the windowed form for bodies past one set's width.
 
-use super::{ROOT_MAP_REGISTERS, RegisterSet, live_masks, register_dead, windows};
+use super::{Narrow, ROOT_MAP_REGISTERS, RegisterSet, live_masks, register_dead, windows};
 use crate::bytecode::{FieldSite, Function, Successors, Superinstruction};
 use std::mem::size_of_val;
 
@@ -112,13 +112,15 @@ impl RegisterMasks {
     ) -> Self {
         if u32::from(function.registers) <= u64::BITS {
             Self::Narrow(
-                live_masks::<u64>(function, methods, fields, superinstructions, successors)
-                    .into_boxed_slice(),
+                live_masks::<Narrow<u64>>(function, methods, fields, superinstructions, successors)
+                    .into_iter()
+                    .map(Narrow::into_word)
+                    .collect(),
             )
         } else if u32::from(function.registers) <= u128::BITS {
             // Solved at two words, a quarter of a set's work per transfer.
             Self::new(
-                live_masks::<u128>(function, methods, fields, superinstructions, successors)
+                live_masks::<Narrow<u128>>(function, methods, fields, superinstructions, successors)
                     .into_iter()
                     .map(RegisterSet::from)
                     .collect(),
@@ -222,7 +224,7 @@ impl RegisterMasks {
     /// A missing mask or a register outside its width remains conservatively live.
     pub fn is_live(&self, pc: usize, register: crate::bytecode::Register) -> bool {
         self.get(pc)
-            .is_none_or(|mask| !register_dead(mask, usize::from(register)))
+            .is_none_or(|mask| !register_dead(mask, register.index()))
     }
 
     /// The bytes the masks occupy.

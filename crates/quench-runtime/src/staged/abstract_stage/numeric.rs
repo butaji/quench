@@ -12,7 +12,7 @@ use crate::vm::operations::{
 
 /// The interpreter's stage, for operations on constants: no heap is read by a Number operation.
 fn concrete() -> Concrete {
-    Concrete::new(core::ptr::null())
+    Concrete::new()
 }
 
 /// The int32s an int32 value may hold: what its word's low 32 bits allow, met with its signed range.
@@ -375,7 +375,9 @@ impl NumericStage for super::Abstract {
             NumberBitwise::And => a.and(b),
             NumberBitwise::Or => a.or(b),
             NumberBitwise::Xor => a.xor(b),
-            shift => shifted(shift, a, b),
+            shift @ (NumberBitwise::ShiftLeft | NumberBitwise::ShiftRight | NumberBitwise::ShiftRightUnsigned) => {
+                shifted(shift, a, b)
+            }
         })
     }
     fn i32_is_zero(&mut self, value: AbstractValue) -> AbstractCond {
@@ -415,7 +417,8 @@ fn shifted(shift: NumberBitwise, a: AbstractWord, count: AbstractWord) -> Abstra
     match shift {
         NumberBitwise::ShiftRight => a.sar32(count),
         NumberBitwise::ShiftRightUnsigned => a >> AbstractWord::constant(u64::from(count)),
-        _ => a.shift_left(count).low32(),
+        NumberBitwise::And { .. } | NumberBitwise::Or { .. } | NumberBitwise::Xor { .. } |
+        NumberBitwise::ShiftLeft { .. } => a.shift_left(count).low32(),
     }
 }
 

@@ -1,48 +1,10 @@
 use super::*;
 
-pub(super) fn is_plain_month_day_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TemporalPlainMonthDayCalendarIdGetter
-            | Native::TemporalPlainMonthDayDayGetter
-            | Native::TemporalPlainMonthDayMonthCodeGetter
-            | Native::TemporalPlainMonthDayEquals
-            | Native::TemporalPlainMonthDayToPlainDate
-            | Native::TemporalPlainMonthDayWith
-            | Native::TemporalPlainMonthDayValueOf
-    )
-}
-
-pub(super) fn is_plain_year_month_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::TemporalPlainYearMonthCalendarIdGetter
-            | Native::TemporalPlainYearMonthYearGetter
-            | Native::TemporalPlainYearMonthMonthGetter
-            | Native::TemporalPlainYearMonthMonthCodeGetter
-            | Native::TemporalPlainYearMonthEraGetter
-            | Native::TemporalPlainYearMonthEraYearGetter
-            | Native::TemporalPlainYearMonthReferenceISODayGetter
-            | Native::TemporalPlainYearMonthDaysInMonthGetter
-            | Native::TemporalPlainYearMonthDaysInYearGetter
-            | Native::TemporalPlainYearMonthMonthsInYearGetter
-            | Native::TemporalPlainYearMonthInLeapYearGetter
-            | Native::TemporalPlainYearMonthEquals
-            | Native::TemporalPlainYearMonthAdd
-            | Native::TemporalPlainYearMonthSubtract
-            | Native::TemporalPlainYearMonthUntil
-            | Native::TemporalPlainYearMonthSince
-            | Native::TemporalPlainYearMonthWith
-            | Native::TemporalPlainYearMonthValueOf
-            | Native::TemporalPlainYearMonthToPlainDate
-    )
-}
-
 pub(super) fn parse_plain_month_day_string(
     vm: &mut Vm,
     p: &ResidualProgram,
     text: &str,
-) -> Result<(crate::temporal_date::IsoDate, String), JsError> {
+) -> Result<(crate::temporal_date::IsoDate, CalendarId), JsError> {
     if text.contains(['\u{2212}', 'Z', 'z']) || text.starts_with("-000000") {
         return Err(vm.range_error(p, "Invalid PlainMonthDay".into()));
     }
@@ -63,14 +25,14 @@ pub(super) fn parse_plain_year_month_string(
     vm: &mut Vm,
     p: &ResidualProgram,
     text: &str,
-) -> Result<(crate::temporal_date::IsoDate, String), JsError> {
+) -> Result<(crate::temporal_date::IsoDate, CalendarId), JsError> {
     if let Some(date) = temporal_date_parse::parse_plain_date_string(text) {
-        validate_plain_year_month_calendar_string(vm, p, text, &date.1)?;
+        validate_plain_year_month_calendar_string(vm, p, text, date.1)?;
         return Ok(date);
     }
     if let Some((padded, year, month)) = normalize_year_month_date(text) {
         if let Some(date) = temporal_date_parse::parse_plain_date_string(&padded) {
-            validate_plain_year_month_calendar_string(vm, p, text, &date.1)?;
+            validate_plain_year_month_calendar_string(vm, p, text, date.1)?;
             return Ok(date);
         }
         if !text.contains(['Z', 'z'])
@@ -81,13 +43,13 @@ pub(super) fn parse_plain_year_month_string(
                 .ok_or_else(|| vm.range_error(p, "Invalid PlainYearMonth".into()))?;
             let calendar = temporal_date_parse::parse_calendar_identifier(text)
                 .ok_or_else(|| vm.range_error(p, "Invalid PlainYearMonth".into()))?;
-            validate_plain_year_month_calendar_string(vm, p, text, &calendar)?;
+            validate_plain_year_month_calendar_string(vm, p, text, calendar)?;
             return Ok((date, calendar));
         }
         if !text.contains(['Z', 'z'])
             && let Ok(parsed) = parse_plain_year_month_boundary(vm, p, text, year, month)
         {
-            validate_plain_year_month_calendar_string(vm, p, text, &parsed.1)?;
+            validate_plain_year_month_calendar_string(vm, p, text, parsed.1)?;
             return Ok(parsed);
         }
     }
@@ -98,10 +60,10 @@ pub(super) fn validate_plain_year_month_calendar_string(
     vm: &mut Vm,
     p: &ResidualProgram,
     text: &str,
-    calendar: &str,
+    calendar: CalendarId,
 ) -> Result<(), JsError> {
     let base = text.split('[').next().unwrap_or(text);
-    if calendar != "iso8601"
+    if calendar != CalendarId::Iso8601
         && !base.contains(['T', 't', ' '])
         && base.len() <= BARE_YEAR_MONTH_LENGTH
     {
@@ -209,7 +171,7 @@ pub(super) fn parse_plain_year_month_boundary(
     text: &str,
     year: i32,
     month: u32,
-) -> Result<(crate::temporal_date::IsoDate, String), JsError> {
+) -> Result<(crate::temporal_date::IsoDate, CalendarId), JsError> {
     let lower_edge =
         year == crate::temporal_date::MIN_ISO_YEAR && month as i32 == MIN_SUPPORTED_ISO_MONTH;
     let upper_edge =
@@ -218,7 +180,7 @@ pub(super) fn parse_plain_year_month_boundary(
         return Err(vm.range_error(p, "Invalid PlainYearMonth".into()));
     }
     let calendar = if !text.contains('[') {
-        "iso8601".to_owned()
+        CalendarId::Iso8601
     } else {
         temporal_date_parse::parse_calendar_identifier(text)
             .ok_or_else(|| vm.range_error(p, "Invalid PlainYearMonth".into()))?

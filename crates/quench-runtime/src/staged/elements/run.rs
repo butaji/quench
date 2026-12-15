@@ -6,7 +6,7 @@
 
 use super::super::region::Region;
 use super::super::stage::{Family, Id, IdField, load_id};
-use super::super::{Stage, Table};
+use super::super::{ArenaStage, Stage, Table};
 use crate::heap::{ELEMENT_RUN_HEADER_BYTES, ELEMENT_RUN_STRIDE};
 
 /// The element arena's runs: the family of the ids an array's payload word and an extras record
@@ -22,7 +22,7 @@ impl Family for ElementRuns {
 /// The address of the element run `run`: the ElementRuns base plus its index times the stride
 /// (`Id::resolve`).
 #[inline(always)]
-pub(crate) fn element_run<S: Stage>(stage: &mut S, run: Id<S::Word, ElementRuns>) -> S::Word {
+pub(crate) fn element_run<S: ArenaStage>(stage: &mut S, run: Id<S::Word, ElementRuns>) -> S::Word {
     run.resolve(stage)
 }
 

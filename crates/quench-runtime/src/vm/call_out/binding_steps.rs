@@ -3,6 +3,7 @@
 //! rules of the running activation.
 
 use super::*;
+use crate::staged::{Sloppy, Strict, Strictness};
 
 impl Vm {
     /// The step `step` over the running activation's locals at `site`, by its binding rules; `operand` is the
@@ -166,7 +167,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         CallSite { owner, resume, .. }: CallSite,
-        (atom, cache): (u32, u16),
+        (atom, cache): (Atom, u16),
     ) -> Result<(Value, Value), JsError> {
         self.at_binding_site(owner, resume, |vm| {
             vm.load_name_call(p, owner, atom, Some(cache), false)
@@ -219,7 +220,10 @@ impl Vm {
         let function = p.function(running as usize);
         let atom = function.local_atoms.get(slot).copied();
         if let Some(atom) = atom
-            && self.store_with_binding(p, owner, atom, value, function.strict)?
+            && match function.strict {
+                true => self.store_with_binding::<Strict>(p, owner, atom, value)?,
+                false => self.store_with_binding::<Sloppy>(p, owner, atom, value)?,
+            }
         {
             return Ok(true);
         }
@@ -231,7 +235,10 @@ impl Vm {
             return self.store_self_binding(p, function);
         }
         if let Some(atom) = self.root_global_var_atom(p, program, running, slot) {
-            self.store_global_var(p, atom, value, function.strict)?;
+            match function.strict {
+                true => self.store_global_var::<Strict>(p, atom, value)?,
+                false => self.store_global_var::<Sloppy>(p, atom, value)?,
+            }
             return Ok(true);
         }
         *self
@@ -248,7 +255,7 @@ impl Vm {
         function: &crate::bytecode::Function,
     ) -> Result<bool, JsError> {
         if function.strict {
-            Err(self.type_error(p, "assignment to function name binding".into()))
+            Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding))
         } else {
             Ok(false)
         }
@@ -263,23 +270,22 @@ impl Vm {
         initialize: bool,
     ) -> Result<(), JsError> {
         if function.declares_global_immutable(atom) && !initialize {
-            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+            return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
         }
         Ok(())
     }
 
     /// The store of `value` to the global `var` `atom`, which is the global object's property.
-    fn store_global_var(
+    fn store_global_var<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         let globals = self.realm.globals;
         let written = self.set_property_with_receiver(p, globals, atom, value, globals)?;
-        if !written && strict {
-            return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
+        if !written && S::STRICT {
+            return Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding));
         }
         Ok(())
     }

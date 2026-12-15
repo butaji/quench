@@ -5,7 +5,7 @@
 
 use super::{operand_type, set};
 use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
-use quench_runtime::typed_ir::{IntRange, Type};
+use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic, Type};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 /// The range of an operand: a register's by its type, a constant's by its value.
@@ -19,7 +19,7 @@ pub fn lookup<'a>(
     move |operand| {
         operand_type(constants, operand, |register| {
             types
-                .get(usize::from(register))
+                .get(register.index())
                 .copied()
                 .unwrap_or(Type::ANY)
         })
@@ -132,7 +132,7 @@ pub fn signless_range(lookup: Lookup<'_>, instruction: WideInstruction) -> Optio
 pub fn step(types: &mut [Type], instruction: WideInstruction) {
     let operand = instruction.register_b();
     let range = types
-        .get(usize::from(operand))
+        .get(operand.index())
         .and_then(|ty| ty.int_range())
         .and_then(|range| range.intersect(IntRange::FULL))
         .unwrap_or(IntRange::FULL);

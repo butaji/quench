@@ -19,7 +19,10 @@ impl FieldLayout {
     pub const fn reads_register(self) -> bool {
         matches!(
             self,
-            Self::Register | Self::RegisterWindowBase | Self::LoopWindowBase | Self::ReadWriteRegister
+            Self::Register
+                | Self::RegisterWindowBase
+                | Self::LoopWindowBase
+                | Self::ReadWriteRegister
         )
     }
 
@@ -63,7 +66,7 @@ pub enum InstructionField {
 }
 
 impl InstructionField {
-    pub const ALL: &'static [Self] = &[Self::A, Self::B, Self::C];
+    pub const ALL: &'static [Self; 3] = &[Self::A, Self::B, Self::C];
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -192,9 +195,33 @@ impl OperandLayout {
     }
 }
 
+/// What to do after a row produces its result. The numeric local destination
+/// shares an encoding bit with a receiver write, but is a separate store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowCompletion {
+    Continue,
+    Return,
+    SetThis,
+    SetThisAndReturn,
+}
+
 impl ResultLayout {
     #[inline(always)]
-    pub const fn allowed_flags(self) -> Register {
+    pub(crate) const fn completion(self, flags: u16) -> Option<RowCompletion> {
+        if flags & !self.allowed_flags() != 0 {
+            return None;
+        }
+        let receiver = self.allows_this_write() && flags & SET_THIS_REGISTER != 0;
+        Some(match (receiver, flags & RETURN_REGISTER != 0) {
+            (false, false) => RowCompletion::Continue,
+            (false, true) => RowCompletion::Return,
+            (true, false) => RowCompletion::SetThis,
+            (true, true) => RowCompletion::SetThisAndReturn,
+        })
+    }
+
+    #[inline(always)]
+    pub const fn allowed_flags(self) -> u16 {
         match self {
             Self::Register => NO_RESULT_FLAGS,
             Self::RegisterReadWrite => NO_RESULT_FLAGS,
@@ -260,7 +287,7 @@ impl ImmediateLayout {
         direct_eval: bool,
         parameter_eval: bool,
     ) -> u32 {
-        ((base as u32) << Self::CALL_BASE_SHIFT)
+        ((base.raw() as u32) << Self::CALL_BASE_SHIFT)
             | (count as u32)
             | (if direct_eval {
                 Self::DIRECT_EVAL_FLAG
@@ -306,7 +333,7 @@ impl ImmediateLayout {
 
     #[inline]
     pub const fn call_window_base(imm: u32) -> Register {
-        ((imm & Self::CALL_BASE_MASK) >> Self::CALL_BASE_SHIFT) as Register
+        Register::from_raw(((imm & Self::CALL_BASE_MASK) >> Self::CALL_BASE_SHIFT) as u16)
     }
 
     #[inline]
@@ -332,14 +359,14 @@ impl ImmediateLayout {
     #[inline]
     pub const fn register_pair(imm: u32) -> (Register, Register) {
         (
-            (imm & Self::PAIR_FIELD_MASK) as Register,
-            (imm >> Self::PAIR_SECOND_SHIFT) as Register,
+            Register::from_raw((imm & Self::PAIR_FIELD_MASK) as u16),
+            Register::from_raw((imm >> Self::PAIR_SECOND_SHIFT) as u16),
         )
     }
 
     #[inline]
     pub(crate) const fn register_pair_immediate(first: Register, second: Register) -> u32 {
-        ((second as u32) << Self::PAIR_SECOND_SHIFT) | first as u32
+        ((second.raw() as u32) << Self::PAIR_SECOND_SHIFT) | first.raw() as u32
     }
 
     pub(crate) const fn construct_immediate(
@@ -368,5 +395,27 @@ impl ImmediateLayout {
     #[inline]
     pub const fn construct_array_arguments(imm: u32) -> bool {
         imm & Self::CONSTRUCT_ARRAY_FLAG != 0
+    }
+}
+
+#[cfg(test)]
+mod completion_tests {
+    use super::*;
+
+    #[test]
+    fn only_receiver_layouts_turn_the_shared_bit_into_a_store() {
+        use RowCompletion::*;
+        let plain = [Some(Continue), None, None, None];
+        for (layout, expected) in [
+            (ResultLayout::Register, plain),
+            (ResultLayout::RegisterReadWrite, plain),
+            (ResultLayout::Returnable, [Some(Continue), Some(Return), None, None]),
+            (ResultLayout::NumericReturnable, [Some(Continue), Some(Return), Some(Continue), Some(Return)]),
+            (ResultLayout::ReturnableAndThis, [Some(Continue), Some(Return), Some(SetThis), Some(SetThisAndReturn)]),
+        ] {
+            let masks = [0, RETURN_REGISTER, SET_THIS_REGISTER, RETURN_REGISTER | SET_THIS_REGISTER];
+            assert_eq!(masks.map(|mask| layout.completion(mask)), expected);
+            assert_eq!(layout.completion(1), None);
+        }
     }
 }

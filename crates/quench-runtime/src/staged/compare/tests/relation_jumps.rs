@@ -21,6 +21,7 @@ fn a_completed_relation_observes_only_the_path_that_left_int32() {
         frame.answer = Some(true);
         assert!(matches!(run(&mut frame, comparison, false), Step::Control(_)));
         assert_eq!(frame.observations, expected.as_slice());
+        assert!(frame.observed_pairs.iter().all(|pair| *pair == [Operand::register(0), Operand::register(1)]));
     }
     let mut miss = Probe::of(&[Value::TRUE, Value::integer(2)]);
     assert!(matches!(run(&mut miss, less, true), Step::Unresolved));
@@ -110,8 +111,8 @@ fn a_bitwise_operator_decodes_to_the_bits_test() {
         let (left, right) = (Operand::register(1).0, Operand::register(2).0);
         let instruction =
             WideInstruction::new(Op::JumpBinaryFalse, operator as u16, left, right, 9);
-        let Some(Operation::CompareJump { comparison, .. }) =
-            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
+        let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY).and_then(Operation::as_compare_jump)
         else {
             panic!("a comparison jump decodes")
         };
@@ -159,7 +160,8 @@ fn an_instanceof_jump_without_a_vm_or_registers_leaves_the_row() {
         ),
         "no VM leaves the row"
     );
-    let mut stage = Concrete::new(std::ptr::null());
+    let heap = crate::heap::Heap::new();
+    let mut stage = Concrete::reading(&heap);
     let operation = Operation::CompareJump {
         comparison: Comparison::Instanceof,
         left: Operand::register(0),
@@ -195,8 +197,8 @@ fn an_operator_names_the_comparison_a_jump_decodes_to() {
         let (left, right) = (Operand::register(1).0, Operand::register(2).0);
         let instruction =
             WideInstruction::new(Op::JumpBinaryFalse, operator as u16, left, right, 9);
-        let Some(Operation::CompareJump { comparison, .. }) =
-            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY)
+        let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+            Operation::<u64, ()>::decode(instruction, crate::staged::DecodeContext::EMPTY).and_then(Operation::as_compare_jump)
         else {
             panic!("a comparison jump decodes")
         };
@@ -245,7 +247,8 @@ fn a_membership_jump_without_a_vm_or_registers_leaves_the_row() {
         ),
         "no VM leaves the row"
     );
-    let mut stage = Concrete::new(std::ptr::null());
+    let heap = crate::heap::Heap::new();
+    let mut stage = Concrete::reading(&heap);
     frame.answer = Some(true);
     frame.calls.clear();
     let operation = Operation::CompareJump {

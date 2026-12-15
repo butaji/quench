@@ -5,7 +5,7 @@ use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::facts::{operand_type, set};
 use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
-use quench_runtime::typed_ir::{IntRange, Type};
+use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic, Type};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
 use crate::compiled::facts::ranges::*;
@@ -107,7 +107,7 @@ fn bitwise_operands_outside_int32_or_unranged_are_any_int32() {
             max: i64::from(u32::MAX),
         })
     };
-    let operands = [Operand::register(0), Operand::register(1)];
+    let operands = [Operand::register(Register::from_raw(0)), Operand::register(Register::from_raw(1))];
     assert_eq!(
         bitwise(&outside, NumberBitwise::Or, operands),
         IntRange::FULL

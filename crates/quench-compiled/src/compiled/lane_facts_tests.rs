@@ -11,7 +11,6 @@ use crate::compiled::ahead_images::{
 use crate::compiled::base_body::image_body;
 use crate::compiled::code_heap::CodeMemory;
 use crate::compiled::diagnostics::*;
-use crate::compiled::direct_call::direct_call;
 use crate::compiled::direct_callee::{
         DirectCallee, DirectCandidates, frames_window, window_width,
     };
@@ -26,7 +25,6 @@ use crate::compiled::instance_context::{
 use crate::compiled::js_dispatch_entry::native_js_operation_entry_for;
 use crate::compiled::js_dispatch_entry::*;
 use crate::compiled::js_entry_calls::*;
-use crate::compiled::js_function_ext::*;
 use crate::compiled::js_object_bases::*;
 use crate::compiled::js_step_state::*;
 use crate::compiled::js_tier_methods::*;
@@ -122,7 +120,6 @@ use quench_runtime::typed_ir;
 use quench_runtime::vm::engine_types::CallContext;
 use quench_runtime::vm::engine_types::CallContextFields;
 use quench_runtime::vm::engine_types::CompiledFunction;
-use quench_runtime::vm::engine_types::CompiledJsFunction;
 use quench_runtime::vm::engine_types::CompiledOsrRegion;
 use quench_runtime::vm::engine_types::CompiledProgram;
 use quench_runtime::vm::engine_types::EntryStamp;

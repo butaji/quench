@@ -4,66 +4,15 @@ use super::*;
 use crate::modules::host_members::{captured, current};
 
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    match member {
-        Member::Construct | Member::ReaderConstruct | Member::ControllerConstruct => {
-            constructor_member(c, this, args, member)
-        }
-        Member::Locked
-        | Member::Cancel
-        | Member::GetReader
-        | Member::PipeThrough
-        | Member::PipeTo
-        | Member::Tee
-        | Member::Values
-        | Member::Inspect
-        | Member::IsDisturbed
-        | Member::IsErrored
-        | Member::IsReadable => stream_member(c, this, args, member),
-        Member::ReaderRead
-        | Member::ReaderReleaseLock
-        | Member::ReaderClosed
-        | Member::ReaderCancel
-        | Member::ReaderInspect => reader_member(c, this, args, member),
-        Member::ControllerDesiredSize
-        | Member::ControllerClose
-        | Member::ControllerEnqueue
-        | Member::ControllerError
-        | Member::ControllerInspect => controller_member(c, this, args, member),
-        _ => member_rest(c, this, args, member),
-    }
-}
-
-/// The members of the callbacks, the iterators, the tee and `from`.
-fn member_rest(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
-    match member {
-        Member::ErrorFunction
-        | Member::Nop
-        | Member::Ignore
-        | Member::StartFulfilled
-        | Member::StartRejected
-        | Member::PullRejected
-        | Member::PullFulfilled => callback_member(c, args, member),
-        Member::IteratorNext
-        | Member::IteratorReturn
-        | Member::IteratorSelf
-        | Member::IteratorNextSteps
-        | Member::IteratorReturnSteps
-        | Member::IteratorReturnFulfilled
-        | Member::IteratorReturnRejected => iterator_member(c, this, args, member),
-        Member::TeePull
-        | Member::TeeCancel1
-        | Member::TeeCancel2
-        | Member::TeeChunk
-        | Member::TeeClose
-        | Member::TeeReaderError => tee_member(c, args, member),
-        Member::From
-        | Member::FromPull
-        | Member::FromPulled
-        | Member::FromCancel
-        | Member::FromCanceled
-        | Member::FromSyncNext => from_member(c, args, member),
-        _ => unreachable!("routed to the member groups"),
+    match current::<Member>(c)?.route() {
+        ReadableRoute::Constructor(member) => constructor_member(c, this, args, member),
+        ReadableRoute::Stream(member) => stream_member(c, this, args, member),
+        ReadableRoute::Reader(member) => reader_member(c, this, args, member),
+        ReadableRoute::Controller(member) => controller_member(c, this, args, member),
+        ReadableRoute::Callback(member) => callback_member(c, args, member),
+        ReadableRoute::Iterator(member) => iterator_member(c, this, args, member),
+        ReadableRoute::Tee(member) => tee_member(c, args, member),
+        ReadableRoute::From(member) => from_member(c, args, member),
     }
 }
 
@@ -71,48 +20,58 @@ fn constructor_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: ConstructorMember,
 ) -> Outcome {
     match member {
-        Member::Construct => {
-            require_new(c, Brand::ReadableStream.name())?;
+        ConstructorMember::Construct => {
+            crate::modules::util_shared_vm::require_new(c, Brand::ReadableStream.name(), None)?;
             construct(c, this, args)
         }
-        Member::ReaderConstruct => {
-            require_new(c, Brand::DefaultReader.name())?;
+        ConstructorMember::ReaderConstruct => {
+            crate::modules::util_shared_vm::require_new(c, Brand::DefaultReader.name(), None)?;
             let stream = arg(c, args, 0);
             initialize_reader(c, this, Brand::DefaultReader, stream)?;
             Ok(c.undefined())
         }
-        Member::ControllerConstruct => {
-            require_new(c, Brand::DefaultController.name())?;
+        ConstructorMember::ControllerConstruct => {
+            crate::modules::util_shared_vm::require_new(c, Brand::DefaultController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
-        _ => unreachable!("routed to the constructors"),
     }
 }
 
-fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: StreamMember) -> Outcome {
     match member {
-        Member::Locked => {
+        StreamMember::Locked => {
             let stream = stream_of(c, this)?;
             let locked = is_locked(c, stream)?;
             Ok(c.boolean(locked))
         }
-        Member::Cancel => stream_cancel(c, this, args),
-        Member::GetReader => get_reader(c, this, args),
-        Member::PipeThrough => pipe::pipe_through(c, this, args),
-        Member::PipeTo => pipe::pipe_to(c, this, args),
-        Member::Tee => {
+        StreamMember::Cancel => stream_cancel(c, this, args),
+        StreamMember::GetReader => get_reader(c, this, args),
+        StreamMember::PipeThrough => pipe::pipe_through(c, this, args),
+        StreamMember::PipeTo => pipe::pipe_to(c, this, args),
+        StreamMember::Tee => {
             let stream = stream_of(c, this)?;
             tee_stream(c, stream)
         }
-        Member::Values => values(c, this, args),
-        Member::Inspect => inspect(c, this, args),
-        Member::IsDisturbed | Member::IsErrored | Member::IsReadable => {
-            stream_flag(c, this, member)
+        StreamMember::Values => values(c, this, args),
+        StreamMember::Inspect => inspect(c, this, args),
+        StreamMember::IsDisturbed => {
+            let stream = slots(c, this)?;
+            let value = flag(c, stream, DISTURBED)?;
+            Ok(c.boolean(value))
         }
-        _ => unreachable!("routed to the stream members"),
+        StreamMember::IsErrored => {
+            let stream = slots(c, this)?;
+            let value = state(c, stream)? == State::Errored;
+            Ok(c.boolean(value))
+        }
+        StreamMember::IsReadable => {
+            let stream = slots(c, this)?;
+            let value = state(c, stream)? == State::Readable;
+            Ok(c.boolean(value))
+        }
     }
 }
 
@@ -128,34 +87,22 @@ fn stream_cancel(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome 
     cancel(c, stream, reason)
 }
 
-/// The `disturbed`, `errored` and `readable` brand checks of a stream's internal slots.
-fn stream_flag(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
-    let stream = slots(c, this)?;
-    let value = match member {
-        Member::IsDisturbed => flag(c, stream, DISTURBED)?,
-        Member::IsErrored => state(c, stream)? == State::Errored,
-        _ => state(c, stream)? == State::Readable,
-    };
-    Ok(c.boolean(value))
-}
-
-fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ReaderMember) -> Outcome {
     match member {
-        Member::ReaderRead => reader_read(c, this),
-        Member::ReaderReleaseLock => reader_release_lock(c, this, Brand::DefaultReader),
-        Member::ReaderClosed => reader_closed(c, this, Brand::DefaultReader),
-        Member::ReaderCancel => {
+        ReaderMember::ReaderRead => reader_read(c, this),
+        ReaderMember::ReaderReleaseLock => reader_release_lock(c, this, Brand::DefaultReader),
+        ReaderMember::ReaderClosed => reader_closed(c, this, Brand::DefaultReader),
+        ReaderMember::ReaderCancel => {
             let reason = arg(c, args, 0);
             reader_cancel(c, this, Brand::DefaultReader, reason)
         }
-        Member::ReaderInspect => reader_inspect(
+        ReaderMember::ReaderInspect => reader_inspect(
             c,
             this,
             Brand::DefaultReader,
             &["stream", "readRequests", "close"],
             args,
         ),
-        _ => unreachable!("routed to the reader members"),
     }
 }
 
@@ -163,59 +110,58 @@ fn controller_member(
     c: &mut Context<'_>,
     this: RootId,
     args: &[RootId],
-    member: Member,
+    member: ControllerMember,
 ) -> Outcome {
     let controller = this_state(c, this, Brand::DefaultController)?;
     match member {
-        Member::ControllerDesiredSize => desired_size_value(c, controller),
-        Member::ControllerClose => {
+        ControllerMember::ControllerDesiredSize => desired_size_value(c, controller),
+        ControllerMember::ControllerClose => {
             ensure_open(c, controller)?;
             default_controller_close(c, controller)?;
             Ok(c.undefined())
         }
-        Member::ControllerEnqueue => {
+        ControllerMember::ControllerEnqueue => {
             ensure_open(c, controller)?;
             let chunk = arg(c, args, 0);
             default_controller_enqueue(c, controller, chunk)?;
             Ok(c.undefined())
         }
-        Member::ControllerError => {
+        ControllerMember::ControllerError => {
             let failure = arg(c, args, 0);
             default_controller_error(c, controller, failure)?;
             Ok(c.undefined())
         }
-        Member::ControllerInspect => {
+        ControllerMember::ControllerInspect => {
             let data = c.object_rooted()?;
             custom_inspect(c, this, Brand::DefaultController.name(), data, args)
         }
-        _ => unreachable!("routed to the controller members"),
     }
 }
 
 /// The controller's algorithm reactions: the bound error function, the no-ops, and the start
 /// and pull reactions that resume the pulls.
-fn callback_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
+fn callback_member(c: &mut Context<'_>, args: &[RootId], member: CallbackMember) -> Outcome {
     match member {
-        Member::ErrorFunction => {
+        CallbackMember::ErrorFunction => {
             let [controller] = captured(c)?;
             let failure = arg(c, args, 0);
             default_controller_error(c, controller, failure)?;
             Ok(c.undefined())
         }
-        Member::Nop | Member::Ignore => Ok(c.undefined()),
-        Member::StartFulfilled => {
+        CallbackMember::Nop | CallbackMember::Ignore => Ok(c.undefined()),
+        CallbackMember::StartFulfilled => {
             let [controller] = captured(c)?;
             put_flag(c, controller, STARTED, true)?;
             call_pull_if_needed(c, controller)?;
             Ok(c.undefined())
         }
-        Member::StartRejected | Member::PullRejected => {
+        CallbackMember::StartRejected | CallbackMember::PullRejected => {
             let [controller] = captured(c)?;
             let failure = arg(c, args, 0);
             default_controller_error(c, controller, failure)?;
             Ok(c.undefined())
         }
-        Member::PullFulfilled => {
+        CallbackMember::PullFulfilled => {
             let [controller] = captured(c)?;
             put_flag(c, controller, PULLING, false)?;
             if flag(c, controller, PULL_AGAIN)? {
@@ -224,43 +170,46 @@ fn callback_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outc
             }
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the controller callbacks"),
     }
 }
 
-fn iterator_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) -> Outcome {
+fn iterator_member(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: IteratorMember,
+) -> Outcome {
     match member {
-        Member::IteratorNext => {
+        IteratorMember::IteratorNext => {
             let [state] = captured(c)?;
             iterator_next_method(c, state)
         }
-        Member::IteratorReturn => {
+        IteratorMember::IteratorReturn => {
             let [state] = captured(c)?;
             put_flag(c, state, iteration::STARTED, true)?;
             let value = arg(c, args, 0);
             chain_step(c, state, Member::IteratorReturnSteps, value)
         }
-        Member::IteratorSelf => Ok(this),
-        Member::IteratorNextSteps => {
+        IteratorMember::IteratorSelf => Ok(this),
+        IteratorMember::IteratorNextSteps => {
             let [state] = captured(c)?;
             next_steps(c, state)
         }
-        Member::IteratorReturnSteps => {
+        IteratorMember::IteratorReturnSteps => {
             let [state, value] = captured(c)?;
             return_steps(c, state, value)
         }
-        Member::IteratorReturnFulfilled => {
+        IteratorMember::IteratorReturnFulfilled => {
             let [promise, finished] = captured(c)?;
             settle(c, promise, finished)?;
             Ok(c.undefined())
         }
-        Member::IteratorReturnRejected => {
+        IteratorMember::IteratorReturnRejected => {
             let [promise] = captured(c)?;
             let failure = arg(c, args, 0);
             fail(c, promise, failure)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the iterator members"),
     }
 }
 
@@ -275,67 +224,65 @@ fn iterator_next_method(c: &mut Context<'_>, state: RootId) -> Outcome {
     chain_step(c, state, Member::IteratorNextSteps, undefined)
 }
 
-fn tee_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
+fn tee_member(c: &mut Context<'_>, args: &[RootId], member: TeeMember) -> Outcome {
     match member {
-        Member::TeePull => {
+        TeeMember::TeePull => {
             let [tee] = captured(c)?;
             tee_pull(c, tee)
         }
-        Member::TeeCancel1 | Member::TeeCancel2 => {
+        TeeMember::TeeCancel1 | TeeMember::TeeCancel2 => {
             let [tee] = captured(c)?;
             let reason = arg(c, args, 0);
-            tee_cancel(c, tee, reason, member == Member::TeeCancel1)
+            tee_cancel(c, tee, reason, member == TeeMember::TeeCancel1)
         }
-        Member::TeeChunk => {
+        TeeMember::TeeChunk => {
             let [tee, chunk] = captured(c)?;
             tee_chunk(c, tee, chunk)?;
             Ok(c.undefined())
         }
-        Member::TeeClose => {
+        TeeMember::TeeClose => {
             let [tee] = captured(c)?;
             tee_close(c, tee)?;
             Ok(c.undefined())
         }
-        Member::TeeReaderError => {
+        TeeMember::TeeReaderError => {
             let [tee] = captured(c)?;
             let failure = arg(c, args, 0);
             tee_reader_error(c, tee, failure)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the tee members"),
     }
 }
 
-fn from_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
+fn from_member(c: &mut Context<'_>, args: &[RootId], member: FromMember) -> Outcome {
     match member {
-        Member::From => {
+        FromMember::From => {
             let iterable = arg(c, args, 0);
             from(c, iterable)
         }
-        Member::FromPull => {
+        FromMember::FromPull => {
             let [iterator, stream_cell] = captured(c)?;
             from_pull(c, iterator, stream_cell)
         }
-        Member::FromPulled => {
+        FromMember::FromPulled => {
             let [stream_cell] = captured(c)?;
             let result = arg(c, args, 0);
             from_pulled(c, stream_cell, result)
         }
-        Member::FromCancel => {
+        FromMember::FromCancel => {
             let [iterator] = captured(c)?;
             let reason = arg(c, args, 0);
             from_cancel(c, iterator, reason)
         }
-        Member::FromCanceled => {
+        FromMember::FromCanceled => {
             let result = arg(c, args, 0);
             from_canceled(c, result)
         }
-        Member::FromSyncNext => {
+        FromMember::FromSyncNext => {
             let [done] = captured(c)?;
             let value = arg(c, args, 0);
             let done = c.truthy_rooted(done)?;
             read_result(c, value, done)
         }
-        _ => unreachable!("routed to the from members"),
     }
 }

@@ -3,9 +3,8 @@
 
 use crate::binding::{Dep, Generation, Stamp};
 
-/// A live entry's frame, as the registry numbers it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct FrameId(pub u32);
+/// A live entry's frame, as the registry numbers it (`quench_edge::FrameId`).
+pub use quench_edge::FrameId;
 
 pub trait Registry {
     /// The current generation of `dependency`.

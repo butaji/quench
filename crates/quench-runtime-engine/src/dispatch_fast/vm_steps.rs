@@ -39,6 +39,16 @@ pub(crate) unsafe extern "C" fn body_string_concat(
     context: u64,
     call_pc: u64,
 ) -> u64 {
+    // SAFETY: the caller's contract, as `string_concat_at`. Guest code never runs here, so the status needs no
+    // return funnel: a body is never left by it.
+    unsafe { string_concat_at(context, call_pc) }
+}
+
+/// `body_string_concat`'s step, which runs no guest code.
+///
+/// # Safety
+/// As `body_string_concat`.
+unsafe fn string_concat_at(context: u64, call_pc: u64) -> u64 {
     use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_MISSED};
     let cx = context as usize as *mut LaneContext;
     let vm = unsafe { vm(cx) };
@@ -90,7 +100,9 @@ pub(crate) unsafe extern "C" fn body_general_step(
 ) -> u64 {
     #[cfg(not(feature = "jit"))]
     return crate::compiled::LANE_CALL_MISSED;
-    unsafe { body_step(context, call_pc, |cx| body_general_step_in(cx, call_pc)) }
+    helper_return::complete(context, call_pc, || unsafe {
+        body_step(context, call_pc, |cx| body_general_step_in(cx, call_pc))
+    })
 }
 
 /// The register or constant operation of a body. Resolve the record only after the
@@ -106,14 +118,14 @@ pub(crate) unsafe extern "C" fn body_value_step(
     call_pc: u64,
 ) -> u64 {
     // SAFETY: the running activation's record and registers belong to the same body.
-    unsafe {
+    helper_return::complete(context, call_pc, || unsafe {
         body_step(context, call_pc, |cx| {
             let body = running_body_in_lane(cx);
             let record = body.widened(body.code[call_pc as usize]);
             super::value_steps::activation_value_step(cx, call_pc, record)
                 .unwrap_or(crate::compiled::LANE_CALL_MISSED)
         })
-    }
+    })
 }
 
 /// Pure operations need no frame transition. All other steps share the same
@@ -153,22 +165,24 @@ pub(crate) unsafe extern "C" fn owner_step(
     if context == 0 {
         return crate::compiled::LANE_CALL_MISSED;
     }
-    let cx = context as usize as *mut LaneContext;
-    let mut read = true;
-    let status = native_frames::in_innermost_frame(cx, || {
-        unsafe { outer_capture_read(cx, call_pc) }.unwrap_or_else(|| {
-            read = false;
-            unsafe { owner_record_step(cx, call_pc) }
-        })
-    });
-    // As `stepped`, but a capture read runs no guest code and allocates nothing: no base moved.
-    if !read {
-        unsafe {
-            refresh_body_bases(context);
-            refresh_region_bases_of(context)
-        };
-    }
-    status
+    helper_return::complete(context, call_pc, || {
+        let cx = context as usize as *mut LaneContext;
+        let mut read = true;
+        let status = native_frames::in_innermost_frame(cx, || {
+            unsafe { outer_capture_read(cx, call_pc) }.unwrap_or_else(|| {
+                read = false;
+                unsafe { owner_record_step(cx, call_pc) }
+            })
+        });
+        // As `stepped`, but a capture read runs no guest code and allocates nothing: no base moved.
+        if !read {
+            unsafe {
+                refresh_body_bases(context);
+                refresh_region_bases_of(context)
+            };
+        }
+        status
+    })
 }
 
 /// The capture read at `call_pc` past the running function's own scope (a b-jit row decodes only depth
@@ -223,11 +237,10 @@ pub(crate) unsafe extern "C" fn body_step_packed_in_lane(
         return crate::compiled::LANE_CALL_MISSED;
     }
     let cx = context as usize as *mut LaneContext;
-    // SAFETY: the caller's contract.
-    if let Some(status) = unsafe { family_helpers::direct(cx, first, imm) } {
-        return status;
-    }
-    unsafe { body_general_step(vm, residual, context, call_pc) }
+    // SAFETY: the caller's contract. The direct run runs no guest code, so only the general step, a funnel call
+    // of its own, can leave the body: its status passes through.
+    unsafe { family_helpers::direct(cx, first, imm) }
+        .unwrap_or_else(|| unsafe { body_general_step(vm, residual, context, call_pc) })
 }
 
 /// Publishes the receiver of frame `frame` after a step that bound it, as `super()` does.
@@ -328,7 +341,10 @@ pub(crate) unsafe extern "C" fn allocate_step_in_lane(
     if context == 0 {
         return crate::compiled::LANE_CALL_MISSED;
     }
-    unsafe { stepped(context, |cx| allocate_into_lane(cx, call_pc)) }
+    // SAFETY: the caller's contract.
+    helper_return::complete(context, call_pc, || unsafe {
+        stepped(context, |cx| allocate_into_lane(cx, call_pc))
+    })
 }
 
 /// `allocate_step_in_lane` with the context of the running body (`native_frames::in_innermost_frame`).

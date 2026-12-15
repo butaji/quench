@@ -1,5 +1,7 @@
 //! The `signDisplay` option: which formatted numbers drop their sign or gain a plus.
 
+use super::super::SignDisplay;
+
 fn unsigned_text(text: &str) -> String {
     text.trim_start_matches('-')
         .trim_start_matches('(')
@@ -17,32 +19,32 @@ fn has_only_zero_digits(text: &str) -> bool {
 }
 
 /// Whether `signDisplay` drops the sign of a formatted number.
-fn strips_sign(sign_display: &str, negative: bool, rounded_zero: bool) -> bool {
+fn strips_sign(sign_display: SignDisplay, negative: bool, rounded_zero: bool) -> bool {
     match sign_display {
-        "never" => true,
-        "negative" => negative && rounded_zero,
-        "exceptZero" => rounded_zero && negative,
-        _ => false,
+        SignDisplay::Never => true,
+        SignDisplay::Negative => negative && rounded_zero,
+        SignDisplay::ExceptZero => rounded_zero && negative,
+        SignDisplay::Auto | SignDisplay::Always => false,
     }
 }
 
 /// Whether `signDisplay` adds a plus sign to a formatted number.
 fn adds_plus(
-    sign_display: &str,
+    sign_display: SignDisplay,
     negative: bool,
     nan: bool,
     rounded_zero: bool,
     signed: bool,
 ) -> bool {
     match sign_display {
-        "always" => !negative && !signed,
-        "exceptZero" => !nan && !rounded_zero && !negative,
-        _ => false,
+        SignDisplay::Always => !negative && !signed,
+        SignDisplay::ExceptZero => !nan && !rounded_zero && !negative,
+        SignDisplay::Auto | SignDisplay::Never | SignDisplay::Negative => false,
     }
 }
 
 /// The sign a formatted number shows under the `signDisplay` option.
-pub(super) fn apply_sign_display(formatted: String, sign_display: &str) -> String {
+pub(super) fn apply_sign_display(formatted: String, sign_display: SignDisplay) -> String {
     let negative = formatted.starts_with('-') || formatted.starts_with('(');
     let nan = formatted.ends_with("NaN") || formatted == "非數值";
     let rounded_zero = has_only_zero_digits(&formatted);

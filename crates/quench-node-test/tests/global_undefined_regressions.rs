@@ -2,7 +2,7 @@
 
 mod support;
 
-use quench_node_test::case_process::RunResult;
+use quench_stack::verdict::Verdict;
 use support::{observe_node_source, observe_source};
 
 /// A warmed `x === undefined` beside every binding of the name a fold must not cross (a
@@ -14,6 +14,6 @@ fn global_undefined_reads_keep_their_bindings() {
     let node = observe_node_source(source);
     assert!(node.status.success(), "Node oracle failed: {node:?}");
     let quench = observe_source(source);
-    assert_eq!(quench.outcome(), RunResult::Pass, "{:?}", quench.worker);
+    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
     assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
 }

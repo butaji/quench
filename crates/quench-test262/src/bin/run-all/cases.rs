@@ -15,7 +15,7 @@ use std::{
 
 use quench_runtime::ExecutionMode;
 use quench_test262::{
-    HarnessCache, Test262Runner, Test262RuntimeHost, TestOutcome, execution_mode_flag,
+    HarnessCache, Test262Runner, Test262RuntimeHost, Verdict, execution_mode_flag,
     take_dynamic_source, take_execution_mode, test262_root, worker_jobs,
 };
 
@@ -180,10 +180,10 @@ pub(super) fn aot_serial_source_bytes() -> Result<Option<u64>, String> {
 }
 
 /// The exit of a case: success for a pass, else its reason on stderr and a failure exit.
-fn outcome_exit(outcome: TestOutcome) -> ExitCode {
+fn outcome_exit(outcome: Verdict) -> ExitCode {
     match outcome {
-        TestOutcome::Pass => ExitCode::SUCCESS,
-        TestOutcome::Fail { reason } => {
+        Verdict::Pass => ExitCode::SUCCESS,
+        Verdict::Fail { reason } => {
             eprintln!("{reason}");
             ExitCode::from(1)
         }

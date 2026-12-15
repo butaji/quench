@@ -48,7 +48,13 @@ pub(crate) fn repeat_delay(
         let inactive = context.number(-1.0);
         if !context.same_value_rooted(delay, inactive)? {
             let repeat = get(context, receiver, TIMER_REPEAT)?;
-            install(context, receiver, TIMER_DELAY, repeat)?;
+            install_members(
+                context,
+                receiver,
+                &[Member::Data(Key::Name(TIMER_DELAY), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[repeat],
+            )?;
             let delay = get(context, receiver, TIMER_DELAY)?;
             let one = context.number(1.0);
             return context.arithmetic_rooted(NativeArithmetic::Multiply, delay, one);
@@ -57,8 +63,23 @@ pub(crate) fn repeat_delay(
     let destroyed = get(context, receiver, TIMER_DESTROYED)?;
     if context.truthy_rooted(destroyed)? {
         let undefined = context.undefined();
-        install(context, receiver, TIMER_CALLBACK, undefined)?;
-        install(context, receiver, TIMER_ARGS, undefined)?;
+        install_members(
+            context,
+            receiver,
+            &[Member::Data(
+                Key::Name(TIMER_CALLBACK),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[undefined],
+        )?;
+        install_members(
+            context,
+            receiver,
+            &[Member::Data(Key::Name(TIMER_ARGS), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[undefined],
+        )?;
     }
     Ok(context.undefined())
 }
@@ -69,8 +90,6 @@ pub(crate) fn refresh(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let api = timer_handle_api(context)?;
-    let refed = context.get_property_rooted(receiver, api.refed_key)?;
-    let refed = context.truthy_rooted(refed)?;
     let Some(delay) = refresh_delay(context, receiver)? else {
         return Ok(receiver);
     };
@@ -82,7 +101,6 @@ pub(crate) fn refresh(
         .scheduler
         .refresh_shared_timer(id, delay);
     let execution_id = refreshed_async_id(context, api, receiver)?;
-    set_refreshed_ref(context, api, receiver, id, refed)?;
     requeue_if_new(context, api, receiver, id, delay, existing, execution_id)?;
     Ok(receiver)
 }
@@ -140,28 +158,21 @@ fn initialize_refreshed_timer(
     receiver: RootId,
 ) -> Result<u64, RootedError> {
     let live = context.boolean(false);
-    install(context, receiver, TIMER_DESTROYED, live)?;
+    install_members(
+        context,
+        receiver,
+        &[Member::Data(
+            Key::Name(TIMER_DESTROYED),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[live],
+    )?;
     let async_id = crate::modules::async_hooks_shared_vm::create_context(&node_state(context));
     let value = context.number(async_id as f64);
     context.set_property_rooted(receiver, api.async_id_key, value, receiver)?;
     crate::modules::async_hooks_shared_vm::emit_init(context, receiver, "Timeout", async_id)?;
     Ok(async_id)
-}
-
-fn set_refreshed_ref(
-    context: &mut NativeContext<'_>,
-    api: TimerHandleApi,
-    receiver: RootId,
-    id: u64,
-    refed: bool,
-) -> Result<(), RootedError> {
-    let value = context.boolean(refed);
-    context.set_property_rooted(receiver, api.refed_key, value, receiver)?;
-    node_state(context)
-        .borrow_mut()
-        .scheduler
-        .set_shared_timer_ref(id, refed);
-    Ok(())
 }
 
 /// A timer that was not queued (it fired or was cancelled) is queued again with its new delay.
@@ -191,9 +202,14 @@ fn requeue_if_new(
         receiver: context.retain(receiver)?,
         args: Vec::new(),
     };
+    // Read after the init hook, as the timer's state stands when it is queued again.
+    let refed = node_state(context)
+        .borrow()
+        .timer_handles
+        .has_ref(HandleKind::Timeout, id);
     node_state(context)
         .borrow_mut()
         .scheduler
-        .queue_shared_timer(id, delay, None, true, callback);
+        .queue_shared_timer(id, delay, None, refed, callback);
     Ok(())
 }

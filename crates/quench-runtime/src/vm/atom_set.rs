@@ -16,7 +16,7 @@ impl AtomSet {
     #[quench_macros::test_visible]
     #[inline(always)]
     pub(super) fn contains(&self, atom: &Atom) -> bool {
-        let index = *atom as usize;
+        let index = atom.index();
         !self.words.is_empty()
             && self
                 .words
@@ -27,7 +27,7 @@ impl AtomSet {
     /// Adds `atom`; whether it was absent.
     #[quench_macros::test_visible]
     pub(super) fn insert(&mut self, atom: Atom) -> bool {
-        let index = atom as usize;
+        let index = atom.index();
         let word = index / Self::WORD_BITS;
         if word >= self.words.len() {
             self.words.resize(word + 1, 0);
@@ -42,7 +42,7 @@ impl AtomSet {
         self.words.iter().enumerate().flat_map(|(word, &bits)| {
             (0..Self::WORD_BITS)
                 .filter(move |bit| bits >> bit & 1 != 0)
-                .map(move |bit| (word * Self::WORD_BITS + bit) as Atom)
+                .map(move |bit| Atom::from_raw((word * Self::WORD_BITS + bit) as u32))
         })
     }
 }
@@ -81,7 +81,7 @@ impl IndexAtoms {
     /// Indices below this bound live in the dense table.
     const DENSE: u32 = 1 << 16;
     /// A dense entry no atom fills.
-    const NONE: Atom = Atom::MAX;
+    const NONE: Atom = Atom::from_raw(u32::MAX);
 
     /// The atom spelling `index`, if one was recorded.
     #[inline(always)]

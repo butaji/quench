@@ -1,149 +1,101 @@
-//! `kind`: the variant numbers of `Operation` that the dispatchers choose their arms by.
+//! `kind`: the variant numbers of `Operation` that the dispatchers choose their arms by, and the
+//! `OpKind` markers that type each variant's operands.
 
-// Keep the complete sequence in stencil builds too, even when some variants
-// are absent. The same pairs generate exhaustive matches in the full runtime.
-macro_rules! operation_kinds {
-    ($emit:ident) => {
-        $emit! {
-            Move => MOVE,
-            LoadConst => LOAD_CONST,
-            LoadLocalPlain => LOAD_LOCAL_PLAIN,
-            StoreLocalPlain => STORE_LOCAL_PLAIN,
-            LoadLocalChecked => LOAD_LOCAL_CHECKED,
-            StoreLocalChecked => STORE_LOCAL_CHECKED,
-            InitializeLocal => INITIALIZE_LOCAL,
-            Jump => JUMP,
-            JumpIf => JUMP_IF,
-            LoadThis => LOAD_THIS,
-            LoadCallee => LOAD_CALLEE,
-            Number => NUMBER,
-            RequireObjectCoercible => REQUIRE_OBJECT_COERCIBLE,
-            RequireIteratorResult => REQUIRE_ITERATOR_RESULT,
-            LogicalNot => LOGICAL_NOT,
-            TypeofIndex => TYPEOF_INDEX,
-            TypeofTest => TYPEOF_TEST,
-            TypeofString => TYPEOF_STRING,
-            IndexWrite => INDEX_WRITE,
-            AddSite => ADD_SITE,
-            NamingSite => NAMING_SITE,
-            InstanceOf => INSTANCE_OF,
-            DirectArray => DIRECT_ARRAY,
-            ArrayLength => ARRAY_LENGTH,
-            TypedLength => TYPED_LENGTH,
-            ArrayAppend => ARRAY_APPEND,
-            Allocate => ALLOCATE,
-            SuperConstArrayObject2 => SUPER_CONST_ARRAY_OBJECT2,
-            DefineElement => DEFINE_ELEMENT,
-            Safepoint => SAFEPOINT,
-            GuardIdentity => GUARD_IDENTITY,
-            GuardLive => GUARD_LIVE,
-            GuardRealm => GUARD_REALM,
-            GuardDeclared => GUARD_DECLARED,
-            GuardPrototype => GUARD_PROTOTYPE,
-            GuardShape => GUARD_SHAPE,
-            GuardStores => GUARD_STORES,
-            BackEdge => BACK_EDGE,
-            IndexSetHelper => INDEX_SET_HELPER,
-            LoadName => LOAD_NAME,
-            Void => VOID,
-            Unary => UNARY,
-            PropertyKey => PROPERTY_KEY,
-            Equality => EQUALITY,
-            Binary => BINARY,
-            LoadEnvLocal => LOAD_ENV_LOCAL,
-            StoreEnvLocal => STORE_ENV_LOCAL,
-            ArgumentsLength => ARGUMENTS_LENGTH,
-            ArgumentGet => ARGUMENT_GET,
-            CloneEnv => CLONE_ENV,
-            GlobalTypeof => GLOBAL_TYPEOF,
-            SetFunctionName => SET_FUNCTION_NAME,
-            GlobalWrite => GLOBAL_WRITE,
-            GlobalLexicalLoad => GLOBAL_LEXICAL_LOAD,
-            GlobalLexicalStore => GLOBAL_LEXICAL_STORE,
-            Protocol => PROTOCOL,
-            ForInNext => FOR_IN_NEXT,
-            EnumeratedGet => ENUMERATED_GET,
-            FieldStoreMiss => FIELD_STORE_MISS,
-            IteratorCleanupPush => ITERATOR_CLEANUP_PUSH,
-            IteratorCleanupPop => ITERATOR_CLEANUP_POP,
-            StringCaseIndex => STRING_CASE_INDEX,
-            Suspend => SUSPEND,
-            Nop => NOP,
-            GetField => GET_FIELD,
-            SetField => SET_FIELD,
-            StoreField => STORE_FIELD,
-            FieldGetHost => FIELD_GET_HOST,
-            FieldAdd => FIELD_ADD,
-            Delete => DELETE,
-            IndexGetHost => INDEX_GET_HOST,
-            Call => CALL,
-            SpreadCall => SPREAD_CALL,
-            SuperCall => SUPER_CALL,
-            Return => RETURN,
-            Throw => THROW,
-            ElementRead => ELEMENT_READ,
-            ElementReadOperand => ELEMENT_READ_OPERAND,
-            IncDecLocal => INC_DEC_LOCAL,
-            ElementWrite => ELEMENT_WRITE,
-            LoadCapture => LOAD_CAPTURE,
-            StoreCapture => STORE_CAPTURE,
-            CompareJump => COMPARE_JUMP,
-            WasmFloat => WASM_FLOAT,
-            WasmInt => WASM_INT,
-            WasmJump => WASM_JUMP,
-            BranchTable => BRANCH_TABLE,
-            WasmState => WASM_STATE,
-            WasmAccess => WASM_ACCESS,
-            WasmVector => WASM_VECTOR,
-            Prologue => PROLOGUE,
-            BodyEntry => BODY_ENTRY,
-            CountedLoop => COUNTED_LOOP,
+use super::variants::Operation;
+
+pub use super::variants::kind_types;
+pub use super::variants::kinds::*;
+pub(crate) use super::variants::for_each_kind_marker;
+
+/// A set of operation kinds, as a mask: bit `n` is set where operation kind `n` (`kinds`, counted from 1) is in the
+/// set. A dispatcher is instantiated for a set `KIND`, and each arm is kept where its group meets `KIND`
+/// (`admits`); `if const` drops the rest at compile time, so a dispatcher for one kind is `KIND` = that kind's marker.
+pub trait KindGroup {
+    /// The set's bits.
+    const MASK: u128;
+}
+
+/// Every operation kind (every bit): the dispatcher that runs every arm.
+pub struct Any_;
+
+impl KindGroup for Any_ {
+    const MASK: u128 = !0;
+}
+
+/// A group of operation kinds whose mask is the OR of its members' masks: each member is a marker or another group.
+macro_rules! kind_group {
+    ($(#[$meta:meta])* $name:ident = $($member:ty),+ $(,)?) => {
+        $(#[$meta])*
+        pub struct $name;
+
+        impl $crate::staged::op_kind::KindGroup for $name {
+            const MASK: u128 = $(<$member as $crate::staged::op_kind::KindGroup>::MASK)|+;
         }
     };
 }
-#[cfg(not(stencil_build))]
-pub(crate) use operation_kinds;
+pub(crate) use kind_group;
 
-macro_rules! constants {
-    ($($variant:ident => $name:ident,)+) => {
-        #[repr(u16)]
-        enum Ordinal { Any, $($variant,)+ }
+/// One variant of `Operation`: its marker in `kind_types`, its kind number, and its fields, which
+/// `fields` extracts from an operation that is that variant.
+pub trait OpKind<W, P> {
+    /// The variant's kind number (`kinds`).
+    const KIND: u16;
+    /// The variant's fields (`kind_types::VFields`).
+    type Fields;
+    /// A successful route owns the fields. A miss returns every operand and its proof intact.
+    fn split(op: Operation<W, P>) -> Result<Self::Fields, Operation<W, P>>;
 
-        pub const ANY: u16 = Ordinal::Any as u16;
-        $(pub const $name: u16 = Ordinal::$variant as u16;)+
+    /// A terminal query can discard an unmatched operation.
+    #[inline(always)]
+    fn fields(op: Operation<W, P>) -> Option<Self::Fields> {
+        Self::split(op).ok()
+    }
+}
+
+/// The fields of `op` where `op` is variant `V` and a dispatcher instantiated for `KIND` admits `V`; else `None`. A
+/// dispatcher is a chain of these tests: the first that yields fields runs its step, and the compiled-out ones drop.
+#[inline(always)]
+pub(crate) fn admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
+    op: Operation<W, P>,
+) -> Option<V::Fields> {
+    split_admitted::<KIND, V, _, _>(op).ok()
+}
+
+/// Partial row selection. Both a statically excluded kind and a different runtime variant
+/// pass the original operation to the next route without copying its proof.
+#[inline(always)]
+pub(crate) fn split_admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
+    op: Operation<W, P>,
+) -> Result<V::Fields, Operation<W, P>> {
+    if const { admits::<KIND, V>() } {
+        V::split(op)
+    } else {
+        Err(op)
+    }
+}
+
+/// A routing chain consumes an operation exactly once. Each miss binds it for the next arm.
+macro_rules! route {
+    ($group:ty, $op:ident, $variant:ty, $fields:pat => $answer:expr) => {
+        let $op = match $crate::staged::op_kind::split_admitted::<$group, $variant, _, _>($op) {
+            Ok($fields) => return $answer,
+            Err(rest) => rest,
+        };
     };
 }
-operation_kinds!(constants);
+pub(crate) use route;
 
-/// Whether a dispatcher instantiated for `kind` runs an arm of `variants`.
-pub(crate) const fn admits(kind: u16, variants: &[u16]) -> bool {
-    if kind == ANY {
-        return true;
-    }
-    let mut at = 0;
-    while at < variants.len() {
-        if variants[at] == kind {
-            return true;
-        }
-        at += 1;
-    }
-    false
+/// Whether a dispatcher instantiated for `KIND` runs a catch-all arm after the arms of group `G`: it has a kind
+/// outside `G`.
+pub(crate) const fn outside<KIND: KindGroup, G: KindGroup>() -> bool {
+    KIND::MASK & !G::MASK != 0
 }
 
-/// Whether a dispatcher instantiated for `kind` runs a catch-all arm after arms for `variants`.
-#[inline]
-pub(crate) const fn outside(kind: u16, variants: &[u16]) -> bool {
-    kind == ANY || !admits(kind, variants)
+/// Whether a dispatcher instantiated for `KIND` runs an arm of group `G`: they share a kind.
+pub(crate) const fn admits<KIND: KindGroup, G: KindGroup>() -> bool {
+    KIND::MASK & G::MASK != 0
 }
 
-/// Whether a dispatcher instantiated for `kind` runs a catch-all arm after the arms of every group of `groups`.
-pub(crate) const fn outside_groups(kind: u16, groups: &[&[u16]]) -> bool {
-    let mut at = 0;
-    while at < groups.len() {
-        if !outside(kind, groups[at]) {
-            return false;
-        }
-        at += 1;
-    }
-    true
-}
+#[cfg(all(test, not(stencil_build)))]
+#[path = "kind/route_tests.rs"]
+mod route_tests;
