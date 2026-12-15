@@ -3,16 +3,16 @@
 //! loop's entry projected, or to the VM, and which of the VM's entries completes what no arm
 //! takes (its own-field hit, through the bound slot first, or its adding entries).
 
-use crate::staged::{AllocKind, CallKind};
-use super::{ArenaStage, Stage};
+use crate::staged::ArenaStage;
 use super::optic::Lens;
+use crate::staged::{AllocKind, CallKind};
+use super::Stage;
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
 use quench_facts::held::{StoredProof, StoredValue};
-use super::store::{StoreTarget, own_store, slot_holds};
+use super::store::{own_store, slot_holds};
 use crate::bytecode::{Atom, FieldBase, Register};
-use quench_edge::LayoutId;
 use crate::typed_ir::Type;
 
 #[path = "property_write/arm_stores.rs"]
@@ -235,7 +235,7 @@ fn cell_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     super::store::cell_own_store(
         stage,
         reached.record,
-        (LayoutId::from_raw(id), slot),
+        (quench_edge::LayoutId::from_raw(id), slot),
         source,
         miss,
         #[inline(always)]
@@ -350,15 +350,7 @@ fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     let record_id = stage.and_imm(object, u64::from(u32::MAX));
-    own_store(
-        stage,
-        at.record,
-        record_id,
-        StoreTarget::Hint(LayoutId::from_raw(id)),
-        slot,
-        (value, Type::ANY),
-        miss,
-    )
+    own_store(stage, at.record, record_id, super::slot_store::StoreGuard::Layout(quench_edge::LayoutId::from_raw(id)), slot, (value, Type::ANY), miss)
 }
 
 /// The VM's completion of the store of `value`: its own-field hit, through the bound slot

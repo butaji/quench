@@ -271,7 +271,7 @@ pub(crate) unsafe fn concrete_own_store(
     // (`Object::formed_plain_start`). Packed inline values and every miss take the staged
     // store, which changes nothing on a miss.
     // SAFETY: a live record, read before any write.
-    if let Some(start) = unsafe { (*record).formed_plain_start(shape.raw()) } {
+    if let Some(start) = unsafe { (*record).formed_plain_start(shape) } {
         // SAFETY: the shape matched, so its run holds `slot`.
         return unsafe { arena_own_store(heap, record_id, start, slot, value) };
     }

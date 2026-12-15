@@ -190,7 +190,7 @@ impl Vm {
         let (operation, completes) =
             crate::staged::Operation::<u64, ()>::decode_literal_completed_with(i, parts, || ())
                 .expect("a literal row decodes");
-        match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes.raw()) {
+        match self.run_row_completed(p, f, i, pc, allow_inline_calls, operation, completes) {
             RowRun::Done(_) => Ok(StepResult::Continue),
             RowRun::Stop(stop) => stop,
             RowRun::Declined => unreachable!(

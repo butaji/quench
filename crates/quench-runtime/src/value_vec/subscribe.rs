@@ -44,6 +44,6 @@ impl ValueArena {
         } = dependency;
         let slot = usize::from(slot);
         let observed = self.tracked_slot(shape, slot)?;
-        (observed.ty() == ty && observed.layout() == layout).then(|| self.slot_owner(shape, slot).raw())
+        (observed.ty() == ty && observed.layout() == layout).then(|| self.slot_owner(shape, slot))
     }
 }

@@ -1,6 +1,7 @@
 //! error objects: host calls.
 
 use super::*;
+use crate::vm::engine_calls::EngineVm;
 
 impl Vm {
     pub(in crate::vm) fn box_primitive_object(&mut self, value: Value) -> Result<Value, JsError> {

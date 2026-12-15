@@ -149,28 +149,6 @@ pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
     super::compare::step_of::<KIND, _, _>(stage, frame, operation)
 }
 
-/// The equality row of `KIND` for the flags its opcode fixes, `STRICT` and `NEGATED`: the instance is named by the
-/// row, not decoded from an operation.
-#[inline(always)]
-pub fn equality_row_of<
-    KIND: KindGroup,
-    const STRICT: bool,
-    const NEGATED: bool,
-    S: NumericStage + ArenaStage,
-    F: NumericFrame<S>,
->(
-    stage: &mut S,
-    frame: &mut F,
-    destination: Register,
-    operands: [Operand; 2],
-) -> Step<S::Word, F::Control> {
-    if const { super::op_kind::admits::<KIND, super::op_kind::kind_types::Equality_>() } {
-        predicate::equality_instance::<S, F, STRICT, NEGATED>(stage, frame, destination, operands)
-    } else {
-        Step::Unresolved
-    }
-}
-
 /// The string conversion has its own primitive path before general unary dispatch.
 #[inline(always)]
 fn unary_step<S: NumericStage, F: ArithFrame<S>>(

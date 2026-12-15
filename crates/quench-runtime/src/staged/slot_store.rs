@@ -3,8 +3,7 @@
 //! stencil row for a site whose storage the hint proved flat (`Form::Arena`) composes them
 //! alone, so its slot operand is the run's byte offset and nothing else.
 
-use quench_edge::LayoutId;
-use quench_edge::ShapeId;
+use quench_edge::id::{LayoutId, ShapeId};
 
 use super::{ArenaStage, Stage};
 use super::narrow::packed_form;
@@ -15,52 +14,38 @@ use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::{Rep, Type};
 
-/// What a store addresses: a record of exact shape `Shape`, or a record whose layout id the hint `Hint` names.
+/// Evidence selected at the store site. A layout also determines the storage form.
 #[derive(Clone, Copy)]
-pub(crate) enum StoreTarget {
+pub(crate) enum StoreGuard {
     Shape(ShapeId),
-    Hint(LayoutId),
+    Layout(LayoutId),
 }
 
-/// The auxiliary word of the record at `record` once its exact shape is `shape` and its values
-/// are plain (no extras, no narrow run); `None` (leaving at `miss`) otherwise. The word tells
-/// the storage form by its form bits (`object::storage_form`).
-///
-/// A `hinted` store's `shape` is a lane record's hint, a layout id (`Object::hint_layout`):
-/// one compare of the record's own word proves the shape and the form, which the id names, so
-/// the values are plain with no test, and the word is the id. Any other `shape` is a recorded
-/// one, which the word equals without its form bits, and the extras bit is tested apart.
+/// A shape guard checks the auxiliary word and excludes displaced storage.
+/// A layout guard matches the entire layout id and admits only forms the row can store.
+/// A miss leaves the record unchanged.
 #[inline(always)]
 pub(crate) fn admitted_word<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
-    target: StoreTarget,
+    guard: StoreGuard,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    match target {
-        StoreTarget::Shape(shape) => recorded_word(stage, record, shape, miss),
-        StoreTarget::Hint(layout) => admitted_hint(stage, record, layout, miss),
-    }
-}
-
-/// `admitted_word` of a hinted layout: the record's layout id is `layout`, and its values admit the store.
-fn admitted_hint<S: ArenaStage>(
-    stage: &mut S,
-    record: S::Word,
-    layout: LayoutId,
-    miss: S::Miss,
-) -> Option<S::Word> {
+    let layout = match guard {
+        StoreGuard::Shape(shape) => return recorded_word(stage, record, shape, miss),
+        StoreGuard::Layout(layout) => layout,
+    };
     let id = super::ic::layout_id(stage, record);
     let same = {
-        let shape = stage.site(u64::from(layout.raw()));
-        stage.eq_imm(id, shape)
+        let expected = stage.site(u64::from(layout.raw()));
+        stage.eq_imm(id, expected)
     };
     stage.guard(same, miss)?;
     // A hint of a narrow run admits no store here: the form is the id's fact, read once the
     // id matched (a cleared hint names no layout). Values behind extras are a flat run the
     // caller addresses through the extras (`store::own_store`, `proved_own_layout`), unless
     // the registry has readers of them (`object::values_unobserved`): the VM's store retires them.
-    let form = super::ic::layout_form(layout);
+    let form = super::ic::layout_form(layout.raw());
     if form & (OBJECT.narrow_form | OBJECT.extras_form) != 0 {
         let admitted = if form & OBJECT.narrow_form != 0 {
             let never = stage.constant(0);
@@ -122,11 +107,11 @@ pub(crate) fn admitted_payload<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
-    target: StoreTarget,
+    guard: StoreGuard,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    admitted_word(stage, record, target, miss)?;
+    admitted_word(stage, record, guard, miss)?;
     gated_payload(stage, record, record_id, (value, Type::ANY), miss)
 }
 
@@ -226,7 +211,7 @@ pub(crate) fn own_flat_store<S: ArenaStage>(
     (value, rep, fact): (S::Word, Rep, Type),
     miss: S::Miss,
 ) -> Option<()> {
-    let word = admitted_word(stage, record, StoreTarget::Shape(shape), miss)?;
+    let word = admitted_word(stage, record, StoreGuard::Shape(shape), miss)?;
     let payload = gated_payload(stage, record, record_id, (value, fact), miss)?;
     let inline = storage_form(stage, word, OBJECT.inline_form);
     let offset = stage.site(u64::from(slot) * OBJECT.property_value_size as u64);

@@ -166,7 +166,7 @@ fn run_load_op<S: ArenaStage>(
     at: &mut Reached<S::Word, S::Cond>,
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
-    let Some(receiver) = slot_receiver(at) else {
+    let Some(receiver) = at.slot_receiver() else {
         return core::ops::ControlFlow::Break(None);
     };
     let read = match *op {
@@ -213,7 +213,9 @@ fn run_own_op<S: ArenaStage>(
     miss: S::Miss,
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let read = match *op {
-        IcOp::OwnConstant { record: id, value } => own_constant_read(stage, record, id, value, miss),
+        IcOp::OwnConstant { record: id, value } => {
+            own_constant_read(stage, record, id, value, miss)
+        }
         IcOp::ArrayLength => super::super::elements::array_length(stage, record, miss),
         IcOp::StringLength => super::super::string_length::string_length(stage, record, miss),
         other_kinds!(own) => unreachable!("`run_op` routes only own reads here"),

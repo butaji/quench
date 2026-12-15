@@ -183,3 +183,4 @@ macro_rules! define_engine_contract {
         unsafe fn($($ty),*) $(-> $ret)?
     };
 }
+pub(crate) use define_engine_contract;

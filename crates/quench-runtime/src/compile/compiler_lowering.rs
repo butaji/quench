@@ -187,7 +187,7 @@ impl<'a> Compiler<'a> {
         );
         // Promoted locals take the lowest registers; past half the register domain a
         // function keeps its locals in frame slots so its temporaries still fit.
-        if promoted_local_slots.len() > PROMOTED_LOCAL_REGISTER_BUDGET.index() {
+        if promoted_local_slots.len() > usize::from(PROMOTED_LOCAL_REGISTER_BUDGET) {
             promoted_local_slots.clear();
         }
         promoted_local_slots.sort_unstable();

@@ -50,7 +50,7 @@ pub(super) fn declared_field_type(
 #[inline]
 pub(super) fn holder_layout_id(holder: &Object, shape: ShapeId) -> LayoutId {
     let id = holder.layout_id();
-    if id.raw() != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id) == shape {
+    if id.raw() != NO_FIELD_HOLDER_LAYOUT && crate::staged::ic::layout_shape(id.raw()) == shape {
         id
     } else {
         LayoutId::from_raw(NO_FIELD_HOLDER_LAYOUT)

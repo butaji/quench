@@ -1,7 +1,6 @@
 //! Own-field store hits: logged and unlogged primary stores, narrow and polymorphic stores.
 
 use super::*;
-use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
     /// The global object's own data field a by-name load's hint (an own entry) names, its
@@ -14,7 +13,7 @@ impl Vm {
         // SAFETY: as for `own_field_entry_hit`; the hint is an own entry of the global object.
         unsafe {
             self.heap
-                .global_field_hit(receiver, ShapeId::from_raw(hint.receiver), hint.staged_slot())
+                .global_field_hit(receiver, hint.receiver_shape(), hint.staged_slot())
         }
     }
 
@@ -32,8 +31,7 @@ impl Vm {
         let holder = self
             .heap
             .object_record_by_id(receiver.proto_link().object_record_id()?);
-        if cache.receiver != receiver.exact_shape().raw()
-            || !cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(cache.holder))
+        if cache.receiver_shape() != receiver.exact_shape() || !cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(cache.holder))
         {
             return None;
         }
@@ -85,7 +83,7 @@ impl Vm {
             return true;
         }
         let receiver = self.heap.object_record_by_id(record_id);
-        if cache.receiver != receiver.exact_shape().raw() || cache.holder != NO_FIELD_HOLDER {
+        if cache.receiver_shape() != receiver.exact_shape() || cache.holder != NO_FIELD_HOLDER {
             return false;
         }
         // The barrier's one test for this store. Without `LOGS` a logged store is left to the
@@ -120,7 +118,7 @@ impl Vm {
                 crate::staged::store::concrete_own_store(
                     &mut self.heap,
                     record_id,
-                    crate::staged::store::StoreTarget::Shape(ShapeId::from_raw(cache.receiver)),
+                    crate::staged::slot_store::StoreGuard::Shape(cache.receiver_shape()),
                     cache.staged_slot(),
                     value,
                 )
@@ -140,7 +138,7 @@ impl Vm {
     ) -> bool {
         if plain_arena
             // SAFETY: the exact shape holds the slot; the record's values are a plain arena run; the barrier admitted the store.
-            && unsafe { self.heap.held_arena_store(record_id, ShapeId::from_raw(cache.receiver), cache.staged_slot(), value) }
+            && unsafe { self.heap.held_arena_store(record_id, cache.receiver_shape(), cache.staged_slot(), value) }
         {
             return true;
         }
@@ -189,12 +187,12 @@ impl Vm {
         unsafe {
             if TRACKED {
                 self.heap
-                    .hinted_tracked_store(record_id, LayoutId::from_raw(hint.receiver), hint.staged_slot(), value)
+                    .hinted_tracked_store(record_id, hint.receiver_layout(), hint.staged_slot(), value)
             } else {
                 crate::staged::store::concrete_own_store(
                     &mut self.heap,
                     record_id,
-                    crate::staged::store::StoreTarget::Hint(LayoutId::from_raw(hint.receiver)),
+                    crate::staged::slot_store::StoreGuard::Layout(hint.receiver_layout()),
                     hint.staged_slot(),
                     value,
                 )
@@ -222,7 +220,7 @@ impl Vm {
             crate::staged::store::concrete_narrow_store(
                 &mut self.heap,
                 record_id,
-                LayoutId::from_raw(hint.receiver),
+                hint.receiver_layout(),
                 hint.staged_slot(),
                 value,
             )
@@ -240,7 +238,7 @@ impl Vm {
         layout: crate::heap::PropertyStoreLayout,
     ) -> bool {
         let cache = self.field_cache_entry(site);
-        let (shape, slot) = (ShapeId::from_raw(cache.receiver), cache.slot.index());
+        let (shape, slot) = (cache.receiver_shape(), cache.slot.index());
         // SAFETY: a recorded own entry names a non-dictionary shape holding `slot`.
         cache.holder == NO_FIELD_HOLDER
             && unsafe {

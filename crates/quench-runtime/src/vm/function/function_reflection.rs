@@ -1,6 +1,7 @@
 //! Reflection of a function's caller and arguments, and the source text a function reports.
 
 use super::*;
+use crate::vm::engine_calls::EngineVm;
 
 impl Vm {
     /// The source text `Function.prototype.toString` reports for `function`: one recorded for

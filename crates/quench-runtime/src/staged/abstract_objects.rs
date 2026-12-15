@@ -102,8 +102,6 @@ pub struct Objects {
     literals: Vec<Vec<Atom>>,
     /// Pool index to named property, excluding keys that may alias elements.
     pub(super) string_keys: Vec<Option<Atom>>,
-    texts: Vec<Option<std::rc::Rc<str>>>,
-    proto_atom: Atom,
     pub(super) prototype: Atom,
     pub(super) proto_atom: Atom,
     /// The atoms `undefined` and `null` name as keys.

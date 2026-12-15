@@ -3,6 +3,7 @@
 //! lane's frame walk (`Vm::stack_sites_in_lane`, frame-switches.md §5) without making them frames.
 
 use super::*;
+use crate::vm::engine_calls::EngineVm;
 
 /// One frame as a stack capture reads it: what `source_site_record` and the capture's trimming
 /// read of a VM frame (`FrameSite::of`), or of a lane activation as the frame its

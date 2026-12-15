@@ -64,6 +64,7 @@ pub(in crate::vm) enum Expected {
     ConstructorIsNotAUserFunction,
     AssignmentToFunctionNameBinding,
     AssignmentToConstantVariable,
+    CannotAssignToReadOnlyGlobalBinding,
     ClassExtendsValueIsNotAConstructorOrNull,
     CannotConvertASymbolValueToANumber,
     CannotConvertASymbolValueToAString,
@@ -103,6 +104,7 @@ pub(in crate::vm) enum Expected {
     DisposableStackAdoptCallbackIsNotCallable,
     DisposableStackDeferCallbackIsNotCallable,
     AssignmentToImmutableBinding,
+    CannotWriteTypedArrayIndex,
     ErrorPrototypeToStringCalledOnNullishValue,
     ErrorPrototypeToStringCalledOnNonObjectValue,
     DynamicProgramStoreIsFull,
@@ -132,7 +134,9 @@ pub(in crate::vm) enum Expected {
     GroupByIterationExceedsTheSafeIntegerLimit,
     CannotDefineArrayLiteralElement,
     CannotConvertNullOrUndefinedToObject,
+    ArrayIndexHasNoSetter,
     CannotAssignSymbolProperty,
+    ArrayIndexIsNotWritable,
     IteratorNextResultIsNotAnObject,
     TypedArrayIsOutOfBounds,
     AsyncIteratorMethodIsNotCallable,
@@ -268,6 +272,8 @@ pub(in crate::vm) enum Expected {
     ShadowRealmConstructorRequiresNew,
     TypedArrayConstructorRequiresNew,
     InvalidOwnedCloneBigInt,
+    OwnedViewNeedsArrayBuffer,
+    InvalidOwnedViewBacking,
     UnknownOwnedViewKind,
     UnknownOwnedErrorKind,
     SearchStringCannotBeARegExp,
@@ -296,6 +302,7 @@ pub(in crate::vm) enum Expected {
     RegExpMethodCalledOnIncompatibleReceiver,
     RegExpLegacyMatchStateIsUnavailable,
     RegExpAccessorCalledOnIncompatibleReceiver,
+    RegExpPrototypeFlagsCalledOnNonObject,
     RegExpPrototypeToStringCalledOnIncompatibleReceiver,
     RegExpEscapeRequiresAStringValue,
     RegExpPrototypeSearchCalledOnNonObject,
@@ -446,6 +453,9 @@ impl std::fmt::Display for Expected {
             Self::ConstructorIsNotAUserFunction => "constructor is not a user function",
             Self::AssignmentToFunctionNameBinding => "assignment to function name binding",
             Self::AssignmentToConstantVariable => "Assignment to constant variable.",
+            Self::CannotAssignToReadOnlyGlobalBinding => {
+                "cannot assign to read-only global binding"
+            }
             Self::ClassExtendsValueIsNotAConstructorOrNull => {
                 "Class extends value is not a constructor or null"
             }
@@ -509,6 +519,7 @@ impl std::fmt::Display for Expected {
                 "DisposableStack.defer callback is not callable"
             }
             Self::AssignmentToImmutableBinding => "assignment to immutable binding",
+            Self::CannotWriteTypedArrayIndex => "cannot write typed array index",
             Self::ErrorPrototypeToStringCalledOnNullishValue => {
                 "Error.prototype.toString called on nullish value"
             }
@@ -562,7 +573,9 @@ impl std::fmt::Display for Expected {
             Self::CannotConvertNullOrUndefinedToObject => {
                 "cannot convert null or undefined to object"
             }
+            Self::ArrayIndexHasNoSetter => "array index has no setter",
             Self::CannotAssignSymbolProperty => "cannot assign symbol property",
+            Self::ArrayIndexIsNotWritable => "array index is not writable",
             Self::IteratorNextResultIsNotAnObject => "iterator next result is not an object",
             Self::TypedArrayIsOutOfBounds => "typed array is out of bounds",
             Self::AsyncIteratorMethodIsNotCallable => "async iterator method is not callable",
@@ -810,6 +823,8 @@ impl std::fmt::Display for Expected {
             Self::ShadowRealmConstructorRequiresNew => "ShadowRealm constructor requires 'new'",
             Self::TypedArrayConstructorRequiresNew => "typed array constructor requires new",
             Self::InvalidOwnedCloneBigInt => "Invalid owned clone BigInt",
+            Self::OwnedViewNeedsArrayBuffer => "Owned view needs ArrayBuffer",
+            Self::InvalidOwnedViewBacking => "Invalid owned view backing",
             Self::UnknownOwnedViewKind => "Unknown owned view kind",
             Self::UnknownOwnedErrorKind => "Unknown owned Error kind",
             Self::SearchStringCannotBeARegExp => "search string cannot be a RegExp",
@@ -863,6 +878,9 @@ impl std::fmt::Display for Expected {
             Self::RegExpLegacyMatchStateIsUnavailable => "RegExp legacy match state is unavailable",
             Self::RegExpAccessorCalledOnIncompatibleReceiver => {
                 "RegExp accessor called on incompatible receiver"
+            }
+            Self::RegExpPrototypeFlagsCalledOnNonObject => {
+                "RegExp.prototype.flags called on non-object"
             }
             Self::RegExpPrototypeToStringCalledOnIncompatibleReceiver => {
                 "RegExp.prototype.toString called on incompatible receiver"
