@@ -149,78 +149,6 @@ fn sum(operation: Option<NumberOperation>) -> Option<[Operand; 2]> {
     }
 }
 
-/// Decode the reads once. Only a bitwise operation truncates unconditionally.
-/// A reader whose registers the renamer cannot name observes the entire frame.
-fn reads(instruction: WideInstruction) -> (Option<Reads>, bool) {
-    if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {
-        let mut reads = Reads::new();
-        let complete = visit_reads(instruction, &mut |register| reads.push(register));
-        return (complete.then_some(reads), false);
-    }
-    let (left, right) = (instruction.operand_b(), instruction.operand_c());
-    let operation = super::numeric::binary_operation(
-        instruction.binary_operator(),
-        instruction.result_register(),
-        left,
-        right,
-    );
-    let registers = [left, right]
-        .into_iter()
-        .filter_map(Operand::register_index)
-        .collect();
-    (
-        Some(registers),
-        matches!(operation, Some(NumberOperation::Bitwise(_))),
-    )
-}
-
-/// Only a candidate destination can ever supply a wrapping definition.
-/// Rank in the initial set is stable as counterexamples remove candidates.
-/// Keep direct indices if compression would save no matrix words.
-#[derive(Clone, Debug, Default)]
-struct Columns {
-    width: usize,
-    groups: SmallVec<[(u64, usize); INLINE_WORDS]>,
-}
-
-impl Columns {
-    fn new(registers: usize, points: &[Point], wrapping: &BitSet) -> Self {
-        let words = words_for(registers);
-        let direct = Self {
-            width: registers,
-            groups: SmallVec::new(),
-        };
-        if words <= 1 {
-            return direct;
-        }
-        let mut groups: SmallVec<[(u64, usize); INLINE_WORDS]> = smallvec::smallvec![(0_u64, 0); words];
-        for pc in wrapping.iter() {
-            let register = points[pc].definition.expect("candidate has a destination");
-            let (word, bit) = slot_bit(register.index());
-            groups[word].0 |= bit;
-        }
-        let mut width = 0;
-        for (mask, first) in &mut groups {
-            *first = width;
-            width += mask.count_ones() as usize;
-        }
-        if words_for(width) == words {
-            direct
-        } else {
-            Self { width, groups }
-        }
-    }
-
-    fn index(&self, register: Register) -> Option<usize> {
-        let index = register.index();
-        if self.groups.is_empty() {
-            return (index < self.width).then_some(index);
-        }
-        let (word, bit) = slot_bit(index);
-        let &(mask, first) = self.groups.get(word)?;
-        (mask & bit != 0).then(|| first + (mask & (bit - 1)).count_ones() as usize)
-    }
-}
 mod columns;
 use columns::Columns;
 
@@ -236,6 +164,128 @@ struct Flow {
 }
 
 type Neighbors = SmallVec<[usize; 2]>;
+
+struct Point {
+    definition: Option<Register>,
+    truncates: bool,
+    /// Operands whose integer representation must come from a wrapping definition.
+    required: Reads,
+    next: Neighbors,
+    previous: Neighbors,
+}
+
+impl Point {
+    fn graph(code: &[WideInstruction]) -> Vec<Self> {
+        let mut points: Vec<_> = code
+            .iter()
+            .enumerate()
+            .map(|(pc, &instruction)| Self::new(pc, instruction, code.len()))
+            .collect();
+        for pc in 0..points.len() {
+            for edge in 0..points[pc].next.len() {
+                let target = points[pc].next[edge];
+                points[target].previous.push(pc);
+            }
+        }
+        points
+    }
+
+    fn new(pc: usize, instruction: WideInstruction, len: usize) -> Self {
+        let truncates = reads(instruction).1;
+        let mut next = instruction_successors(pc, instruction);
+        next.retain(|target| *target < len);
+        Self {
+            definition: instruction.defined_register(),
+            truncates,
+            required: Reads::new(),
+            next,
+            previous: Neighbors::new(),
+        }
+    }
+
+    fn candidate(&mut self, operands: [Operand; 2], known: impl Fn(Operand) -> bool) -> bool {
+        for operand in operands {
+            if !known(operand) {
+                let Some(register) = operand.register_index() else {
+                    return false;
+                };
+                self.required.push(register);
+            }
+        }
+        self.definition.is_some()
+    }
+}
+
+impl Flow {
+    fn new(code: &[WideInstruction], registers: usize, points: &[Point], wrapping: BitSet) -> Self {
+        let columns = Columns::new(registers, points, &wrapping);
+        let width = columns.width;
+        Self {
+            blocked: BitRows::new(code.len(), width),
+            reachable: reachable_from(code, [0]),
+            wrapping,
+            scratch: smallvec::smallvec![0; words_for(width)],
+            columns,
+        }
+    }
+
+    fn rejects(&self, pc: usize, point: &Point) -> bool {
+        point.required.iter().any(|&r| {
+            !self.reachable.contains(pc)
+                || self
+                    .columns
+                    .index(r)
+                    .is_none_or(|column| words_contain(self.blocked.row(pc), column))
+        })
+    }
+
+    fn forward(&mut self, pc: usize, point: &Point, work: &mut BitSet) {
+        if !self.reachable.contains(pc) {
+            return;
+        }
+        self.scratch.copy_from_slice(self.blocked.row(pc));
+        if let Some(column) = point.definition.and_then(|r| self.columns.index(r)) {
+            let (word, bit) = slot_bit(column);
+            if self.wrapping.contains(pc) {
+                self.scratch[word] &= !bit;
+            } else {
+                self.scratch[word] |= bit;
+            }
+        }
+        for &target in &point.next {
+            if self.blocked.join(target, &self.scratch) {
+                work.insert(target);
+            }
+        }
+    }
+
+    fn solve(mut self, points: &[Point]) -> Wraps {
+        // At entry no register was produced by a wrapping sum.
+        self.blocked.row_mut(0).fill(u64::MAX);
+        // Losing permission changes only the forward transfer from that sum, which runs again in the same visit.
+        crate::dataflow::propagate(BitSet::from_fn(points.len(), |_| true), |pc, work| {
+            let point = &points[pc];
+            if self.wrapping.contains(pc) && self.rejects(pc, point) {
+                self.wrapping.remove(pc);
+            }
+            self.forward(pc, point, work);
+        });
+        for (pc, point) in points.iter().enumerate() {
+            let row = self.blocked.row_mut(pc);
+            if self.reachable.contains(pc) && (point.truncates || self.wrapping.contains(pc)) {
+                row.iter_mut().for_each(|word| *word = !*word);
+            } else {
+                row.fill(0);
+            }
+        }
+        Wraps {
+            wrapping: self.wrapping,
+            low: self.blocked,
+            columns: self.columns,
+        }
+    }
+}
+
 /// What the readers of one value observe of it, from nothing to all of it: `Unread` (the value is dead), `Truthiness` (only
 /// its truthiness is read, by a coercive ToBoolean or branch), `Low32` (only its low 32 bits are read, by a bitwise operator's
 /// ToInt32), or `Whole`. The readers of a value join: it is observed as the most demanding of them. Truthiness and Low32

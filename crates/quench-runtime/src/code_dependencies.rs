@@ -415,11 +415,6 @@ pub fn subscribe_argument_observation(dependency: quench_rows::Dep, code: &Rc<dy
     subscribe(dependency.space(), dependency.index(), code)
 }
 
-/// A site's operand feedback gained a bit (`operand_feedback::observe`): retires the code enrolled on the site.
-pub fn retire_site_feedback(site: u32) {
-    retire(space::SITE_FEEDBACK, site);
-}
-
 /// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
 pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::SITE_FEEDBACK, site, code)
@@ -444,11 +439,6 @@ pub(crate) fn retire_fuses(broken: u16) {
             retire(space::FUSE, index as u32);
         }
     }
-}
-
-/// A field cache site's shape set stepped up a rung (`field_cache_steps`): retires the code enrolled on the site.
-pub fn retire_field_cache(site: u32) {
-    retire(space::FIELD_CACHE, site);
 }
 
 /// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).

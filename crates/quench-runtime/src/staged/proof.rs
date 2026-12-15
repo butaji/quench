@@ -13,9 +13,10 @@
 use quench_rows::ShapeId;
 
 use super::machine::{Machine, Staged};
-use super::{FactEdge, NumericStage, Stage};
+use super::{NumericStage, Stage};
+use quench_facts::fact_edge::FactEdge;
 use quench_edge as edge;
-pub use quench_edge::{Held, Pinned, Tested};
+pub use quench_edge::{Pinned, Tested};
 
 #[path = "proof/arrays.rs"]
 mod arrays;
@@ -39,7 +40,7 @@ pub type Float64<W> = Proved<W, tag::Float64>;
 impl<W: Copy> Int32<W> {
     /// The int32 a held token proved: its word, no test runs.
     #[inline]
-    pub fn by_fact(fact: Held<edge::Int32, W>) -> Self {
+    pub fn by_fact(fact: edge::Held<edge::Int32, W>) -> Self {
         Int32(fact.into_word())
     }
     /// A word a staged row computed as an int32 (a ToInt32 by the stage's own conversion).
@@ -89,7 +90,7 @@ impl<W: Copy> Int32<W> {
 impl<W: Copy> Float64<W> {
     /// The binary64 a held token proved: its word, no test runs.
     #[inline]
-    pub fn by_fact(fact: Held<edge::Number, W>) -> Self {
+    pub fn by_fact(fact: edge::Held<edge::Number, W>) -> Self {
         Float64(fact.into_word())
     }
     /// A word a staged row computed as a binary64.
@@ -191,7 +192,7 @@ impl<W: Copy> Float64<W> {
     /// int-tagged word widens, any other is its own double. The decode reads the representation only; the
     /// proof is the token's, so no word leaves, unlike `guard`.
     #[inline(always)]
-    pub fn of_number<S: NumericStage<Word = W>>(stage: &mut S, fact: Held<edge::Number, W>) -> Self {
+    pub fn of_number<S: NumericStage<Word = W>>(stage: &mut S, fact: edge::Held<edge::Number, W>) -> Self {
         let tagged = fact.into_word();
         let int = super::value::is_kind(stage, tagged, super::value::Kind::Int32);
         let low = stage.narrow(tagged);
@@ -248,7 +249,7 @@ pub(crate) fn shape_entry_guard<W: Copy>(record: W) -> Shaped<W> {
 /// a read under a held shape always retires with the code the moment an object leaves it. The
 /// guard became the invalidation hook: the code tests nothing, the departure retires it.
 #[cfg(not(stencil_build))]
-pub type HeldShapes = Held<crate::bitset::BitSet, tag::Shaped>;
+pub type HeldShapes = carrier::Held<crate::bitset::BitSet, tag::Shaped>;
 
 #[cfg(not(stencil_build))]
 impl HeldShapes {
@@ -259,12 +260,12 @@ impl HeldShapes {
         &mut self,
         proof: &edge::Proven<edge::SiteFact>,
         record: W,
-    ) -> Option<Held<edge::DirectObject, W>> {
+    ) -> Option<edge::Held<edge::DirectObject, W>> {
         let edge::SiteFact::Shape(shape) = *proof.fact() else {
             return None;
         };
         self.0.insert_growing(shape as usize);
-        Some(Held::from_dependency(record, proof))
+        Some(edge::Held::from_dependency(record, proof))
     }
     /// The held shapes, leaving none.
     pub fn take(&mut self) -> crate::bitset::BitSet {
@@ -276,7 +277,7 @@ impl HeldShapes {
 /// (`StableFacts::layouts`, `record_global_layout`): holding one is the only way a global
 /// object's slot read gets its token, as `HeldShapes::hold` is for an object's shape.
 #[cfg(not(stencil_build))]
-pub type HeldLayouts = Held<std::collections::BTreeSet<crate::heap::GlobalLayoutFact>, tag::Shaped>;
+pub type HeldLayouts = carrier::Held<std::collections::BTreeSet<crate::heap::GlobalLayoutFact>, tag::Shaped>;
 
 #[cfg(not(stencil_build))]
 impl HeldLayouts {
@@ -295,7 +296,7 @@ impl HeldLayouts {
 impl<W: Copy> Shaped<W> {
     /// The record a held token proved of its shape; no test runs.
     #[inline]
-    pub fn by_fact(fact: Held<edge::DirectObject, W>) -> Self {
+    pub fn by_fact(fact: edge::Held<edge::DirectObject, W>) -> Self {
         Shaped(fact.into_word())
     }
     /// The same proof over the record `f` makes of this one (see `Int32::map`).
@@ -358,7 +359,7 @@ impl<W: Copy> Viewed<W> {
     }
     /// The view of kind `kind` a held token proved (its `(values, length)` words); no test runs.
     #[inline]
-    pub fn by_fact(fact: Held<edge::TypedView, (W, W)>, kind: super::typed_elements::NativeKind) -> Self {
+    pub fn by_fact(fact: edge::Held<edge::TypedView, (W, W)>, kind: super::typed_elements::NativeKind) -> Self {
         let (values, length) = fact.into_word();
         Viewed {
             values,
@@ -409,7 +410,7 @@ pub(crate) fn typed_view_entry_guard<W: Copy>(
 /// token: a view proved before a call stays proved after it with no test, the call that
 /// changed one having retired the code (its invalidation word, read after the call).
 #[cfg(not(stencil_build))]
-pub type HeldViews = Held<bool, tag::TypedView>;
+pub type HeldViews = carrier::Held<bool, tag::TypedView>;
 
 #[cfg(not(stencil_build))]
 impl HeldViews {

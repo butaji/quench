@@ -1,5 +1,5 @@
 //! Opcode selection and the runtime entry points for a whole operation family.
-use crate::staged::op_kind::KindGroup;
+use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 use crate::staged::Arenas;
 
@@ -221,7 +221,7 @@ fn step_wasm_jump_of<KIND: KindGroup, S: NumericStage, F: NumericFrame<S>>(
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
         Operation::BodyEntry { .. } => excluded_arm!(
             KIND,
-            &[super::op_kind::WASM_JUMP, super::op_kind::BRANCH_TABLE],
+            WasmJumps_,
             Step::Unresolved
         ),
     }

@@ -11,7 +11,7 @@ use quench_runtime::staged::string_layout::{KIND_ASCII, STRING_PAD_BYTES, String
 use quench_runtime::staged::value_encoding::Kind as StagedKind;
 use quench_runtime::staged::{
     Concrete, Effects, FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies,
-    Int32, IntFact, Linked, LoadCell, NumberFact, ProofTag, Proved, Region as EffectRegion,
+    Int32, IntFact, Linked, LoadCell, NumberFact, ProofTag, Proved,
     ShapeFact, Shaped, Stage, StoreCell, Viewed, tag,
 };
 use quench_runtime::tier_surface::Native;
@@ -106,44 +106,27 @@ fn held_dependency_stores_mint_facts_and_drain_cleanly() {
 }
 
 #[test]
-fn bit_packed_effects_algebra_and_row_projection() {
-    let frame_rw = Effects::reads(EffectRegion::Frame).union(Effects::writes(EffectRegion::Frame));
-    assert!(!frame_rw.reads_heap());
-    assert!(!frame_rw.writes_heap());
-    assert_eq!(frame_rw.row_effects(), RowEffects::PURE);
-
-    let call = Effects::HEAP_READ
-        .union(Effects::HEAP_WRITE)
-        .union(Effects::THROWS)
-        .union(Effects::CALLS_JS);
-    assert!(call.may_call_js());
-    assert!(call.writes_heap());
-    assert!(call.includes(Effects::HEAP_READ));
-
-    let closure = call.without_calls_js();
-    assert!(!closure.may_call_js());
-    assert!(closure.writes_heap());
-    assert!(!closure.includes(Effects::CALLS_JS));
-}
-
-#[test]
-fn staged_effects_project_to_row_effects() {
-    assert_eq!(Effects::NONE.row_effects(), RowEffects::PURE);
-    assert_eq!(Effects::HEAP_READ.row_effects(), RowEffects::READS_HEAP);
-    assert_eq!(Effects::HEAP_WRITE.row_effects(), RowEffects::WRITES_HEAP);
-    assert_eq!(Effects::MAY_ALLOC.row_effects(), RowEffects::ALLOCATES);
-    assert_eq!(Effects::COLLECTS.row_effects(), RowEffects::ALLOCATES);
-    assert_eq!(Effects::THROWS.row_effects(), RowEffects::MAY_THROW);
-    assert_eq!(Effects::CONTROL.row_effects(), RowEffects::CONTROL);
-    assert_eq!(
-        Effects::CALLS_JS.row_effects(),
-        RowEffects::MAY_THROW.union(RowEffects::CONTROL)
-    );
-    let combined = Effects::ELEMENT_READ.union(Effects::MAY_ALLOC);
-    assert!(combined.row_effects().contains(RowEffects::READS_HEAP));
-    assert!(combined.row_effects().contains(RowEffects::ALLOCATES));
-    assert!(combined.row_effects().contains(RowEffects::MAY_THROW));
-    assert!(combined.row_effects().contains(RowEffects::CONTROL));
+fn staged_and_row_effects_share_one_encoding() {
+    let flags = [
+        Effects::READS_HEAP, Effects::WRITES_HEAP, Effects::ALLOCATES,
+        Effects::MAY_COLLECT, Effects::MAY_THROW, Effects::CONTROL,
+        Effects::CALLS_JS, Effects::MAY_EXIT,
+    ];
+    for mask in 0..(1 << flags.len()) {
+        let mut staged = Effects::PURE;
+        for (index, flag) in flags.iter().enumerate() {
+            if mask & (1 << index) != 0 {
+                staged = staged.union(*flag);
+            }
+        }
+        let row: RowEffects = staged;
+        for (index, flag) in flags.iter().enumerate() {
+            assert_eq!(row.contains(*flag), mask & (1 << index) != 0);
+        }
+        let without_call = row.without(RowEffects::CALLS_JS);
+        assert!(!without_call.contains(Effects::CALLS_JS));
+        assert_eq!(without_call.contains(Effects::WRITES_HEAP), row.contains(Effects::WRITES_HEAP));
+    }
 }
 
 #[test]

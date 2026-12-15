@@ -15,7 +15,6 @@ mod nullish;
 pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
 
-use quench_edge::Held;
 use crate::staged::CallKind;
 use super::numeric::OperandObservation;
 use super::{ArithFrame, Domain, GeneralBinary, NumericStage, Operation, Step};

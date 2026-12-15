@@ -101,7 +101,7 @@ mod word_ops;
 #[cfg(not(stencil_build))]
 pub use proof::{DependencyStore, Held, HeldLayouts, HeldShapes, HeldViews};
 pub use proof::{
-    Float64, Held, HeldLayouts, HeldShapes, HeldViews, Int32, IntOf, Linked, NumberOf, Pinned, Shaped, Tested,
+    FactToken, Float64, Implies, Int32, IntOf, Linked, NumberOf, Pinned, ProofTag, Proved, Shaped, Tested, tag,
     Viewed,
 };
 pub(crate) mod encodings;
@@ -409,7 +409,7 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    AllocKind, ArenaStage, CallKind, Family, ImageWord, Passed, Resolve, family_base, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, LoadCell, Passed, Resolve, StoreCell, family_base, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
 

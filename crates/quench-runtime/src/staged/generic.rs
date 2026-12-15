@@ -128,7 +128,7 @@ impl<W, P> Operation<W, P> {
 /// Runs `row` where the dispatcher's kind `KIND` admits the row `ROW`; a kind that excludes the row is `Unresolved`.
 /// A macro for `numeric::gated`'s reason: a closure's body stays out of line, away from the row's facts.
 macro_rules! admitted_row {
-    ($kind:ident, $row:expr, $step:expr) => {
+    ($kind:ident, $row:ty, $step:expr) => {
         if const { super::op_kind::admits::<$kind, $row>() } {
             $step
         } else {
@@ -253,7 +253,7 @@ fn unary_row<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
     source: Register,
     operator: u32,
 ) -> Step<S::Word, F::Control> {
-    admitted_row!(KIND, super::op_kind::UNARY, {
+    admitted_row!(KIND, super::op_kind::kind_types::Unary_, {
         stage.call(CallKind::Guest);
         let answer = frame.general_unary(stage, operator, source);
         super::callout::defining(stage, frame, answer, Some(destination))

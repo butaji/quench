@@ -5,7 +5,6 @@
 //! opcodes' effects, and the tier-homomorphism tests take their rows and oracles from `law`.
 
 use super::Op;
-use super::opcode_rows::READ_THROW;
 use crate::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary};
 use quench_rows::Effects;
 use quench_rows::cost::CostKind;
@@ -55,7 +54,10 @@ macro_rules! row_family {
 }
 
 /// The effects of every row that reads a value which may need guest code to coerce, and allocates its result.
-const VALUE_EFFECTS: Effects = READ_THROW.union(Effects::MAY_ALLOC);
+const VALUE_EFFECTS: Effects = Effects::READS_HEAP
+    .union(Effects::MAY_THROW)
+    .union(Effects::CALLS_JS)
+    .union(Effects::ALLOCATES);
 
 row_family! {
     BINARY_ARITHMETIC (binary_arithmetic_laws): Binary, effects VALUE_EFFECTS, cost InterpPerBytecode, key NumberArithmetic, oracle fn(f64, f64) -> f64;
@@ -99,7 +101,7 @@ row_family! {
 
 /// Whether two effect sets are the same set.
 const fn same_effects(left: Effects, right: Effects) -> bool {
-    left.includes(right) && right.includes(left)
+    left.bits() == right.bits()
 }
 
 /// The three binary families run the one `Binary` opcode, which the opcode table takes the arithmetic family's

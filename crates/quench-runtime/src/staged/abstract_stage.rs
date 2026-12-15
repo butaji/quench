@@ -181,10 +181,12 @@ impl Abstract {
     /// Records what a step the stage did not run may have written, as its effect row says: guest
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
     pub(super) fn escape_by(&mut self, effects: super::effects::Effects) {
-        let all = effects.may_call_js() || effects.writes_set().contains(super::region::Region::Cells);
+        use quench_rows::Effects;
+        let all = effects.contains(Effects::CALLS_JS)
+            || effects.contains(Effects::writes_region(super::region::Region::Cells as u32));
         if all {
             self.escape_to(Escape::All);
-        } else if effects.writes_heap() {
+        } else if effects.contains(Effects::WRITES_HEAP) {
             self.escape_to(Escape::Records);
         }
     }
