@@ -1,4 +1,5 @@
 use super::*;
+use crate::temporal_difference_options::get_option;
 
 #[quench_macros::ext(TemporalZonedDateTimeStringVm)]
 impl Vm {
@@ -24,7 +25,7 @@ impl Vm {
         let fraction = zoned_fraction_text(fractional, &options);
         let calendar_annotation = format_calendar_annotation(&calendar, &options.calendar_name);
         let zone_annotation = format_time_zone_annotation(&time_zone, &options.time_zone_name);
-        let time = format_zoned_time(&fields, &fraction, options.smallest_unit.as_deref());
+        let time = format_zoned_time(&fields, &fraction, options.smallest_unit);
         let offset = if options.offset == "never" {
             String::new()
         } else {
@@ -50,16 +51,14 @@ impl Vm {
         if !self.is_object_like(value) {
             return Err(self.type_error(p, "Options must be an object".into()));
         }
-        let calendar_name = self.temporal_option_string(p, value, "calendarName")?;
+        let calendar_name = read_string_option(self, p, value, "calendarName")?;
         let fractional_value = read_option(self, p, value, "fractionalSecondDigits")?;
         let fractional_is_number = fractional_value.as_number().is_some();
         let fractional_text = self.option_text(p, fractional_value)?;
-        let offset = self.temporal_option_string(p, value, "offset")?;
-        let rounding_mode = self.temporal_option_string(p, value, "roundingMode")?;
-        let smallest_unit = self
-            .temporal_option_string(p, value, "smallestUnit")?
-            .map(|unit| normalize_smallest_unit(&unit).to_owned());
-        let time_zone_name = self.temporal_option_string(p, value, "timeZoneName")?;
+        let offset = read_string_option(self, p, value, "offset")?;
+        let rounding_mode = get_option(self, p, value, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
+        let smallest_unit: Option<StringUnit> = get_option(self, p, value, "smallestUnit")?;
+        let time_zone_name = read_string_option(self, p, value, "timeZoneName")?;
         let fractional = self.parse_fractional_second_digits(
             p,
             fractional_text.as_deref(),
@@ -69,7 +68,7 @@ impl Vm {
             calendar_name: calendar_name.unwrap_or_else(|| "auto".into()),
             fractional_second_digits: fractional,
             offset: offset.unwrap_or_else(|| "auto".into()),
-            rounding_mode: rounding_mode.unwrap_or_else(|| "trunc".into()),
+            rounding_mode,
             smallest_unit,
             time_zone_name: time_zone_name.unwrap_or_else(|| "auto".into()),
         };
@@ -89,20 +88,6 @@ impl Vm {
             Ok(None)
         } else {
             Ok(Some(self.to_string(p, value)?))
-        }
-    }
-
-    fn temporal_option_string(
-        &mut self,
-        p: &ResidualProgram,
-        options: Value,
-        name: &str,
-    ) -> Result<Option<String>, JsError> {
-        let value = read_option(self, p, options, name)?;
-        if value.is_undefined() {
-            Ok(None)
-        } else {
-            self.to_string(p, value).map(Some)
         }
     }
 
@@ -136,13 +121,12 @@ impl Vm {
 /// The fractional-second text of a ZonedDateTime string: the smallest unit's digits when one is
 /// given, else the requested digit count, else the trimmed nanoseconds.
 fn zoned_fraction_text(fractional: i32, options: &ZonedDateTimeStringOptions) -> String {
-    if let Some(unit) = options.smallest_unit.as_deref() {
+    if let Some(unit) = options.smallest_unit {
         match unit {
-            "hour" | "minute" | "second" => String::new(),
-            "millisecond" => format_fraction(fractional, FRACTIONAL_MILLISECOND_DIGITS),
-            "microsecond" => format_fraction(fractional, FRACTIONAL_MICROSECOND_DIGITS),
-            "nanosecond" => format_fraction(fractional, MAX_FRACTION_DIGITS),
-            _ => String::new(),
+            StringUnit::Minute | StringUnit::Second => String::new(),
+            StringUnit::Millisecond | StringUnit::Microsecond | StringUnit::Nanosecond => {
+                format_fraction(fractional, unit.fraction_digits())
+            }
         }
     } else if let Some(digits) = options.fractional_second_digits {
         format_fraction(fractional, digits)
@@ -158,10 +142,5 @@ fn zoned_fraction_text(fractional: i32, options: &ZonedDateTimeStringOptions) ->
 fn zoned_string_options_are_valid(options: &ZonedDateTimeStringOptions) -> bool {
     CALENDAR_NAME_OPTIONS.contains(&options.calendar_name.as_str())
         && OFFSET_DISPLAY_OPTIONS.contains(&options.offset.as_str())
-        && ROUNDING_MODES.contains(&options.rounding_mode.as_str())
-        && options
-            .smallest_unit
-            .as_deref()
-            .is_none_or(|unit| SMALLEST_UNITS.contains(&unit))
         && TIME_ZONE_NAME_OPTIONS.contains(&options.time_zone_name.as_str())
 }

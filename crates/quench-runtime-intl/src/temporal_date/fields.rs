@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalDateFieldsVm)]
 impl Vm {
@@ -18,19 +19,19 @@ impl Vm {
         let month_code = self.plain_date_time_month_code_from_value(p, month_code_value)?;
         let year = self.plain_date_property(p, value, "year")?;
         let year = self.plain_date_optional_integer(p, year)?;
-        let constrain = self.plain_date_overflow(p, options)?;
+        let overflow = self.plain_date_overflow(p, options)?;
         let Some(day) = day else {
             return Err(self.type_error(p, "Missing PlainDate field".into()));
         };
         let year = self.resolve_calendar_year(p, &calendar, year, era.as_deref(), era_year)?;
         let month_code = month_code
-            .map(|month| self.calendarized_month_code(p, month, &calendar, year, constrain))
+            .map(|month| self.calendarized_month_code(p, month, &calendar, year, overflow))
             .transpose()?;
         let month = self
             .agreed_month(p, month, month_code)?
             .ok_or_else(|| self.type_error(p, "Missing PlainDate field".into()))?;
         let date =
-            self.plain_date_from_calendar_fields(p, year, month, day, &calendar, constrain)?;
+            self.plain_date_from_calendar_fields(p, year, month, day, &calendar, overflow)?;
         Ok((date, calendar))
     }
 
@@ -63,10 +64,10 @@ impl Vm {
         value: Value,
         calendar: &str,
         year: i32,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<i32, JsError> {
         let code = self.temporal_month_code_to_string(p, value)?;
-        self.parse_plain_date_month_code(p, &code, calendar, year, constrain)
+        self.parse_plain_date_month_code(p, &code, calendar, year, overflow)
     }
 
     pub(crate) fn temporal_month_code_to_string(
@@ -83,7 +84,7 @@ impl Vm {
         code: &str,
         calendar: &str,
         year: i32,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<i32, JsError> {
         let parsed = parse_iso_month_code_syntax(code)
             .ok_or_else(|| self.range_error(p, "Invalid monthCode".into()))?;
@@ -93,9 +94,9 @@ impl Vm {
         }
         let canonical_code = canonical_month_code(parsed);
         quench_intl::calendar_month_from_code(year, &canonical_code, calendar)
-            .or_else(|| constrained_leap_month(year, &canonical_code, calendar, constrain))
+            .or_else(|| constrained_leap_month(year, &canonical_code, calendar, overflow))
             .or_else(|| {
-                constrained_chinese_leap_month(parsed, &canonical_code, calendar, constrain)
+                constrained_chinese_leap_month(parsed, &canonical_code, calendar, overflow)
             })
             .or_else(|| ordinary_month(parsed, &canonical_code))
             .map(|month| month as i32)
@@ -108,10 +109,10 @@ impl Vm {
         code: i32,
         calendar: &str,
         year: i32,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<i32, JsError> {
         let code = canonical_month_code(code);
-        self.parse_plain_date_month_code(p, &code, calendar, year, constrain)
+        self.parse_plain_date_month_code(p, &code, calendar, year, overflow)
     }
 
     pub(crate) fn read_calendar_era_fields(
@@ -188,7 +189,7 @@ impl Vm {
         month: i32,
         day: i32,
         calendar: &str,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<IsoDate, JsError> {
         if month < 1 || day < 1 {
             return Err(self.range_error(p, "Invalid PlainDate".into()));
@@ -198,7 +199,7 @@ impl Vm {
             month as u32,
             day as u32,
             calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
@@ -220,9 +221,9 @@ fn constrained_leap_month(
     year: i32,
     canonical_code: &str,
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<u32> {
-    if !constrain || !canonical_code.ends_with('L') {
+    if overflow == Overflow::Reject || !canonical_code.ends_with('L') {
         return None;
     }
     let ordinary_code = match calendar {
@@ -238,10 +239,9 @@ fn constrained_chinese_leap_month(
     parsed: i32,
     canonical_code: &str,
     calendar: &str,
-    constrain: bool,
+    overflow: Overflow,
 ) -> Option<u32> {
-    (constrain
-        && matches!(calendar, "chinese" | "dangi")
+    (overflow == Overflow::Constrain &&  matches!(calendar, "chinese" | "dangi")
         && canonical_code.ends_with('L')
         && parsed <= ISO_MONTHS_PER_YEAR)
         .then(|| {

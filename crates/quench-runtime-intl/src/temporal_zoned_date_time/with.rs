@@ -193,10 +193,10 @@ impl Vm {
             supplied,
             (year, month, day),
             &receiver.calendar,
-            &options.overflow,
+            options.overflow,
         )?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, date)?;
-        let time = self.zoned_with_time(p, supplied, clock_fields(fields), &options.overflow)?;
+        let time = self.zoned_with_time(p, supplied, clock_fields(fields), options.overflow)?;
         Ok((
             crate::temporal_date::IsoDate { year, month, day },
             time,

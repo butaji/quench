@@ -5,6 +5,7 @@ pub(super) mod from;
 use from::TemporalPlainYearMonthFromVm;
 mod with;
 use with::TemporalPlainYearMonthWithVm;
+use quench_temporal::Overflow;
 
 /// The index of a duration record's first field below months: its weeks.
 const DURATION_WEEK_FIELD: usize = 2;
@@ -290,7 +291,7 @@ impl Vm {
             calendar_month,
             day as u32,
             &calendar,
-            true,
+            Overflow::Constrain,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         let date = checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
@@ -310,11 +311,11 @@ impl Vm {
         p: &ResidualProgram,
         native: Native,
         args: &[Value],
-    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], bool), JsError> {
+    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], Overflow), JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         self.validate_duration_fields(p, &duration)?;
-        let constrain =
+        let overflow =
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         if duration[DURATION_WEEK_FIELD..]
             .iter()
@@ -326,7 +327,7 @@ impl Vm {
             duration[0] = -duration[0];
             duration[1] = -duration[1];
         }
-        Ok((duration, constrain))
+        Ok((duration, overflow))
     }
 
     /// Dispatches the PlainYearMonth methods that move the value or measure it against another.
@@ -370,7 +371,7 @@ impl Vm {
         reference_day: u32,
         calendar: String,
     ) -> Result<Value, JsError> {
-        let (duration, constrain) = self.year_month_add_span(p, native, args)?;
+        let (duration, overflow) = self.year_month_add_span(p, native, args)?;
         if checked_iso_date(year, month as i32, reference_day as i32).is_none() {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
@@ -378,7 +379,7 @@ impl Vm {
             (year, month, reference_day),
             (duration[0] as i64, duration[1] as i64, 0, 0),
             &calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         self.validate_plain_year_month_range(p, result.0, result.1 as i32, result.2)?;

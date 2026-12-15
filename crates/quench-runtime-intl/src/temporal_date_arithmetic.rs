@@ -58,7 +58,7 @@ impl Vm {
         }
         self.validate_duration_fields(p, &duration)?;
         let overflow = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let constrain = self.plain_date_overflow(p, overflow)?;
+        let overflow = self.plain_date_overflow(p, overflow)?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, this)?;
         let days = i64::try_from(
             duration[DURATION_DAYS_FIELD] as i128 + subday_nanos(&duration) / NANOS_PER_DAY,
@@ -73,7 +73,7 @@ impl Vm {
                 days,
             ),
             &calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))?;
         let result =

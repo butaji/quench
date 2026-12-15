@@ -3,7 +3,10 @@ use crate::intl_prelude::*;
 use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
-use crate::temporal_difference_options::{read_option, read_string_option};
+use crate::temporal_difference_options::{
+    DEFAULT_ROUND_MODE, get_option, read_option, read_string_option,
+};
+use quench_temporal::RoundingMode;
 use quench_runtime::units::NANOSECONDS_PER_DAY;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
 use quench_runtime::units::NANOSECONDS_PER_SECOND;
@@ -23,17 +26,6 @@ pub(super) enum RoundingDomain {
     PlainDateTime,
     PlainTime,
 }
-pub(super) const MODES: [&str; 9] = [
-    "ceil",
-    "floor",
-    "expand",
-    "trunc",
-    "halfCeil",
-    "halfFloor",
-    "halfExpand",
-    "halfTrunc",
-    "halfEven",
-];
 
 pub(super) fn round(
     vm: &mut Vm,
@@ -51,12 +43,11 @@ pub(super) fn round(
         RoundingDomain::Instant,
     )?;
     let increment = validate_increment(vm, p, parsed.increment, scale, RoundingDomain::Instant)?;
-    let mode = validate_mode(vm, p, parsed.rounding_mode.as_deref())?;
-    let mode = match (epoch < 0, mode) {
-        (true, "trunc") => "floor",
-        (true, "expand") => "ceil",
-        (true, "halfExpand") => "halfCeil",
-        _ => mode,
+    let mode = match (epoch < 0, parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE)) {
+        (true, RoundingMode::Trunc) => RoundingMode::Floor,
+        (true, RoundingMode::Expand) => RoundingMode::Ceil,
+        (true, RoundingMode::HalfExpand) => RoundingMode::HalfCeil,
+        (_, mode) => mode,
     };
     let rounded = quench_temporal::round_temporal_nanoseconds(epoch, scale * increment, mode)
         * scale
@@ -67,7 +58,7 @@ pub(super) fn round(
 
 pub(super) struct RoundOptions {
     pub(super) increment: Option<f64>,
-    pub(super) rounding_mode: Option<String>,
+    pub(super) rounding_mode: Option<RoundingMode>,
     pub(super) smallest_unit: Option<String>,
 }
 
@@ -87,7 +78,7 @@ pub(super) fn read_options(
         return Err(vm.type_error(p, "Invalid options".into()));
     }
     let increment = read_increment(vm, p, options)?;
-    let rounding_mode = read_string_option(vm, p, options, "roundingMode")?;
+    let rounding_mode = get_option(vm, p, options, "roundingMode")?;
     let smallest_unit = read_string_option(vm, p, options, "smallestUnit")?;
     Ok(RoundOptions {
         increment,
@@ -179,14 +170,3 @@ pub(super) fn validate_increment(
     Ok(increment as i128)
 }
 
-pub(super) fn validate_mode<'a>(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    mode: Option<&'a str>,
-) -> Result<&'a str, JsError> {
-    let mode = mode.unwrap_or("halfExpand");
-    MODES
-        .contains(&mode)
-        .then_some(mode)
-        .ok_or_else(|| vm.range_error(p, "Invalid roundingMode".into()))
-}

@@ -3,28 +3,21 @@ use crate::intl_prelude::*;
 use crate::temporal_instant_difference::NANOSECONDS_PER_HOUR;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MICROSECOND;
 use crate::temporal_instant_difference::NANOSECONDS_PER_MINUTE;
-use crate::temporal_difference_options::{read_option, read_string_option};
+use crate::temporal_difference_options::{get_option, read_option, read_string_option};
+use quench_temporal::{RoundingMode, StringUnit};
 use quench_runtime::units::NANOSECONDS_PER_DAY;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
 use quench_runtime::units::NANOSECONDS_PER_SECOND;
 const SUBSECOND_COMPONENTS_PER_UNIT: u32 = 1_000;
 pub(crate) const MAX_FRACTIONAL_SECOND_DIGITS: usize = 9;
 pub(crate) const DECIMAL_RADIX: i128 = 10;
-const FRACTION_DIGITS_PER_UNIT_STEP: usize = 3;
 use crate::temporal_plain_time::{MINUTES_PER_HOUR, SECONDS_PER_MINUTE};
-const TIME_STRING_UNITS: [(&str, i128); 5] = [
-    ("minute", NANOSECONDS_PER_MINUTE),
-    ("second", NANOSECONDS_PER_SECOND),
-    ("millisecond", NANOSECONDS_PER_MILLISECOND),
-    ("microsecond", NANOSECONDS_PER_MICROSECOND),
-    ("nanosecond", 1),
-];
 pub(crate) const CALENDAR_NAME_OPTIONS: [&str; 4] = ["auto", "always", "never", "critical"];
 
 pub(super) struct TemporalStringOptions {
     fractional_second_digits: Option<usize>,
-    rounding_mode: String,
-    smallest_unit: Option<String>,
+    rounding_mode: RoundingMode,
+    smallest_unit: Option<StringUnit>,
     calendar_name: String,
     pub(super) time_zone: Option<String>,
 }
@@ -32,9 +25,7 @@ pub(super) struct TemporalStringOptions {
 impl TemporalStringOptions {
     fn quantum(&self) -> Option<i128> {
         self.smallest_unit
-            .as_deref()
-            .and_then(|unit| TIME_STRING_UNITS.iter().find(|(name, _)| *name == unit))
-            .map(|(_, scale)| *scale)
+            .map(StringUnit::nanoseconds)
             .or_else(|| {
                 self.fractional_second_digits
                     .map(|digits| DECIMAL_RADIX.pow((MAX_FRACTIONAL_SECOND_DIGITS - digits) as u32))
@@ -43,9 +34,7 @@ impl TemporalStringOptions {
 
     fn output_digits(&self) -> Option<usize> {
         self.smallest_unit
-            .as_deref()
-            .and_then(|unit| TIME_STRING_UNITS.iter().position(|(name, _)| *name == unit))
-            .map(|index| index.saturating_sub(1) * FRACTION_DIGITS_PER_UNIT_STEP)
+            .map(StringUnit::fraction_digits)
             .or(self.fractional_second_digits)
     }
 }
@@ -59,7 +48,7 @@ pub(super) fn read_options(
     if value.is_undefined() {
         return Ok(TemporalStringOptions {
             fractional_second_digits: None,
-            rounding_mode: "trunc".into(),
+            rounding_mode: RoundingMode::Trunc,
             smallest_unit: None,
             calendar_name: "auto".into(),
             time_zone: None,
@@ -84,18 +73,10 @@ fn read_object_options(
         "auto".into()
     };
     let fractional_second_digits = read_fractional_second_digits(vm, p, value)?;
-    let rounding_mode =
-        read_string_option(vm, p, value, "roundingMode")?.unwrap_or_else(|| "trunc".into());
-    let smallest_unit = read_string_option(vm, p, value, "smallestUnit")?
-        .map(|unit| unit.strip_suffix('s').unwrap_or(&unit).to_owned());
+    let rounding_mode = get_option(vm, p, value, "roundingMode")?.unwrap_or(RoundingMode::Trunc);
+    let smallest_unit = get_option(vm, p, value, "smallestUnit")?;
     let time_zone = read_time_zone_option(vm, p, value, show_calendar)?;
-    validate_string_options(
-        vm,
-        p,
-        &calendar_name,
-        &rounding_mode,
-        smallest_unit.as_deref(),
-    )?;
+    validate_string_options(vm, p, &calendar_name)?;
     Ok(TemporalStringOptions {
         fractional_second_digits,
         rounding_mode,
@@ -143,21 +124,9 @@ fn read_time_zone_option(
         .transpose()
 }
 
-fn validate_string_options(
-    vm: &mut Vm,
-    p: &ResidualProgram,
-    calendar_name: &str,
-    rounding_mode: &str,
-    smallest_unit: Option<&str>,
-) -> Result<(), JsError> {
+fn validate_string_options(vm: &mut Vm, p: &ResidualProgram, calendar_name: &str) -> Result<(), JsError> {
     if !CALENDAR_NAME_OPTIONS.contains(&calendar_name) {
         return Err(vm.range_error(p, "Invalid calendarName".into()));
-    }
-    if !crate::temporal_instant_round::MODES.contains(&rounding_mode) {
-        return Err(vm.range_error(p, "Invalid roundingMode".into()));
-    }
-    if smallest_unit.is_some_and(|unit| !TIME_STRING_UNITS.iter().any(|(name, _)| *name == unit)) {
-        return Err(vm.range_error(p, "Invalid smallestUnit".into()));
     }
     Ok(())
 }
@@ -206,7 +175,7 @@ fn rounded_day_and_time(
     let day_number = total_nanoseconds.div_euclid(NANOSECONDS_PER_DAY);
     let time = total_nanoseconds.rem_euclid(NANOSECONDS_PER_DAY);
     let rounded_time = options.quantum().map_or(time, |quantum| {
-        quench_temporal::round_temporal_nanoseconds(time, quantum, &options.rounding_mode) * quantum
+        quench_temporal::round_temporal_nanoseconds(time, quantum, options.rounding_mode) * quantum
     });
     if rounded_time >= NANOSECONDS_PER_DAY {
         Some((
@@ -225,11 +194,11 @@ fn clock_text(
     nanosecond: u32,
     options: &TemporalStringOptions,
 ) -> String {
-    let smallest_unit = options.smallest_unit.as_deref();
-    if matches!(smallest_unit, Some("minute")) {
+    let smallest_unit = options.smallest_unit;
+    if smallest_unit == Some(StringUnit::Minute) {
         return format!("{hour:02}:{minute:02}");
     }
-    let fraction = if matches!(smallest_unit, Some("second")) {
+    let fraction = if smallest_unit == Some(StringUnit::Second) {
         String::new()
     } else if let Some(digits) = options.output_digits() {
         fixed_fraction(nanosecond, digits)

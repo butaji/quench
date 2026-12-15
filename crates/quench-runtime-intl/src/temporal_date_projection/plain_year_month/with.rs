@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalPlainYearMonthWithVm)]
 impl Vm {
@@ -17,7 +18,7 @@ impl Vm {
         if changed_month.is_some_and(|month| month <= 0) {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
-        let constrain =
+        let overflow =
             self.plain_date_overflow(p, args.get(1).copied().unwrap_or(Value::UNDEFINED))?;
         let has_changes = changed_year.is_some()
             || changed_month.is_some()
@@ -33,10 +34,10 @@ impl Vm {
             p,
             (changed_code, month_code),
             (changed_month.is_some(), resolved_year != year),
-            (resolved_year, &calendar, constrain),
+            (resolved_year, &calendar, overflow),
         )?;
         let month = self.resolve_changed_month(p, month, changed_month, changed_code)?;
-        self.year_month_with_date(p, resolved_year, month, calendar, constrain)
+        self.year_month_with_date(p, resolved_year, month, calendar, overflow)
     }
 
     /// The PlainYearMonth a `with` names: the calendar's year and month, on its reference day.
@@ -46,14 +47,14 @@ impl Vm {
         year: i32,
         month: i32,
         calendar: String,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
         let date = quench_intl::calendar_date_to_iso_with_overflow(
             year,
             month as u32,
             1,
             &calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth".into()))?;
         let constructor = self.native_value(Native::TemporalPlainYearMonth);
@@ -89,12 +90,12 @@ impl Vm {
         p: &ResidualProgram,
         (changed_code, month_code): (Option<String>, String),
         (month_changed, year_moved): (bool, bool),
-        (year, calendar, constrain): (i32, &str, bool),
+        (year, calendar, overflow): (i32, &str, bool),
     ) -> Result<Option<i32>, JsError> {
         changed_code
             .or_else(|| (!month_changed && year_moved).then_some(month_code))
             .map(|code| self.allocate_string(code.into()))
-            .map(|code| self.plain_date_month_code(p, code, calendar, year, constrain))
+            .map(|code| self.plain_date_month_code(p, code, calendar, year, overflow))
             .transpose()
     }
 

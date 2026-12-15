@@ -54,11 +54,7 @@ impl Vm {
             smallest_scale,
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
-        let rounding_mode = crate::temporal_instant_round::validate_mode(
-            self,
-            p,
-            Some(options.rounding_mode.as_deref().unwrap_or(DEFAULT_ROUNDING_MODE)),
-        )?;
+        let rounding_mode = options.rounding_mode.unwrap_or(DEFAULT_ROUNDING_MODE);
         let quantum = smallest_scale * increment;
         let rounded =
             quench_temporal::round_temporal_nanoseconds(delta, quantum, rounding_mode) * quantum;

@@ -1,4 +1,5 @@
 use crate::intl_prelude::*;
+use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 use crate::temporal_date_arithmetic::{
     DURATION_DAYS_FIELD, DURATION_HOURS_FIELD, NANOS_PER_DAY, TIME_UNIT_NANOSECOND_SCALES,
 };
@@ -38,27 +39,12 @@ const PLAIN_TIME_WITH_FIELDS: [(&str, i32); 6] = [
     ("nanosecond", PLAIN_TIME_SUBSECOND_LIMIT),
     ("second", PLAIN_TIME_MINUTE_SECOND_LIMIT),
 ];
-const PLAIN_TIME_SMALLEST_UNITS: [&str; 5] = [
-    "minute",
-    "second",
-    "millisecond",
-    "microsecond",
-    "nanosecond",
-];
 const DECIMAL_BASE: i128 = 10;
 pub(crate) const MINUTES_PER_HOUR: i128 = 60;
 pub(crate) const SECONDS_PER_MINUTE: i128 = 60;
 const HOUR_UNIT: usize = 0;
 const MINUTE_UNIT: usize = 1;
 const SECOND_UNIT: usize = 2;
-const NANOSECOND_UNIT: usize = 5;
-/// The scale index and fractional-second digits of each smallest unit `toString` can round to.
-const SMALLEST_UNIT_PRECISION: [(&str, usize, usize); 4] = [
-    ("minute", MINUTE_UNIT, 0),
-    ("second", SECOND_UNIT, 0),
-    ("millisecond", 3, 3),
-    ("microsecond", 4, 6),
-];
 
 #[quench_macros::ext(TemporalPlainTimeVm)]
 impl Vm {
@@ -278,8 +264,7 @@ impl Vm {
             scale,
             crate::temporal_instant_round::RoundingDomain::PlainTime,
         )?;
-        let mode =
-            crate::temporal_instant_round::validate_mode(self, p, parsed.rounding_mode.as_deref())?;
+        let mode = parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE);
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let quantum = scale * increment;
         let rounded =

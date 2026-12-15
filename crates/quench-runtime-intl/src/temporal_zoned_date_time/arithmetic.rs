@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalZonedDateTimeArithmeticVm)]
 impl Vm {
@@ -14,11 +15,11 @@ impl Vm {
             time_zone,
             calendar,
         } = self.zoned_receiver(p, this)?;
-        let (duration, constrain) = self.read_zoned_duration(p, native, args)?;
+        let (duration, overflow) = self.read_zoned_duration(p, native, args)?;
         let local_date_time =
             self.zoned_local_date_time(p, epoch_nanoseconds, &time_zone, &calendar)?;
         let (local_date_time, has_date_duration) =
-            self.add_zoned_date_duration(p, local_date_time, &duration, constrain)?;
+            self.add_zoned_date_duration(p, local_date_time, &duration, overflow)?;
         let date_epoch = self.zoned_date_epoch_after(
             p,
             local_date_time,
@@ -41,16 +42,16 @@ impl Vm {
         p: &ResidualProgram,
         native: Native,
         args: &[Value],
-    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], bool), JsError> {
+    ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], Overflow), JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         let options = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let constrain = self.plain_date_overflow(p, options)?;
+        let overflow = self.plain_date_overflow(p, options)?;
         self.validate_duration_fields(p, &duration)?;
         if native == Native::TemporalZonedDateTimeSubtract {
             duration.iter_mut().for_each(|field| *field = -*field);
         }
-        Ok((duration, constrain))
+        Ok((duration, overflow))
     }
 
     /// The PlainDateTime of a ZonedDateTime's local date and time, in its calendar.
@@ -104,7 +105,7 @@ impl Vm {
         p: &ResidualProgram,
         local_date_time: Value,
         duration: &[f64; TEMPORAL_DURATION_FIELDS],
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<(Value, bool), JsError> {
         let mut date_duration = *duration;
         date_duration[crate::temporal_date_arithmetic::DURATION_HOURS_FIELD..].fill(0.0);
@@ -116,8 +117,7 @@ impl Vm {
         let date_duration = self.temporal_duration_construct(p, &date_duration_args)?;
         let internal_options = self.object();
         let overflow_key = self.intern_atom("overflow");
-        let overflow = if constrain { "constrain" } else { "reject" };
-        let overflow = self.allocate_string(overflow.into());
+        let overflow = self.allocate_string(overflow.name().into());
         self.set_property(internal_options, overflow_key, overflow)?;
         let local_date_time = self.temporal_plain_date_time_arithmetic(
             p,

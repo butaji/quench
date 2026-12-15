@@ -4,6 +4,7 @@ pub(super) mod bag;
 mod with;
 use bag::TemporalPlainMonthDayBagVm;
 use with::TemporalPlainMonthDayWithVm;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalPlainMonthDayVm)]
 impl Vm {
@@ -179,7 +180,7 @@ impl Vm {
             reference.month,
             reference.day,
             calendar,
-            true,
+            Overflow::Constrain,
         )
         .and_then(|(year, month, day)| checked_iso_date(year, month as i32, day as i32))
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate".into()))
@@ -199,13 +200,13 @@ impl Vm {
         if let Some(text) = self.heap_reads().string(value) {
             let text = text.host_string().to_owned();
             let (date, calendar) = parse_plain_month_day_string(self, p, &text)?;
-            let constrain = self.plain_date_overflow(p, options)?;
+            let overflow = self.plain_date_overflow(p, options)?;
             return self.make_plain_month_day_from_iso_date(
                 p,
                 constructor,
                 (date.year, date.month, date.day),
                 calendar,
-                constrain,
+                overflow,
             );
         }
         if !self.is_object_like(value) {
@@ -260,13 +261,13 @@ impl Vm {
         let plain_date_constructor = self.native_value(Native::TemporalPlainDate);
         let date = self.temporal_plain_date_from(p, plain_date_constructor, &[value, options])?;
         let (year, month, day, calendar) = self.temporal_plain_date_slots(p, date)?;
-        let constrain = self.plain_date_overflow(p, options)?;
+        let overflow = self.plain_date_overflow(p, options)?;
         self.make_plain_month_day_from_iso_date(
             p,
             constructor,
             (year, month, day),
             calendar,
-            constrain,
+            overflow,
         )
     }
 
@@ -294,7 +295,7 @@ impl Vm {
         constructor: Value,
         (year, month, day): (i32, u32, u32),
         calendar: String,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<Value, JsError> {
         let fields = quench_intl::calendar_fields_from_iso(year, month, day, &calendar);
         let reference = fields.as_ref().and_then(|fields| {
@@ -302,10 +303,10 @@ impl Vm {
                 &fields.month_code,
                 fields.day,
                 &calendar,
-                constrain,
+                overflow,
             )
         });
-        if !constrain && fields.is_some() && reference.is_none() {
+        if overflow == Overflow::Reject && fields.is_some() && reference.is_none() {
             return Err(self.range_error(p, "Invalid PlainMonthDay".into()));
         }
         let reference = reference.unwrap_or((DEFAULT_REFERENCE_ISO_YEAR, month, day));

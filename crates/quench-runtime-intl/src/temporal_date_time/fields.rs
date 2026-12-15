@@ -1,4 +1,5 @@
 use super::*;
+use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalDateTimeFieldsVm)]
 impl Vm {
@@ -142,7 +143,7 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         fields: PlainDateTimeFromFields,
-        constrain: bool,
+        overflow: Overflow,
         validate_time_bounds: bool,
     ) -> Result<(i32, u32, u32, String, [i32; TIME_COMPONENT_COUNT]), JsError> {
         let year = self.resolve_calendar_year(
@@ -157,12 +158,12 @@ impl Vm {
             .ok_or_else(|| self.type_error(p, "Missing day".into()))?;
         let month_code = fields
             .month_code
-            .map(|month| self.calendarized_month_code(p, month, &fields.calendar, year, constrain))
+            .map(|month| self.calendarized_month_code(p, month, &fields.calendar, year, overflow))
             .transpose()?;
         let month = self.temporal_month(p, fields.month, month_code)?;
         let date =
-            self.resolved_plain_date_time_date(p, year, month, day, &fields.calendar, constrain)?;
-        let time = self.resolve_plain_date_time_time(p, fields.time, constrain)?;
+            self.resolved_plain_date_time_date(p, year, month, day, &fields.calendar, overflow)?;
+        let time = self.resolve_plain_date_time_time(p, fields.time, overflow)?;
         if validate_time_bounds {
             crate::temporal_plain_date_time_conversion::validate_bounds(
                 self, p, date.year, date.month, date.day, time,
@@ -179,7 +180,7 @@ impl Vm {
         month: i32,
         day: i32,
         calendar: &str,
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<IsoDate, JsError> {
         if month < 1 || day < 1 {
             return Err(self.range_error(p, "Invalid PlainDateTime".into()));
@@ -189,7 +190,7 @@ impl Vm {
             month as u32,
             day as u32,
             calendar,
-            constrain,
+            overflow,
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime".into()))?;
         checked_iso_date(iso.0, iso.1 as i32, iso.2 as i32)
@@ -200,14 +201,14 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         fields: [Option<i32>; 6],
-        constrain: bool,
+        overflow: Overflow,
     ) -> Result<[i32; 6], JsError> {
         let time = fields
             .into_iter()
             .zip(crate::temporal_plain_date_time_conversion::TIME_LIMITS)
             .map(|(value, limit)| {
                 let value = value.unwrap_or_default();
-                if constrain {
+                if overflow == Overflow::Constrain {
                     value.clamp(0, limit)
                 } else {
                     value

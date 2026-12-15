@@ -1,4 +1,6 @@
 use super::*;
+use quench_temporal::Overflow;
+use crate::temporal_difference_options::get_option;
 
 #[quench_macros::ext(TemporalZonedDateTimeOptionsVm)]
 impl Vm {
@@ -83,13 +85,7 @@ impl Vm {
                 "reject",
                 &OFFSET_OPTIONS,
             )?,
-            overflow: self.temporal_zoned_date_time_option(
-                p,
-                options,
-                "overflow",
-                "constrain",
-                &OVERFLOW_OPTIONS,
-            )?,
+            overflow: get_option(self, p, options, "overflow")?.unwrap_or(Overflow::Constrain),
         })
     }
 

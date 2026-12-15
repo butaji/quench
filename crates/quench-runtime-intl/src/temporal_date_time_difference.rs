@@ -2,8 +2,9 @@ use crate::intl_prelude::*;
 use crate::temporal_date::{self, IsoDate};
 use crate::temporal_difference_options::{
     DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions,
-    ROUNDING_MODES, read_option, strip_unit_plural,
+    get_option, read_option, strip_unit_plural,
 };
+use quench_temporal::RoundingMode;
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
 const MAX_PLAIN_DATE_TIME_ROUNDING_INCREMENT: f64 = 1_000_000_000.0;
@@ -50,7 +51,7 @@ impl Vm {
             && left.1 == right.1
             && options.smallest == "nanosecond"
             && options.increment == 1
-            && options.rounding_mode == "trunc"
+            && options.rounding_mode == RoundingMode::Trunc
         {
             return self.calendar_date_time_difference(
                 p,
@@ -173,9 +174,6 @@ impl Vm {
         let largest = self.difference_unit_option(p, value, "largestUnit", true)?;
         let increment = self.difference_increment_option(p, value)?;
         let rounding_mode = self.difference_rounding_mode_option(p, value)?;
-        if !ROUNDING_MODES.contains(&rounding_mode.as_str()) {
-            return Err(self.range_error(p, "Invalid roundingMode".into()));
-        }
         let smallest = self.difference_unit_option(p, value, "smallestUnit", false)?;
         let smallest = smallest.unwrap_or("nanosecond");
         let largest = match largest {
@@ -213,12 +211,8 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         value: Value,
-    ) -> Result<String, JsError> {
-        let mode_value = read_option(self, p, value, "roundingMode")?;
-        if mode_value.is_undefined() {
-            return Ok(DEFAULT_ROUNDING_MODE.to_owned());
-        }
-        self.to_string(p, mode_value)
+    ) -> Result<RoundingMode, JsError> {
+        Ok(get_option(self, p, value, "roundingMode")?.unwrap_or(DEFAULT_ROUNDING_MODE))
     }
 
     fn difference_unit_option(
@@ -253,7 +247,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         let quantum = unit_nanos(options.smallest) * options.increment;
         let rounded =
-            quench_temporal::round_temporal_nanoseconds(total, quantum, &options.rounding_mode)
+            quench_temporal::round_temporal_nanoseconds(total, quantum, options.rounding_mode)
                 * quantum;
         let sign = rounded.signum();
         let mut remainder = rounded.unsigned_abs() as i128;
@@ -318,7 +312,7 @@ impl Default for DifferenceOptions {
             largest: "day",
             smallest: "nanosecond",
             increment: 1,
-            rounding_mode: "trunc".into(),
+            rounding_mode: RoundingMode::Trunc,
         }
     }
 }
