@@ -10,6 +10,9 @@
 //! `Id` and `Then` make specializers a category: `Then(Id, s) = s = Then(s, Id)` and `Then` is associative
 //! (`assert_arrow_laws`). A fixpoint is the fold of an endo-arrow (`fix`): apply it until its facts stop moving.
 
+use std::collections::HashMap;
+use std::hash::Hash;
+
 /// Code with the facts it is specialized on: one object of the specialization category.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Staged<C, F> {
@@ -121,7 +124,7 @@ where
 }
 
 /// The fixpoint of an endo-arrow, as its fold: apply `step` until its facts stop moving. Terminates where `step` is
-/// monotone over a lattice of finite height, or widens (the instance's law, `dataflow::WIDENING_ROUNDS`).
+/// monotone over a lattice of finite height, or widens (the instance's law, `WIDENING_ROUNDS` of this module).
 pub fn fix<C, F, S>(step: &mut S, mut staged: Staged<C, F>) -> Result<Staged<C, F>, S::Refusal>
 where
     F: Clone + PartialEq,
@@ -133,6 +136,43 @@ where
         if staged.facts == before {
             return Ok(staged);
         }
+    }
+}
+
+/// The growths past which a node's value widens: the one limit every fixpoint widens at.
+pub const WIDENING_ROUNDS: u32 = 6;
+
+/// Whether the growth that takes a node to `count` growths widens: a growth past
+/// `WIDENING_ROUNDS`. Each site says what widening does to its value; this says when.
+pub const fn widens_at(count: u32) -> bool {
+    count > WIDENING_ROUNDS
+}
+
+/// The growth counts of a fixpoint's nodes (blocks, cells, functions) under the one widening
+/// policy: a node whose value keeps growing widens once its count is past `WIDENING_ROUNDS`.
+pub struct Widening<K> {
+    counts: HashMap<K, u32>,
+}
+
+impl<K> Default for Widening<K> {
+    fn default() -> Self {
+        Self {
+            counts: HashMap::new(),
+        }
+    }
+}
+
+impl<K: Hash + Eq> Widening<K> {
+    /// Counts one growth of `node`; true when that growth widens the node's value.
+    pub fn visit(&mut self, node: K) -> bool {
+        let count = self.counts.entry(node).or_default();
+        *count += 1;
+        widens_at(*count)
+    }
+
+    /// Whether the next growth of `node` widens, without counting it: what `visit` will say.
+    pub fn widens_next(&self, node: &K) -> bool {
+        widens_at(self.counts.get(node).copied().unwrap_or(0) + 1)
     }
 }
 
