@@ -5,6 +5,7 @@ use super::crypto_secret_material::Material;
 use crate::modules::js::{Context, get, memo};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
+use crate::host::shared_vm::operation;
 
 #[path = "crypto_key_shared_vm/dispatch.rs"]
 mod dispatch;
@@ -44,9 +45,9 @@ fn function(
     let operation = c.string_rooted(op);
     let data = c.array_rooted(&[state, operation])?;
     let function = if constructor {
-        c.host_constructor_with_data(crate::host::shared_vm::operation!("cryptoKeySlots"), data)?
+        c.host_constructor_with_data(operation!("cryptoKeySlots"), data)?
     } else {
-        c.host_function_with_data(crate::host::shared_vm::operation!("cryptoKeySlots"), data)?
+        c.host_function_with_data(operation!("cryptoKeySlots"), data)?
     };
     let key = c.string_rooted("name");
     let display = c.string_rooted(display);

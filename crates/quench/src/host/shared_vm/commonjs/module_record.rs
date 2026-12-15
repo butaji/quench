@@ -1,6 +1,7 @@
 //! CommonJS module records: the module parent API, the module cache, the child links and the module object each record holds.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::node_errors_shared_vm::codes::Code;
 
 /// Captured once by bootstrap's first module, before preloads or guest code.
@@ -187,13 +188,9 @@ pub(super) fn install_resolve(
     require: RootId,
     module: RootId,
 ) -> Result<(), RootedError> {
-    let resolve =
-        context.host_function_with_data(crate::host::shared_vm::operation!("resolve"), module)?;
-    let paths = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("resolvePaths"),
-        "paths",
-        module,
-    )?;
+    let resolve = context.host_function_with_data(operation!("resolve"), module)?;
+    let paths =
+        context.host_function_named_with_data(operation!("resolvePaths"), "paths", module)?;
     set(context, resolve, "paths", paths)?;
     set(context, require, "resolve", resolve)
 }
@@ -409,8 +406,7 @@ fn install_main_and_require(
     {
         set(context, process, "mainModule", module)?;
     }
-    let require =
-        context.host_function_with_data(crate::host::shared_vm::operation!("require"), module)?;
+    let require = context.host_function_with_data(operation!("require"), module)?;
     install_resolve(context, require, module)?;
     let main = get(context, process, "mainModule")?;
     set(context, require, "main", main)?;

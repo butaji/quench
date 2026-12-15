@@ -1,5 +1,6 @@
 //! `execFile`: operand normalization, the spawn, and the output and completion wiring.
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn exec_file(
     context: &mut NativeContext<'_>,
@@ -209,8 +210,7 @@ fn attach_child_listeners(
     for event in ["stdout", "stderr", "error", "close"] {
         let kind = context.string_rooted(event);
         let data = context.array_rooted(&[state, kind])?;
-        let handler = context
-            .host_function_with_data(crate::host::shared_vm::operation!("execFileEvent"), data)?;
+        let handler = context.host_function_with_data(operation!("execFileEvent"), data)?;
         let (emitter, name) = if matches!(event, "stdout" | "stderr") {
             (get(context, child, event)?, "data")
         } else {
@@ -235,8 +235,7 @@ fn arm_timeout(
     if number(context, timeout).is_some_and(|timeout| timeout > 0.0) {
         let kind = context.string_rooted("timeout");
         let data = context.array_rooted(&[state, kind])?;
-        let handler = context
-            .host_function_with_data(crate::host::shared_vm::operation!("execFileEvent"), data)?;
+        let handler = context.host_function_with_data(operation!("execFileEvent"), data)?;
         let global = context.global_root()?;
         let timer = call_method(context, global, "setTimeout", &[handler, timeout])?;
         set(context, state, "timer", timer)?;

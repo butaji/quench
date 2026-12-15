@@ -4,7 +4,7 @@ use super::{
     assign, function, next_tick, number_option, process, route, send, text, with_state, Pending, worker_id,
     ListenState, SharedServer, FORWARDED_ARGUMENTS, SCHED_NONE, SCHED_RR,
 };
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{call_method, emit, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -47,7 +47,7 @@ pub(super) fn install(c: &mut Context<'_>, cluster: RootId) -> Result<(), Rooted
     let undefined = c.undefined();
     let setup = function(
         c,
-        crate::host::shared_vm::operation!("clusterSetupPrimary"),
+        operation!("clusterSetupPrimary"),
         "setupPrimary",
         undefined,
     )?;

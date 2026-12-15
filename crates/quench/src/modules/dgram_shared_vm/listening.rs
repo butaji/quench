@@ -1,19 +1,14 @@
 //! The receive path once listening: delivered messages, errors, and the calls queued until the socket listens.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(super) fn start_listening(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
     let state = state(c, socket)?;
     let handle = handle(c, state)?;
-    let on_message = c.host_function_named(
-        crate::host::shared_vm::operation!("dgramOnMessage"),
-        "onMessage",
-    )?;
+    let on_message = c.host_function_named(operation!("dgramOnMessage"), "onMessage")?;
     put(c, handle, "onmessage", on_message)?;
-    let on_error = c.host_function_named(
-        crate::host::shared_vm::operation!("dgramOnError"),
-        "onError",
-    )?;
+    let on_error = c.host_function_named(operation!("dgramOnError"), "onError")?;
     put(c, handle, "onerror", on_error)?;
     call_method(c, handle, "recvStart", &[])?;
     let yes = c.boolean(true);
@@ -90,16 +85,8 @@ fn create_queue(c: &mut Context<'_>, socket: RootId, state: RootId) -> Result<Ro
         .ok_or_else(|| RootedError::host("EventEmitter configuration missing"))?;
     let emitter = get(c, emitter_api, "emitterCtor")?;
     let monitor = get(c, emitter, "errorMonitor")?;
-    let success = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramListenSuccess"),
-        &[socket, monitor],
-    )?;
-    let failure = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramListenError"),
-        &[socket, success],
-    )?;
+    let success = closure(c, operation!("dgramListenSuccess"), &[socket, monitor])?;
+    let failure = closure(c, operation!("dgramListenError"), &[socket, success])?;
     put(c, state, "queueFailure", failure)?;
     if c.is_symbol_rooted(monitor)? {
         call_method(c, socket, "once", &[monitor, failure])?;

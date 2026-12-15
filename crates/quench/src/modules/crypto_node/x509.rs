@@ -9,6 +9,7 @@ pub(crate) use checks::{check_email, check_host, check_ip, check_issued};
 pub(crate) use spkac::{
     certificate_constructor, spkac_challenge, spkac_public_key_pem, verify_spkac,
 };
+use crate::host::shared_vm::{marked_operation, operation};
 
 use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
@@ -339,7 +340,7 @@ fn define_field(c: &mut Context<'_>, prototype: RootId, index: usize) -> Result<
     let name = FIELDS[index].0;
     let getter = Member::accessor(
         name,
-        crate::host::shared_vm::marked_operation!("cryptoX509Field"),
+        marked_operation!("cryptoX509Field"),
         None,
         index as f64,
     );
@@ -352,34 +353,13 @@ fn define_check_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Ro
         c,
         prototype,
         &[
-            (
-                "checkHost",
-                crate::host::shared_vm::marked_operation!("cryptoX509CheckHostApi"),
-            ),
-            (
-                "checkEmail",
-                crate::host::shared_vm::marked_operation!("cryptoX509CheckEmail"),
-            ),
-            (
-                "checkIP",
-                crate::host::shared_vm::marked_operation!("cryptoX509CheckIp"),
-            ),
-            (
-                "checkIssued",
-                crate::host::shared_vm::marked_operation!("cryptoX509CheckIssued"),
-            ),
-            (
-                "checkPrivateKey",
-                crate::host::shared_vm::marked_operation!("cryptoX509CheckPrivateKey"),
-            ),
-            (
-                "verify",
-                crate::host::shared_vm::marked_operation!("cryptoX509Verify"),
-            ),
-            (
-                "toLegacyObject",
-                crate::host::shared_vm::marked_operation!("cryptoX509ToLegacyObject"),
-            ),
+            ("checkHost", marked_operation!("cryptoX509CheckHostApi")),
+            ("checkEmail", marked_operation!("cryptoX509CheckEmail")),
+            ("checkIP", marked_operation!("cryptoX509CheckIp")),
+            ("checkIssued", marked_operation!("cryptoX509CheckIssued")),
+            ("checkPrivateKey", marked_operation!("cryptoX509CheckPrivateKey")),
+            ("verify", marked_operation!("cryptoX509Verify")),
+            ("toLegacyObject", marked_operation!("cryptoX509ToLegacyObject")),
         ],
         Members::Declared,
     )
@@ -388,7 +368,7 @@ fn define_check_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Ro
 /// Defines `Certificate` (the SPKAC constructor) and returns its constructor.
 fn define_certificate_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let certificate = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoCertificate"),
+        operation!("cryptoCertificate"),
         "Certificate",
     )?;
     let prototype = get(c, certificate, "prototype")?;
@@ -398,7 +378,7 @@ fn define_certificate_class(c: &mut Context<'_>) -> Result<RootId, RootedError> 
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoX509Constructor"),
+        operation!("cryptoX509Constructor"),
         "X509Certificate",
     )?;
     let prototype = get(c, constructor, "prototype")?;
@@ -409,14 +389,8 @@ pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedE
         c,
         prototype,
         &[
-            (
-                "toString",
-                crate::host::shared_vm::marked_operation!("cryptoX509ToString"),
-            ),
-            (
-                "toJSON",
-                crate::host::shared_vm::marked_operation!("cryptoX509ToString"),
-            ),
+            ("toString", marked_operation!("cryptoX509ToString")),
+            ("toJSON", marked_operation!("cryptoX509ToString")),
         ],
         Members::Declared,
     )?;

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, install_members, plain_method_keyed};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `crypto` must be the realm's `Crypto` receiver for its methods to run.
 fn require_crypto(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
@@ -58,66 +59,18 @@ pub(crate) fn create_crypto(c: &mut Context<'_>) -> Outcome {
 
 /// The SubtleCrypto methods: `(name, operation, required arguments)`.
 pub(super) const SUBTLE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation, usize); 12] = [
-    (
-        "encrypt",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleEncrypt"),
-        3,
-    ),
-    (
-        "decrypt",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleDecrypt"),
-        3,
-    ),
-    (
-        "sign",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleSign"),
-        3,
-    ),
-    (
-        "verify",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleVerify"),
-        4,
-    ),
-    (
-        "digest",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleDigest"),
-        2,
-    ),
-    (
-        "generateKey",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleGenerateKey"),
-        3,
-    ),
-    (
-        "deriveKey",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleDeriveKey"),
-        5,
-    ),
-    (
-        "deriveBits",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleDeriveBits"),
-        2,
-    ),
-    (
-        "importKey",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleImportKey"),
-        5,
-    ),
-    (
-        "exportKey",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleExportKey"),
-        2,
-    ),
-    (
-        "wrapKey",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleWrapKey"),
-        4,
-    ),
-    (
-        "unwrapKey",
-        crate::host::shared_vm::marked_operation!("cryptoSubtleUnwrapKey"),
-        7,
-    ),
+    ("encrypt", marked_operation!("cryptoSubtleEncrypt"), 3),
+    ("decrypt", marked_operation!("cryptoSubtleDecrypt"), 3),
+    ("sign", marked_operation!("cryptoSubtleSign"), 3),
+    ("verify", marked_operation!("cryptoSubtleVerify"), 4),
+    ("digest", marked_operation!("cryptoSubtleDigest"), 2),
+    ("generateKey", marked_operation!("cryptoSubtleGenerateKey"), 3),
+    ("deriveKey", marked_operation!("cryptoSubtleDeriveKey"), 5),
+    ("deriveBits", marked_operation!("cryptoSubtleDeriveBits"), 2),
+    ("importKey", marked_operation!("cryptoSubtleImportKey"), 5),
+    ("exportKey", marked_operation!("cryptoSubtleExportKey"), 2),
+    ("wrapKey", marked_operation!("cryptoSubtleWrapKey"), 4),
+    ("unwrapKey", marked_operation!("cryptoSubtleUnwrapKey"), 7),
 ];
 
 /// The three WebCrypto constructors of the realm, in the order they are made.
@@ -134,7 +87,7 @@ pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedE
 
 fn build_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let crypto = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"),
+        operation!("cryptoWebIllegalConstructor"),
         "Crypto",
     )?;
     let prototype = get(c, crypto, "prototype")?;
@@ -143,7 +96,7 @@ fn build_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         prototype,
         &[(
             "subtle",
-            crate::host::shared_vm::marked_operation!("cryptoWebSubtle"),
+            marked_operation!("cryptoWebSubtle"),
         )],
         Members::Assigned,
     )?;
@@ -151,14 +104,8 @@ fn build_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c,
         prototype,
         &[
-            (
-                "getRandomValues",
-                crate::host::shared_vm::marked_operation!("cryptoWebGetRandomValues"),
-            ),
-            (
-                "randomUUID",
-                crate::host::shared_vm::marked_operation!("cryptoWebRandomUuid"),
-            ),
+            ("getRandomValues", marked_operation!("cryptoWebGetRandomValues")),
+            ("randomUUID", marked_operation!("cryptoWebRandomUuid")),
         ],
         Members::Assigned,
     )?;
@@ -168,7 +115,7 @@ fn build_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn build_subtle_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let subtle = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"),
+        operation!("cryptoWebIllegalConstructor"),
         "SubtleCrypto",
     )?;
     let prototype = get(c, subtle, "prototype")?;
@@ -183,7 +130,7 @@ fn build_subtle_crypto(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn build_crypto_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let key = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoWebIllegalConstructor"),
+        operation!("cryptoWebIllegalConstructor"),
         "CryptoKey",
     )?;
     let prototype = get(c, key, "prototype")?;
@@ -191,22 +138,10 @@ fn build_crypto_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c,
         prototype,
         &[
-            (
-                "type",
-                crate::host::shared_vm::marked_operation!("cryptoKeyType"),
-            ),
-            (
-                "extractable",
-                crate::host::shared_vm::marked_operation!("cryptoKeyExtractable"),
-            ),
-            (
-                "algorithm",
-                crate::host::shared_vm::marked_operation!("cryptoKeyAlgorithm"),
-            ),
-            (
-                "usages",
-                crate::host::shared_vm::marked_operation!("cryptoKeyUsages"),
-            ),
+            ("type", marked_operation!("cryptoKeyType")),
+            ("extractable", marked_operation!("cryptoKeyExtractable")),
+            ("algorithm", marked_operation!("cryptoKeyAlgorithm")),
+            ("usages", marked_operation!("cryptoKeyUsages")),
         ],
         Members::Assigned,
     )?;
@@ -223,7 +158,7 @@ fn define_key_inspect(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
     let custom = call_method(c, symbol, "for", &[name])?;
     let inspect = plain_method_keyed(
         Key::Rooted(custom),
-        crate::host::shared_vm::marked_operation!("cryptoKeyInspect"),
+        marked_operation!("cryptoKeyInspect"),
         FunctionName::Exact("[nodejs.util.inspect.custom]"),
     );
     install_members(c, prototype, &[inspect], Attrs::HIDDEN, &[])?;

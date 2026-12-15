@@ -1,6 +1,6 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
 use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members,
 };
@@ -237,7 +237,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     }
     // The keys this module makes travel through `structuredClone` by this operation, which
     // the clone names without marking it (`shared_vm::call_linked`).
-    let _ = crate::host::shared_vm::operation!("cryptoStructuredClone");
+    let _ = operation!("cryptoStructuredClone");
     let undefined = c.undefined();
     let handle = c.private_symbol_rooted(Some("kHandle"));
     let handle = c.retain(handle)?;
@@ -334,7 +334,7 @@ fn export_classes(
 /// `randomBytes` aliases.
 fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let secure_heap_used = c.host_function_named(
-        crate::host::shared_vm::operation!("cryptoSecureHeapUsed"),
+        operation!("cryptoSecureHeapUsed"),
         "secureHeapUsed",
     )?;
     put(c, module, "secureHeapUsed", secure_heap_used)?;

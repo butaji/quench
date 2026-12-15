@@ -17,6 +17,7 @@ use crate::modules::js::{
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use crate::host::shared_vm::operation;
 
 /// A live `ContextifyScript`: its object, compiled code and source hash.
 struct Script {
@@ -128,18 +129,9 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             c,
             binding,
             &[
-                (
-                    "compileFunction",
-                    crate::host::shared_vm::operation!("contextifyCompileFunction"),
-                ),
-                (
-                    "makeContext",
-                    crate::host::shared_vm::operation!("contextifyMakeContext"),
-                ),
-                (
-                    "isContext",
-                    crate::host::shared_vm::operation!("contextifyIsContext"),
-                ),
+                ("compileFunction", operation!("contextifyCompileFunction")),
+                ("makeContext", operation!("contextifyMakeContext")),
+                ("isContext", operation!("contextifyIsContext")),
             ],
         )?;
         Ok(binding)
@@ -149,7 +141,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// Defines `ContextifyScript` on the binding, with its prototype's methods.
 fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("contextifyScript"),
+        operation!("contextifyScript"),
         "ContextifyScript",
     )?;
     let prototype = get(c, constructor, "prototype")?;
@@ -157,14 +149,8 @@ fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), Roote
         c,
         prototype,
         &[
-            (
-                "createCachedData",
-                crate::host::shared_vm::operation!("contextifyCreateCachedData"),
-            ),
-            (
-                "runInContext",
-                crate::host::shared_vm::operation!("contextifyRunInContext"),
-            ),
+            ("createCachedData", operation!("contextifyCreateCachedData")),
+            ("runInContext", operation!("contextifyRunInContext")),
         ],
     )?;
     // V8's prototype template lists `constructor` after the methods.

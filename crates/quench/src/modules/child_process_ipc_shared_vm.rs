@@ -13,6 +13,7 @@ use channel::Phase;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use crate::host::shared_vm::operation;
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
 
@@ -320,7 +321,7 @@ pub(crate) fn activate_process(context: &mut NativeContext<'_>) -> Result<(), Ro
         let add = context.boolean(add);
         let data = context.array_rooted(&[control, add])?;
         let callback = context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("processIpcListenerReference"),
+            operation!("processIpcListenerReference"),
             name,
             data,
         )?;

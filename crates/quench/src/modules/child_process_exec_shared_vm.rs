@@ -1,5 +1,6 @@
 //! execFile output collection and its single terminal callback transition.
 use crate::host::shared_vm::marked_operation;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{
     Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
 };
@@ -23,7 +24,7 @@ pub(crate) fn function(
     buffer: RootId,
 ) -> Result<RootId, RootedError> {
     let data = context.array_rooted(&[spawn, buffer])?;
-    context.host_function_with_data(crate::host::shared_vm::operation!("execFile"), data)
+    context.host_function_with_data(operation!("execFile"), data)
 }
 
 pub(crate) fn install_promisified(
@@ -76,10 +77,8 @@ pub(crate) fn promise_exec(
     let resolve = get(context, capability, "resolve")?;
     let reject = get(context, capability, "reject")?;
     let callback_data = context.array_rooted(&[resolve, reject])?;
-    let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessPromiseExecSettled"),
-        callback_data,
-    )?;
+    let callback = context
+        .host_function_with_data(operation!("childProcessPromiseExecSettled"), callback_data)?;
     let mut arguments = args.to_vec();
     arguments.push(callback);
     let undefined = context.undefined();

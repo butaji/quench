@@ -2,6 +2,7 @@
 //! setters, and the globals installed at startup.
 
 use super::*;
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
@@ -25,7 +26,7 @@ pub(crate) fn subtle_getter(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Out
 /// `crypto.getRandomValues`: a function that needs no `Crypto` receiver.
 pub(crate) fn get_random_values_getter(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     c.host_function_named(
-        crate::host::shared_vm::operation!("cryptoGetRandomValuesUnbound"),
+        operation!("cryptoGetRandomValuesUnbound"),
         "getRandomValues",
     )
 }
@@ -79,12 +80,9 @@ pub(crate) fn set_engine(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
 /// Installs `globalThis.crypto` and the lazy WebCrypto class globals.
 pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
     let global = c.global_root()?;
-    let exceptions = c.host_function(crate::host::shared_vm::operation!(
-        "webDomExceptionInitialize"
-    ))?;
+    let exceptions = c.host_function(operation!("webDomExceptionInitialize"))?;
     c.define_lazy_data_properties_rooted(global, &["DOMException"], false, exceptions)?;
-    let initialize =
-        c.host_function(crate::host::shared_vm::operation!("cryptoWebClassGlobals"))?;
+    let initialize = c.host_function(operation!("cryptoWebClassGlobals"))?;
     c.define_lazy_data_properties_rooted(
         global,
         &["Crypto", "SubtleCrypto", "CryptoKey"],
@@ -93,7 +91,7 @@ pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
     )?;
     let crypto = Member::Accessor(Accessor {
         key: Key::Name("crypto"),
-        getter: crate::host::shared_vm::marked_operation!("get crypto"),
+        getter: marked_operation!("get crypto"),
         setter: None,
         getter_data: MethodData::Plain,
         setter_data: MethodData::Plain,

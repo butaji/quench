@@ -3,6 +3,7 @@
 use super::comparison::regexp_matches;
 use super::error_object::{assertion_error, fail_with};
 use super::{Invocation, cache, cached, is_object_like};
+use crate::host::shared_vm::operation;
 use crate::modules::console_format_shared_vm::{self as format, Options};
 use crate::modules::js::{Context, get, is_undefined, put};
 use crate::modules::util_comparisons_shared_vm::{self as comparisons, Mode};
@@ -352,10 +353,7 @@ fn comparison_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     if let Some(class) = cached(c, class_key) {
         return Ok(class);
     }
-    let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("consoleNoop"),
-        "Comparison",
-    )?;
+    let class = c.host_constructor_named(operation!("consoleNoop"), "Comparison")?;
     cache(c, class_key, class)?;
     Ok(class)
 }

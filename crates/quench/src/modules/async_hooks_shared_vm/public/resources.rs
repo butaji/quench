@@ -8,6 +8,7 @@ use crate::modules::async_hooks_shared_vm::{
     MANUAL_DESTROY, TRIGGER_ID,
 };
 use crate::modules::host_members::leading;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn resource(
     c: &mut Context<'_>,
@@ -87,17 +88,11 @@ pub(crate) fn resource_bind(
     )?;
     let dynamic = c.rooted_value(receiver).is_some_and(|v| v.is_undefined());
     let (op, name) = if dynamic {
-        (
-            crate::host::shared_vm::operation!("asyncBoundDynamic"),
-            "bound",
-        )
+        (operation!("asyncBoundDynamic"), "bound")
     } else {
         let scope = get(c, this, "runInAsyncScope")?;
         put(c, bound_data, "scope", scope)?;
-        (
-            crate::host::shared_vm::operation!("asyncBoundFixed"),
-            "bound runInAsyncScope",
-        )
+        (operation!("asyncBoundFixed"), "bound runInAsyncScope")
     };
     let bound = c.host_function_named_with_data(op, name, bound_data)?;
     let length = get(c, function, "length")?;

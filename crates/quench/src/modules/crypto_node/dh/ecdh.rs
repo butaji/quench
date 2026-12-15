@@ -10,6 +10,7 @@ use openssl::bn::BigNumRef;
 use openssl::ec::{EcGroup, EcKey, EcPoint, PointConversionForm};
 use openssl::nid::Nid;
 use openssl::pkey::Private;
+use crate::host::shared_vm::operation;
 
 /// An ECDH party: its curve and, once generated or set, its key.
 pub(crate) struct Ecdh {
@@ -208,7 +209,7 @@ pub(super) fn ecdh_secret(state: &Ecdh, peer: &[u8]) -> Option<Vec<u8>> {
 /// The `ECDH` class: its prototype methods, then `convertKey` on the constructor.
 pub(super) fn build_ecdh(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let ecdh = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoEcdhConstructor"),
+        operation!("cryptoEcdhConstructor"),
         "ECDH",
     )?;
     let prototype = get(c, ecdh, "prototype")?;
@@ -219,7 +220,7 @@ pub(super) fn build_ecdh(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ecdh,
         &[(
             "convertKey",
-            crate::host::shared_vm::marked_operation!("cryptoEcdhConvertKey"),
+            marked_operation!("cryptoEcdhConvertKey"),
         )],
         Members::Assigned,
     )?;

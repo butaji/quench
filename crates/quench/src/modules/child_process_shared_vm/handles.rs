@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};
 use crate::modules::handle_state::{has_ref, set_ref};
+use crate::host::shared_vm::operation;
 
 /// Node's generic disposable observes public killed/kill hooks and returns
 /// undefined, retaining the original thrown value from either hook.
@@ -34,7 +35,7 @@ pub(super) fn install_process_handle(
         let reference = context.boolean(reference);
         let data = context.array_rooted(&[id_root, handle, reference])?;
         let method = context.host_function_with_data(
-            crate::host::shared_vm::operation!("childProcessHandleReference"),
+            operation!("childProcessHandleReference"),
             data,
         )?;
         let key = context.string_rooted("name");
@@ -44,7 +45,7 @@ pub(super) fn install_process_handle(
     }
     let data = context.array_rooted(&[id_root, handle])?;
     let has_ref = context.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessHandleHasRef"),
+        operation!("childProcessHandleHasRef"),
         data,
     )?;
     let key = context.string_rooted("name");

@@ -9,6 +9,7 @@ use super::query::is_buffer_value;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::node_state;
+use crate::host::shared_vm::operation;
 
 /// `Buffer.from`, `Buffer.alloc` and the other allocators.
 const ALLOCATORS: [Member; 5] = [
@@ -227,7 +228,7 @@ const ENCODING_METHODS: [Member; 14] = [
 /// its prototype.
 pub(crate) fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let buffer = c.host_constructor_named(
-        crate::host::shared_vm::operation!("bufferClassConstructor"),
+        operation!("bufferClassConstructor"),
         "Buffer",
     )?;
     let prototype = get(c, buffer, "prototype")?;
@@ -311,7 +312,7 @@ fn define_inspect_symbol(
     let custom = c.string_rooted("nodejs.util.inspect.custom");
     let custom = c.call_rooted(registry, util, &[custom])?;
     let inspect = c.host_function_named(
-        crate::host::shared_vm::operation!("bufferInspect"),
+        operation!("bufferInspect"),
         "inspect",
     )?;
     define_data(c, prototype, &[(Key::Rooted(custom), inspect)], Attrs::ENUMERABLE)?;
@@ -328,7 +329,7 @@ fn define_species(
     util: RootId,
 ) -> Result<(), RootedError> {
     let fast = c.host_constructor_named(
-        crate::host::shared_vm::operation!("bufferFastConstructor"),
+        operation!("bufferFastConstructor"),
         "FastBuffer",
     )?;
     let retained = c.retain(fast)?;
@@ -430,7 +431,7 @@ pub(crate) fn exports(c: &mut Context<'_>, buffer: RootId) -> Result<RootId, Roo
     let module = c.object_rooted()?;
     c.assign_named_property_rooted(module, "Buffer", buffer)?;
     let slow = c.host_function_named(
-        crate::host::shared_vm::operation!("bufferSlowBuffer"),
+        operation!("bufferSlowBuffer"),
         "SlowBuffer",
     )?;
     c.assign_named_property_rooted(module, "SlowBuffer", slow)?;

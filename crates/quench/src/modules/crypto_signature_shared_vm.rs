@@ -19,6 +19,7 @@ use crate::modules::js::{
 use crate::modules::weak_entries;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
+use crate::host::shared_vm::operation;
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Handle>,
@@ -226,7 +227,7 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
         ),
     ] {
         let constructor = c.host_constructor_named(
-            crate::host::shared_vm::operation!("cryptoNativeSignatureNew"),
+            operation!("cryptoNativeSignatureNew"),
             name,
         )?;
         let prototype = c.object_rooted()?;

@@ -2,6 +2,7 @@
 //! and the `queryServer` reply): each handle key's owner, the workers on it, and the
 //! connections queued for a free worker.
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Node's `UV_TCP_IPV6ONLY` bind flag.
 const TCP_IPV6_ONLY: f64 = 1.0;
@@ -106,12 +107,7 @@ fn listen_round_robin(
     let yes = c.boolean(true);
     set(c, options, "pauseOnConnect", yes)?;
     let data = c.string_rooted(key);
-    let on_connection = function(
-        c,
-        crate::host::shared_vm::operation!("clusterRoundRobinConnection"),
-        "",
-        data,
-    )?;
+    let on_connection = function(c, operation!("clusterRoundRobinConnection"), "", data)?;
     let server = call_method(c, net, "createServer", &[options, on_connection])?;
     let listen = listen_options(c, message)?;
     for (event, operation) in [

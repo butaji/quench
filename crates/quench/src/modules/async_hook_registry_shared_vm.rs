@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state};
+use crate::host::shared_vm::operation;
 
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
@@ -90,7 +91,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
     }
     let api = context.null_object_rooted()?;
     let fatal_error = context.host_function_named(
-        crate::host::shared_vm::operation!("asyncHookFatalError"),
+        operation!("asyncHookFatalError"),
         "asyncHookFatalError",
     )?;
     let fatal_error_key = context.string_rooted("fatalError");
@@ -230,7 +231,7 @@ pub(super) fn emit_runtime(
         return Ok(());
     }
     let function =
-        runtime.host_function(crate::host::shared_vm::operation!("asyncHookDispatch"))?;
+        runtime.host_function(operation!("asyncHookDispatch"))?;
     let kind = runtime.root(quench_runtime::Value::number(kind.index() as f64));
     let id = runtime.root(quench_runtime::Value::number(id as f64));
     let result = runtime.call_rooted(function, function, &[kind, id]);

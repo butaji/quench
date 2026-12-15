@@ -1,6 +1,7 @@
 //! Global bindings of the CommonJS host: lazy globals, replaceable globals, web globals, `process.release`, `console`, and the builtin export values.
 
 use super::*;
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// Node's replaceable lazy globals (`defineReplaceableLazyAttribute`), each `(property,
 /// module, export, enumerable)`: an accessor that loads the module on first read. The
@@ -71,21 +72,12 @@ pub(super) fn install_shared_web_globals(context: &mut Context<'_>) -> Result<()
     let global = context.global_root()?;
     for (operation, names) in [
         (
-            crate::host::shared_vm::marked_operation!("webStreamsInitialize"),
+            marked_operation!("webStreamsInitialize"),
             WEB_STREAM_GLOBALS,
         ),
-        (
-            crate::host::shared_vm::marked_operation!("webApisInitialize"),
-            WEB_API_GLOBALS,
-        ),
-        (
-            crate::host::shared_vm::marked_operation!("webFetchInitialize"),
-            FETCH_API_GLOBALS,
-        ),
-        (
-            crate::host::shared_vm::marked_operation!("webSocketInitialize"),
-            &["WebSocket"],
-        ),
+        (marked_operation!("webApisInitialize"), WEB_API_GLOBALS),
+        (marked_operation!("webFetchInitialize"), FETCH_API_GLOBALS),
+        (marked_operation!("webSocketInitialize"), &["WebSocket"]),
     ] {
         let names: Vec<&str> = names
             .iter()
@@ -97,9 +89,7 @@ pub(super) fn install_shared_web_globals(context: &mut Context<'_>) -> Result<()
         context.release_root(initializer);
     }
     // `fetch`, enumerable as in Node, is built on its first read, as Node loads undici then.
-    let initializer = context.host_function(crate::host::shared_vm::operation!(
-        "webFetchFunctionInitialize"
-    ))?;
+    let initializer = context.host_function(operation!("webFetchFunctionInitialize"))?;
     context.define_lazy_data_properties_rooted(global, &["fetch"], true, initializer)?;
     context.release_root(initializer);
     Ok(())
@@ -311,10 +301,7 @@ pub(super) fn install_global_descriptors(context: &mut Context<'_>) -> Result<()
     let key = context.string_rooted("navigator");
     let existing = context.own_property_descriptor_rooted(global, key)?;
     if !context.is_object_rooted(existing)? {
-        let getter = context.host_function_named(
-            crate::host::shared_vm::operation!("navigatorGet"),
-            "get navigator",
-        )?;
+        let getter = context.host_function_named(operation!("navigatorGet"), "get navigator")?;
         let descriptor = context.null_object_rooted()?;
         set(context, descriptor, "get", getter)?;
         set(context, descriptor, "enumerable", yes)?;
@@ -365,12 +352,12 @@ pub(crate) fn install_lazy_global(
     let export_name = context.string_rooted(export);
     set(context, slot, "export", export_name)?;
     let getter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("lazyGlobalGet"),
+        operation!("lazyGlobalGet"),
         &format!("get {name}"),
         slot,
     )?;
     let setter = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("lazyGlobalSet"),
+        operation!("lazyGlobalSet"),
         &format!("set {name}"),
         slot,
     )?;

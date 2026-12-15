@@ -5,6 +5,7 @@ use super::error_object::error_class;
 use super::{Assertion, DEFAULT_DIFF, cache, cached};
 use crate::modules::js::{Context, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const MODULE_KEY: &str = "\0builtin:assert/module";
 /// `Assert.prototype`'s methods, in Node's order; its `ok` is its own function.
@@ -55,7 +56,7 @@ fn strict_form(assertion: Assertion) -> Assertion {
 fn assertion_function(c: &mut Context<'_>, assertion: Assertion) -> Result<RootId, RootedError> {
     let data = c.number(assertion.code());
     let function = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("assertCall"),
+        operation!("assertCall"),
         assertion.name(),
         data,
     )?;
@@ -124,7 +125,7 @@ fn assert_class(
     functions: &[(Assertion, RootId)],
 ) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("assertAssert"),
+        operation!("assertAssert"),
         ASSERT_CLASS,
     )?;
     set_length(c, class, 1.0)?;

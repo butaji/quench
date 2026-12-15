@@ -1,6 +1,7 @@
 //! Registration of a spawned child: its stdio streams and native handle are retained on the
 //! child's process record, and its stream closes and IPC channel are wired to the loop.
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Argument positions of the child, its stdout, its stderr and its stdin.
 const CHILD_ARG: usize = 1;
@@ -74,10 +75,7 @@ fn watch_stream_close(
     let id = context.number(id as f64);
     let is_stdout = context.boolean(is_stdout);
     let data = context.array_rooted(&[id, is_stdout])?;
-    let closed = context.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessStreamClosed"),
-        data,
-    )?;
+    let closed = context.host_function_with_data(operation!("childProcessStreamClosed"), data)?;
     let key = context.string_rooted("once");
     let once = context.get_property_rooted(stream, key)?;
     let event = context.string_rooted("close");

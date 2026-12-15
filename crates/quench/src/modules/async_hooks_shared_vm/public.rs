@@ -4,7 +4,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member as TableMember, Method,
     MethodData, install_members,
 };
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{arg, call_method, get, node_state, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -294,7 +294,7 @@ fn install_class(
             Member::NameGetter => {
                 let getter = TableMember::Accessor(Accessor {
                     key: Key::Name(name),
-                    getter: crate::host::shared_vm::marked_operation!("asyncPublicStorageName"),
+                    getter: marked_operation!("asyncPublicStorageName"),
                     setter: None,
                     getter_data: MethodData::Capture(0),
                     setter_data: MethodData::Capture(0),
@@ -315,7 +315,7 @@ fn install_scope_dispose(c: &mut Context<'_>, data: RootId) -> Result<(), Rooted
     let symbol = get(c, global, "Symbol")?;
     let dispose = get(c, symbol, "dispose")?;
     let callback = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("asyncPublicScopeSymbolDispose"),
+        operation!("asyncPublicScopeSymbolDispose"),
         "[Symbol.dispose]",
         data,
     )?;
@@ -326,7 +326,7 @@ fn install_scope_dispose(c: &mut Context<'_>, data: RootId) -> Result<(), Rooted
 /// The FinalizationRegistry that destroys collected AsyncResources, shared with the engine.
 fn install_finalizer(c: &mut Context<'_>, api: RootId, data: RootId) -> Result<(), RootedError> {
     let finalize = c.host_function_with_data(
-        crate::host::shared_vm::operation!("asyncPublicResourceFinalize"),
+        operation!("asyncPublicResourceFinalize"),
         data,
     )?;
     let global = c.global_root()?;

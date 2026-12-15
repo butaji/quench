@@ -1,6 +1,7 @@
 //! The Buffer views of a datagram payload: slices and lists of bytes.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(super) const BUFFER_TYPES: &str =
     "of type string or an instance of Buffer, TypedArray, or DataView";
@@ -12,7 +13,7 @@ fn is_view(c: &Context<'_>, value: RootId) -> bool {
 pub(super) fn buffer_class(c: &mut Context<'_>) -> Outcome {
     let global = c.global_root()?;
     // A lazy global read by name: its getter is linked with this read.
-    let _ = crate::host::shared_vm::operation!("bufferGlobalGet");
+    let _ = operation!("bufferGlobalGet");
     get(c, global, "Buffer")
 }
 

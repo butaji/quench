@@ -8,6 +8,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::node_state;
 use crate::modules::js::{Context, Done, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, methods, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "child_process_class_shared_vm/launch.rs"]
 mod launch;
@@ -91,7 +92,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let child_process = child_process_class(c, emitter, dispose_key)?;
     let module = c.object_rooted()?;
     let fork_child = c.host_function_named(
-        crate::host::shared_vm::operation!("childProcessForkChild"),
+        operation!("childProcessForkChild"),
         "_forkChild",
     )?;
     put(c, module, "_forkChild", fork_child)?;
@@ -100,7 +101,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let global = c.global_root()?;
     let buffer = get(c, global, "Buffer")?;
     let exec = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("exec"),
+        operation!("exec"),
         "exec",
         module,
     )?;
@@ -118,7 +119,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
 /// The ChildProcess class: its prototype chain, its methods, and disposal.
 fn child_process_class(c: &mut Context<'_>, emitter: RootId, dispose_key: RootId) -> Outcome {
     let child_process = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("childProcessClassConstruct"),
+        operation!("childProcessClassConstruct"),
         "ChildProcess",
         emitter,
     )?;
@@ -131,23 +132,14 @@ fn child_process_class(c: &mut Context<'_>, emitter: RootId, dispose_key: RootId
         c,
         prototype,
         &[
-            (
-                "kill",
-                crate::host::shared_vm::operation!("childProcessKill"),
-            ),
-            ("ref", crate::host::shared_vm::operation!("childProcessRef")),
-            (
-                "unref",
-                crate::host::shared_vm::operation!("childProcessUnref"),
-            ),
-            (
-                "__quenchDispatch",
-                crate::host::shared_vm::operation!("childProcessDispatch"),
-            ),
+            ("kill", operation!("childProcessKill")),
+            ("ref", operation!("childProcessRef")),
+            ("unref", operation!("childProcessUnref")),
+            ("__quenchDispatch", operation!("childProcessDispatch")),
         ],
     )?;
     let dispose = c.host_function_named(
-        crate::host::shared_vm::operation!("childProcessDisposeMethod"),
+        operation!("childProcessDisposeMethod"),
         "[Symbol.dispose]",
     )?;
     define_data(c, prototype, &[(Key::Rooted(dispose_key), dispose)], Attrs::HIDDEN)?;
@@ -157,9 +149,9 @@ fn child_process_class(c: &mut Context<'_>, emitter: RootId, dispose_key: RootId
 /// The prototype's `spawn`, which starts the child through the initializer.
 fn define_spawn_method(c: &mut Context<'_>, prototype: RootId) -> Done {
     let initialize =
-        c.host_function(crate::host::shared_vm::operation!("childProcessInitialize"))?;
+        c.host_function(operation!("childProcessInitialize"))?;
     let spawn_method = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("childProcessPrototypeSpawn"),
+        operation!("childProcessPrototypeSpawn"),
         "spawn",
         initialize,
     )?;
@@ -173,11 +165,11 @@ fn spawn_export(c: &mut Context<'_>, child_process: RootId) -> Outcome {
     let spawn_data = c.object_rooted()?;
     put(c, spawn_data, "constructor", child_process)?;
     let native_spawn = c.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessConstruct"),
+        operation!("childProcessConstruct"),
         spawn_data,
     )?;
     c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("childProcessSpawnPublic"),
+        operation!("childProcessSpawnPublic"),
         "spawn",
         native_spawn,
     )
@@ -187,24 +179,18 @@ fn spawn_export(c: &mut Context<'_>, child_process: RootId) -> Outcome {
 fn sync_exports(c: &mut Context<'_>, module: RootId, buffer: RootId) -> Outcome {
     let buffer_prototype = get(c, buffer, "prototype")?;
     let native_sync = c.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessSpawnSync"),
+        operation!("childProcessSpawnSync"),
         buffer_prototype,
     )?;
     let spawn_sync = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("childProcessSpawnSyncPublic"),
+        operation!("childProcessSpawnSyncPublic"),
         "spawnSync",
         native_sync,
     )?;
     let sync_data = c.array_rooted(&[spawn_sync])?;
     for (name, operation) in [
-        (
-            "execFileSync",
-            crate::host::shared_vm::operation!("childProcessExecFileSync"),
-        ),
-        (
-            "execSync",
-            crate::host::shared_vm::operation!("childProcessExecSync"),
-        ),
+        ("execFileSync", operation!("childProcessExecFileSync")),
+        ("execSync", operation!("childProcessExecSync")),
     ] {
         let function = c.host_function_named_with_data(operation, name, sync_data)?;
         put(c, module, name, function)?;
@@ -216,12 +202,12 @@ fn sync_exports(c: &mut Context<'_>, module: RootId, buffer: RootId) -> Outcome 
 fn fork_export(c: &mut Context<'_>, module: RootId, buffer: RootId, spawn: RootId) -> Done {
     let is_buffer = get(c, buffer, "isBuffer")?;
     let fork_plan = c.host_function_with_data(
-        crate::host::shared_vm::operation!("childProcessForkPlan"),
+        operation!("childProcessForkPlan"),
         is_buffer,
     )?;
     let fork_data = c.array_rooted(&[fork_plan, spawn])?;
     let fork = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("childProcessFork"),
+        operation!("childProcessFork"),
         "fork",
         fork_data,
     )?;
@@ -271,18 +257,18 @@ pub(crate) fn initialize(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
     if failed {
         invoke(
             c,
-            crate::host::shared_vm::operation!("childProcessSpawnFailed"),
+            operation!("childProcessSpawnFailed"),
             &[this, started, spawn_args],
         )?;
     } else {
         invoke(
             c,
-            crate::host::shared_vm::operation!("childProcessRegister"),
+            operation!("childProcessRegister"),
             &[id, this, stdout, stderr, stdin],
         )?;
         invoke(
             c,
-            crate::host::shared_vm::operation!("childProcessSpawnSucceeded"),
+            operation!("childProcessSpawnSucceeded"),
             &[this],
         )?;
     }

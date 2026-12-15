@@ -5,6 +5,7 @@ use crate::modules::crypto_node::{
 };
 use crate::modules::js::{get, put, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedError> {
     let key_object = key_object_class(c)?;
@@ -26,7 +27,7 @@ pub(crate) fn build(c: &mut Context<'_>) -> Result<Vec<(Class, RootId)>, RootedE
 /// `KeyObject` itself: its constructor, `type` getter, `equals` and `from` members.
 fn key_object_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let key_object = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoKeyObjectConstructor"),
+        operation!("cryptoKeyObjectConstructor"),
         "KeyObject",
     )?;
     let prototype = get(c, key_object, "prototype")?;
@@ -35,7 +36,7 @@ fn key_object_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         prototype,
         &[(
             "type",
-            crate::host::shared_vm::marked_operation!("cryptoKeyObjectType"),
+            marked_operation!("cryptoKeyObjectType"),
         )],
         Members::Declared,
     )?;
@@ -44,7 +45,7 @@ fn key_object_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         prototype,
         &[(
             "equals",
-            crate::host::shared_vm::marked_operation!("cryptoKeyObjectEquals"),
+            marked_operation!("cryptoKeyObjectEquals"),
         )],
         Members::Declared,
     )?;
@@ -54,7 +55,7 @@ fn key_object_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         key_object,
         &[(
             "from",
-            crate::host::shared_vm::marked_operation!("cryptoKeyObjectFrom"),
+            marked_operation!("cryptoKeyObjectFrom"),
         )],
         Members::Declared,
     )?;
@@ -65,7 +66,7 @@ fn key_object_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn secret_key_class(c: &mut Context<'_>, key_object: RootId) -> Result<RootId, RootedError> {
     let secret = subclass(
         c,
-        crate::host::shared_vm::marked_operation!("cryptoKeyObjectConstructor"),
+        marked_operation!("cryptoKeyObjectConstructor"),
         "SecretKeyObject",
         key_object,
     )?;
@@ -75,7 +76,7 @@ fn secret_key_class(c: &mut Context<'_>, key_object: RootId) -> Result<RootId, R
         prototype,
         &[(
             "symmetricKeySize",
-            crate::host::shared_vm::marked_operation!("cryptoKeyObjectSymmetricKeySize"),
+            marked_operation!("cryptoKeyObjectSymmetricKeySize"),
         )],
         Members::Declared,
     )?;
@@ -83,14 +84,8 @@ fn secret_key_class(c: &mut Context<'_>, key_object: RootId) -> Result<RootId, R
         c,
         prototype,
         &[
-            (
-                "export",
-                crate::host::shared_vm::marked_operation!("cryptoKeyObjectExportSecret"),
-            ),
-            (
-                "toCryptoKey",
-                crate::host::shared_vm::marked_operation!("cryptoKeyObjectToCryptoKey"),
-            ),
+            ("export", marked_operation!("cryptoKeyObjectExportSecret")),
+            ("toCryptoKey", marked_operation!("cryptoKeyObjectToCryptoKey")),
         ],
         Members::Declared,
     )?;
@@ -101,7 +96,7 @@ fn secret_key_class(c: &mut Context<'_>, key_object: RootId) -> Result<RootId, R
 fn asymmetric_key_class(c: &mut Context<'_>, key_object: RootId) -> Result<RootId, RootedError> {
     let asymmetric = subclass(
         c,
-        crate::host::shared_vm::marked_operation!("cryptoKeyObjectConstructor"),
+        marked_operation!("cryptoKeyObjectConstructor"),
         "AsymmetricKeyObject",
         key_object,
     )?;
@@ -110,14 +105,8 @@ fn asymmetric_key_class(c: &mut Context<'_>, key_object: RootId) -> Result<RootI
         c,
         prototype,
         &[
-            (
-                "asymmetricKeyType",
-                crate::host::shared_vm::marked_operation!("cryptoKeyObjectAsymmetricKeyType"),
-            ),
-            (
-                "asymmetricKeyDetails",
-                crate::host::shared_vm::marked_operation!("cryptoKeyObjectAsymmetricKeyDetails"),
-            ),
+            ("asymmetricKeyType", marked_operation!("cryptoKeyObjectAsymmetricKeyType")),
+            ("asymmetricKeyDetails", marked_operation!("cryptoKeyObjectAsymmetricKeyDetails")),
         ],
         Members::Declared,
     )?;
@@ -126,7 +115,7 @@ fn asymmetric_key_class(c: &mut Context<'_>, key_object: RootId) -> Result<RootI
         prototype,
         &[(
             "toCryptoKey",
-            crate::host::shared_vm::marked_operation!("cryptoKeyObjectToCryptoKey"),
+            marked_operation!("cryptoKeyObjectToCryptoKey"),
         )],
         Members::Declared,
     )?;
@@ -141,7 +130,7 @@ fn leaf_key_class(
 ) -> Result<RootId, RootedError> {
     let constructor = subclass(
         c,
-        crate::host::shared_vm::marked_operation!("cryptoKeyObjectConstructor"),
+        marked_operation!("cryptoKeyObjectConstructor"),
         name,
         asymmetric,
     )?;
@@ -151,7 +140,7 @@ fn leaf_key_class(
         prototype,
         &[(
             "export",
-            crate::host::shared_vm::marked_operation!("cryptoKeyObjectExportAsymmetric"),
+            marked_operation!("cryptoKeyObjectExportAsymmetric"),
         )],
         Members::Declared,
     )?;
@@ -177,14 +166,8 @@ pub(crate) fn internal_module(c: &mut Context<'_>) -> Outcome {
         put(c, module, name, constructor)?;
     }
     for (name, operation) in [
-        (
-            "isKeyObject",
-            crate::host::shared_vm::operation!("cryptoIsKeyObject"),
-        ),
-        (
-            "isCryptoKey",
-            crate::host::shared_vm::operation!("cryptoIsCryptoKey"),
-        ),
+        ("isKeyObject", operation!("cryptoIsKeyObject")),
+        ("isCryptoKey", operation!("cryptoIsCryptoKey")),
     ] {
         let function = c.host_function_named(operation, name)?;
         put(c, module, name, function)?;

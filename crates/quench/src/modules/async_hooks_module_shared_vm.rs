@@ -5,6 +5,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, Context, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The hook callbacks `AsyncHook` reads, in `initialize_hook`'s argument order.
 const HOOK_CALLBACKS: [&str; 6] = [
@@ -58,7 +59,7 @@ pub(crate) fn storage_snapshot(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let runner = c.host_function_named(
-        crate::host::shared_vm::operation!("asyncLocalStorageSnapshotRun"),
+        operation!("asyncLocalStorageSnapshotRun"),
         "",
     )?;
     let kind = c.string_rooted(SNAPSHOT_TYPE);
@@ -169,7 +170,7 @@ pub(crate) fn resource_bind(
     let this = arg(c, args, 1);
     let binding = c.array_rooted(&[receiver, function, this])?;
     let bound = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("asyncResourceBound"),
+        operation!("asyncResourceBound"),
         "bound",
         binding,
     )?;

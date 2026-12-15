@@ -5,6 +5,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, WellKnown, install_members,
 };
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `Channel.prototype` members in Node's order; `hasSubscribers` answers the captured
 /// flag. `ActiveChannel.prototype` shares the operations with its own lengths.
@@ -301,7 +302,7 @@ fn keyed_collections(c: &mut Context<'_>, api: RootId, global: RootId) -> Result
     let store_map = class(
         c,
         "SafeMap",
-        crate::host::shared_vm::operation!("diagnosticsInertConstructor"),
+        operation!("diagnosticsInertConstructor"),
         0.0,
     )?;
     let store_map_prototype = get(c, store_map, "prototype")?;
@@ -330,7 +331,7 @@ fn channel_classes(c: &mut Context<'_>, api: RootId) -> Result<RootId, RootedErr
     let channel_class = class(
         c,
         "Channel",
-        crate::host::shared_vm::operation!("diagnosticsChannelConstructor"),
+        operation!("diagnosticsChannelConstructor"),
         1.0,
     )?;
     let prototype = channel_prototype(c, channel_class, &CHANNEL_MEMBERS, false)?;
@@ -341,7 +342,7 @@ fn channel_classes(c: &mut Context<'_>, api: RootId) -> Result<RootId, RootedErr
         channel_class,
         &[Member::Method(Method::keyed(
             Key::Symbol(WellKnown::HasInstance),
-            crate::host::shared_vm::marked_operation!("diagnosticsChannelHasInstance"),
+            marked_operation!("diagnosticsChannelHasInstance"),
             MethodData::Plain,
         ))],
         Attrs::HIDDEN,
@@ -350,7 +351,7 @@ fn channel_classes(c: &mut Context<'_>, api: RootId) -> Result<RootId, RootedErr
     let active_class = class(
         c,
         "ActiveChannel",
-        crate::host::shared_vm::operation!("diagnosticsInertConstructor"),
+        operation!("diagnosticsInertConstructor"),
         0.0,
     )?;
     let active = channel_prototype(c, active_class, &ACTIVE_CHANNEL_MEMBERS, true)?;
@@ -363,7 +364,7 @@ fn tracing_class(c: &mut Context<'_>, api: RootId) -> Result<(), RootedError> {
     let tracing_class = class(
         c,
         "TracingChannel",
-        crate::host::shared_vm::operation!("diagnosticsTracingConstructor"),
+        operation!("diagnosticsTracingConstructor"),
         1.0,
     )?;
     let tracing_prototype = get(c, tracing_class, "prototype")?;

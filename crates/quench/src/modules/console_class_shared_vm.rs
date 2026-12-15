@@ -8,6 +8,7 @@ use crate::modules::host_members::define_data;
 use super::console_shared_vm::Stream;
 use crate::modules::js::{Context, arg, get, node_state, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "console_class_shared_vm/methods.rs"]
 mod methods;
@@ -134,7 +135,7 @@ fn guarded_stream_write(
 ) -> Result<RootId, RootedError> {
     // Node guards the write with a no-op `error` listener while the stream has none, and
     // ignores what the write throws; removing the guard can still throw.
-    let noop = c.host_function_named(crate::host::shared_vm::operation!("consoleNoop"), "noop")?;
+    let noop = c.host_function_named(operation!("consoleNoop"), "noop")?;
     let error_event = c.string_rooted("error");
     let _ = guarded_write(c, target, text, noop, error_event);
     let remove = get(c, target, "removeListener")?;
@@ -202,7 +203,7 @@ fn method_function(
 ) -> Result<RootId, RootedError> {
     let data = method_data(c, method, console)?;
     c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("consoleMethod"),
+        operation!("consoleMethod"),
         name,
         data,
     )
@@ -218,7 +219,7 @@ fn prototype_members() -> Vec<Member> {
             Member::Method(
                 crate::modules::event_target_shared_vm::Method::keyed(
                     Key::Name(key),
-                    crate::host::shared_vm::marked_operation!("consoleMethod"),
+                    marked_operation!("consoleMethod"),
                     MethodData::Capture(slot),
                 )
                 .with_function_name(FunctionName::Exact(name))
@@ -237,7 +238,7 @@ fn bound_members() -> Vec<Member> {
         .map(|(slot, &(_, name, _, _))| {
             Member::Method(crate::modules::event_target_shared_vm::Method::named(
                 name,
-                crate::host::shared_vm::marked_operation!("consoleMethod"),
+                marked_operation!("consoleMethod"),
                 MethodData::Capture(slot),
             ))
         })
@@ -292,10 +293,10 @@ fn global_member(
         "Console" => class(c),
         "profile" | "profileEnd" | "timeStamp" => noop_named(c, key),
         "context" => {
-            c.host_function_named(crate::host::shared_vm::operation!("consoleContext"), key)
+            c.host_function_named(operation!("consoleContext"), key)
         }
         "createTask" => {
-            c.host_function_named(crate::host::shared_vm::operation!("consoleCreateTask"), key)
+            c.host_function_named(operation!("consoleCreateTask"), key)
         }
         name => method_function(c, name, prototype_method(name)?, Some(console)),
     }
@@ -324,7 +325,7 @@ pub(crate) fn noop(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
 }
 
 fn noop_named(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
-    c.host_function_named(crate::host::shared_vm::operation!("consoleNoop"), name)
+    c.host_function_named(operation!("consoleNoop"), name)
 }
 
 /// The members of an inspector console context, which write only to an inspector session. Each is
@@ -332,112 +333,112 @@ fn noop_named(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
 const CONTEXT_MEMBERS: [Member; 22] = [
     Member::method(
         "dir",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "dirXml",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "table",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "groupEnd",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "clear",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "count",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "countReset",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "profile",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "profileEnd",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "timeLog",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "debug",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "error",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "info",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "log",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "warn",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "trace",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "group",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "groupCollapsed",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "assert",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "time",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "timeEnd",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
     Member::method(
         "timeStamp",
-        crate::host::shared_vm::marked_operation!("consoleNoop"),
+        marked_operation!("consoleNoop"),
         MethodData::Plain,
     ),
 ];
@@ -452,7 +453,7 @@ pub(crate) fn context(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
 /// `console.createTask(name)`'s task: its `run`, which calls its argument.
 const TASK_MEMBERS: [Member; 1] = [Member::method(
     "run",
-    crate::host::shared_vm::marked_operation!("consoleTaskRun"),
+    marked_operation!("consoleTaskRun"),
     MethodData::Plain,
 )];
 
@@ -484,7 +485,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("consoleConstructor"),
+        operation!("consoleConstructor"),
         "Console",
     )?;
     let prototype = get(c, class, "prototype")?;
@@ -616,7 +617,7 @@ fn install_instance_members(
         Member::Method(
             crate::modules::event_target_shared_vm::Method::named(
                 "_stdoutErrorHandler",
-                crate::host::shared_vm::marked_operation!("consoleNoop"),
+                marked_operation!("consoleNoop"),
                 MethodData::Plain,
             )
             .with_function_name(FunctionName::Empty),
@@ -624,7 +625,7 @@ fn install_instance_members(
         Member::Method(
             crate::modules::event_target_shared_vm::Method::named(
                 "_stderrErrorHandler",
-                crate::host::shared_vm::marked_operation!("consoleNoop"),
+                marked_operation!("consoleNoop"),
                 MethodData::Plain,
             )
             .with_function_name(FunctionName::Empty),

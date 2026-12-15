@@ -14,6 +14,7 @@ use crate::{
 };
 use quench_runtime::{NativeContext, RootId, RootedError, Runtime};
 use std::{cell::RefCell, rc::Rc};
+use crate::host::shared_vm::operation;
 
 #[path = "async_hooks_shared_vm/promises.rs"]
 mod promises;
@@ -176,7 +177,7 @@ pub(crate) fn complete_runtime_context(runtime: &mut Runtime<NodeHost>, id: u64)
         return;
     }
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("asyncDestroyDispatch"))
+        .host_function(operation!("asyncDestroyDispatch"))
         .expect("registered async destruction callback");
     let receiver = runtime.root(quench_runtime::Value::UNDEFINED);
     let id = runtime.root(quench_runtime::Value::number(id as f64));
@@ -314,7 +315,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
 
     let api = super::async_hook_registry_shared_vm::initialize(context)?;
     let module = context.with_startup_intrinsics(|context| public::build(context, api))?;
-    let queue_destroy = context.host_function(crate::host::shared_vm::operation!(
+    let queue_destroy = context.host_function(operation!(
         "asyncQueueDestroyAsyncId",
     ))?;
     let queue_destroy_key = context.string_rooted("\0quench:async_hooks:queueDestroyAsyncId");
@@ -325,7 +326,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         Attrs::of(&[]),
     )?;
     let set_promise_hooks =
-        context.host_function(crate::host::shared_vm::operation!("asyncSetPromiseHooks"))?;
+        context.host_function(operation!("asyncSetPromiseHooks"))?;
     let set_promise_hooks_key = context.string_rooted("\0quench:async_hooks:setPromiseHooks");
     define_data(
         context,

@@ -8,7 +8,7 @@
 pub(crate) mod child;
 pub(crate) mod primary;
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
     Attrs, Member, Method, MethodData, install_members,
 };
@@ -163,7 +163,7 @@ const SHARED_METHODS: [(&str, MarkedOperation); 4] = [
 /// Node's `internal/cluster/worker`: an EventEmitter over its process.
 fn worker_class(c: &mut Context<'_>, events: RootId) -> Result<RootId, RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("clusterWorker"),
+        operation!("clusterWorker"),
         "Worker",
     )?;
     let prototype = get(c, constructor, "prototype")?;

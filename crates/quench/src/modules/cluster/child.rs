@@ -2,7 +2,7 @@
 //! listen through the primary — on the listening handle it sends (shared) or on the
 //! connections it hands off (round-robin).
 use super::{function, number_option, process, route, send, text, with_state, Pending};
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -35,7 +35,7 @@ pub(super) fn install(c: &mut Context<'_>, cluster: RootId) -> Result<(), Rooted
     let undefined = c.undefined();
     let setup = function(
         c,
-        crate::host::shared_vm::operation!("clusterSetupWorker"),
+        operation!("clusterSetupWorker"),
         "_setupWorker",
         undefined,
     )?;
@@ -177,7 +177,7 @@ fn close_servers(c: &mut Context<'_>, primary_initiated: bool) -> Result<(), Roo
     set(c, counter, "primary", primary)?;
     let closed = function(
         c,
-        crate::host::shared_vm::operation!("clusterChildServerClosed"),
+        operation!("clusterChildServerClosed"),
         "",
         counter,
     )?;
@@ -251,7 +251,7 @@ pub(crate) fn worker_destroy(
     send(c, process, &[("act", act)], None, Some(Pending::Disconnect))?;
     let leave = function(
         c,
-        crate::host::shared_vm::operation!("clusterChildExit"),
+        operation!("clusterChildExit"),
         "",
         undefined,
     )?;
