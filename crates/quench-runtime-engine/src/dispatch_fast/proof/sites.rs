@@ -274,7 +274,7 @@ pub(crate) fn prove_frame_local(
         let generic = keeps_generic_local_row(function, record.imm() as usize, load, env_row, dynamic_scope);
         (!generic).then(|| frame_local_row(load))
     });
-    prove_found(record.imm() as u32, row)
+    prove_found(record.imm(), row)
 }
 
 /// The receiver `base` of an element store whose elements are ordinary: the proof a proved store row is quickened on,

@@ -111,10 +111,10 @@ impl Vm {
     }
 
     /// A new run of the `len` slots a window's `captured` locals (`values`) hold, the rest `DELETED`
-    /// (`EnvironmentRuns::from_captured`).
+    /// (`EnvironmentRuns::copy_from_captured`).
     ///
     /// # Safety
-    /// As `EnvironmentRuns::from_captured`: `values` holds a readable value at each captured index.
+    /// As `EnvironmentRuns::copy_from_captured`: `values` holds a readable value at each captured index.
     #[inline(always)]
     pub unsafe fn captured_environment_run(
         &mut self,
@@ -123,7 +123,7 @@ impl Vm {
         values: *const Value,
     ) -> crate::heap::EnvironmentRun {
         // SAFETY: as the caller guarantees.
-        unsafe { self.heap.environment_runs.from_captured(len, captured, values) }
+        unsafe { self.heap.environment_runs.copy_from_captured(len, captured, values) }
     }
     /// A new object of a construct plan's inline layout (`Heap::alloc_planned_inline`).
     #[inline(always)]

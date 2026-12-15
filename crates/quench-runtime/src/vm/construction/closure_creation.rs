@@ -54,7 +54,7 @@ impl Vm {
     /// activation's does (`EnvironmentRuns::link`).
     #[cold]
     pub(super) fn outer_environment(&mut self, parent: Value, maker: u32) -> Value {
-        let slots = self.heap.environment_runs.from_values(std::iter::once(Value::DELETED));
+        let slots = self.heap.environment_runs.copy_from_values(std::iter::once(Value::DELETED));
         let scope = crate::heap::EnvironmentScopeRef::of_program(self.active.program.raw());
         let (environment, own) = self.heap.alloc_environment(parent, maker, slots, scope);
         let parent_run = self.heap.environment(parent).and_then(|record| {

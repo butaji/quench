@@ -214,13 +214,12 @@ impl ResidualProgram {
             .encoded_records
             .as_deref()
             .and_then(|records| records.ranges.get(index).copied().flatten());
-        let function = match entry {
+        match entry {
             Some(record) if record.unlowered() => {
                 self.lower_unlowered(index, function, record.rewrites_pending())
             }
             _ => function,
-        };
-        function
+        }
     }
 
     /// Function `index`'s encoded record where it is encoded unlowered: the form its first runs

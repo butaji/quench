@@ -45,7 +45,8 @@ impl Views {
         // body's PC-relative call or load of a helper or static (an image's REL32 hole, a stencil's
         // call) reaches it: a non-PIE executable's text is near address zero, an anonymous mapping near the top.
         let near = Self::near_text(bytes);
-        let Ok(exec) = Self::reserve_exec_alias(write, bytes, near) else {
+        // SAFETY: `write` is the mapping created above, `bytes` long; `near` is the placeholder site.
+        let Ok(exec) = (unsafe { Self::reserve_exec_alias(write, bytes, near) }) else {
             // SAFETY: the mapping created above, not yet shared.
             unsafe { libc::munmap(write, bytes) };
             return Err("code region alias failed".into());
@@ -56,7 +57,7 @@ impl Views {
         })
     }
 
-    fn reserve_exec_alias(
+    unsafe fn reserve_exec_alias(
         write: *mut libc::c_void,
         bytes: usize,
         near: Option<*mut libc::c_void>,

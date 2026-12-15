@@ -239,7 +239,7 @@ fn body_locals(body: &wasmparser::FunctionBody<'_>) -> Result<Vec<ValType>, Wasm
             .len()
             .checked_add(count)
             .filter(|length| *length <= usize::from(u16::MAX))
-            .ok_or_else(|| WasmError::Unsupported(UnsupportedReason::TooManyLocals))?;
+            .ok_or(WasmError::Unsupported(UnsupportedReason::TooManyLocals))?;
         locals.resize(length, ty);
     }
     Ok(locals)

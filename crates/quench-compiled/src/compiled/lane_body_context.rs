@@ -164,6 +164,12 @@ impl BodyRunContext {
     }
 }
 
+impl Default for BodyRunContext {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 thread_local! {
     pub static LANE_FRAME: std::cell::UnsafeCell<Option<BodyRunContext>> = const { std::cell::UnsafeCell::new(None) };
 }

@@ -38,6 +38,11 @@ impl Proven {
         self.unboxes.len() + 1
     }
 
+    /// Whether the entry appends no rows: never, since its jump is one of them.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// Appends the entry's rows to `rows`, their holes taken from `holes` from index `at`.
     pub fn place<'a>(
         &self,

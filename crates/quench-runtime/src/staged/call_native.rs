@@ -131,10 +131,10 @@ pub(crate) fn math_call<S: NumericStage>(
     args: &[S::Word],
     miss: S::Miss,
 ) -> Option<S::Word> {
-    match args {
-        &[only] => math_call_of_one(stage, call, only, miss),
-        &[left, right] => math_call_of_two(stage, call, (left, right), miss),
-        &[] => math_call_of_none(stage, call),
+    match *args {
+        [only] => math_call_of_one(stage, call, only, miss),
+        [left, right] => math_call_of_two(stage, call, (left, right), miss),
+        [] => math_call_of_none(stage, call),
         _ => None,
     }
 }
@@ -223,9 +223,9 @@ pub fn math_of_operands<S: NumericStage>(
     call: MathCall,
     operands: &[S::Word],
 ) -> Option<(Domain, S::Word)> {
-    match operands {
-        &[left, right] => math_of_two(stage, call, left, right),
-        &[only] => math_of_one(stage, call, only),
+    match *operands {
+        [left, right] => math_of_two(stage, call, left, right),
+        [only] => math_of_one(stage, call, only),
         _ => None,
     }
 }

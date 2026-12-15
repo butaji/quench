@@ -127,6 +127,12 @@ impl WireWriter {
     }
 }
 
+impl Default for WireWriter {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// The input of one encoding, read in order from `at`.
 pub struct WireReader<'a> {
     bytes: &'a [u8],
@@ -220,6 +226,10 @@ impl<'a> WireReader<'a> {
 
     pub fn len(&mut self) -> Result<usize, WireError> {
         Ok(self.u32()? as usize)
+    }
+
+    pub fn is_empty(&mut self) -> Result<bool, WireError> {
+        Ok(self.len()? == 0)
     }
 
     /// The `width`-byte records of a run of `len` items, borrowed from the input.

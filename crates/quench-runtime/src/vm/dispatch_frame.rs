@@ -282,13 +282,13 @@ fn captured_slots(
     runs: &mut crate::heap::EnvironmentRuns,
 ) -> crate::heap::EnvironmentRun {
     let Some(captured) = selective else {
-        let slots = runs.from_values(locals.iter().copied());
+        let slots = runs.copy_from_values(locals.iter().copied());
         locals.clear();
         return slots;
     };
     // `captured` is sorted, so one merge pass over the locals finds its slots.
     let mut pending = captured.iter().copied().peekable();
-    runs.from_values(locals.iter_mut().enumerate().map(
+    runs.copy_from_values(locals.iter_mut().enumerate().map(
         |(slot, value)| {
             while pending
                 .next_if(|captured| usize::from(*captured) < slot)

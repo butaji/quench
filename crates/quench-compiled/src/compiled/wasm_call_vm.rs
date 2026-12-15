@@ -15,6 +15,10 @@ use super::*;
 
 /// `vm_call_callout`, the `CALL_VM` row's callout: (context, defined function index,
 /// argument words, result word) -> status, 0 when the call returned.
+///
+/// # Safety
+/// `context` is the live context of the compiled call that is suspended in its VM, and `args` and `out` hold the
+/// argument words and the result word of this call.
 pub unsafe extern "C" fn vm_call_callout(
     context: *mut CallContext,
     function: u64,
@@ -89,6 +93,7 @@ fn signature_of(
 }
 
 /// The argument words as Wasm values: an i32 from its low word, as the callout ABI carries it.
+///
 ///
 /// # Safety
 /// `args` holds one word per parameter.

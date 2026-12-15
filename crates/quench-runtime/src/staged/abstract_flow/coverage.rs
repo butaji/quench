@@ -81,7 +81,7 @@ fn covered(
     let Decoded::CountedLoop(edge) = loads.next()?? else {
         return None;
     };
-    if !matches!(edge.phase, LoopPhase::Prep { .. }) {
+    if !matches!(edge.phase, LoopPhase::Prep) {
         return None;
     }
     let (window, target) = (edge.window.counter(), edge.target);

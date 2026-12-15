@@ -139,7 +139,7 @@ impl Vm {
         } else {
             rounded_units as i128
         };
-        crate::temporal_date::shift_iso_months(relative.into(), months)
+        crate::temporal_date::shift_iso_months(relative, months)
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
         let mut result = [0.0; TEMPORAL_DURATION_FIELDS];
         if largest == DURATION_YEARS_FIELD {
@@ -308,7 +308,7 @@ impl Vm {
         let months = i128::from(result[DURATION_YEARS_FIELD] as i64)
             * i128::from(crate::temporal_date::ISO_MONTHS_PER_YEAR)
             + i128::from(result[DURATION_MONTHS_FIELD] as i64);
-        let cursor = crate::temporal_date::shift_iso_months(relative.into(), months)
+        let cursor = crate::temporal_date::shift_iso_months(relative, months)
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))?;
         let remainder_days = i128::from(crate::temporal_date::days_from_iso_date(target))
             - i128::from(crate::temporal_date::days_from_iso_date(cursor));
@@ -333,7 +333,7 @@ impl Vm {
     ) -> Result<crate::temporal_date::IsoDate, JsError> {
         let days = i64::try_from(whole_days)
             .map_err(|_| self.range_error(p, "Invalid relativeTo".into()))?;
-        crate::temporal_date::shift_iso_days(relative.into(), days)
+        crate::temporal_date::shift_iso_days(relative, days)
             .ok_or_else(|| self.range_error(p, "Invalid relativeTo".into()))
     }
 

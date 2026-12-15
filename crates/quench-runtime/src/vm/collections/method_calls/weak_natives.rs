@@ -139,15 +139,15 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            WeakNative::WeakMapSet => self.collection_weak_map_set(p, this, args),
-            WeakNative::WeakMapDelete => self.collection_weak_map_delete(p, this, args),
-            WeakNative::WeakMapGetOrInsert => self.collection_weak_map_get_or_insert(p, this, args),
-            WeakNative::WeakMapGetOrInsertComputed => {
+            WeakNative::MapSet => self.collection_weak_map_set(p, this, args),
+            WeakNative::MapDelete => self.collection_weak_map_delete(p, this, args),
+            WeakNative::MapGetOrInsert => self.collection_weak_map_get_or_insert(p, this, args),
+            WeakNative::MapGetOrInsertComputed => {
                 self.collection_weak_map_get_or_insert_computed(p, this, args)
             }
-            WeakNative::WeakSetAdd => self.collection_weak_set_add(p, this, args),
-            WeakNative::WeakSetDelete => self.collection_weak_set_delete(p, this, args),
-            WeakNative::WeakRefDeref => self.collection_weak_ref_deref(p, this),
+            WeakNative::SetAdd => self.collection_weak_set_add(p, this, args),
+            WeakNative::SetDelete => self.collection_weak_set_delete(p, this, args),
+            WeakNative::RefDeref => self.collection_weak_ref_deref(p, this),
         }
     }
 }

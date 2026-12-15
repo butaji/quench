@@ -194,6 +194,9 @@ fn write_field_call(
 /// The GC callout of the b-jit's rows (`CallContext` holds the VM and the program): decodes the
 /// request, runs the operation on the VM's heap, and writes the result to `out`. A trap leaves
 /// through `finish_callout`, as the table callout's does.
+///
+/// # Safety
+/// `context` is the live context of the compiled call that is suspended in its VM.
 pub unsafe extern "C" fn wasm_gc_callout(
     context: *mut CallContext,
     request: u64,

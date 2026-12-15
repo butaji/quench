@@ -49,13 +49,11 @@ fn non_arrow_kind(flags: KindFlags, body: Body) -> Option<FunctionKind> {
         (false, true) => {
             (plain && !derived && !constructible).then_some(FunctionKind::ClassInitializer)
         }
-        (true, false) => (plain && constructible).then(|| {
-            FunctionKind::Constructor(if derived {
-                Heritage::Derived
-            } else {
-                Heritage::Base
-            })
-        }),
+        (true, false) => (plain && constructible).then_some(FunctionKind::Constructor(if derived {
+            Heritage::Derived
+        } else {
+            Heritage::Base
+        })),
         (false, false) => plain_function_kind(plain, derived, constructible, body),
         _ => None,
     }

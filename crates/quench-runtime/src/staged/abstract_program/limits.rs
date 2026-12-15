@@ -73,7 +73,7 @@ impl Proof<'_> {
         let start = *code.get(prep)?;
         let edge = CountedLoop::decode(start)?;
         let window = edge.window;
-        if !matches!(edge.phase, LoopPhase::Prep { .. })
+        if !matches!(edge.phase, LoopPhase::Prep)
             || code[copy].register_a() != window.limit()
         {
             return None;

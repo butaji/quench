@@ -342,8 +342,8 @@ fn fresh_solve(
     constants: Vec<(usize, Slot)>,
 ) -> super::Solution {
     let mut fresh = Abstract::default();
-    fresh.bare = stage.bare.clone();
-    fresh.host_names = stage.host_names.clone();
+    fresh.bare.clone_from(&stage.bare);
+    fresh.host_names.clone_from(&stage.host_names);
     let mut calls = super::Calls::new(program.functions.len(), true);
     calls.fixed.clone_from(&constants);
     let mut next = super::propagate(

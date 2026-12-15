@@ -141,7 +141,7 @@ impl Abstract {
     #[cold]
     pub(super) fn bind_local(&mut self, function: u32, slot: u16, value: Slot) {
         let binding = self.bindings().scopes.slot(function, slot);
-        self.bind(binding, value);
+        self.bind(binding, value, None);
     }
 
     /// Whether the closed host binds no global named `atom` (`Abstract::close_host`).
@@ -197,7 +197,11 @@ impl Abstract {
 
     /// Joins `value` into `binding`: the program's store, so a growth re-runs its readers.
     #[cold]
-    fn bind(&mut self, binding: Binding, value: Slot) {
+    fn bind(&mut self, binding: Binding, value: Slot, pc: Option<u32>) {
+        // An explicit undefined cannot change a fresh slot's initial value.
+        if matches!(binding, Binding::Slot { .. }) && !value.ty.is_subtype(Type::UNDEFINED) {
+            self.record_writer(Location::Binding(binding), pc);
+        }
         self.leak([value]);
         let old = self
             .bindings()
@@ -230,6 +234,15 @@ impl AbstractFrame {
                 Binding::Slot { .. } | Binding::Name(_) => self.stored.contains(&Stored::Captured(binding)),
             }
         };
+        // The weak store includes future writes. Before the sole writer
+        // a fresh slot can hold only its language-defined initial value.
+        if !stage.bindings_escaped()
+            && stage.bindings().scopes.initial(binding) == Initial::Undefined
+            && stage.precedes_write(Location::Binding(binding), self.at.1)
+        {
+            stage.watch(Location::Binding(binding));
+            return super::abstract_objects::undefined();
+        }
         stage.binding(binding, initialized)
     }
 
@@ -262,7 +275,7 @@ impl AbstractFrame {
             return true;
         }
         stage.bindings_mut().defaults.remove(&binding);
-        stage.bind(binding, super::abstract_objects::undefined());
+        stage.bind(binding, super::abstract_objects::undefined(), None);
         false
     }
 
@@ -282,7 +295,7 @@ impl AbstractFrame {
         if self.default_store(stage, binding, value) {
             return;
         }
-        stage.bind(binding, value);
+        stage.bind(binding, value, Some(self.at.1));
         if stage.single(binding) {
             self.remember(Stored::Binding(binding));
         } else if let Binding::Slot { owner, slot } = binding && owner == self.at.0 {

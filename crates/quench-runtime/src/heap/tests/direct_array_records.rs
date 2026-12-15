@@ -166,7 +166,7 @@ fn dense_storage_reads_writes_and_native_views_share_the_owner_checks() {
     let mut heap = Heap::new();
     let run = heap
         .environment_runs
-        .from_values(vec![Value::UNDEFINED, Value::DELETED, Value::integer(42)].into_iter());
+        .copy_from_values(vec![Value::UNDEFINED, Value::DELETED, Value::integer(42)].into_iter());
     let storage = heap.environment_runs.header_address(run);
     check_owned_storage_reads_and_writes(&mut heap, run, storage);
     check_owned_writes_reach_storage(&mut heap, run, storage);
@@ -217,7 +217,7 @@ fn check_native_views_follow_the_owner(storage: *const usize) {
 
 /// An owner with no slots has storage that rejects every access and views nothing.
 fn check_empty_storage_rejects_access(heap: &mut Heap) {
-    let empty = heap.environment_runs.from_values(std::iter::empty());
+    let empty = heap.environment_runs.copy_from_values(std::iter::empty());
     let empty_storage = heap.environment_runs.header_address(empty);
     // SAFETY: `empty` stays live for every operation, which borrows only for its duration.
     unsafe {

@@ -80,7 +80,8 @@ pub(crate) fn record_late_call(
 ) -> bool {
     // A loop region's direct call of another closure of the function it plans rebinds to it (`DirectCallee::bound`): the
     // site's plan stands, so the call counts as no late callee.
-    if crate::compiled::direct_callee::rebind_closure(cx, ip, target, argc) {
+    // SAFETY: `cx` is the running lane's context, as the caller's lane run passes it.
+    if unsafe { crate::compiled::direct_callee::rebind_closure(cx, ip, target, argc) } {
         return false;
     }
     if unsafe { (*cx).callee.late_settled } == ip {

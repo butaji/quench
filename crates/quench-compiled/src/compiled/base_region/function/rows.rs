@@ -55,7 +55,7 @@ fn called(
     (instruction, form): (WideInstruction, CallForm),
     returning: bool,
 ) -> Decoded {
-    let shape = method_call(sites, pc, instruction, returning).unwrap_or(CallShape {
+    let shape = method_call(sites, pc, instruction, returning).unwrap_or_else(|| CallShape {
         returning,
         ..CallShape::of(pc, instruction, form)
     });

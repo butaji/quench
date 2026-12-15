@@ -31,7 +31,7 @@ impl Heap {
         (Value::direct_environment(record_id), slots)
     }
 
-    /// `alloc_environment` over a new run of `values`, owned (`EnvironmentRuns::from_values`).
+    /// `alloc_environment` over a new run of `values`, owned (`EnvironmentRuns::copy_from_values`).
     pub fn alloc_environment_values(
         &mut self,
         parent: Value,
@@ -39,7 +39,7 @@ impl Heap {
         values: impl ExactSizeIterator<Item = Value>,
         scope: EnvironmentScopeRef,
     ) -> (Value, EnvironmentRun) {
-        let slots = self.environment_runs.from_values(values);
+        let slots = self.environment_runs.copy_from_values(values);
         self.alloc_environment(parent, function, slots, scope)
     }
 

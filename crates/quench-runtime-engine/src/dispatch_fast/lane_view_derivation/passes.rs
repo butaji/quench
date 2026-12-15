@@ -186,6 +186,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             specialize_constant_returns(&mut self.scanned.records);
             specialize_script_calls(
                 &mut self.scanned.records,
+                &self.facts.decoded,
                 self.facts.function.undefined_register,
                 self.facts.admits_returns,
             );
