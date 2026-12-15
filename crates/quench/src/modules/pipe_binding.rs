@@ -6,6 +6,7 @@ use super::{
     native_async_wrap::{Resource, View},
 };
 use crate::host::NodeHost;
+use crate::modules::handle_state::{Liveness, RefState};
 use crate::modules::js::{define, functions, get, node_state, Context};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
@@ -42,8 +43,8 @@ struct Entry {
     pipe: Option<Pipe<WriteRequest>>,
     bound_listener: Option<UnixListener>,
     bound_path: Option<PathBuf>,
-    referenced: bool,
-    closing: bool,
+    referenced: RefState,
+    liveness: Liveness,
 }
 struct WriteRequest {
     root: RootId,

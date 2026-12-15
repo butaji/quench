@@ -1,5 +1,6 @@
 //! Socket, listener and transport-event types of the shared TCP projection.
 use super::*;
+use crate::modules::handle_state::{Ends, RefState};
 
 pub(crate) enum RawStream {
     Tcp(TcpStream),
@@ -193,7 +194,7 @@ impl Drop for ListenerSocket {
 // through callback dispatch, then releases them on the next native poll.
 pub(crate) struct Listener {
     pub(crate) state: ListenerState,
-    pub(crate) referenced: bool,
+    pub(crate) referenced: RefState,
 }
 pub(crate) enum ListenerState {
     Open(ListenerSocket),
@@ -204,7 +205,7 @@ impl Listener {
     pub(super) fn new(socket: ListenerSocket) -> Self {
         Self {
             state: ListenerState::Open(socket),
-            referenced: true,
+            referenced: RefState::Referenced,
         }
     }
     pub(super) fn socket(&self) -> Option<&ListenerSocket> {
@@ -227,7 +228,7 @@ pub(crate) enum ConnectFailure {
 // The reference bit transfers with the socket between disjoint lifecycle maps.
 pub(crate) struct ConnectingSocket {
     pub(crate) completion: ConnectCompletion,
-    pub(crate) referenced: bool,
+    pub(crate) referenced: RefState,
     pub(crate) protocol: SocketProtocol,
     pub(crate) options: TcpOptions,
     pub(crate) read_demand: ReadDemand,
@@ -256,7 +257,7 @@ pub(crate) enum ConnectCompletion {
     NativeRequest(Receiver<Result<SocketStream, ConnectFailure>>),
 }
 pub(crate) struct ClosingSocket {
-    pub(crate) referenced: bool,
+    pub(crate) referenced: RefState,
     pub(crate) phase: SocketClosePhase,
 }
 pub(crate) enum SocketClosePhase {
@@ -281,7 +282,7 @@ pub(crate) struct SharedSocket {
     pub(crate) stream: SocketStream,
     pub(crate) read_demand: ReadDemand,
     pub(crate) delivery: DeliveryPhase,
-    pub(crate) referenced: bool,
+    pub(crate) referenced: RefState,
     pub(crate) pending_write: Vec<u8>,
     pub(crate) write_failure: Option<std::io::Error>,
     pub(crate) write_offset: usize,
@@ -289,8 +290,7 @@ pub(crate) struct SharedSocket {
     pub(crate) end_after_write: bool,
     pub(crate) raw_write: bool,
     pub(crate) raw_end_after_write: bool,
-    pub(crate) read_ended: bool,
-    pub(crate) write_ended: bool,
+    pub(crate) ends: Ends,
     pub(crate) shutdown_request: Option<RootId>,
 }
 
@@ -300,7 +300,7 @@ impl SharedSocket {
             stream,
             read_demand,
             delivery: DeliveryPhase::Pending,
-            referenced,
+            referenced: RefState::from(referenced),
             pending_write: Vec::new(),
             write_failure: None,
             write_offset: 0,
@@ -308,8 +308,7 @@ impl SharedSocket {
             end_after_write: false,
             raw_write: false,
             raw_end_after_write: false,
-            read_ended: false,
-            write_ended: false,
+            ends: Ends::Open,
             shutdown_request: None,
         }
     }

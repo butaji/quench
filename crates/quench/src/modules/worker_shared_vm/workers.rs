@@ -1,6 +1,7 @@
 //! This VM's table of started workers: lookup by JavaScript object, reference and
 //! termination requests, and starting a worker's thread.
 
+use crate::modules::handle_state::RefState;
 use super::*;
 use crate::modules::js::node_host;
 
@@ -27,7 +28,8 @@ pub(super) fn set_worker_referenced(
     referenced: bool,
 ) -> Result<(), RootedError> {
     if let Some(index) = find_worker(c, worker)? {
-        state(c).borrow_mut().modules.messaging.workers[index].referenced = referenced;
+        state(c).borrow_mut().modules.messaging.workers[index].referenced =
+            RefState::from(referenced);
     }
     Ok(())
 }
@@ -96,7 +98,7 @@ fn record_worker(
     shared.modules.messaging.workers.push(LocalWorker {
         control,
         object,
-        referenced: true,
+        referenced: RefState::Referenced,
         online_delivered: false,
     });
     shared.poll_on(crate::host::node_host::PollSlot::Worker, poll);

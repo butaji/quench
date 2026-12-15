@@ -163,7 +163,7 @@ fn finish_write_end(
 fn complete_write_end(socket: &mut SharedSocket, events: &mut Vec<TransportEvent>) {
     socket.end_after_write = false;
     socket.raw_end_after_write = false;
-    socket.write_ended = true;
+    socket.ends.end_write();
     if let Some(request) = socket.shutdown_request.take() {
         events.push(TransportEvent::NativeShutdownComplete { request });
     }
@@ -182,11 +182,11 @@ fn read_available(socket: &mut SharedSocket, buffer: &mut [u8]) -> ReadOutcome {
         ended: false,
         failure: None,
     };
-    while !socket.read_ended {
+    while !socket.ends.read_ended() {
         match socket.stream.read(buffer) {
             Ok(0) => {
                 outcome.ended = true;
-                socket.read_ended = true;
+                socket.ends.end_read();
                 break;
             }
             Ok(count) => {

@@ -24,7 +24,7 @@ pub(crate) fn encrypt(
             return Err(EncryptError::AlreadyEncrypted);
         }
     };
-    let referenced = socket.referenced;
+    let referenced = socket.referenced.has_ref();
     match encrypted::EncryptedStream::new(ssl, raw, role, started) {
         Ok(tls) => {
             // Its transport errors reach the TLS socket (`transport_poll`).

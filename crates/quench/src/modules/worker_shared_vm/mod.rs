@@ -24,6 +24,7 @@ mod workers;
 pub(crate) const NATIVE_ENTRY_UNAVAILABLE: &str =
     "native worker entry is not linked into this image";
 
+use crate::modules::handle_state::{Liveness, RefState};
 use crate::host::NodeHost;
 use crate::modules::js::{Context, node_state};
 pub(crate) use api::{
@@ -50,9 +51,9 @@ struct LocalPort {
     endpoint: Arc<Endpoint>,
     object: RootId,
     started: bool,
-    referenced: bool,
-    /// Closed here; the 'close' event is still due.
-    closing: bool,
+    referenced: RefState,
+    /// Closing here; the 'close' event is still due.
+    liveness: Liveness,
     /// The name a broadcast channel's endpoint is subscribed under.
     broadcast: Option<String>,
 }
@@ -61,7 +62,7 @@ struct LocalPort {
 struct LocalWorker {
     control: Arc<thread::WorkerControl>,
     object: RootId,
-    referenced: bool,
+    referenced: RefState,
     online_delivered: bool,
 }
 
@@ -94,10 +95,10 @@ impl State {
 
     fn has_work(&self) -> bool {
         self.ports.values().any(|port| {
-            port.closing
-                || (port.started && (port.referenced || port.endpoint.has_messages()))
-                || (port.referenced && port.endpoint.peer_closed())
-        }) || self.workers.iter().any(|worker| worker.referenced)
+            port.liveness.is_closing()
+                || (port.started && (port.referenced.has_ref() || port.endpoint.has_messages()))
+                || (port.referenced.has_ref() && port.endpoint.peer_closed())
+        }) || self.workers.iter().any(|worker| worker.referenced.has_ref())
             || self
                 .context
                 .as_ref()
@@ -176,8 +177,8 @@ fn register(
         endpoint,
         object: placeholder,
         started: referenced,
-        referenced,
-        closing: false,
+        referenced: RefState::from(referenced),
+        liveness: Liveness::Open,
         broadcast,
     };
     shared.modules.messaging.ports.insert(id, port);
@@ -226,7 +227,7 @@ fn validate_transfer_ports(
             .messaging
             .ports
             .get(id)
-            .is_some_and(|port| !port.closing);
+            .is_some_and(|port| port.liveness.is_open());
         if !usable {
             return Err(data_clone_error(
                 c,
@@ -308,7 +309,7 @@ fn post(
         .messaging
         .ports
         .get(&id)
-        .filter(|port| !port.closing)
+        .filter(|port| port.liveness.is_open())
         .map(|port| port.endpoint.clone());
     if let Some(endpoint) = endpoint {
         endpoint.send(message);
