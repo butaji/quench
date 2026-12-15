@@ -57,7 +57,7 @@ pub(super) fn global_typeof<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
 ) -> Step<S::Word, F::Control> {
     stage.heap_read();
     match frame.global_typeof(stage, destination, atom, site) {
@@ -78,7 +78,7 @@ pub(super) fn set_function_name<S: NumericStage + ArenaStage, F: NumericFrame<S>
     stage: &mut S,
     frame: &mut F,
     function: Register,
-    (name, site): (u32, u16),
+    (name, site): (Atom, u16),
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, function);
     stage.heap_write();
@@ -94,7 +94,7 @@ pub(super) fn global_write<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
-    (atom, site, initialize): (u32, u16, bool),
+    (atom, site, initialize): (Atom, u16, bool),
 ) -> Step<S::Word, F::Control> {
     let value = frame.tagged(stage, source);
     // A window whose names resolve through its scope stores to the `with` object that has the name first.
@@ -173,7 +173,7 @@ fn global_row<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     proof: S::Proof,
 ) -> Option<()> {
     match frame.global_binding(&proof) {
@@ -208,7 +208,7 @@ pub(super) fn load_name<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (destination, receiver): (Register, Option<Register>),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     proof: S::Proof,
 ) -> Step<S::Word, F::Control> {
     // A window whose names resolve through its scope reads the `with` object or dynamic binding that has the name first.
@@ -245,7 +245,7 @@ fn name_call<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (destination, receiver): (Register, Register),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
 ) -> Step<S::Word, F::Control> {
     stage.heap_read();
     stage.call(CallKind::Guest);

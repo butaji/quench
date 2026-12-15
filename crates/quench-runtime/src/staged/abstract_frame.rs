@@ -314,7 +314,7 @@ impl<T: AbstractHalf> Frame<T> for AbstractFrame {
         &mut self,
         stage: &mut T,
         function: AbstractValue,
-        _name: u32,
+        _name: crate::bytecode::Atom,
         _site: u16,
     ) -> Option<()> {
         let stage = stage.abstract_half();

@@ -12,7 +12,7 @@ use super::property::{
 };
 use quench_facts::held::{StoredProof, StoredValue};
 use super::store::{own_store, slot_holds};
-use crate::bytecode::{FieldBase, Register};
+use crate::bytecode::{Atom, FieldBase, Register};
 use crate::typed_ir::Type;
 
 #[path = "property_write/arm_stores.rs"]
@@ -23,7 +23,7 @@ type Stored<W> = (W, Type);
 
 /// The operands of one named store: the receiver register (`None` for `this`), the atom and site,
 /// the value's tagged word, and the miss edge a failed guard leaves at.
-type Operands<W, M> = (Option<Register>, (u32, u16), W, M);
+type Operands<W, M> = (Option<Register>, (Atom, u16), W, M);
 
 /// `base.atom = value` through cache site `site`: the stored word, or a leave at `miss`.
 /// `base` is a register, or the bound `this` for `None`; the `value` register is read tagged,
@@ -33,7 +33,7 @@ pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let plans = frame.plans();
@@ -64,7 +64,7 @@ pub(super) fn store_word<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     base: Option<Register>,
     (value, fact): (S::Word, Type),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let plans = frame.plans();
@@ -108,7 +108,7 @@ fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
 fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, site, miss): (Option<Register>, (u32, u16), S::Miss),
+    (base, site, miss): (Option<Register>, (Atom, u16), S::Miss),
     stored: Stored<S::Word>,
     plan: StorePlan<'_>,
 ) -> Option<S::Word> {
@@ -361,7 +361,7 @@ fn vm_store<S: ArenaStage, F: PropertyFrame<S>>(
     frame: &mut F,
     join: StoreJoin,
     (owner, object): (Owner, S::Word),
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     (value, fact): (S::Word, Type),
     miss: S::Miss,
 ) -> Option<()> {

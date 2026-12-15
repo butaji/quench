@@ -283,3 +283,20 @@ fn retired_and_dropped_publication_keeps_folded_roots_while_a_lease_lives() {
     registry.extend_roots(&mut rooted);
     assert!(rooted.is_empty());
 }
+
+#[test]
+fn replacing_a_fuse_proof_checks_both_holders_before_publication() {
+    let mut fuses = Fuses::default();
+    let fuse = IntactFuse::ArrayIterator;
+    let (holder, other) = (crate::Value::TRUE, crate::Value::FALSE);
+    assert!(!fuses.prove(fuse, holder, 4, Some(3)));
+    assert!(!fuses.prove(fuse, holder, 4, Some(3)));
+    assert!(fuses.prove(fuse, other, 5, Some(2)));
+    assert_eq!(fuses.intact(fuse, holder), None);
+    assert_eq!(fuses.intact(fuse, other), Some(true));
+    assert_eq!(fuses.slot(fuse), Some(2));
+    assert_eq!(fuses.note_slot_write(4, 3), 0);
+    assert!(fuses.prove(fuse, other, 5, None));
+    assert_eq!(fuses.intact(fuse, other), Some(false));
+    assert_eq!(fuses.slot(fuse), None);
+}

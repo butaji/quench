@@ -283,7 +283,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
         stage: &mut Guided<S>,
         owner: Owner,
         object: GuidedWord<S>,
-        (atom, site): (u32, u16),
+        (atom, site): (Atom, u16),
         (value, fact): (GuidedWord<S>, Type),
         miss: S::Miss,
     ) -> Option<()> {

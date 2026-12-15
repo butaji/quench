@@ -7,7 +7,7 @@ use super::super::{
 };
 use super::Owner;
 use super::read::get_field;
-use crate::bytecode::Register;
+use crate::bytecode::{Atom, Register};
 use super::ArenaStage;
 use crate::staged::CallKind;
 use op_kind::{admitted, route, kind_types::*};
@@ -99,7 +99,7 @@ fn store_callout<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     object: Option<Register>,
-    (value, atom, site, strict): (Register, u32, u16, bool),
+    (value, atom, site, strict): (Register, Atom, u16, bool),
 ) -> Option<S::Word> {
     if !frame.general_stores() {
         return None;

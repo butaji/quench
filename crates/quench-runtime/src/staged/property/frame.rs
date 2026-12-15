@@ -185,7 +185,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         stage: &mut S,
         owner: Owner,
         object: S::Word,
-        (atom, site): (u32, u16),
+        (atom, site): (Atom, u16),
         miss: S::Miss,
         fast: impl FnOnce(&mut S, &mut Self, S::Miss) -> Option<S::Word>,
     ) -> Option<S::Word> {
@@ -382,7 +382,7 @@ pub trait PropertyFrame<S: ArenaStage>: Frame<S> {
         stage: &mut S,
         _owner: Owner,
         object: S::Word,
-        (atom, site): (u32, u16),
+        (atom, site): (Atom, u16),
         (value, _fact): (S::Word, Type),
         miss: S::Miss,
     ) -> Option<()> {

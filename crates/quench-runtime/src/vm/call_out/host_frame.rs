@@ -184,7 +184,7 @@ impl<R: HostRegisters> Frame<Concrete<Arenas>> for HostFrame<'_, R> {
         &mut self,
         _stage: &mut Concrete<Arenas>,
         function: u64,
-        name: u32,
+        name: Atom,
         site: u16,
     ) -> Option<()> {
         let result =
@@ -192,7 +192,7 @@ impl<R: HostRegisters> Frame<Concrete<Arenas>> for HostFrame<'_, R> {
                 .set_function_name(
                     self.program,
                     Value::from_bits(function),
-                    (Atom::from_raw(name), site),
+                    (name, site),
                 );
         stash_raise(&mut self.raised, result)
     }
