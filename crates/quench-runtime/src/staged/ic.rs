@@ -35,7 +35,7 @@ pub use concrete::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IcOp<'a> {
     /// The record's exact shape (`Object::exact_shape`) is this one, else the read misses.
-    GuardShape(u32),
+    GuardShape(ShapeId),
     /// The record's layout id is this one (`Object::hint_layout`, a lane record's own-field
     /// hint), else the read misses: one compare of the record's own word proves the exact
     /// shape, the storage form, the prototype link and the flags, and the `LoadSlot` after it

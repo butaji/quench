@@ -101,7 +101,7 @@ mod tests {
         let run = |guard, value| {
             let mut stage = crate::staged::trace::Trace::default();
             let record = stage.constant(0);
-            holder_read(&mut stage, record, guard, value, ());
+            holder_read(&mut stage, &Reached::bare(record), guard, value, ());
             (stage.ops, stage.holes)
         };
         let (first, holes) = run(3, 7);

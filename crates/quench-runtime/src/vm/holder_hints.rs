@@ -5,6 +5,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::code_dependencies::DependentCode;
+#[cfg(any(test, feature = "test-support"))]
 use crate::staged::holder::concrete_own_constant_read;
 use std::cell::Cell;
 use std::rc::Rc;

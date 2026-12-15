@@ -113,8 +113,8 @@ fn read_owned_by(
     heap: &Heap,
     plan: FieldPlan<'static>,
     object: Value,
-    proven: Option<u32>,
-) -> (Option<Value>, Vec<u32>) {
+    proven: Option<ShapeId>,
+) -> (Option<Value>, Vec<ShapeId>) {
     let plans = SitePlans {
         read: plan,
         store: NO_STORE,
