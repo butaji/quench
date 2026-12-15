@@ -163,6 +163,39 @@ pub enum Choice {
     Helper(Declined),
 }
 
+/// The facts a call's row class is chosen from: the callee a site reached and what the target says of the call. The
+/// b-jit reads them from the callee's entry cell (`DirectFacts`); the closed projection reads them from the solve's
+/// call target (`closed::calls::SolvedTarget`). `choose_direct` is the one decision over either.
+pub trait CallSource {
+    /// Why a call of `argc` arguments cannot be direct under these facts; `None` where it can.
+    fn declined(&self, argc: u16) -> Option<Declined>;
+}
+
+impl CallSource for DirectFacts {
+    fn declined(&self, argc: u16) -> Option<Declined> {
+        [
+            (usize::from(argc) > MAX_DIRECT_ARGC, Declined::Arguments),
+            (self.construction, Declined::Construction),
+            (self.registers == 0, Declined::Window),
+            (!self.describes(argc), Declined::Facts),
+        ]
+        .into_iter()
+        .find(|(declined, _)| *declined)
+        .map(|(_, why)| why)
+    }
+}
+
+/// The row class of a call of `argc` arguments whose callee's facts are `direct`: direct where those facts decline
+/// nothing, else the helper row, with the first reason it cannot be direct (`NoTarget` where no callee is known).
+pub fn choose_direct<F: CallSource>(argc: u16, direct: Option<&F>) -> Choice {
+    let Some(facts) = direct else {
+        return Choice::Helper(Declined::NoTarget);
+    };
+    // A returning call is a candidate only where the helper would admit it: `lane_direct_callees` withholds
+    // returning sites under a host with proper tail calls and a strict body (`lane_returning_call_admitted`).
+    facts.declined(argc).map_or(Choice::Direct, Choice::Helper)
+}
+
 /// The row class of a call: direct when its target's cell is stable and describes the callee,
 /// else the helper row, with the first reason it cannot be direct.
 pub fn choose(shape: &CallShape, direct: Option<&DirectFacts>) -> Choice {
@@ -170,24 +203,7 @@ pub fn choose(shape: &CallShape, direct: Option<&DirectFacts>) -> Choice {
     if shape.form != CallForm::Plain && !method {
         return Choice::Helper(Declined::Form);
     }
-    let Some(facts) = direct else {
-        return Choice::Helper(Declined::NoTarget);
-    };
-    let declined = [
-        (
-            usize::from(shape.argc) > MAX_DIRECT_ARGC,
-            Declined::Arguments,
-        ),
-        (facts.construction, Declined::Construction),
-        (facts.registers == 0, Declined::Window),
-        (!facts.describes(shape.argc), Declined::Facts),
-    ];
-    // A returning call is a candidate only where the helper would admit it: `lane_direct_callees` withholds
-    // returning sites under a host with proper tail calls and a strict body (`lane_returning_call_admitted`).
-    declined
-        .into_iter()
-        .find(|(declined, _)| *declined)
-        .map_or(Choice::Direct, |(_, why)| Choice::Helper(why))
+    choose_direct(shape.argc, direct)
 }
 
 /// One stencil of a chain with its hole values, chain-local `taken` successor and exits by kind.

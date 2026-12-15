@@ -4,7 +4,42 @@
 //! the `throw` to find the handler. A `throw` no handler takes this way is `steps::lowering`'s
 //! raising step.
 use super::*;
+use quench_facts::thrown::{Binding, Caught};
 use quench_runtime::bytecode::{Function, ThrownValueSlot};
+use quench_runtime::staged::proofs::ClosedRep;
+
+/// How a handler binds its thrown word into its register: as one representation, or, where a Number mixes with another
+/// kind, as the word a word home holds (`Mixed`, the payload's kind deciding how the Number is boxed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bound {
+    Rep(ClosedRep),
+    Mixed,
+}
+
+impl Bound {
+    /// The representation the handler's register holds.
+    pub fn rep(self) -> ClosedRep {
+        match self {
+            Self::Rep(rep) => rep,
+            Self::Mixed => ClosedRep::Word,
+        }
+    }
+}
+
+/// The binding rule both the u-jit's throws and the closed path's catches follow: how a handler binds its thrown word,
+/// from the kinds its throws carry (`caught`: the u-jit's own throw sites, or the solve's `Proofs::caught_at`) and the
+/// representation its register holds at the handler (`held`). A word binds as it is. A Number binds its binary64, as
+/// the int32 or binary64 `held` names. A Number with another kind binds the word a word home holds. `Err` names the
+/// binding that `held` refuses.
+pub fn bound(caught: Caught, held: Option<ClosedRep>) -> Result<Bound, Binding> {
+    let binding = caught.binding();
+    match (binding, held) {
+        (Binding::Word, _) => Ok(Bound::Rep(ClosedRep::Word)),
+        (Binding::Number, Some(rep @ (ClosedRep::Int32 | ClosedRep::Float64))) => Ok(Bound::Rep(rep)),
+        (Binding::Mixed, Some(ClosedRep::Word)) => Ok(Bound::Mixed),
+        _ => Err(binding),
+    }
+}
 
 /// Whether the exceptions of `function` reach its handlers by the interpreter's unwinding rule
 /// alone: a generator, an async function and a dynamic scope have state only its own unwinding
