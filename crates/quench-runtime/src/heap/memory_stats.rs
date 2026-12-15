@@ -91,7 +91,7 @@ impl Heap {
         } else if flags.function {
             CellKind::Function as usize
         } else {
-            Self::cell_kind(cell.expect("live legacy value has a Cell")) as usize
+            cell.expect("live legacy value has a Cell").cell_kind() as usize
         }
     }
 
