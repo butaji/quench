@@ -11,6 +11,39 @@ impl Vm {
         let (locale, rule_type) = self.plural_rules_receiver(p, this)?;
         let notation = crate::intl_number::hidden_option(self, this, PLURAL_RULES_NOTATION_SLOT)
             .unwrap_or(PluralNotation::Standard);
+        let categories = self.plural_category_array(&locale, rule_type.name());
+        let mut rows = vec![
+            ("locale", OptionValue::Str(locale)),
+            ("type", OptionValue::Str(rule_type.name().into())),
+            ("notation", OptionValue::Str(notation.name().into())),
+        ];
+        rows.extend(self.plural_digit_rows(this));
+        rows.push(("pluralCategories", OptionValue::Val(categories)));
+        rows.extend(self.resolved_rounding_rows(this));
+        if notation == PluralNotation::Compact {
+            let display = crate::intl_number::hidden_option(
+                self,
+                this,
+                PLURAL_RULES_COMPACT_DISPLAY_SLOT,
+            )
+            .unwrap_or(PluralCompactDisplay::Short);
+            rows.push(("compactDisplay", OptionValue::Str(display.name().into())));
+        }
+        self.plain_object_from_rows(&rows)
+    }
+
+    /// The array of the plural category names the locale and rule type select.
+    fn plural_category_array(&mut self, locale: &str, rule_type: &str) -> Value {
+        let categories = quench_intl::plural_categories(locale, rule_type)
+            .unwrap_or_else(|| vec!["other"])
+            .into_iter()
+            .map(|category| self.allocate_string(category.into()))
+            .collect::<Vec<_>>();
+        self.allocate_array_of(self.proto.array, &categories)
+    }
+
+    /// The integer, fraction and significant digit rows of the resolved options.
+    fn plural_digit_rows(&self, this: Value) -> Vec<(&'static str, OptionValue)> {
         let minimum_integer = self.plural_rules_slot_number(this, PLURAL_RULES_MIN_INTEGER_SLOT, 1);
         let minimum_fraction =
             self.plural_rules_slot_number(this, PLURAL_RULES_MIN_FRACTION_SLOT, 0);
@@ -19,26 +52,7 @@ impl Vm {
             PLURAL_RULES_MAX_FRACTION_SLOT,
             DEFAULT_MAXIMUM_FRACTION_DIGITS,
         );
-        let increment =
-            self.plural_rules_slot_number(this, PLURAL_RULES_ROUNDING_INCREMENT_SLOT, 1);
-        let mode = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_MODE_SLOT)
-            .unwrap_or(RoundingMode::HalfExpand);
-        let priority =
-            crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_PRIORITY_SLOT)
-                .unwrap_or(PluralRoundingPriority::Auto);
-        let trailing =
-            crate::intl_number::hidden_option(self, this, PLURAL_RULES_TRAILING_ZERO_SLOT)
-                .unwrap_or(PluralTrailingZeroDisplay::Auto);
-        let categories = quench_intl::plural_categories(&locale, rule_type.name())
-            .unwrap_or_else(|| vec!["other"])
-            .into_iter()
-            .map(|category| self.allocate_string(category.into()))
-            .collect::<Vec<_>>();
-        let categories = self.allocate_array_of(self.proto.array, &categories);
         let mut rows = vec![
-            ("locale", OptionValue::Str(locale)),
-            ("type", OptionValue::Str(rule_type.name().into())),
-            ("notation", OptionValue::Str(notation.name().into())),
             ("minimumIntegerDigits", OptionValue::Num(minimum_integer as f64)),
             ("minimumFractionDigits", OptionValue::Num(minimum_fraction as f64)),
             ("maximumFractionDigits", OptionValue::Num(maximum_fraction as f64)),
@@ -50,22 +64,26 @@ impl Vm {
             let value = self.hidden_value(this, slot).map_or(OptionValue::Absent, OptionValue::Val);
             rows.push((key, value));
         }
-        rows.extend([
-            ("pluralCategories", OptionValue::Val(categories)),
+        rows
+    }
+
+    /// The rounding rows of the resolved options: increment, mode, priority and trailing zeros.
+    fn resolved_rounding_rows(&self, this: Value) -> Vec<(&'static str, OptionValue)> {
+        let increment =
+            self.plural_rules_slot_number(this, PLURAL_RULES_ROUNDING_INCREMENT_SLOT, 1);
+        let mode = crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_MODE_SLOT)
+            .unwrap_or(RoundingMode::HalfExpand);
+        let priority =
+            crate::intl_number::hidden_option(self, this, PLURAL_RULES_ROUNDING_PRIORITY_SLOT)
+                .unwrap_or(PluralRoundingPriority::Auto);
+        let trailing =
+            crate::intl_number::hidden_option(self, this, PLURAL_RULES_TRAILING_ZERO_SLOT)
+                .unwrap_or(PluralTrailingZeroDisplay::Auto);
+        vec![
             ("roundingIncrement", OptionValue::Num(increment as f64)),
             ("roundingMode", OptionValue::Str(mode.name().into())),
             ("roundingPriority", OptionValue::Str(priority.name().into())),
             ("trailingZeroDisplay", OptionValue::Str(trailing.name().into())),
-        ]);
-        if notation == PluralNotation::Compact {
-            let display = crate::intl_number::hidden_option(
-                self,
-                this,
-                PLURAL_RULES_COMPACT_DISPLAY_SLOT,
-            )
-            .unwrap_or(PluralCompactDisplay::Short);
-            rows.push(("compactDisplay", OptionValue::Str(display.name().into())));
-        }
-        self.plain_object_from_rows(&rows)
+        ]
     }
 }

@@ -27,26 +27,54 @@ pub(crate) enum BagField {
 impl BagField {
     fn name(self) -> &'static str {
         match self {
-            Self::Day => "day",
-            Self::Era => "era",
-            Self::EraYear => "eraYear",
-            Self::Hour => "hour",
-            Self::Microsecond => "microsecond",
-            Self::Millisecond => "millisecond",
-            Self::Minute => "minute",
-            Self::Month => "month",
-            Self::MonthCode => "monthCode",
-            Self::Nanosecond => "nanosecond",
-            Self::Offset => "offset",
-            Self::Second => "second",
-            Self::TimeZone => "timeZone",
-            Self::Year => "year",
+            Self::Day | Self::Era | Self::EraYear | Self::Month | Self::MonthCode | Self::Year => {
+                calendar_field_name(self)
+            }
+            Self::Hour
+            | Self::Microsecond
+            | Self::Millisecond
+            | Self::Minute
+            | Self::Nanosecond
+            | Self::Second => clock_field_name(self),
+            Self::Offset | Self::TimeZone => zone_field_name(self),
         }
     }
 
     /// Whether the field is read only in a calendar that has eras.
     fn needs_eras(self) -> bool {
         matches!(self, Self::Era | Self::EraYear)
+    }
+}
+
+/// The property name of a calendar field.
+fn calendar_field_name(field: BagField) -> &'static str {
+    match field {
+        BagField::Day => "day",
+        BagField::Era => "era",
+        BagField::EraYear => "eraYear",
+        BagField::Month => "month",
+        BagField::MonthCode => "monthCode",
+        _ => "year",
+    }
+}
+
+/// The property name of a clock field.
+fn clock_field_name(field: BagField) -> &'static str {
+    match field {
+        BagField::Hour => "hour",
+        BagField::Microsecond => "microsecond",
+        BagField::Millisecond => "millisecond",
+        BagField::Minute => "minute",
+        BagField::Nanosecond => "nanosecond",
+        _ => "second",
+    }
+}
+
+/// The property name of a time zone field.
+fn zone_field_name(field: BagField) -> &'static str {
+    match field {
+        BagField::Offset => "offset",
+        _ => "timeZone",
     }
 }
 
@@ -206,6 +234,42 @@ impl Vm {
         value: Value,
     ) -> Result<Option<BagValue>, JsError> {
         match conversion {
+            BagConversion::Integer
+            | BagConversion::PositiveInteger
+            | BagConversion::RequiredDay => self.convert_integer_field(p, conversion, value),
+            _ => self.convert_text_field(p, conversion, value),
+        }
+    }
+
+    /// The conversions of integer fields.
+    fn convert_integer_field(
+        &mut self,
+        p: &ResidualProgram,
+        conversion: BagConversion,
+        value: Value,
+    ) -> Result<Option<BagValue>, JsError> {
+        match conversion {
+            BagConversion::Integer => Ok(self
+                .plain_date_optional_integer(p, value)?
+                .map(BagValue::Integer)),
+            BagConversion::RequiredDay if value.is_undefined() => {
+                Err(self.type_error(p, "Missing day".into()))
+            }
+            BagConversion::PositiveInteger | BagConversion::RequiredDay => {
+                self.convert_positive(p, value)
+            }
+            _ => unreachable!("convert_bag_field routes only integer conversions here"),
+        }
+    }
+
+    /// The conversions of text, time zone and offset fields.
+    fn convert_text_field(
+        &mut self,
+        p: &ResidualProgram,
+        conversion: BagConversion,
+        value: Value,
+    ) -> Result<Option<BagValue>, JsError> {
+        match conversion {
             BagConversion::ZoneId => Ok(Some(BagValue::Text(self.temporal_timezone_id(p, value)?))),
             BagConversion::TimeZone => self.convert_time_zone(p, value),
             BagConversion::Offset => self.convert_offset(p, value, false),
@@ -213,32 +277,39 @@ impl Vm {
             BagConversion::MonthCode => self.convert_month_code(p, value),
             BagConversion::MonthCodeText => self.convert_month_code_text(p, value),
             BagConversion::Text => self.convert_text(p, value),
-            BagConversion::Integer => {
-                Ok(self.plain_date_optional_integer(p, value)?.map(BagValue::Integer))
-            }
-            BagConversion::PositiveInteger => self.convert_positive(p, value),
-            BagConversion::RequiredDay if value.is_undefined() => {
-                Err(self.type_error(p, "Missing day".into()))
-            }
-            BagConversion::RequiredDay => self.convert_positive(p, value),
+            _ => unreachable!("convert_bag_field routes only text conversions here"),
         }
     }
 
-    fn convert_positive(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<BagValue>, JsError> {
+    fn convert_positive(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Option<BagValue>, JsError> {
         if value.is_undefined() {
             return Ok(None);
         }
-        Ok(Some(BagValue::Integer(self.plain_date_positive_integer(p, value)?)))
+        Ok(Some(BagValue::Integer(
+            self.plain_date_positive_integer(p, value)?,
+        )))
     }
 
-    fn convert_text(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<BagValue>, JsError> {
+    fn convert_text(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Option<BagValue>, JsError> {
         if value.is_undefined() {
             return Ok(None);
         }
         Ok(Some(BagValue::Text(self.to_string(p, value)?)))
     }
 
-    fn convert_time_zone(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<BagValue>, JsError> {
+    fn convert_time_zone(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Option<BagValue>, JsError> {
         if value.is_undefined() {
             return Ok(None);
         }
@@ -269,7 +340,11 @@ impl Vm {
     }
 
     /// A monthCode value: a string, or an object converted to one, parsed as a month code.
-    fn convert_month_code(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<BagValue>, JsError> {
+    fn convert_month_code(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Option<BagValue>, JsError> {
         if value.is_undefined() {
             return Ok(None);
         }
@@ -289,7 +364,11 @@ impl Vm {
     }
 
     /// A monthCode converted with ToString, then parsed as a month code.
-    fn convert_month_code_text(&mut self, p: &ResidualProgram, value: Value) -> Result<Option<BagValue>, JsError> {
+    fn convert_month_code_text(
+        &mut self,
+        p: &ResidualProgram,
+        value: Value,
+    ) -> Result<Option<BagValue>, JsError> {
         if value.is_undefined() {
             return Ok(None);
         }

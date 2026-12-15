@@ -14,6 +14,7 @@ pub enum LoadCell {
     F64,
 }
 
+
 /// Width of a staged memory store.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreCell {
@@ -43,15 +44,35 @@ impl LoadCell {
 }
 
 impl StoreCell {
+    /// Every store cell width in declaration order.
+    pub const ALL: [Self; 6] = [
+        Self::U8,
+        Self::U16,
+        Self::U32,
+        Self::U64,
+        Self::F32,
+        Self::F64,
+    ];
+
+    /// The single table mapping each store cell width to its trace name and matching load cell.
+    const fn info(self) -> (&'static str, LoadCell) {
+        match self {
+            Self::U8 => ("store_u8", LoadCell::U8),
+            Self::U16 => ("store_u16", LoadCell::U16),
+            Self::U32 => ("store_u32", LoadCell::U32),
+            Self::U64 => ("store_u64", LoadCell::U64),
+            Self::F32 => ("store_f32", LoadCell::F32),
+            Self::F64 => ("store_f64", LoadCell::F64),
+        }
+    }
+
     /// The trace name of this store.
     pub const fn name(self) -> &'static str {
-        match self {
-            StoreCell::U8 => "store_u8",
-            StoreCell::U16 => "store_u16",
-            StoreCell::U32 => "store_u32",
-            StoreCell::U64 => "store_u64",
-            StoreCell::F32 => "store_f32",
-            StoreCell::F64 => "store_f64",
-        }
+        self.info().0
+    }
+
+    /// The load cell of the same width as this store.
+    pub const fn as_load(self) -> LoadCell {
+        self.info().1
     }
 }

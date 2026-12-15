@@ -40,14 +40,7 @@ impl Vm {
             PlainDateNative::TemporalPlainDateEraYearGetter => CalendarGetter::EraYear,
             PlainDateNative::TemporalPlainDateDayOfWeekGetter => CalendarGetter::DayOfWeek,
             PlainDateNative::TemporalPlainDateDayOfYearGetter => CalendarGetter::DayOfYear,
-            PlainDateNative::TemporalPlainDateWeekOfYearGetter => CalendarGetter::WeekOfYear,
-            PlainDateNative::TemporalPlainDateYearOfWeekGetter => CalendarGetter::YearOfWeek,
-            PlainDateNative::TemporalPlainDateDaysInWeekGetter => CalendarGetter::DaysInWeek,
-            PlainDateNative::TemporalPlainDateDaysInMonthGetter => CalendarGetter::DaysInMonth,
-            PlainDateNative::TemporalPlainDateDaysInYearGetter => CalendarGetter::DaysInYear,
-            PlainDateNative::TemporalPlainDateMonthsInYearGetter => CalendarGetter::MonthsInYear,
-            PlainDateNative::TemporalPlainDateInLeapYearGetter => CalendarGetter::InLeapYear,
-            _ => unreachable!("the route families before this one route their natives"),
+            _ => temporal_plain_date_week_getter(call),
         };
         self.calendar_getter(p, this, getter, Self::temporal_plain_date_view)
     }
@@ -131,5 +124,19 @@ impl Vm {
                 self.temporal_plain_date_difference(p, DifferenceDirection::Since, this, args)
             }
         }
+    }
+}
+
+/// The calendar getter of a week or month-span field, routed from the field getters.
+fn temporal_plain_date_week_getter(call: PlainDateNative) -> CalendarGetter {
+    match call {
+        PlainDateNative::TemporalPlainDateWeekOfYearGetter => CalendarGetter::WeekOfYear,
+        PlainDateNative::TemporalPlainDateYearOfWeekGetter => CalendarGetter::YearOfWeek,
+        PlainDateNative::TemporalPlainDateDaysInWeekGetter => CalendarGetter::DaysInWeek,
+        PlainDateNative::TemporalPlainDateDaysInMonthGetter => CalendarGetter::DaysInMonth,
+        PlainDateNative::TemporalPlainDateDaysInYearGetter => CalendarGetter::DaysInYear,
+        PlainDateNative::TemporalPlainDateMonthsInYearGetter => CalendarGetter::MonthsInYear,
+        PlainDateNative::TemporalPlainDateInLeapYearGetter => CalendarGetter::InLeapYear,
+        _ => unreachable!("the route families before this one route their natives"),
     }
 }

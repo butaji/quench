@@ -25,16 +25,35 @@ fn integer_condition(relation: Relation) -> Option<IntCC> {
     Some(match order {
         Order::Equal => IntCC::Equal,
         Order::NotEqual => IntCC::NotEqual,
-        Order::Less if signed => IntCC::SignedLessThan,
-        Order::Less => IntCC::UnsignedLessThan,
-        Order::LessEqual if signed => IntCC::SignedLessThanOrEqual,
-        Order::LessEqual => IntCC::UnsignedLessThanOrEqual,
-        Order::Greater if signed => IntCC::SignedGreaterThan,
-        Order::Greater => IntCC::UnsignedGreaterThan,
-        Order::GreaterEqual if signed => IntCC::SignedGreaterThanOrEqual,
-        Order::GreaterEqual => IntCC::UnsignedGreaterThanOrEqual,
         Order::Unordered | Order::UnorderedEqual => return None,
+        _ => ordering_condition(order, signed),
     })
+}
+
+/// The integer condition of an ordering `order` (`Less` through `GreaterEqual`), by signedness.
+fn ordering_condition(order: Order, signed: bool) -> IntCC {
+    let (less, less_equal, greater, greater_equal) = if signed {
+        (
+            IntCC::SignedLessThan,
+            IntCC::SignedLessThanOrEqual,
+            IntCC::SignedGreaterThan,
+            IntCC::SignedGreaterThanOrEqual,
+        )
+    } else {
+        (
+            IntCC::UnsignedLessThan,
+            IntCC::UnsignedLessThanOrEqual,
+            IntCC::UnsignedGreaterThan,
+            IntCC::UnsignedGreaterThanOrEqual,
+        )
+    };
+    match order {
+        Order::Less => less,
+        Order::LessEqual => less_equal,
+        Order::Greater => greater,
+        Order::GreaterEqual => greater_equal,
+        _ => unreachable!("an ordering relation"),
+    }
 }
 
 /// The float condition of `relation` (`Relation::order`); `None` for an integer relation.
@@ -81,6 +100,33 @@ fn binary(
     a: ir::Value,
     b: ir::Value,
 ) -> ir::Value {
+    match operation {
+        Binary::FloatAdd
+        | Binary::FloatSub
+        | Binary::FloatMul
+        | Binary::FloatDiv
+        | Binary::FloatMax
+        | Binary::FloatMin
+        | Binary::FloatCopySign => float_binary(builder, operation, a, b),
+        Binary::And
+        | Binary::Or
+        | Binary::Xor
+        | Binary::ShiftLeft
+        | Binary::ShiftRightUnsigned
+        | Binary::ShiftRightSigned
+        | Binary::RotateLeft
+        | Binary::RotateRight => bitwise_binary(builder, operation, a, b),
+        _ => integer_binary(builder, operation, a, b),
+    }
+}
+
+/// The integer arithmetic rows: wrapping add, sub and multiply, the high halves, and division.
+fn integer_binary(
+    builder: &mut FunctionBuilder<'_>,
+    operation: Binary,
+    a: ir::Value,
+    b: ir::Value,
+) -> ir::Value {
     let ins = builder.ins();
     match operation {
         Binary::Add => ins.iadd(a, b),
@@ -88,6 +134,23 @@ fn binary(
         Binary::Mul => ins.imul(a, b),
         Binary::MulHighSigned => ins.smulhi(a, b),
         Binary::MulHighUnsigned => ins.umulhi(a, b),
+        Binary::DivideSigned => ins.sdiv(a, b),
+        Binary::DivideUnsigned => ins.udiv(a, b),
+        Binary::RemainderSigned => ins.srem(a, b),
+        Binary::RemainderUnsigned => ins.urem(a, b),
+        _ => unreachable!("a row of another family"),
+    }
+}
+
+/// The bit rows: logical operators, shifts and rotations.
+fn bitwise_binary(
+    builder: &mut FunctionBuilder<'_>,
+    operation: Binary,
+    a: ir::Value,
+    b: ir::Value,
+) -> ir::Value {
+    let ins = builder.ins();
+    match operation {
         Binary::And => ins.band(a, b),
         Binary::Or => ins.bor(a, b),
         Binary::Xor => ins.bxor(a, b),
@@ -96,10 +159,19 @@ fn binary(
         Binary::ShiftRightSigned => ins.sshr(a, b),
         Binary::RotateLeft => ins.rotl(a, b),
         Binary::RotateRight => ins.rotr(a, b),
-        Binary::DivideSigned => ins.sdiv(a, b),
-        Binary::DivideUnsigned => ins.udiv(a, b),
-        Binary::RemainderSigned => ins.srem(a, b),
-        Binary::RemainderUnsigned => ins.urem(a, b),
+        _ => unreachable!("a row of another family"),
+    }
+}
+
+/// The float rows.
+fn float_binary(
+    builder: &mut FunctionBuilder<'_>,
+    operation: Binary,
+    a: ir::Value,
+    b: ir::Value,
+) -> ir::Value {
+    let ins = builder.ins();
+    match operation {
         Binary::FloatAdd => ins.fadd(a, b),
         Binary::FloatSub => ins.fsub(a, b),
         Binary::FloatMul => ins.fmul(a, b),
@@ -107,6 +179,7 @@ fn binary(
         Binary::FloatMax => ins.fmax(a, b),
         Binary::FloatMin => ins.fmin(a, b),
         Binary::FloatCopySign => ins.fcopysign(a, b),
+        _ => unreachable!("a row of another family"),
     }
 }
 
@@ -226,21 +299,65 @@ fn unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> i
     {
         return a;
     }
+    match operation {
+        Unary::ZeroExtend(_)
+        | Unary::SignExtend(_)
+        | Unary::Narrow(_)
+        | Unary::Bitcast(_) => width_unary(builder, operation, a),
+        Unary::Promote
+        | Unary::Demote
+        | Unary::FromSigned(_)
+        | Unary::FromUnsigned(_)
+        | Unary::ToSignedSaturating(_)
+        | Unary::ToUnsignedSaturating(_) => conversion_unary(builder, operation, a),
+        Unary::LeadingZeros | Unary::TrailingZeros | Unary::PopulationCount => {
+            bit_unary(builder, operation, a)
+        }
+        _ => float_unary(builder, operation, a),
+    }
+}
+
+/// The integer width changes and the bit reinterpretation, each to the lane's machine type.
+fn width_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
     let ins = builder.ins();
     match operation {
         Unary::ZeroExtend(lane) => ins.uextend(machine_type(lane), a),
         Unary::SignExtend(lane) => ins.sextend(machine_type(lane), a),
         Unary::Narrow(lane) => ins.ireduce(machine_type(lane), a),
+        Unary::Bitcast(lane) => ins.bitcast(machine_type(lane), MemFlagsData::new(), a),
+        _ => unreachable!("a row of another family"),
+    }
+}
+
+/// The float width changes and the conversions between integers and floats.
+fn conversion_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
+    let ins = builder.ins();
+    match operation {
         Unary::Promote => ins.fpromote(types::F64, a),
         Unary::Demote => ins.fdemote(types::F32, a),
-        Unary::Bitcast(lane) => ins.bitcast(machine_type(lane), MemFlagsData::new(), a),
         Unary::FromSigned(lane) => ins.fcvt_from_sint(machine_type(lane), a),
         Unary::FromUnsigned(lane) => ins.fcvt_from_uint(machine_type(lane), a),
         Unary::ToSignedSaturating(lane) => ins.fcvt_to_sint_sat(machine_type(lane), a),
         Unary::ToUnsignedSaturating(lane) => ins.fcvt_to_uint_sat(machine_type(lane), a),
+        _ => unreachable!("a row of another family"),
+    }
+}
+
+/// The bit counts of an integer.
+fn bit_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
+    let ins = builder.ins();
+    match operation {
         Unary::LeadingZeros => ins.clz(a),
         Unary::TrailingZeros => ins.ctz(a),
         Unary::PopulationCount => ins.popcnt(a),
+        _ => unreachable!("a row of another family"),
+    }
+}
+
+/// The float negation, absolute value, rounding and square root.
+fn float_unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> ir::Value {
+    let ins = builder.ins();
+    match operation {
         Unary::FloatNegate => ins.fneg(a),
         Unary::FloatAbsolute => ins.fabs(a),
         Unary::Ceiling => ins.ceil(a),
@@ -248,6 +365,7 @@ fn unary(builder: &mut FunctionBuilder<'_>, operation: Unary, a: ir::Value) -> i
         Unary::Truncate => ins.trunc(a),
         Unary::Nearest => ins.nearest(a),
         Unary::SquareRoot => ins.sqrt(a),
+        _ => unreachable!("a row of another family"),
     }
 }
 

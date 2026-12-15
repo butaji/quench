@@ -119,6 +119,11 @@ fn export_support(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError
     define_data(c, module, &[(Key::Name("_extend"), extend)], Attrs::ENUMERABLE)?;
     let callbackify = super::util_callbackify_shared_vm::function(c)?;
     define_data(c, module, &[(Key::Name("callbackify"), callbackify)], Attrs::ENUMERABLE)?;
+    export_debuglog(c, module)
+}
+
+/// `debuglog`, and its `debug` alias.
+fn export_debuglog(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let debuglog = function(
         c,
         operation!("utilDebuglog"),
@@ -241,17 +246,7 @@ fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     )?;
     let parse_args = super::util_parse_args_shared_vm::function(c)?;
     define_data(c, module, &[(Key::Name("parseArgs"), parse_args)], Attrs::ENUMERABLE)?;
-    for name in ["TextDecoder", "TextEncoder"] {
-        let name_value = c.string_rooted(name);
-        let data = c.record_rooted(false, &["module", "name"], &[module, name_value])?;
-        let initializer = function_with(
-            c,
-            operation!("utilGlobalExport"),
-            "",
-            data,
-        )?;
-        c.define_lazy_data_properties_rooted(module, &[name], true, initializer)?;
-    }
+    export_lazy_codecs(c, module)?;
     let (mime, params) = super::util_mime_shared_vm::classes(c)?;
     define_data(c, module, &[(Key::Name("MIMEType"), mime)], Attrs::ENUMERABLE)?;
     define_data(c, module, &[(Key::Name("MIMEParams"), params)], Attrs::ENUMERABLE)?;
@@ -263,6 +258,22 @@ fn export_late(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
             ("setTraceSigInt", operation!("utilSetTraceSigInt")),
         ],
     )
+}
+
+/// `TextDecoder` and `TextEncoder`, each built on first read.
+fn export_lazy_codecs(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
+    for name in ["TextDecoder", "TextEncoder"] {
+        let name_value = c.string_rooted(name);
+        let data = c.record_rooted(false, &["module", "name"], &[module, name_value])?;
+        let initializer = function_with(
+            c,
+            operation!("utilGlobalExport"),
+            "",
+            data,
+        )?;
+        c.define_lazy_data_properties_rooted(module, &[name], true, initializer)?;
+    }
+    Ok(())
 }
 
 /// `sys` (lib/sys.js): the util module, with DEP0025 when first required.

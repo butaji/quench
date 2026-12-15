@@ -438,31 +438,31 @@ impl ClosedPlans {
         if let Some((access, _)) = self.local_element {
             return (!access.write()).then_some((word, if access.integer() { Rep::Int32 } else { Rep::Float64 }));
         }
-        match self.element_read {
-            Some(
-                ElementAt::Sealed(place)
-                | ElementAt::Indexed(place)
-                | ElementAt::Offset { element: place, .. }
-                | ElementAt::Through { element: place, .. }
-                | ElementAt::Stepped { element: place, .. },
-            ) => {
-                return Some((word, held_rep(place.held)));
+        self.element_defined(word).or_else(|| self.field_defined(word))
+    }
+
+    /// The representation an element read defines, where this plan reads one.
+    fn element_defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
+        match self.element_read? {
+            ElementAt::Sealed(place)
+            | ElementAt::Indexed(place)
+            | ElementAt::Offset { element: place, .. }
+            | ElementAt::Through { element: place, .. }
+            | ElementAt::Stepped { element: place, .. } => Some((word, held_rep(place.held))),
+            ElementAt::Optional { element, absent, .. } if absent.widens(element) => {
+                Some((word, Rep::Optional))
             }
-            Some(ElementAt::Optional {
-                element, absent, ..
-            }) if absent.widens(element) => {
-                return Some((word, Rep::Optional));
-            }
-            Some(ElementAt::Optional {
+            ElementAt::Optional {
                 absent: Absent::UndefinedNumber,
                 ..
-            }) => return Some((word, Rep::MaybeNumber)),
-            Some(ElementAt::Optional { element: place, .. }) => {
-                return Some((word, held_rep(place.held)));
-            }
-            Some(ElementAt::Known(_, rep)) => return Some((word, rep)),
-            None => {}
+            } => Some((word, Rep::MaybeNumber)),
+            ElementAt::Optional { element: place, .. } => Some((word, held_rep(place.held))),
+            ElementAt::Known(_, rep) => Some((word, rep)),
         }
+    }
+
+    /// The representation a field read defines, where this plan reads one.
+    fn field_defined(&self, word: ir::Value) -> Option<(ir::Value, Rep)> {
         match self.field? {
             FieldAt::Sealed(place) => Some((word, held_rep(place.held))),
             FieldAt::Known(held) => Some(held.unwrap_or((word, Rep::Static))),

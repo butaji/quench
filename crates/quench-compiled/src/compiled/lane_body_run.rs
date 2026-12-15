@@ -387,15 +387,26 @@ impl Vm {
             // A run's direct calls push their callees' windows and frames onto the lane stack's own
             // tops, which the dispatch points at: the shadow frames of `shadow_frames`.
             let entry = crate::compiled::lane_interface::stack_entry_in_lane(self, shadow_frames(run));
+            Self::admit_direct_calls(frame, run);
+            entry.bind(&mut *dispatch);
+            &raw mut (*frame).context
+        }
+    }
+
+    /// Admits the direct calls of an entry of `run` into `frame`: a body naming direct callees has direct call
+    /// rows that push whether or not the run may make them (`run.direct_calls` sizes only the shadow frames), so
+    /// in a leaf's window they refuse to the helper row. A body naming none has no such rows, so it skips the
+    /// refusal.
+    ///
+    /// # Safety
+    /// `frame` is the thread's lane frame; no reference into it is live.
+    unsafe fn admit_direct_calls(frame: *mut BodyRunContext, run: &BodyRun) {
+        // SAFETY: as the caller promises.
+        unsafe {
             (*frame).admits_frames = run.direct_calls == region_lend::CalleeEntries::Direct && names_direct_callees(run);
-            // A body naming direct callees has direct call rows that push whether or not the run may make
-            // them (`run.direct_calls` sizes only the shadow frames), so in a leaf's window they refuse to
-            // the helper row. A body naming none has no such rows, so it skips the refusal.
             if names_direct_callees(run) {
                 crate::compiled::lane_interface::refuse_direct_calls_in_leaf(run.lane_context, run.registers);
             }
-            entry.bind(&mut *dispatch);
-            &raw mut (*frame).context
         }
     }
 

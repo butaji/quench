@@ -106,29 +106,38 @@ impl Vm {
                 break;
             };
             index = cache.next;
-            if cache.receiver == NO_FIELD_RECEIVER {
-                continue;
-            }
-            // Only a data answer has a holder. Its fact keeps both shape and value live.
-            let InheritedFieldAnswer::Slot { slot, shape, value, holder } = cache.answer else {
-                continue;
-            };
-            if value.is_deleted() || self.heap.object_record(holder).is_none() {
-                continue;
-            };
-            let Some(specialization) = self.field_shape_specialization(site, ShapeId::from_raw(cache.receiver)) else {
-                continue;
-            };
-            loads.push(Self::inherited_native_load(
-                &cache,
-                shape,
-                slot,
-                value,
-                specialization,
-                self.field_cache_index(site) as u32,
-            ));
+            loads.extend(self.inherited_native_load_of(site, cache));
         }
         loads
+    }
+
+    /// The native load one live inherited entry answers at `site`, when its receiver, holder and
+    /// specialization all still hold.
+    fn inherited_native_load_of(
+        &self,
+        site: u16,
+        cache: InheritedFieldCache,
+    ) -> Option<crate::vm::engine_types::NativeFieldLoad> {
+        if cache.receiver == NO_FIELD_RECEIVER {
+            return None;
+        }
+        // Only a data answer has a holder. Its fact keeps both shape and value live.
+        let InheritedFieldAnswer::Slot { slot, shape, value, holder } = cache.answer else {
+            return None;
+        };
+        if value.is_deleted() || self.heap.object_record(holder).is_none() {
+            return None;
+        }
+        let specialization =
+            self.field_shape_specialization(site, ShapeId::from_raw(cache.receiver))?;
+        Some(Self::inherited_native_load(
+            &cache,
+            shape,
+            slot,
+            value,
+            specialization,
+            self.field_cache_index(site) as u32,
+        ))
     }
 
     /// The native load of inherited entry `cache` at `slot` of its proved `holder`, answering `value`, with the

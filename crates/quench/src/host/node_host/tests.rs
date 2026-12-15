@@ -59,7 +59,7 @@ fn seed_net_and_process_roots(state: &mut SharedNodeState, root: RootId) {
     );
     state
         .child_processes
-        .insert(TEST_HANDLE_ID, dummy_child_process(root));
+        .insert(dummy_child_process(root));
 }
 
 fn seed_vm_roots(state: &mut SharedNodeState, root: RootId, trace_log_path: &std::path::Path) {

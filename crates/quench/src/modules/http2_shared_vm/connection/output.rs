@@ -3,6 +3,23 @@
 
 use super::*;
 
+/// The preface a role awaits from its peer: a server awaits the client's, a client has none to await.
+fn opening_preface(role: Role) -> Preface {
+    if role == Role::Server {
+        Preface::Awaiting
+    } else {
+        Preface::Received
+    }
+}
+
+/// The first stream a role opens: odd for a client, even for a server.
+fn first_stream_id(role: Role) -> u32 {
+    match role {
+        Role::Client => CLIENT_FIRST_STREAM,
+        Role::Server => SERVER_FIRST_STREAM,
+    }
+}
+
 impl Connection {
     /// A connection whose client preface, if it is a client, is already queued; its first
     /// frame must be the SETTINGS frame `submit_settings` queues (RFC 9113 §3.4).
@@ -19,18 +36,11 @@ impl Connection {
             encoder: Encoder::new(),
             decoder: Decoder::new(),
             input: Vec::new(),
-            preface: if role == Role::Server {
-                Preface::Awaiting
-            } else {
-                Preface::Received
-            },
+            preface: opening_preface(role),
             output: Vec::new(),
             streams: FlatMap::default(),
             opened: Vec::new(),
-            next_stream_id: match role {
-                Role::Client => CLIENT_FIRST_STREAM,
-                Role::Server => SERVER_FIRST_STREAM,
-            },
+            next_stream_id: first_stream_id(role),
             last_peer_stream: 0,
             send_window: i64::from(frame::DEFAULT_WINDOW),
             recv_window: i64::from(frame::DEFAULT_WINDOW),

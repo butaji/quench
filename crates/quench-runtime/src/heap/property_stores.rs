@@ -64,6 +64,30 @@ pub(super) fn append_property(
     referent: Referent,
 ) {
     properties.note_shape_value(shape, slot, value, referent);
+    let vector = data.properties(extras);
+    if vector.is_narrow() || !vector.has_inline_property_storage() || slot >= INLINE_PROPERTY_COUNT {
+        return append_property_cold(data, properties, extras, elements, slot, value, shape, want);
+    }
+    if !data.store_inline_narrow(extras, elements, slot, &class_of(value.to_bits())) {
+        return widen_inline_then_shape(data, properties, extras, elements, shape, slot, value);
+    }
+    data.set_shape(shape, properties, extras);
+}
+
+/// The add that `append_property` does not take inline: a narrow run is widened first, then the
+/// value goes to out-of-line storage, the inline values, or the outgrown inline storage.
+#[cold]
+#[inline(never)]
+fn append_property_cold(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
+    slot: usize,
+    value: Value,
+    shape: ShapeId,
+    want: usize,
+) {
     let mut vector = data.properties(extras);
     if vector.is_narrow() {
         // An add grows the run, which only a wide run does (`ValueArena::push`).
@@ -79,6 +103,23 @@ pub(super) fn append_property(
     } else {
         outgrow_inline_storage(data, properties, extras, elements, slot, shape, value);
     }
+    data.set_shape(shape, properties, extras);
+}
+
+/// The inline store refused a value a narrow slot cannot hold: the inline values widen, then the
+/// shape is recorded.
+#[cold]
+#[inline(never)]
+fn widen_inline_then_shape(
+    data: &mut Object,
+    properties: &mut ValueArena,
+    extras: &mut ExtrasArena,
+    elements: &mut ElementArena,
+    shape: ShapeId,
+    slot: usize,
+    value: Value,
+) {
+    widen_inline_storage(data, properties, extras, elements, shape, slot + 1, slot, value);
     data.set_shape(shape, properties, extras);
 }
 

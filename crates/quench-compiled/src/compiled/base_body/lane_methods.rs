@@ -2,8 +2,8 @@
 
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
-use quench_runtime::vm::engine_types::EntryFacts;
 use quench_facts::call_facts::{Forget, ReturnFact};
+use quench_runtime::vm::engine_types::EntryFacts;
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -25,8 +25,8 @@ use self::folded::*;
 
 #[path = "lane_methods/keyed.rs"]
 mod keyed;
-use self::keyed::*;
 use self::keyed::Slot;
+use self::keyed::*;
 use crate::compiled::base_region::arg_facts::ArgFacts;
 
 #[quench_macros::ext(LaneMethodOps2)]
@@ -55,30 +55,31 @@ impl LaneMethod {
         Some(base_lane_method(
             body,
             placed,
-            registers,
+            (registers, amortizes, (closed, realm_bound)),
             direct,
-            amortizes,
-            (closed, realm_bound),
-            invalidation,
-            entry,
-            exits,
+            (invalidation, entry, exits),
         ))
     }
+}
+
+/// The recovery space of a base body's inlined frames, reaching its scratch registers.
+fn body_recovery_space(body: &Body) -> crate::compiled::lane_interface::LaneRecoverySpace {
+    crate::compiled::lane_interface::recovery_space_reaching(
+        crate::compiled::lane_interface::recovery_space_inlined(&body.frames),
+        body.scratch,
+    )
 }
 
 /// The lane method of a base body placed as `placed`: its folded Stable facts, its entry and its calls.
 fn base_lane_method(
     mut body: Body,
     (memory, entry, rows): (CodeMemory, BodyEntry, Option<RowEntries>),
-    registers: u16,
+    (registers, amortizes, (closed, realm_bound)): (u16, bool, (bool, bool)),
     direct: Box<[DirectCallee]>,
-    amortizes: bool,
-    (closed, realm_bound): (bool, bool),
-    invalidation: Invalidation,
-    entry_facts: EntryFacts,
-    exits: ExitTable,
+    (invalidation, entry_facts, exits): (Invalidation, EntryFacts, ExitTable),
 ) -> LaneMethod {
     LaneMethod {
+        recovery_space: body_recovery_space(&body),
         entry_facts,
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
         stable: body.take_stable(),
@@ -88,7 +89,6 @@ fn base_lane_method(
         _code: Some(memory),
         entry,
         resumes: body.resumes,
-        recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&body.frames), body.scratch),
         fault_poll: base_fault_poll(&direct),
         names_shapes: body.names_shapes || !direct.is_empty(),
         exits,
@@ -100,9 +100,13 @@ fn base_lane_method(
         calls: quench_runtime::vm::engine_types::BodyCalls::of(direct, false),
         closed,
         _records: body.records,
-        constructors: body.constructors, inlined: body.frames,
-        scalar: None, rows, realm_bound,
-        proven: None, summary: None,
+        constructors: body.constructors,
+        inlined: body.frames,
+        scalar: None,
+        rows,
+        realm_bound,
+        proven: None,
+        summary: None,
         withdrawn: Default::default(),
     }
 }
@@ -161,8 +165,6 @@ fn base_fault_poll(direct: &[DirectCallee]) -> bool {
         .iter()
         .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll))
 }
-
-
 
 /// The facts of a program's sites that its code folds (`Vm::site_facts`).
 pub(super) struct SiteFacts {
@@ -249,7 +251,15 @@ impl Vm {
                 .and_then(|method| method.lease())
                 .map_or(ReturnFact::forget(Forget::Unpublished), |lane| lane.returns)
         };
-        Callees::of(code, candidates, &inline_body, &effects_of, &returns_of, stable, natives)
+        Callees::of(
+            code,
+            candidates,
+            &inline_body,
+            &effects_of,
+            &returns_of,
+            stable,
+            natives,
+        )
     }
 
     /// The realm a stitch finds its inlined callees in: the active one, which its entry proves active.
@@ -312,7 +322,8 @@ impl Vm {
         entry: EntryFacts,
     ) -> LaneBodyOutcome {
         let closed = callees.closed(code, |pc| {
-            crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32).is_empty()
+            crate::compiled::lane_interface::site_targets_in_lane(self, caller, pc as u32)
+                .is_empty()
         });
         let realm_bound = self.owned_callees_share_realm(&callees);
         let keyed = std::mem::take(&mut callees.keyed);
@@ -459,12 +470,12 @@ impl Vm {
         if let Err(outcome) = self.admit_base_body(body, &code, parameters, caller) {
             return outcome;
         }
-        let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, direct, key) else {
+        let Some(inputs) =
+            self.folded_inputs(program, function, body, code, parameters, direct, key)
+        else {
             return LaneBodyOutcome::Declined;
         };
-        let Ok(built) =
-            self.build_folded_body(program, &inputs, (function, body.registers))
-        else {
+        let Ok(built) = self.build_folded_body(program, &inputs, (function, body.registers)) else {
             return LaneBodyOutcome::Declined;
         };
         self.publish_base_body(

@@ -106,10 +106,7 @@ impl Vm {
             PlainDateTimeFieldNative::TemporalPlainDateTimeDayGetter => CalendarGetter::Day,
             PlainDateTimeFieldNative::TemporalPlainDateTimeEraGetter => CalendarGetter::Era,
             PlainDateTimeFieldNative::TemporalPlainDateTimeEraYearGetter => CalendarGetter::EraYear,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeWeekOfYearGetter => CalendarGetter::WeekOfYear,
-            PlainDateTimeFieldNative::TemporalPlainDateTimeYearOfWeekGetter => CalendarGetter::YearOfWeek,
+            _ => temporal_plain_date_time_week_getter(call),
         };
         self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
     }
@@ -135,32 +132,49 @@ impl Vm {
         call: PlainDateTimeMoreNative,
         this: Value,
     ) -> Result<Value, JsError> {
+        if let Some(index) = temporal_plain_date_time_clock_index(call) {
+            return self.temporal_plain_date_time_clock_getter(p, this, index);
+        }
         let getter = match call {
             PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInWeekGetter => CalendarGetter::DaysInWeek,
             PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInMonthGetter => CalendarGetter::DaysInMonth,
             PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInYearGetter => CalendarGetter::DaysInYear,
             PlainDateTimeMoreNative::TemporalPlainDateTimeMonthsInYearGetter => CalendarGetter::MonthsInYear,
             PlainDateTimeMoreNative::TemporalPlainDateTimeInLeapYearGetter => CalendarGetter::InLeapYear,
-            PlainDateTimeMoreNative::TemporalPlainDateTimeHourGetter => {
-                return self.temporal_plain_date_time_clock_getter(p, this, 0);
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeMinuteGetter => {
-                return self.temporal_plain_date_time_clock_getter(p, this, 1);
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeSecondGetter => {
-                return self.temporal_plain_date_time_clock_getter(p, this, 2);
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeMillisecondGetter => {
-                return self.temporal_plain_date_time_clock_getter(p, this, 3);
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeMicrosecondGetter => {
-                return self.temporal_plain_date_time_clock_getter(p, this, 4);
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeNanosecondGetter => {
-                return self.temporal_plain_date_time_clock_getter(p, this, 5);
-            }
             _ => unreachable!("the route families before this one route their natives"),
         };
         self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
     }
+}
+
+/// The calendar getter of a week-based field, routed from the field family.
+fn temporal_plain_date_time_week_getter(call: PlainDateTimeFieldNative) -> CalendarGetter {
+    match call {
+        PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
+        PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
+        PlainDateTimeFieldNative::TemporalPlainDateTimeWeekOfYearGetter => CalendarGetter::WeekOfYear,
+        PlainDateTimeFieldNative::TemporalPlainDateTimeYearOfWeekGetter => CalendarGetter::YearOfWeek,
+        _ => unreachable!("the field getters before this one route their natives"),
+    }
+}
+
+/// Positions of the clock fields within a PlainDateTime's time slots.
+const CLOCK_HOUR: usize = 0;
+const CLOCK_MINUTE: usize = 1;
+const CLOCK_SECOND: usize = 2;
+const CLOCK_MILLISECOND: usize = 3;
+const CLOCK_MICROSECOND: usize = 4;
+const CLOCK_NANOSECOND: usize = 5;
+
+/// The time-slot index of a clock getter, or `None` for a calendar getter.
+fn temporal_plain_date_time_clock_index(call: PlainDateTimeMoreNative) -> Option<usize> {
+    Some(match call {
+        PlainDateTimeMoreNative::TemporalPlainDateTimeHourGetter => CLOCK_HOUR,
+        PlainDateTimeMoreNative::TemporalPlainDateTimeMinuteGetter => CLOCK_MINUTE,
+        PlainDateTimeMoreNative::TemporalPlainDateTimeSecondGetter => CLOCK_SECOND,
+        PlainDateTimeMoreNative::TemporalPlainDateTimeMillisecondGetter => CLOCK_MILLISECOND,
+        PlainDateTimeMoreNative::TemporalPlainDateTimeMicrosecondGetter => CLOCK_MICROSECOND,
+        PlainDateTimeMoreNative::TemporalPlainDateTimeNanosecondGetter => CLOCK_NANOSECOND,
+        _ => return None,
+    })
 }

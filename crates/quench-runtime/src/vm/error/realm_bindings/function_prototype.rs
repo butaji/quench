@@ -61,7 +61,7 @@ impl Vm {
             .intrinsics
             .function_constructors
             .insert((global, Native::Function), constructor);
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         Ok(prototype)
     }
 

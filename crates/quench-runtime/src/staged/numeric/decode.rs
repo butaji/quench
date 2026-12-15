@@ -167,13 +167,19 @@ pub(crate) fn binary64_number<S: NumericStage>(
             binary64_bitwise_value(stage, operation, left, right, miss)?,
             false,
         )),
-        _ => {
-            let zero = stage.constant(0);
-            let never = stage.ne_imm(zero, 0u64);
-            stage.guard(never, miss)?;
-            None
-        }
+        _ => binary64_miss(stage, miss),
     }
+}
+
+/// The fallback of [`binary64_number`]: an operator with no Number row leaves at `miss`, so the guard fails
+/// on every run and the row yields nothing.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
+#[cfg_attr(stencil_build, inline(always))]
+fn binary64_miss<S: NumericStage>(stage: &mut S, miss: S::Miss) -> Option<(S::Word, bool)> {
+    let zero = stage.constant(0);
+    let never = stage.ne_imm(zero, 0u64);
+    stage.guard(never, miss)?;
+    None
 }
 
 /// The Number `operator`'s row (`binary64_number`) boxed as `Value::number` boxes it (or `box_float` where

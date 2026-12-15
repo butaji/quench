@@ -141,14 +141,8 @@ impl Vm {
         known: Known<'_>,
         inputs: &FoldedInputs,
     ) -> Result<Body, crate::compiled::Refusal> {
-        // What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
-        // left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
         let pcs = inputs.region.header as usize..=inputs.region.backedge as usize;
-        let specializations = crate::compiled::lane_interface::region_operand_specializations(self,
-            self.active.program,
-            function,
-            pcs.clone(),
-        );
+        let specializations = self.region_specializations(function, pcs.clone());
         let observations = self.specializations().borrow();
         let observed = observations.observed_calls(function, pcs.clone());
         let spec = BodySpec {
@@ -166,11 +160,28 @@ impl Vm {
         };
         // SAFETY: the callees' views and entry cells outlive the body that owns them (`DirectCallee`).
         let body = unsafe { build_body(&inputs.region, &spec, &inputs.callees, crate::compiled::process_lane_helpers()) };
-        body.map(|body| Body {
+        body.map(|body| self.with_plan_subscriptions(function, pcs, &observed, body))
+    }
+
+    /// What the interpreter's sites saw of their operands, as a region reads it (`region_facts`): a site whose result
+    /// left int32 (an overflowing product) is planned widened up front, not learned leave by leave.
+    fn region_specializations(&self, function: u32, pcs: std::ops::RangeInclusive<usize>) -> Vec<quench_rows::specialization::Specialization> {
+        crate::compiled::lane_interface::region_operand_specializations(self, self.active.program, function, pcs)
+    }
+
+    /// The body with the feedback owners and the observed call dependencies it subscribes to.
+    fn with_plan_subscriptions(
+        &self,
+        function: u32,
+        pcs: std::ops::RangeInclusive<usize>,
+        observed: &[(u32, quench_rows::specialization::Specialization)],
+        body: Body,
+    ) -> Body {
+        Body {
             sites: self.plan_sites(function, pcs, &body.sites),
             arguments: observed.iter().map(|(_, spec)| spec.stamp().dependency).collect(),
             ..body
-        })
+        }
     }
 
     /// The feedback owners a body subscribes to (`Body::sites`): those of the PCs its plan read, and those of its

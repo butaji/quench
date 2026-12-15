@@ -5,7 +5,7 @@
 use super::{
     child_cwd, poll, poll_interval, property, property_cwd, property_string, send_exit,
     set_command_arg0, spawn_error_code, string_array, unreaped_exit_status, Cancellation,
-    CHILD_RESULT_OWNER, NEXT_CHILD_PROCESS_ID,
+    CHILD_RESULT_OWNER,
 };
 use crate::host::node_host::{
     ChildHandlePhase, ChildProcessEvent, CloseEvent, PollSlot, SharedChildProcess,
@@ -22,7 +22,7 @@ use crate::modules::child_process_stdio_shared_vm::{
 use crate::modules::js::{node_state, set_checked, set_checked_string};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::{Child, Command};
-use std::sync::{atomic::Ordering, mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc, Mutex};
 
 /// Where `spawn`'s arguments and options sit among its JS values, after the file.
 const ARGUMENTS: usize = 1;
@@ -160,7 +160,6 @@ fn run(
         let _ = child.wait();
         return Err(error);
     }
-    let id = NEXT_CHILD_PROCESS_ID.fetch_add(1, Ordering::Relaxed);
     let pid = child.id();
     let (streams, ipc) = Streams::take(&mut child, configured);
     let (sender, events) = mpsc::channel();
@@ -181,7 +180,7 @@ fn run(
     });
     shared.poll_on(PollSlot::Child, poll);
     let record = streams.record(cancel, ipc, events, reap, stdio);
-    shared.child_processes.insert(id, record);
+    let id = shared.child_processes.insert(record);
     Ok(Start::Running { id, pid })
 }
 

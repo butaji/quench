@@ -68,44 +68,36 @@ pub(super) fn decode(
 /// The field definitions: an own field, a computed-key field and a private field under its home.
 #[inline]
 fn field_step(instruction: WideInstruction) -> Option<Row> {
-    let pair = || {
-        [
-            Some(instruction.register_a()),
-            Some(instruction.register_b()),
-        ]
-    };
-    let (step, destination, operands) = match instruction.op().protocol_class_route() {
-        ProtocolClassRoute::DefineField => (
-            ClassStep::DefineField {
-                atom: instruction.atom_index(),
-                site: instruction.cache_site_index(),
-            },
-            None,
-            pair(),
-        ),
-        ProtocolClassRoute::DefineComputedField => (
-            ClassStep::DefineComputedField {
-                key: instruction.register_c(),
-            },
-            None,
-            pair(),
-        ),
-        ProtocolClassRoute::DefinePrivateField => (
-            ClassStep::DefinePrivateField {
-                atom: instruction.atom_index(),
-                home: instruction.register_c(),
-            },
-            None,
-            pair(),
-        ),
-                ProtocolClassRoute::MarkPrivateName | ProtocolClassRoute::CheckPrivate |
+    let step = field_definition(instruction, instruction.op().protocol_class_route())?;
+    let pair = [
+        Some(instruction.register_a()),
+        Some(instruction.register_b()),
+    ];
+    Some((step, None, pair))
+}
+
+#[cfg(not(stencil_build))]
+/// The step a field-definition opcode denotes, `None` for any other opcode.
+fn field_definition(instruction: WideInstruction, route: ProtocolClassRoute) -> Option<ClassStep> {
+    Some(match route {
+        ProtocolClassRoute::DefineField => ClassStep::DefineField {
+            atom: instruction.atom_index(),
+            site: instruction.cache_site_index(),
+        },
+        ProtocolClassRoute::DefineComputedField => ClassStep::DefineComputedField {
+            key: instruction.register_c(),
+        },
+        ProtocolClassRoute::DefinePrivateField => ClassStep::DefinePrivateField {
+            atom: instruction.atom_index(),
+            home: instruction.register_c(),
+        },
+        ProtocolClassRoute::MarkPrivateName | ProtocolClassRoute::CheckPrivate |
             ProtocolClassRoute::PrivateIn | ProtocolClassRoute::SetFunctionName |
             ProtocolClassRoute::SetFunctionNameKey | ProtocolClassRoute::SetFunctionDebugName |
             ProtocolClassRoute::ValidateClassHeritage | ProtocolClassRoute::SuperCallCheck |
             ProtocolClassRoute::InitializeThis | ProtocolClassRoute::LoadCallee |
             ProtocolClassRoute::LoadImportMeta | ProtocolClassRoute::None => return None,
-    };
-    Some((step, destination, operands))
+    })
 }
 
 #[cfg(not(stencil_build))]

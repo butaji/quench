@@ -1,6 +1,6 @@
 use crate::intl_namespace::OptionValue;
-use crate::intl_number::intl_slot_option;
 use crate::intl_number::ISO_CURRENCY_CODE_LENGTH;
+use crate::intl_number::intl_slot_option;
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
@@ -96,16 +96,12 @@ impl Vm {
     ) -> Result<(), JsError> {
         let constructor = self.native_with_realm(Native::IntlDisplayNames, global, global);
         let prototype = self.allocate_object(Self::empty_object(object_prototype));
-        self.realm.intrinsics.set_intl(
-            global,
-            IntlIntrinsic::DisplayNamesConstructor,
-            constructor,
-        );
-        self.realm.intrinsics.set_intl(
-            global,
-            IntlIntrinsic::DisplayNamesPrototype,
-            prototype,
-        );
+        self.realm
+            .intrinsics
+            .set_intl(global, IntlIntrinsic::DisplayNamesConstructor, constructor);
+        self.realm
+            .intrinsics
+            .set_intl(global, IntlIntrinsic::DisplayNamesPrototype, prototype);
         self.set_builtin_function_name(constructor, "DisplayNames")?;
         self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DisplayNames")?;
@@ -145,25 +141,31 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.construct_intl_instance(p, args, new_target, Native::IntlDisplayNames, |vm, prototype| {
-            let locales = vm.canonical_locale_list(p, args.first().copied())?;
-            let locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
-            let options = vm.display_names_options(p, args.get(1).copied())?;
-            let instance = vm.allocate_object(Self::empty_object(prototype));
-            for (slot, value) in [
-                (DISPLAY_NAMES_LOCALE_SLOT, locale.as_str()),
-                (DISPLAY_NAMES_TYPE_SLOT, options.display_type.name()),
-                (DISPLAY_NAMES_STYLE_SLOT, options.style.name()),
-                (DISPLAY_NAMES_FALLBACK_SLOT, options.fallback.name()),
-                (
-                    DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
-                    options.language_display.name(),
-                ),
-            ] {
-                vm.set_hidden_string(instance, slot, value)?;
-            }
-            Ok(instance)
-        })
+        self.construct_intl_instance(
+            p,
+            args,
+            new_target,
+            Native::IntlDisplayNames,
+            |vm, prototype| {
+                let locales = vm.canonical_locale_list(p, args.first().copied())?;
+                let locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
+                let options = vm.display_names_options(p, args.get(1).copied())?;
+                let instance = vm.allocate_object(Self::empty_object(prototype));
+                for (slot, value) in [
+                    (DISPLAY_NAMES_LOCALE_SLOT, locale.as_str()),
+                    (DISPLAY_NAMES_TYPE_SLOT, options.display_type.name()),
+                    (DISPLAY_NAMES_STYLE_SLOT, options.style.name()),
+                    (DISPLAY_NAMES_FALLBACK_SLOT, options.fallback.name()),
+                    (
+                        DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+                        options.language_display.name(),
+                    ),
+                ] {
+                    vm.set_hidden_string(instance, slot, value)?;
+                }
+                Ok(instance)
+            },
+        )
     }
 
     fn display_names_options(
@@ -194,11 +196,13 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"), |vm, locale| {
-            vm.display_name_of(p, this, args, &locale)
-        })
+        self.with_slots_checked(
+            p,
+            this,
+            (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"),
+            |vm, locale| vm.display_name_of(p, this, args, &locale),
+        )
     }
-
 
     fn display_name_of(
         &mut self,
@@ -234,44 +238,66 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        self.with_slots_checked(p, this, (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"), |vm, locale| {
-            let style = intl_slot_option::<DisplayNamesStyle>(
-                vm,
-                p,
-                this,
-                DISPLAY_NAMES_STYLE_SLOT,
-                "DisplayNames",
-            )?;
-            let display_type = intl_slot_option::<DisplayNamesType>(
-                vm,
-                p,
-                this,
-                DISPLAY_NAMES_TYPE_SLOT,
-                "DisplayNames",
-            )?;
-            let fallback = intl_slot_option::<DisplayNamesFallback>(
-                vm,
-                p,
-                this,
-                DISPLAY_NAMES_FALLBACK_SLOT,
-                "DisplayNames",
-            )?;
-            let language_display = intl_slot_option::<LanguageDisplay>(
-                vm,
-                p,
-                this,
-                DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
-                "DisplayNames",
-            )?;
-            vm.plain_object_from_rows(&[
-                ("locale", OptionValue::Str(locale)),
-                ("style", OptionValue::Str(style.name().into())),
-                ("type", OptionValue::Str(display_type.name().into())),
-                ("fallback", OptionValue::Str(fallback.name().into())),
-                ("languageDisplay", OptionValue::Str(language_display.name().into())),
-            ])
-        })
+        self.with_slots_checked(
+            p,
+            this,
+            (DISPLAY_NAMES_LOCALE_SLOT, "DisplayNames"),
+            |vm, locale| {
+                let (style, display_type, fallback, language_display) =
+                    display_names_options(vm, p, this)?;
+                vm.plain_object_from_rows(&[
+                    ("locale", OptionValue::Str(locale)),
+                    ("style", OptionValue::Str(style.name().into())),
+                    ("type", OptionValue::Str(display_type.name().into())),
+                    ("fallback", OptionValue::Str(fallback.name().into())),
+                    (
+                        "languageDisplay",
+                        OptionValue::Str(language_display.name().into()),
+                    ),
+                ])
+            },
+        )
     }
+}
+
+/// The style, type, fallback and language display a DisplayNames object was made with, read from its slots.
+fn display_names_options(
+    vm: &mut Vm,
+    p: &ResidualProgram,
+    this: Value,
+) -> Result<
+    (
+        DisplayNamesStyle,
+        DisplayNamesType,
+        DisplayNamesFallback,
+        LanguageDisplay,
+    ),
+    JsError,
+> {
+    let style = intl_slot_option::<DisplayNamesStyle>(
+        vm,
+        p,
+        this,
+        DISPLAY_NAMES_STYLE_SLOT,
+        "DisplayNames",
+    )?;
+    let display_type =
+        intl_slot_option::<DisplayNamesType>(vm, p, this, DISPLAY_NAMES_TYPE_SLOT, "DisplayNames")?;
+    let fallback = intl_slot_option::<DisplayNamesFallback>(
+        vm,
+        p,
+        this,
+        DISPLAY_NAMES_FALLBACK_SLOT,
+        "DisplayNames",
+    )?;
+    let language_display = intl_slot_option::<LanguageDisplay>(
+        vm,
+        p,
+        this,
+        DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+        "DisplayNames",
+    )?;
+    Ok((style, display_type, fallback, language_display))
 }
 
 fn valid_display_name_code(code: &str, kind: DisplayNamesType) -> bool {

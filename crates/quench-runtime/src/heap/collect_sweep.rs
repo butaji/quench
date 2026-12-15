@@ -177,6 +177,19 @@ impl Heap {
         lists: &mut SweepLists,
         live_payload_bytes: &mut usize,
     ) -> (StringSweepOutput, usize) {
+        let mut string_out = StringSweepOutput::default();
+        let (strings, mut records) = self.sweep_views(flags, lists, live_payload_bytes);
+        let swept = sweep_on_worker(string_worker, strings, &mut string_out, &mut records);
+        (string_out, swept)
+    }
+
+    /// The string sweep's and the record sweep's views of the heap, borrowed apart from one another.
+    fn sweep_views<'a>(
+        &'a mut self,
+        flags: SweepFlags,
+        lists: &'a mut SweepLists,
+        live_payload_bytes: &'a mut usize,
+    ) -> (StoppedStringSweep<'a>, StoppedRecordSweep<'a>) {
         let strings = StoppedStringSweep {
             records: &mut self.string_records,
             parts: self.string_parts.get_mut(),
@@ -185,8 +198,7 @@ impl Heap {
             full: flags.full,
             age: flags.age,
         };
-        let mut string_out = StringSweepOutput::default();
-        let mut records = StoppedRecordSweep {
+        let records = StoppedRecordSweep {
             flags,
             object_records: &mut self.object_records,
             function_records: &mut self.function_records,
@@ -203,13 +215,12 @@ impl Heap {
             extras: &mut self.extras_arena,
             elements: &mut self.element_arena,
             payload_bytes: &mut self.payload_bytes,
-            live_payload_bytes: &mut *live_payload_bytes,
+            live_payload_bytes,
             abandoned_contexts: &mut self.abandoned_contexts,
             promise_rare: &mut self.promise_rare,
             lists,
         };
-        let swept = sweep_on_worker(string_worker, strings, &mut string_out, &mut records);
-        (string_out, swept)
+        (strings, records)
     }
 
     /// The environment, symbol and Wasm GC record sweeps, and the external bytes the dead symbols

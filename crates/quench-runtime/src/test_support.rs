@@ -68,11 +68,15 @@ pub fn function_named(program: &ResidualProgram, name: &str) -> usize {
         .expect("the program defines a function of that name")
 }
 
-/// One step of the linear congruential generator the randomized tests walk (Knuth's MMIX
-/// constants); returns the new state, so `lcg_next(&mut bits)` is the next word.
+/// The multiplier and increment of the generator `lcg_next` steps (Knuth's MMIX constants).
+const LCG_MULTIPLIER: u64 = 6_364_136_223_846_793_005;
+const LCG_INCREMENT: u64 = 1_442_695_040_888_963_407;
+
+/// One step of the linear congruential generator the randomized tests walk; returns the new
+/// state, so `lcg_next(&mut bits)` is the next word.
 pub fn lcg_next(state: &mut u64) -> u64 {
     *state = state
-        .wrapping_mul(6_364_136_223_846_793_005)
-        .wrapping_add(1_442_695_040_888_963_407);
+        .wrapping_mul(LCG_MULTIPLIER)
+        .wrapping_add(LCG_INCREMENT);
     *state
 }

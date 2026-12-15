@@ -35,6 +35,14 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let offset = self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, byte, -i64::from(first));
         self.compare_constant(Relation::UnsignedLess, offset, i64::from(last - first) + 1)
     }
+
+    /// The pair of the loop's two runs one word on: the next element of each.
+    fn advance_pair(&mut self, (expected, actual): (M::Word, M::Word)) -> (M::Word, M::Word) {
+        (
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, expected, 1),
+            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, actual, 1),
+        )
+    }
 }
 
 quench_stack::projection!([M: RegexpMachine] Emit<'_, M> => Emit);
@@ -168,10 +176,7 @@ impl<M: RegexpMachine> MatchStage for Emit<'_, M> {
         let flag = step(self, (expected, actual));
         self.b.branch_if(Staged::WITNESS, flag, (next, &[]), (done, &[failed]));
         self.b.enter_open(Staged::WITNESS, next);
-        let (expected, actual) = (
-            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, expected, 1),
-            self.b.raw_binary_imm(Staged::WITNESS, Binary::Add, actual, 1),
-        );
+        let (expected, actual) = self.advance_pair((expected, actual));
         self.b.goto(Staged::WITNESS, head, &[expected, actual]);
         self.b.enter_open(Staged::WITNESS, done);
         same

@@ -239,27 +239,41 @@ impl AbstractFrame {
     /// binding, restore nil to the shared cell and wake all its readers.
     fn default_store(&self, stage: &mut Abstract, binding: Binding, value: Slot) -> bool {
         let Binding::Slot { owner, .. } = binding else { return false };
-        let (source, pc) = self.at;
+        let pc = self.at.1;
         let nil = value.ty == Type::language(crate::ValueType::Undefined);
         if let Some(&first) = stage.bindings().defaults.get(&binding) {
-            if source == owner && pc > first {
-                return false;
-            }
-            if source == owner && pc == first && nil {
-                return true;
-            }
-            stage.bindings_mut().defaults.remove(&binding);
-            stage.bind(binding, super::abstract_objects::undefined());
-            return false;
+            return self.repeated_default_store(stage, binding, owner, first, nil);
         }
-        if !nil || source != owner || !stage.allocated_per_activation(owner, pc)
-            || stage.bindings().cells.contains_key(&binding)
-            || stage.bindings().scopes.initial(binding) != Initial::Undefined
-        {
+        if !self.may_start_default(stage, binding, owner, nil) {
             return false;
         }
         stage.bindings_mut().defaults.insert(binding, pc);
         true
+    }
+
+    /// A store to a binding whose undefined default was recorded at `first`: a store of the same
+    /// activation keeps the default, and any other ends it (the binding is then `undefined`).
+    fn repeated_default_store(&self, stage: &mut Abstract, binding: Binding, owner: u32, first: u32, nil: bool) -> bool {
+        let (source, pc) = self.at;
+        if source == owner && pc > first {
+            return false;
+        }
+        if source == owner && pc == first && nil {
+            return true;
+        }
+        stage.bindings_mut().defaults.remove(&binding);
+        stage.bind(binding, super::abstract_objects::undefined());
+        false
+    }
+
+    /// Whether a store of undefined to `binding` may start its default: an undefined store in its
+    /// owner's activation, to a binding no store or initial value has yet made otherwise.
+    fn may_start_default(&self, stage: &Abstract, binding: Binding, owner: u32, nil: bool) -> bool {
+        let (source, pc) = self.at;
+        nil && source == owner
+            && stage.allocated_per_activation(owner, pc)
+            && !stage.bindings().cells.contains_key(&binding)
+            && stage.bindings().scopes.initial(binding) == Initial::Undefined
     }
 
     /// Writes join the shared store. A definite store also rules out

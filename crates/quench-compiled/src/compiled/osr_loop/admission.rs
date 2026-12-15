@@ -1,8 +1,8 @@
 //! Part of the OSR loop analysis (split out of `osr_loop.rs`).
 
 use super::*;
-use quench_runtime::bytecode::OperandRef;
 use quench_runtime::bitset::BitSet;
+use quench_runtime::bytecode::OperandRef;
 
 #[path = "admission/helpers.rs"]
 mod helpers;
@@ -70,10 +70,7 @@ pub fn unary(instruction: WideInstruction, operator: u32) -> Option<Unary> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
     Scalar(Rep),
-    Array {
-        elements: Rep,
-        written: bool,
-    },
+    Array { elements: Rep, written: bool },
 }
 
 impl Role {
@@ -279,7 +276,7 @@ pub fn admit_region(
 ) -> Result<LoopRegion, RegionAnalysisFailure> {
     let stencil_only = stencil_only_region(&instructions, header, method_calls, native_call)?;
     // The region of the loop's roles: the register analysis's, else the renamed one.
-    let roles = admit_register_roles(
+    admit_register_roles(
         instructions.clone(),
         registers,
         constants,
@@ -302,8 +299,8 @@ pub fn admit_region(
             method_calls,
             failure,
         )
-    });
-    roles.map(|region| LoopRegion {
+    })
+    .map(|region| LoopRegion {
         stencil_only,
         ..region
     })

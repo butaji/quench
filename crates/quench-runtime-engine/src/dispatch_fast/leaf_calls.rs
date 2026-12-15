@@ -191,23 +191,43 @@ pub(crate) unsafe fn lane_enter_leaf<F: LeafWindow<Concrete<Arenas>>>(
     window: Registers,
     entry: LeafEntryArgs<'_>,
 ) -> (Registers, Ip) {
-    let LeafEntryArgs { call, caller, target, form, argc, this, caller_program, checked } = entry;
-    note_leaf_this(cx, this, target, form, checked);
+    let target = entry.target;
+    let caller_program = entry.caller_program;
+    note_leaf_this(cx, entry.this, target, entry.form, entry.checked);
+    // SAFETY: the function's contract.
+    unsafe {
+        step_leaf_window(cx, &mut window_fill, window, entry);
+        (*std::ptr::addr_of_mut!((*cx).leaf)).caller_program = caller_program;
+        let base = (*target.view).records();
+        ((*cx).registers, (*cx).base) = (window, base);
+        (window, base)
+    }
+}
+
+/// `lane_enter_leaf`'s fill: `step_leaf_call_of` writes the leaf record and context words of `entry`
+/// and fills `window`.
+///
+/// # Safety
+/// As `lane_enter_leaf`.
+#[inline]
+unsafe fn step_leaf_window<F: LeafWindow<Concrete<Arenas>>>(
+    cx: *mut LaneContext,
+    window_fill: &mut F,
+    window: Registers,
+    entry: LeafEntryArgs<'_>,
+) {
+    let LeafEntryArgs { call, caller, target, form, argc, this, .. } = entry;
     // SAFETY: the function's contract.
     unsafe {
         let leaf = std::ptr::addr_of_mut!((*cx).leaf);
         quench_runtime::staged::call_leaf::step_leaf_call_of(
             &mut read_stage(cx),
-            &mut window_fill,
+            window_fill,
             leaf.expose_provenance() as u64,
             window.0.expose_provenance() as u64,
             leaf_entry_of(call, caller, (*cx).base, target, form, argc),
             leaf_context_of(this, target),
         );
-        (*leaf).caller_program = caller_program;
-        let base = (*target.view).records();
-        ((*cx).registers, (*cx).base) = (window, base);
-        (window, base)
     }
 }
 

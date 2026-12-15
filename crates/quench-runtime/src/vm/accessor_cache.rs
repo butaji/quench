@@ -2,6 +2,7 @@
 use super::object::OWN_ACCESSOR;
 use super::property_key::PropertyKey;
 use super::Rests;
+use quench_edge::LayoutId;
 use super::*;
 
 impl Vm {
@@ -150,7 +151,7 @@ impl Vm {
     /// second walk (`cached_getter_after_miss`). `Miss` leaves the read to `cached_getter_after_miss`.
     #[inline(always)]
     pub fn getter_entry_read(&self, object: Value, site: usize) -> GetterEntryRead {
-        let mut index = self.field.accessor_indices.get(site);
+        let index = self.field.accessor_indices.get(site);
         if index == NO_ACCESSOR_FIELD {
             return GetterEntryRead::Miss;
         }
@@ -158,23 +159,54 @@ impl Vm {
             return GetterEntryRead::Miss;
         };
         let layout = receiver.layout_id();
+        let Some(entry) = self.field.tables.borrow().accessors.get(index as usize).copied() else {
+            return GetterEntryRead::Miss;
+        };
+        if entry.layout != layout {
+            return self.getter_entry_chain(entry.next, object, receiver, layout);
+        }
+        self.accessor_entry_read(&entry, object, receiver)
+    }
+
+    /// The read at an accessor entry whose layout matched: the forward's value where the getter is the one
+    /// the forward was recognized from, else the getter to call.
+    fn accessor_entry_read(
+        &self,
+        entry: &AccessorFieldCache,
+        object: Value,
+        receiver: &Object,
+    ) -> GetterEntryRead {
+        let Some(getter) = self
+            .entry_accessors(entry, receiver)
+            .and_then(|(getter, _)| getter)
+        else {
+            return GetterEntryRead::Miss;
+        };
+        if entry.getter == getter
+            && let Some(value) = self.forwarded_read(entry.answer, object)
+        {
+            return GetterEntryRead::Answer(value, getter);
+        }
+        GetterEntryRead::Call(getter)
+    }
+
+    /// The walk past the first entry, whose layout differs: the chain's later entries, the first that matches.
+    #[cold]
+    #[inline(never)]
+    fn getter_entry_chain(
+        &self,
+        mut index: u32,
+        object: Value,
+        receiver: &Object,
+        layout: LayoutId,
+    ) -> GetterEntryRead {
         while index != NO_ACCESSOR_FIELD {
-            let Some(entry) = self.field.tables.borrow().accessors.get(index as usize).copied() else {
+            let Some(entry) = self.field.tables.borrow().accessors.get(index as usize).copied()
+            else {
                 return GetterEntryRead::Miss;
             };
             if entry.layout == layout {
-                let Some(getter) = self
-                    .entry_accessors(&entry, receiver)
-                    .and_then(|(getter, _)| getter)
-                else {
-                    return GetterEntryRead::Miss;
-                };
-                if entry.getter == getter
-                    && let Some(value) = self.forwarded_read(entry.answer, object)
-                {
-                    return GetterEntryRead::Answer(value, getter);
-                }
-                return GetterEntryRead::Call(getter);
+                return self.accessor_entry_read(&entry, object, receiver);
             }
             index = entry.next;
         }

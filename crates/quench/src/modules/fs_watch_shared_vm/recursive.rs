@@ -89,6 +89,27 @@ fn is_enoent(context: &mut NativeContext<'_>, error: &RootedError) -> Result<boo
     let code = get(context, exception, "code")?;
     Ok(context.string_text(code)?.as_deref() == Some("ENOENT"))
 }
+/// The watcher's mutable state: the map of watched files, and the flags that mark it closed and watching a
+/// single file.
+fn install_watch_state(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedError> {
+    let api = api(context)?;
+    let constructor = get(context, api, "MapConstructor")?;
+    let map = context.construct_rooted(constructor, constructor, &[])?;
+    define_data(context, data, &[(Key::Name("files"), map)], Attrs::ENUMERABLE)?;
+    let no = context.boolean(false);
+    install_members(
+        context,
+        data,
+        &[
+            Member::Data(Key::Name("closed"), DataValue::Capture(0)),
+            Member::Data(Key::Name("watchingFile"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[no, no],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn initialize(
     context: &mut NativeContext<'_>,
     _: RootId,
@@ -109,21 +130,7 @@ pub(crate) fn initialize(
         Attrs::ENUMERABLE,
         &[saved, matcher],
     )?;
-    let api = api(context)?;
-    let constructor = get(context, api, "MapConstructor")?;
-    let map = context.construct_rooted(constructor, constructor, &[])?;
-    define_data(context, data, &[(Key::Name("files"), map)], Attrs::ENUMERABLE)?;
-    let no = context.boolean(false);
-    install_members(
-        context,
-        data,
-        &[
-            Member::Data(Key::Name("closed"), DataValue::Capture(0)),
-            Member::Data(Key::Name("watchingFile"), DataValue::Capture(1)),
-        ],
-        Attrs::ENUMERABLE,
-        &[no, no],
-    )?;
+    install_watch_state(context, data)?;
     let undefined = context.undefined();
     let root = operation(context, "resolve", undefined, &[])?;
     define_data(context, data, &[(Key::Name("rootPath"), root)], Attrs::ENUMERABLE)?;

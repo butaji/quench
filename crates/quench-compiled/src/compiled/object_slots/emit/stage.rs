@@ -175,14 +175,7 @@ impl Stage for Emit<'_, '_> {
         offset: i32,
         value: ir::Value,
     ) {
-        let lane = match cell {
-            StoreCell::U8 => Lane::I8,
-            StoreCell::U16 => Lane::I16,
-            StoreCell::U32 => Lane::I32,
-            StoreCell::U64 => Lane::I64,
-            StoreCell::F32 => Lane::F32,
-            StoreCell::F64 => Lane::F64,
-        };
+        let (lane, _) = Self::load_cell_spec(cell.as_load());
         let flags = self.builder.region_flags(at, offset);
         emit_stage_rules::store(self.machine(), lane, flags, (value, false), base, offset);
     }

@@ -87,17 +87,29 @@ impl FunctionCompiler<'_, '_> {
         if let Some(base) = open.heritage {
             self.link_heritage(base, prototype, class_value);
         }
-        self.define_class_elements(&ctx, class_value, prototype);
-        if let Some(binding) = open.class_binding {
-            let slot = self.regs.local_slots[&binding];
-            self.emit_store_local(class_value, None, true, u32::from(slot));
-        }
-        self.define_static_elements(&ctx, class_value);
-        self.leave_class_scopes(&open, has_private_bindings);
+        self.define_class_body(&ctx, &open, class_value, prototype, has_private_bindings);
         if bind_name {
             self.bind_class_declaration_name(class, class_value);
         }
         class_value
+    }
+
+    /// The class's elements, its binding, and its static elements; then its scopes close.
+    fn define_class_body(
+        &mut self,
+        ctx: &ClassCtx<'_, '_, '_>,
+        open: &ClassOpen,
+        class_value: Register,
+        prototype: Register,
+        has_private_bindings: bool,
+    ) {
+        self.define_class_elements(ctx, class_value, prototype);
+        if let Some(binding) = open.class_binding {
+            let slot = self.regs.local_slots[&binding];
+            self.emit_store_local(class_value, None, true, u32::from(slot));
+        }
+        self.define_static_elements(ctx, class_value);
+        self.leave_class_scopes(open, has_private_bindings);
     }
 
     /// Opens a class's scopes: its clone plan, its own name's binding, its heritage and the

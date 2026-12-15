@@ -58,13 +58,15 @@ pub(super) fn parse_date_fraction(text: &str) -> Option<f64> {
     }
     let value = text
         .bytes()
-        .take(DATE_MILLISECOND_DIGITS)
+        .take(crate::units::MILLISECOND_DIGITS)
         .fold(0.0, |value, byte| {
             value * DATE_FRACTION_RADIX + f64::from(byte - b'0')
         });
     Some(
         value
-            * DATE_FRACTION_RADIX
-                .powi((DATE_MILLISECOND_DIGITS - text.len().min(DATE_MILLISECOND_DIGITS)) as i32),
+            * DATE_FRACTION_RADIX.powi(
+                (crate::units::MILLISECOND_DIGITS - text.len().min(crate::units::MILLISECOND_DIGITS))
+                    as i32,
+            ),
     )
 }

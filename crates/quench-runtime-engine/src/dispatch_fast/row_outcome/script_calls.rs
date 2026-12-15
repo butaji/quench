@@ -8,6 +8,7 @@ use crate::dispatch_fast::lane_native_calls::call_window_in_lane;
 use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::script_call_entries::retire_linked_calls;
 use crate::dispatch_fast::this_trust::record_pc;
+use quench_edge::Proven;
 use quench_facts::call_facts::ArgFactBits;
 
 /// Notes the kinds the arguments of the call record `ip` hold at its miss: the call site's observation
@@ -129,16 +130,10 @@ fn full_form_of(
 ) -> RowOutcome {
     let vm = unsafe { vm(cx) };
     if target.entry == CallEntry::Frame {
-        return match frame_call_form(cx, ip, i) {
-            Some(row) => RowOutcome::Sibling(row),
-            None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
-        };
+        return frame_entry_form(cx, ip, i);
     }
     if let Some(proof) = proof::calls::environment_entry(target) {
-        // The site calls its environment target's form directly from now on.
-        let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>();
-        hold_linked_call(cx, ip, script_call_row(ImmediateLayout::argument_count(i.imm()), false, i.returns_from_frame()));
-        return RowOutcome::Requicken(row, Why::quicken(proof), Then::Sibling(lane_row!(script_call_environment_miss)));
+        return environment_form(cx, ip, i, proof);
     }
     if target.settles() {
         return RowOutcome::Sibling(lane_row!(script_call_settles_miss));
@@ -210,6 +205,36 @@ fn activation_in_place(
     RowOutcome::Resume(Resumed::At(registers, base, Carried::script_in(cx, view)))
 }
 
+/// The form of a call whose target enters a frame: the frame's call form, else the general exit.
+fn frame_entry_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction) -> RowOutcome {
+    match frame_call_form(cx, ip, i) {
+        Some(row) => RowOutcome::Sibling(row),
+        None => RowOutcome::Exit(LaneExit::At((ip) as usize)),
+    }
+}
+
+/// The form of a call whose target is an environment entry: the site calls that target's form directly from now on.
+fn environment_form(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    proof: Proven<quench_edge::EnvironmentEntry>,
+) -> RowOutcome {
+    let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>();
+    hold_linked_call(cx, ip, script_call_row(ImmediateLayout::argument_count(i.imm()), false, i.returns_from_frame()));
+    RowOutcome::Requicken(row, Why::quicken(proof), Then::Sibling(lane_row!(script_call_environment_miss)))
+}
+
+/// Whether a settling call's target is refused by the lane: its arguments overflow its parameters, it returns
+/// into a suspending or unadmitted body, or a `with` scope or a promise lifecycle hook is observed.
+fn settling_entry_refused(cx: *mut LaneContext, vm: &Vm, i: &LaneInstruction, target: &ScriptCallTarget) -> bool {
+    let returns = i.returns_from_frame();
+    ImmediateLayout::argument_count(i.imm()) > target.params
+        || (returns && (!returning_call_admitted(cx) || settling_body_suspends(cx, target)))
+        || vm.scope.with_entered
+        || vm.host.observes_promise_lifecycle()
+}
+
 /// `script_call_settles_miss`: the decision of a non-suspending async target; the activation's return
 /// settles the call's promise, or the call takes the general path.
 pub(crate) fn resolve_script_call_settles_miss(
@@ -230,12 +255,7 @@ pub(crate) fn resolve_script_call_settles_miss(
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>();
         return RowOutcome::Requicken(row, Why::WIDEN, Then::Sibling(lane_row!(script_call_full_miss)));
     };
-    let returns = i.returns_from_frame();
-    if ImmediateLayout::argument_count(i.imm()) > target.params
-        || (returns && (!returning_call_admitted(cx) || settling_body_suspends(cx, &target)))
-        || vm.scope.with_entered
-        || vm.host.observes_promise_lifecycle()
-    {
+    if settling_entry_refused(cx, vm, i, &target) {
         return RowOutcome::Exit(LaneExit::At((ip) as usize));
     }
     if !activation_room_in_lane(vm, &target) {

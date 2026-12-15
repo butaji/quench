@@ -20,6 +20,27 @@ impl Emit<'_, '_> {
             self.builder.create_block(),
         );
         self.builder.set_cold_block(cold_block);
+        self.branch_on_checks(first, second, then_block, cold_block);
+        self.builder.switch_to_block(then_block);
+        self.builder.seal_block(then_block);
+        then(self);
+        emit_stage_rules::goto(self.machine(), join, &[]);
+        self.builder.switch_to_block(cold_block);
+        self.builder.seal_block(cold_block);
+        cold(self);
+        emit_stage_rules::goto(self.machine(), join, &[]);
+        self.builder.switch_to_block(join);
+        self.builder.seal_block(join);
+    }
+
+    /// Branches to `then_block` where `first` holds and `second` does (computed only past `first`), else to `cold_block`.
+    fn branch_on_checks(
+        &mut self,
+        first: ir::Value,
+        second: Option<impl FnOnce(&mut Self) -> ir::Value>,
+        then_block: ir::Block,
+        cold_block: ir::Block,
+    ) {
         match second {
             Some(second) => {
                 let check = self.builder.create_block();
@@ -31,15 +52,5 @@ impl Emit<'_, '_> {
             }
             None => emit_stage_rules::branch_if(self.machine(), first, (then_block, &[]), (cold_block, &[])),
         }
-        self.builder.switch_to_block(then_block);
-        self.builder.seal_block(then_block);
-        then(self);
-        emit_stage_rules::goto(self.machine(), join, &[]);
-        self.builder.switch_to_block(cold_block);
-        self.builder.seal_block(cold_block);
-        cold(self);
-        emit_stage_rules::goto(self.machine(), join, &[]);
-        self.builder.switch_to_block(join);
-        self.builder.seal_block(join);
     }
 }

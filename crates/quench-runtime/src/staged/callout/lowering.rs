@@ -87,13 +87,25 @@ impl<W, P> Operation<W, P> {
             .unwrap_or(HostRow::Inert)
     }
 
-    /// The global-name rows: a write, a `typeof`, and a script-top-level lexical binding's load or store.
+    /// The global-name rows: a write, and a script-top-level lexical binding's store.
     fn global_row(&self) -> Option<HostRow> {
+        self.global_write_row().or_else(|| self.global_read_row())
+    }
+
+    /// The global-name rows that define no register: a write and a lexical binding's store.
+    fn global_write_row(&self) -> Option<HostRow> {
         Some(match *self {
             Self::GlobalWrite { atom, site, initialize, .. } => HostRow::Global(GlobalName::Write { atom, site, initialize }, None),
             Self::GlobalLexicalStore { declaration, site, initialize, .. } => {
                 HostRow::Global(GlobalName::LexicalStore { declaration, site, initialize }, None)
             }
+            _ => return None,
+        })
+    }
+
+    /// The global-name rows that define a register: a `typeof` and a lexical binding's load.
+    fn global_read_row(&self) -> Option<HostRow> {
+        Some(match *self {
             Self::GlobalTypeof { destination, atom, site } => HostRow::Global(GlobalName::Typeof { atom, site }, Some(destination)),
             Self::GlobalLexicalLoad { destination, declaration, site } => {
                 HostRow::Global(GlobalName::LexicalLoad { declaration, site }, Some(destination))
@@ -140,17 +152,30 @@ impl<W, P> Operation<W, P> {
     /// The binary operators the host answers: an equality, a general binary row, and a comparison
     /// jump over two registers, which defines none.
     fn binary_row(&self) -> Option<HostRow> {
+        self.operator_row().or_else(|| self.compare_jump_row())
+    }
+
+    /// The equality and the general binary row, each defining its destination.
+    fn operator_row(&self) -> Option<HostRow> {
         Some(match *self {
             Self::Equality { destination, left, right, strict, negated } => {
                 let operator = equality_binary_operator(strict, negated);
                 HostRow::Binary(GeneralBinary { operator, left, right }, Some(destination))
             }
             Self::Binary { destination, left, right, operator } => HostRow::Binary(GeneralBinary { operator, left, right }, Some(destination)),
-            Self::CompareJump { comparison, left, right, .. } if left.register_index().is_some() && right.register_index().is_some() => {
-                comparison.operator().map_or(HostRow::Inert, |operator| HostRow::Binary(GeneralBinary { operator, left, right }, None))
-            }
             _ => return None,
         })
+    }
+
+    /// A comparison jump over two registers, which defines none; its operator names a host step only
+    /// where the comparison has one.
+    fn compare_jump_row(&self) -> Option<HostRow> {
+        match *self {
+            Self::CompareJump { comparison, left, right, .. } if left.register_index().is_some() && right.register_index().is_some() => {
+                Some(comparison.operator().map_or(HostRow::Inert, |operator| HostRow::Binary(GeneralBinary { operator, left, right }, None)))
+            }
+            _ => None,
+        }
     }
 
     /// The rows that define one register from its keys: a property key, a for-in step, an enumerated read, a `delete`.

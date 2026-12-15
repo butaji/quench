@@ -260,21 +260,26 @@ impl<'a, 'live> Lane<'a, 'live> {
             fused_last[head] = Some(last);
         }
         for pc in 1..self.scanned.records.len() {
-            if !self.reaches_hazard(&changed, &fused_last, pc) {
-                continue;
+            if self.reaches_hazard(&changed, &fused_last, pc) {
+                self.fall_back_reader(pc);
             }
-            let op = self.facts.decoded[pc].op() as u16;
-            let Some((backward, _)) = plain_served(
-                self.facts.typed,
-                self.scanned.records[pc].kind(),
-                op,
-                &[ACC_A, ACC_B, ACC_C, ACC_PAIR],
-            ) else {
-                continue;
-            };
-            if let Some(plain) = handler_in_lane(self.facts.typed, backward, ACC_NONE, usize::from(op)) {
-                rewrite::draft(&mut self.scanned.records[pc], plain.handler, Why::INSTALL.rule());
-            }
+        }
+    }
+
+    /// Draft the plain handler of the accumulator reader at `pc`, so it reads its operand from
+    /// the register.
+    fn fall_back_reader(&mut self, pc: usize) {
+        let op = self.facts.decoded[pc].op() as u16;
+        let Some((backward, _)) = plain_served(
+            self.facts.typed,
+            self.scanned.records[pc].kind(),
+            op,
+            &[ACC_A, ACC_B, ACC_C, ACC_PAIR],
+        ) else {
+            return;
+        };
+        if let Some(plain) = handler_in_lane(self.facts.typed, backward, ACC_NONE, usize::from(op)) {
+            rewrite::draft(&mut self.scanned.records[pc], plain.handler, Why::INSTALL.rule());
         }
     }
 

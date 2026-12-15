@@ -26,7 +26,7 @@ impl LaneMethod {
             _code: None,
             entry,
             resumes: crate::compiled::base_region::ResumeTable::empty(),
-            recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&[]), scratch),
+            recovery_space: Self::linked_recovery_space(scratch),
             fault_poll: false,
             names_shapes: false,
             exits: ExitTable::default(),
@@ -39,6 +39,11 @@ impl LaneMethod {
             scalar: None, rows: None, realm_bound: false,
             proven: None, summary: None, withdrawn: Default::default(),
         }
+    }
+
+    /// The recovery space of a linked base body: its frames reach `scratch` past their registers.
+    fn linked_recovery_space(scratch: usize) -> crate::compiled::lane_interface::LaneRecoverySpace {
+        crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&[]), scratch)
     }
 
     /// The lane body entry of a base body placed behind `entry_body` in the object image.

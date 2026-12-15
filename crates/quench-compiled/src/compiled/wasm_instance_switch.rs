@@ -77,10 +77,7 @@ impl Emitter<'_, '_> {
     ) -> ir::Value {
         let context = self.body.core.context;
         let flags = MemFlagsData::trusted();
-        let switched: Vec<(i32, i32, Width)> = SWITCHED
-            .iter()
-            .map(|(at, from, ty)| (*at, *from, field_width(*ty)))
-            .collect();
+        let switched = switched_fields();
         let leaf = crate::compiled::slow_paths::EngineSlowPath::SwitchedMemoryLength;
         // The record's length is the one its code was last published with: the memory may have
         // grown since (TOD-1790), so the length is read from the memory itself on the way in,
@@ -95,6 +92,14 @@ impl Emitter<'_, '_> {
         rules::restore_in(self.machine(), &switched, leaf, context, flags, saved);
         status
     }
+}
+
+/// The fields of the instance record a switch saves and restores, with their widths.
+fn switched_fields() -> Vec<(i32, i32, Width)> {
+    SWITCHED
+        .iter()
+        .map(|(at, from, ty)| (*at, *from, field_width(*ty)))
+        .collect()
 }
 
 /// The length of the memory of the instance the context runs now, read from the memory and

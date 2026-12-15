@@ -300,19 +300,19 @@ fn registered_streams(
                 (
                     process.stdin_stream,
                     process.stdin.descriptor(),
-                    *owner,
+                    owner,
                     Channel::Stdin,
                 ),
                 (
                     process.stdout,
                     process.stdout_pipe.descriptor(),
-                    *owner,
+                    owner,
                     Channel::Stdout,
                 ),
                 (
                     process.stderr,
                     process.stderr_pipe.descriptor(),
-                    *owner,
+                    owner,
                     Channel::Stderr,
                 ),
             ]
@@ -333,7 +333,7 @@ fn stop_inherited_pipe(
     let mut state = state.borrow_mut();
     state
         .child_processes
-        .get_mut(owner)
+        .get_mut(*owner)
         .and_then(|process| match channel {
             Channel::Stdin => None,
             Channel::Stdout => {
@@ -353,7 +353,7 @@ fn inherit_pipe(
     owner: &u64,
     channel: &Channel,
 ) {
-    if let Some(process) = state.borrow_mut().child_processes.get_mut(owner) {
+    if let Some(process) = state.borrow_mut().child_processes.get_mut(*owner) {
         match channel {
             Channel::Stdin => {}
             Channel::Stdout => process.stdout_pipe.inherit(),
