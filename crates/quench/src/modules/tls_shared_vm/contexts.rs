@@ -1,4 +1,5 @@
 //! SSL_CTX ownership is weakly tied to its VM object; SSL streams retain OpenSSL refs.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::{
     host::NodeHost,
     modules::js::{THIRD_ARGUMENT, node_state},
@@ -133,8 +134,7 @@ pub(crate) fn owner(
     if let Some(index) = crate::modules::js::weak_position(context, identities, receiver)? {
         return Ok(index);
     }
-    let error = context.type_error_rooted("Illegal invocation")?;
-    Err(context.throw(error))
+        Err(illegal_invocation(context))
 }
 
 pub(crate) fn register(

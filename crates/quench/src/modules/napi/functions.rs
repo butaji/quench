@@ -1,5 +1,6 @@
 //! Native functions, classes, calls and property definition.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::abi::{
     CONFIGURABLE, Callback, ENUMERABLE, PropertyDescriptor, STATIC, WRITABLE, node_api,
@@ -59,8 +60,7 @@ pub(crate) fn invoke(
         && new_target.is_none()
         && instance_class(c, env, receiver)? != Some(record.signature as usize)
     {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        return Err(c.throw(error));
+                return Err(illegal_invocation(c));
     }
     if record.class && new_target.is_some() {
         let class = c.external_rooted(address)?;

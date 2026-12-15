@@ -1,5 +1,6 @@
 //! The guest's handle to a child: its `_handle` methods and `hasRef`, which reference or
 //! unreference the child's process record, and the disposal of the child.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
@@ -91,8 +92,7 @@ fn handle_owner(
     let data = context.host_function_data()?;
     let handle = property(context, data, "1")?;
     if !context.strict_equal_rooted(receiver, handle)? {
-        let error = context.type_error_rooted("Illegal invocation")?;
-        return Err(context.throw(error));
+                return Err(illegal_invocation(context));
     }
     let id = property(context, data, "0")?;
     let id = context

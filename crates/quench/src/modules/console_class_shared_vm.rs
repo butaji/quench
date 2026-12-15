@@ -3,6 +3,7 @@
 //!
 //! A console's state is one private slot: its group indentation, counters and timers. Its
 //! streams are its `_stdout` and `_stderr`; the global console writes to the process's.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members};
 use crate::modules::host_members::define_data;
 use super::console_shared_vm::Stream;
@@ -70,8 +71,7 @@ fn state(c: &mut Context<'_>, console: RootId) -> Result<RootId, RootedError> {
     if c.strict_equal_rooted(console, global)? {
         return attach_state(c, console, true, DEFAULT_GROUP_INDENTATION);
     }
-    let error = c.type_error_rooted("Illegal invocation")?;
-    Err(c.throw(error))
+        Err(illegal_invocation(c))
 }
 
 /// The group indentation `console` writes lines with.

@@ -2,6 +2,7 @@
 //! coercions every socket method shares, the binding's wrapper constructors and the
 //! method table that installs them on the native prototype.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
@@ -12,12 +13,7 @@ pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u
     crate::modules::js::weak_id(c, entries, receiver)
 }
 pub(super) fn id(c: &mut Context<'_>, r: RootId) -> Result<u64, RootedError> {
-    if let Some(id) = identity(c, r)? {
-        Ok(id)
-    } else {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        Err(c.throw(error))
-    }
+    identity(c, r)?.ok_or_else(|| illegal_invocation(c))
 }
 pub(super) fn status(c: &mut Context<'_>, result: std::io::Result<()>) -> RootId {
     c.number(

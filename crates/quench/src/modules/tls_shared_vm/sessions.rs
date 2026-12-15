@@ -1,4 +1,5 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::js::weak_position;
 use crate::modules::weak_entries;
 use crate::{host::NodeHost, modules::js::node_state};
@@ -58,8 +59,7 @@ pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u
     if let Some(index) = find_owner(context, socket)? {
         return Ok(index);
     }
-    let error = context.type_error_rooted("Illegal invocation")?;
-    Err(context.throw(error))
+        Err(illegal_invocation(context))
 }
 pub(crate) fn find_owner(
     context: &mut NativeContext<'_>,

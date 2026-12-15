@@ -1,5 +1,6 @@
 //! The test and suite contexts (`t` and `suite`): their prototypes and members, and the
 //! methods a test body reaches through them: diagnostics, plan, subtests, hooks and `waitFor`.
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
@@ -128,18 +129,7 @@ pub(crate) fn illegal_constructor(
 }
 
 fn receiver(c: &mut Context<'_>, this: RootId) -> Result<NodeId, RootedError> {
-    match node_of(c, this)? {
-        Some(id) => Ok(id),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(
-                c,
-                error,
-                crate::modules::codes::INVALID_THIS,
-            )?;
-            Err(c.throw(error))
-        }
-    }
+    node_of(c, this)?.ok_or_else(|| illegal_invocation_coded(c))
 }
 
 fn full_name(state: &State, id: NodeId) -> String {

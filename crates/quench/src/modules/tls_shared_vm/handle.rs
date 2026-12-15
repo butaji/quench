@@ -1,4 +1,5 @@
 //! TLS handle methods resolve genuine session identity through a Core weak map.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, get, set};
@@ -93,8 +94,7 @@ pub(crate) fn verify_error(
     if c.rooted_value(socket)
         .is_some_and(|value| value.is_undefined())
     {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        return Err(c.throw(error));
+                return Err(illegal_invocation(c));
     }
     let query = c.string_rooted("verifyError");
     let undefined = c.undefined();

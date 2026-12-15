@@ -262,6 +262,16 @@ pub(crate) fn throw_coded_type_error(
     throw_coded(context, ErrorClass::TypeError, code, message)
 }
 
+/// The thrown plain `TypeError` of a receiver that fails its brand check.
+pub(crate) fn illegal_invocation(context: &mut NativeContext<'_>) -> RootedError {
+    crate::modules::js::type_error(context, "Illegal invocation")
+}
+
+/// The thrown `TypeError [ERR_INVALID_THIS]` of a receiver that fails its brand check.
+pub(crate) fn illegal_invocation_coded(context: &mut NativeContext<'_>) -> RootedError {
+    throw_coded_type_error(context, codes::INVALID_THIS, "Illegal invocation")
+}
+
 pub(super) fn decorate_range_error(
     context: &mut NativeContext<'_>,
     error: RootId,

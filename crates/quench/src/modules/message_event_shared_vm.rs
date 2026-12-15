@@ -2,6 +2,7 @@
 //! `CloseEvent` and `ErrorEvent`. Each is an `Event` with read-only fields from its init
 //! dictionary; one table describes every interface's fields and their Web IDL types.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member as TableMember, install_members};
 use crate::modules::host_members::{captured, current, function, members};
@@ -364,13 +365,7 @@ fn slots(c: &mut Context<'_>, this: RootId, event: Event) -> Outcome {
             return Ok(state);
         }
     }
-    let error = c.type_error_rooted("Illegal invocation")?;
-    crate::modules::node_errors_shared_vm::decorate_type_error(
-        c,
-        error,
-        crate::modules::codes::INVALID_THIS,
-    )?;
-    Err(c.throw(error))
+        Err(illegal_invocation_coded(c))
 }
 
 fn construct(c: &mut Context<'_>, event: Event, args: &[RootId]) -> Outcome {

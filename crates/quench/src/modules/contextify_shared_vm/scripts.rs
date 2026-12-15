@@ -1,6 +1,7 @@
 //! Compiled scripts and functions: compiling guest source at a position, running it in a
 //! context, the cache facts V8 reports for it and the decoration of errors it throws.
 use super::*;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use quench_runtime::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 
 /// What precedes a source to start it at a positive line or column offset, which a
@@ -166,7 +167,7 @@ pub(super) fn registered_script(
             .get(&(id as u64))
             .map(|script| (script.compiled.clone(), script.source_hash))
     });
-    script.ok_or_else(|| type_error(c, "Illegal invocation"))
+    script.ok_or_else(|| illegal_invocation(c))
 }
 
 /// `ContextifyScript.prototype.createCachedData()`.

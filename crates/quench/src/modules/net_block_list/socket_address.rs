@@ -1,5 +1,6 @@
 //! `net.SocketAddress`: the class, its record encoding, option validation and text parsing.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
@@ -211,13 +212,7 @@ pub(super) fn socket_record(
 }
 
 fn this_socket(c: &mut Context<'_>, this: RootId) -> Result<SocketAddress, RootedError> {
-    match socket_record(c, this)? {
-        Some(address) => Ok(address),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
-    }
+    socket_record(c, this)?.ok_or_else(|| illegal_invocation(c))
 }
 
 /// The options object that `convert` and `check` build from a text address and its family.

@@ -13,6 +13,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::Members;
 use crate::modules::js::{Context, Outcome, get, node_state, put};
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{RootId, RootedError};
 
@@ -78,22 +79,6 @@ pub(crate) mod private_slot {
 
 /// A plain `TypeError`, as undici's Web IDL layer throws.
 pub(crate) use crate::modules::js::type_error;
-
-/// `TypeError [ERR_INVALID_THIS]: Illegal invocation`, undici's brand check failure.
-pub(crate) fn illegal_invocation(c: &mut Context<'_>) -> RootedError {
-    let built = c.type_error_rooted("Illegal invocation").and_then(|error| {
-        crate::modules::node_errors_shared_vm::decorate_type_error(
-            c,
-            error,
-            crate::modules::codes::INVALID_THIS,
-        )?;
-        Ok(error)
-    });
-    match built {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
 
 /// `webidl.argumentLengthCheck(args, count, context)`.
 pub(crate) fn required(

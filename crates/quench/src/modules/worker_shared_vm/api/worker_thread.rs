@@ -1,6 +1,7 @@
 //! `Worker` construction: its entry, launch request, output streams and resource, and the
 //! worker record's getters.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use super::channels::*;
 use super::*;
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
@@ -10,10 +11,7 @@ pub(super) fn worker_record(c: &mut Context<'_>, receiver: RootId) -> Result<Roo
     let record = slot(c, receiver)?;
     match record {
         Some(record) if c.instance_of_rooted(receiver, class)? => Ok(record),
-        _ => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
+        _ => Err(illegal_invocation(c)),
     }
 }
 

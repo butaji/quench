@@ -101,10 +101,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Outcome {
 }
 
 pub(crate) fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {
-    match private_slot::read(c, object, Slot::Request)? {
-        Some(state) => Ok(state),
-        None => Err(super::illegal_invocation(c)),
-    }
+    private_slot::read(c, object, Slot::Request)?.ok_or_else(|| super::illegal_invocation_coded(c))
 }
 
 /// A new signal that follows `parent` (aborting when it does), as each Request owns.
