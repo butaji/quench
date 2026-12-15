@@ -5,7 +5,6 @@
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
-use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, functions};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{
