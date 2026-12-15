@@ -95,7 +95,7 @@ pub(crate) fn ipc_socket_handle(
     };
     let shared = node_state(context);
     let state = shared.borrow();
-    let Some(socket) = state.tcp.sockets.get(&id) else {
+    let Some(socket) = state.tcp.socket(id) else {
         return Ok(None);
     };
     let SocketStream::Plain(RawStream::Tcp(stream)) = &socket.stream else {

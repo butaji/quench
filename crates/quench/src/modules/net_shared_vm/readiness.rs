@@ -6,16 +6,17 @@ mod sockets;
 use sockets::poll_sockets;
 
 pub(crate) fn poll(transport: &mut Transport) -> Vec<TransportEvent> {
-    transport
-        .listeners
-        .retain(|_, listener| match listener.state {
+    transport.endpoints.retain(|_, endpoint| match endpoint {
+        Endpoint::Listener(listener) => match listener.state {
             ListenerState::Closing => false,
             ListenerState::CloseRequested => {
                 listener.state = ListenerState::Closing;
                 true
             }
             ListenerState::Open(_) => true,
-        });
+        },
+        _ => true,
+    });
     let mut events = transport.pending_events.drain(..).collect::<Vec<_>>();
     transport
         .closing_sockets
@@ -40,43 +41,35 @@ pub(crate) fn poll(transport: &mut Transport) -> Vec<TransportEvent> {
 }
 
 pub(crate) fn has_work(transport: &Transport) -> bool {
-    !transport.native_tcp_connecting.is_empty()
-        || listeners_have_work(transport)
-        || sockets_have_work(transport)
-        || !transport.closing_sockets.is_empty()
-        || transport
-            .connecting
-            .values()
-            .any(|socket| matches!(socket.completion, ConnectCompletion::NativeRequest(_)))
+    !transport.closing_sockets.is_empty() || transport.endpoints.values().any(endpoint_has_work)
 }
 
-fn listeners_have_work(transport: &Transport) -> bool {
-    transport
-        .listeners
-        .values()
-        .any(|listener| match listener.state {
+fn endpoint_has_work(endpoint: &Endpoint) -> bool {
+    match endpoint {
+        Endpoint::NativeUnbound(_) => false,
+        Endpoint::NativeConnecting(_) => true,
+        Endpoint::Listener(listener) => match listener.state {
             ListenerState::Open(_) => listener.referenced.has_ref(),
             ListenerState::CloseRequested | ListenerState::Closing => true,
-        })
+        },
+        Endpoint::Connecting(socket) => {
+            matches!(socket.completion, ConnectCompletion::NativeRequest(_))
+        }
+        Endpoint::Socket(socket) => socket_has_work(socket),
+    }
 }
 
-fn sockets_have_work(transport: &Transport) -> bool {
-    transport.sockets.values().any(|socket| {
-        (socket.referenced.has_ref()
-            && !socket.ends.read_ended()
-            && socket.read_demand == ReadDemand::Active)
-            || socket.write_offset < socket.pending_write.len()
-            || !socket.completions.is_empty()
-            || (socket.end_after_write && !socket.ends.write_ended())
-    })
+fn socket_has_work(socket: &SharedSocket) -> bool {
+    (socket.referenced.has_ref()
+        && !socket.ends.read_ended()
+        && socket.read_demand == ReadDemand::Active)
+        || socket.write_offset < socket.pending_write.len()
+        || !socket.completions.is_empty()
+        || (socket.end_after_write && !socket.ends.write_ended())
 }
 
 pub(crate) fn cleanup(transport: &mut Transport) {
-    transport.listeners.clear();
-    transport.native_tcp_connecting.clear();
-    transport.native_tcp_unbound.clear();
-    transport.sockets.clear();
-    transport.connecting.clear();
+    transport.endpoints.clear();
     transport.closing_sockets.clear();
 }
 
@@ -102,19 +95,22 @@ pub(crate) fn wait_ready(
 }
 
 fn watched_descriptors(transport: &Transport, extra: &[RawFd]) -> Vec<libc::pollfd> {
-    let listeners = transport.listeners.values().filter_map(Listener::socket);
-    let mut descriptors =
-        listeners.map(|listener| watch(listener_fd(listener), libc::POLLIN)).collect::<Vec<_>>();
-    for socket in transport
-        .sockets
+    let mut descriptors = transport
+        .endpoints
         .values()
-        .filter(|socket| matches!(socket.delivery, DeliveryPhase::Delivered))
-    {
-        let events = socket_events(socket);
-        if events != 0 {
-            descriptors.push(watch(stream_fd(&socket.stream), events));
-        }
-    }
+        .filter_map(|endpoint| match endpoint {
+            Endpoint::Listener(listener) => {
+                listener.socket().map(|l| watch(listener_fd(l), libc::POLLIN))
+            }
+            Endpoint::Socket(socket)
+                if matches!(socket.delivery, DeliveryPhase::Delivered) =>
+            {
+                let events = socket_events(socket);
+                (events != 0).then(|| watch(stream_fd(&socket.stream), events))
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
     let wakes = crate::modules::napi::wake_fd().into_iter();
     let wakes = wakes.chain(crate::modules::process_signals_state::wake_fd());
     descriptors.extend(extra.iter().copied().chain(wakes).map(|fd| watch(fd, libc::POLLIN)));
@@ -126,17 +122,20 @@ fn watched_descriptors(transport: &Transport, extra: &[RawFd]) -> Vec<libc::poll
 /// socket whose TLS session or write boundaries progress without an event.
 pub(crate) fn has_unwatched_work(transport: &Transport) -> bool {
     !transport.closing_sockets.is_empty()
-        || transport
-            .listeners
-            .values()
-            .any(|listener| !matches!(listener.state, ListenerState::Open(_)))
-        || transport
-            .connecting
-            .values()
-            .any(|socket| matches!(socket.completion, ConnectCompletion::ExternalLookup))
-        || transport.sockets.values().any(|socket| {
+        || transport.endpoints.values().any(endpoint_has_unwatched_work)
+}
+
+fn endpoint_has_unwatched_work(endpoint: &Endpoint) -> bool {
+    match endpoint {
+        Endpoint::Listener(listener) => !matches!(listener.state, ListenerState::Open(_)),
+        Endpoint::Connecting(socket) => {
+            matches!(socket.completion, ConnectCompletion::ExternalLookup)
+        }
+        Endpoint::Socket(socket) => {
             matches!(socket.delivery, DeliveryPhase::Delivered) && progresses_unpolled(socket)
-        })
+        }
+        Endpoint::NativeUnbound(_) | Endpoint::NativeConnecting(_) => false,
+    }
 }
 
 /// Whether a socket progresses with no descriptor event: a TLS session (its handshake and the

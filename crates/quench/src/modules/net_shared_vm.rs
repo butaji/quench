@@ -4,8 +4,8 @@ use crate::{
     host::shared_vm::marked_operation,
     modules::js::{node_host, node_state},
 };
+use crate::handle_table::HandleTable;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
-use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream};
@@ -16,7 +16,6 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 pub(crate) mod encrypted;
 pub(crate) mod transport_poll;
 
-const FIRST_TRANSPORT_ID: u64 = 1;
 /// The bytes one socket read takes per turn: libuv's 64 KiB read buffer (`uv__read`), so a
 /// stream reaches Node's throughput rather than four times as many turns.
 const TCP_READ_CHUNK: usize = 64 * 1024;
@@ -54,12 +53,7 @@ pub(crate) use types::*;
 /// endpoint IDs and parsed state; this is the one owner of socket bytes and
 /// OS handles for that execution path.
 pub(crate) struct Transport {
-    native_tcp_connecting: FxHashMap<u64, NativeConnecting>,
-    native_tcp_unbound: FxHashMap<u64, NativeTcp>,
-    next_id: u64,
-    listeners: FxHashMap<u64, Listener>,
-    sockets: FxHashMap<u64, SharedSocket>,
-    connecting: FxHashMap<u64, ConnectingSocket>,
+    endpoints: HandleTable<Endpoint>,
     closing_sockets: VecDeque<(CloseTarget, ClosingSocket)>,
     /// Where socket reads land before their bytes are copied out (`poll_sockets`), zeroed
     /// once: a fresh one zeroed its `TCP_READ_CHUNK` bytes at every poll.
@@ -70,24 +64,55 @@ pub(crate) struct Transport {
 impl Transport {
     pub(crate) fn new() -> Self {
         Self {
-            native_tcp_connecting: FxHashMap::default(),
-            native_tcp_unbound: FxHashMap::default(),
-            next_id: FIRST_TRANSPORT_ID,
-            listeners: FxHashMap::default(),
-            sockets: FxHashMap::default(),
-            connecting: FxHashMap::default(),
+            endpoints: HandleTable::new(),
             closing_sockets: VecDeque::new(),
             read_buffer: vec![0; TCP_READ_CHUNK].into_boxed_slice(),
             pending_events: VecDeque::new(),
         }
     }
 
-    fn id(&mut self) -> Result<u64, String> {
-        let id = self.next_id;
-        self.next_id = id
-            .checked_add(1)
-            .ok_or_else(|| "shared TCP resource identifier space exhausted".to_owned())?;
-        Ok(id)
+    fn insert_endpoint(&mut self, endpoint: Endpoint) -> Result<u64, String> {
+        self.endpoints
+            .try_insert(endpoint)
+            .ok_or_else(|| "shared TCP resource identifier space exhausted".to_owned())
+    }
+
+    fn reserve_endpoint(&mut self) -> Result<u64, String> {
+        self.endpoints
+            .reserve()
+            .ok_or_else(|| "shared TCP resource identifier space exhausted".to_owned())
+    }
+
+    fn socket(&self, id: u64) -> Option<&SharedSocket> {
+        self.endpoints.get(id).and_then(Endpoint::as_socket)
+    }
+
+    fn socket_mut(&mut self, id: u64) -> Option<&mut SharedSocket> {
+        self.endpoints.get_mut(id).and_then(Endpoint::as_socket_mut)
+    }
+
+    fn listener(&self, id: u64) -> Option<&Listener> {
+        self.endpoints.get(id).and_then(Endpoint::as_listener)
+    }
+
+    fn listener_mut(&mut self, id: u64) -> Option<&mut Listener> {
+        self.endpoints
+            .get_mut(id)
+            .and_then(Endpoint::as_listener_mut)
+    }
+
+    fn connecting(&self, id: u64) -> Option<&ConnectingSocket> {
+        self.endpoints.get(id).and_then(Endpoint::as_connecting)
+    }
+
+    fn connecting_mut(&mut self, id: u64) -> Option<&mut ConnectingSocket> {
+        self.endpoints
+            .get_mut(id)
+            .and_then(Endpoint::as_connecting_mut)
+    }
+
+    fn native_unbound(&self, id: u64) -> Option<&NativeTcp> {
+        self.endpoints.get(id).and_then(Endpoint::as_native_unbound)
     }
 }
 
@@ -101,39 +126,26 @@ impl Transport {
     /// No owned endpoint, connection, close completion or queued transport event.
     pub(crate) fn is_quiescent(&self) -> bool {
         let Self {
-            native_tcp_connecting,
-            native_tcp_unbound,
-            next_id: _,
-            listeners,
-            sockets,
-            connecting,
+            endpoints,
             closing_sockets,
             read_buffer: _,
             pending_events,
         } = self;
-        native_tcp_connecting.is_empty()
-            && native_tcp_unbound.is_empty()
-            && listeners.is_empty()
-            && sockets.is_empty()
-            && connecting.is_empty()
-            && closing_sockets.is_empty()
-            && pending_events.is_empty()
+        endpoints.is_empty() && closing_sockets.is_empty() && pending_events.is_empty()
     }
 
     pub(crate) fn write_snapshot(
         &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
+        _writer: &mut quench_runtime::snapshot::Writer<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
         use crate::host::startup_snapshot::require_quiescent;
-        use quench_runtime::snapshot::Snap;
-        require_quiescent(self.is_quiescent(), "a TCP socket")?;
-        self.next_id.snap(writer)
+        require_quiescent(self.is_quiescent(), "a TCP socket")
     }
+
     pub(crate) fn read_snapshot(
         &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
+        _reader: &mut quench_runtime::snapshot::Reader<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_id = quench_runtime::snapshot::Snap::unsnap(reader)?;
         Ok(())
     }
 }

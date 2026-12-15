@@ -12,16 +12,19 @@ enum Halt {
 pub(super) fn poll_sockets(transport: &mut Transport) -> Vec<TransportEvent> {
     let mut events = Vec::new();
     let mut terminal = Vec::new();
-    let ids = transport.sockets.keys().copied().collect::<Vec<_>>();
-    let buffer = &mut transport.read_buffer;
-    for id in ids {
-        let Some(socket) = transport.sockets.get_mut(&id) else {
+    let Transport {
+        endpoints,
+        read_buffer,
+        ..
+    } = transport;
+    for (id, endpoint) in endpoints.iter_mut() {
+        let Endpoint::Socket(socket) = endpoint else {
             continue;
         };
         if !matches!(socket.delivery, DeliveryPhase::Delivered) {
             continue;
         }
-        if let Err(Halt::Failed) = poll_socket(socket, id, &mut buffer[..], &mut events) {
+        if let Err(Halt::Failed) = poll_socket(socket, id, &mut read_buffer[..], &mut events) {
             terminal.push(id);
         }
     }

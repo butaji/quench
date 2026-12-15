@@ -387,3 +387,84 @@ pub(crate) enum TransportEvent {
         syscall: &'static str,
     },
 }
+
+/// Exclusive lifecycle state of one shared TCP/Unix transport endpoint.
+pub(crate) enum Endpoint {
+    NativeUnbound(NativeTcp),
+    NativeConnecting(NativeConnecting),
+    Listener(Listener),
+    Connecting(ConnectingSocket),
+    Socket(SharedSocket),
+}
+
+impl Endpoint {
+    pub(super) fn referenced(&self) -> RefState {
+        match self {
+            Self::NativeUnbound(s) => s.referenced,
+            Self::NativeConnecting(s) => s.socket.referenced,
+            Self::Listener(s) => s.referenced,
+            Self::Connecting(s) => s.referenced,
+            Self::Socket(s) => s.referenced,
+        }
+    }
+
+    pub(super) fn set_referenced(&mut self, referenced: RefState) {
+        match self {
+            Self::NativeUnbound(s) => s.referenced = referenced,
+            Self::NativeConnecting(s) => s.socket.referenced = referenced,
+            Self::Listener(s) => s.referenced = referenced,
+            Self::Connecting(s) => s.referenced = referenced,
+            Self::Socket(s) => s.referenced = referenced,
+        }
+    }
+
+    pub(super) fn as_socket(&self) -> Option<&SharedSocket> {
+        match self {
+            Self::Socket(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_socket_mut(&mut self) -> Option<&mut SharedSocket> {
+        match self {
+            Self::Socket(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_listener(&self) -> Option<&Listener> {
+        match self {
+            Self::Listener(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_listener_mut(&mut self) -> Option<&mut Listener> {
+        match self {
+            Self::Listener(l) => Some(l),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_connecting(&self) -> Option<&ConnectingSocket> {
+        match self {
+            Self::Connecting(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_connecting_mut(&mut self) -> Option<&mut ConnectingSocket> {
+        match self {
+            Self::Connecting(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub(super) fn as_native_unbound(&self) -> Option<&NativeTcp> {
+        match self {
+            Self::NativeUnbound(s) => Some(s),
+            _ => None,
+        }
+    }
+}
+
