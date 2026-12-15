@@ -37,8 +37,8 @@ pub(crate) use module_records::{
 pub const LEXICAL_THIS_BINDING: &str = "\0quench:lexical-this";
 pub const NEW_TARGET_BINDING: &str = "\0quench:new-target";
 
-pub type Atom = u32;
-pub type Register = u16;
+mod ids;
+pub use ids::{Atom, Register};
 
 mod slot_records;
 pub(crate) use slot_records::{DeferredRecord, ReceiverPath};
