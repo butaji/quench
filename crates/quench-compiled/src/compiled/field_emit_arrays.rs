@@ -71,7 +71,8 @@ pub(super) fn emit_js_guard(
 }
 
 /// The emission proof a staged value operation carries: the decoder it was decoded under.
-#[derive(Clone, Copy)]
+/// Not `Copy`: a proof is moved to the row it proves, and a re-read asks the plans again.
+#[must_use]
 pub enum EmitProof {
     Allocation,
     GlobalRead,
