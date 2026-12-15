@@ -8,7 +8,7 @@ pub(crate) fn native_field_loads(
     machine: &Vm,
     own: Option<&super::super::LaneView>,
     region: &crate::compiled::LoopRegion,
-) -> Vec<Vec<crate::compiled::NativeFieldLoad>> {
+) -> Vec<Vec<std::rc::Rc<crate::compiled::NativeFieldLoad>>> {
     let (properties_base, properties_len) = machine.heap_reads().native_property_values();
     let available = machine.heap_reads().object_record_base().is_some()
         && !properties_base.is_null()
@@ -29,10 +29,10 @@ pub(crate) fn native_field_loads(
                 machine
                     .native_field_load_descriptors(field.cache_site)
                     .into_iter()
-                    .map(|load| crate::compiled::NativeFieldLoad {
+                    .map(|load| std::rc::Rc::new(crate::compiled::NativeFieldLoad {
                         formed: hint,
                         ..load
-                    })
+                    }))
                     .collect()
             } else {
                 Default::default()
@@ -47,7 +47,7 @@ pub(crate) fn native_store_loads(
     machine: &Vm,
     region: &crate::compiled::LoopRegion,
     r: Registers,
-) -> Vec<(u16, Vec<crate::compiled::NativeFieldLoad>)> {
+) -> Vec<(u16, Vec<std::rc::Rc<crate::compiled::NativeFieldLoad>>)> {
     let available =
         machine.heap_reads().object_record_base().is_some() && region.inlining.is_none();
     // A receiver the region keeps stores through the same arms: a store with no read of its
@@ -74,7 +74,7 @@ pub(crate) fn native_store_loads(
     sites
         .into_iter()
         .filter(|_| available)
-        .map(|site| (site, store_loads_or_entry(machine, region, site, r)))
+        .map(|site| (site, store_loads_or_entry(machine, region, site, r).into_iter().map(std::rc::Rc::new).collect()))
         .collect()
 }
 

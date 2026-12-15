@@ -31,6 +31,7 @@ pub use leave::*;
 mod parts;
 use parts::*;
 mod assemble;
+pub(super) use assemble::{Linked, link};
 use assemble::*;
 mod row_map;
 use row_map::*;

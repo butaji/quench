@@ -42,8 +42,8 @@ pub struct InlineBody {
     registers: u16,
     homes: Vec<(u16, Register)>,
     live: Rc<RegisterMasks>,
-    /// The callee's feedback, which its rows' variants and widening read (`Feedback`).
-    feedback: Feedback,
+    /// The callee's feedback, which its rows' variants and widening read (`Feedback`); shared by the sites that inline it.
+    feedback: std::rc::Rc<Feedback>,
     /// The Number constants the callee's instructions name, by pool index: its rows fold them as the
     /// caller's rows fold the caller's (the caller's region holds only its own).
     numbers: Vec<Option<f64>>,
@@ -78,7 +78,7 @@ impl InlineBody {
             registers: function.registers,
             homes,
             live: live?.clone(),
-            feedback,
+            feedback: std::rc::Rc::new(feedback),
             numbers,
             values,
         })
@@ -399,7 +399,7 @@ impl Callees {
                 .or_else(|| region.number_constant(index))
         };
         let inlinable = Callee {
-            feedback: &body.feedback,
+            feedback: body.feedback.clone(),
             function: callee.target.function,
             identity: callee.callee,
             code: &body.code,

@@ -52,3 +52,24 @@ fn assert_associative<L: Lattice + Debug>(a: &L, b: &L, c: &L) {
     assert_eq!(join(&join(a, b), c), join(a, &join(b, c)), "join associates at {a:?}, {b:?}, {c:?}");
     assert_eq!(meet(&meet(a, b), c), meet(a, &meet(b, c)), "meet associates at {a:?}, {b:?}, {c:?}");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::assert_laws;
+    use crate::call_facts::{ArgFact, ExactShape, NUMBER_LANGUAGE, OBJECT_LANGUAGE};
+    use quench_edge::ShapeId;
+
+    #[test]
+    fn argument_facts_are_a_bounded_lattice() {
+        let shape = ExactShape { shape: ShapeId::from_raw(7), link: Some(3), layout: None };
+        let other_shape = ExactShape { shape: ShapeId::from_raw(8), ..shape };
+        assert_laws(&[
+            ArgFact::INT32,
+            ArgFact::new(NUMBER_LANGUAGE, None),
+            ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(shape)),
+            ArgFact::new(OBJECT_LANGUAGE, Some(other_shape)),
+            ArgFact::new(OBJECT_LANGUAGE, None),
+            ArgFact::new(1 << 4, None),
+        ]);
+    }
+}

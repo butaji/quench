@@ -201,7 +201,7 @@ pub fn shape_protos(key: &ArgFacts, shapes: &[ShapeProto]) -> Vec<ShapeProto> {
                     && key.guarantees_shape(
                         param,
                         ExactShape {
-                            shape: proto.shape.raw(),
+                            shape: proto.shape,
                             link: None,
                             layout: None,
                         },
@@ -225,7 +225,7 @@ pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassPr
             key.guarantees_shape(
                 proto.param,
                 ExactShape {
-                    shape: proto.shape.raw(),
+                    shape: proto.shape,
                     link: Some(proto.link),
                     layout: None,
                 },
@@ -236,9 +236,9 @@ pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassPr
                 key.guarantees_shape(
                     proto.param,
                     ExactShape {
-                        shape: proto.shape.raw(),
+                        shape: proto.shape,
                         link: None,
-                        layout: Some(layout.raw()),
+                        layout: Some(*layout),
                     },
                 )
             }),

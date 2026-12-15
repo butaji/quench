@@ -298,8 +298,8 @@ impl Stage for Emit<'_, '_> {
     fn shape_in(&mut self, shape: ir::Value, shapes: &[ShapeId]) -> ir::Value {
         let word = emit_stage_rules::narrow_word(self.machine(), shape);
         let tag = quench_runtime::staged::ic::SYMBOLIC_SHAPE;
-        let (guessed, known): (Vec<u32>, Vec<u32>) =
-            shapes.iter().map(|shape| shape.raw()).partition(|word| *word & tag != 0);
+        let guessed: Vec<u32> = shapes.iter().map(|shape| shape.raw()).filter(|word| *word & tag != 0).collect();
+        let known: Vec<ShapeId> = shapes.iter().copied().filter(|shape| shape.raw() & tag == 0).collect();
         let mut member =
             (!known.is_empty()).then(|| super::super::shape_in_set(self.builder, word, &known));
         for shape in guessed {

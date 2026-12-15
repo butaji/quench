@@ -296,7 +296,7 @@ pub fn row_kinds(
     region: &LoopRegion,
     origins: &[Origin],
     specializations: &[quench_rows::specialization::Specialization],
-    frames: &[Feedback],
+    frames: &[std::rc::Rc<Feedback>],
 ) -> Vec<Option<OperandKinds>> {
     origins
         .iter()

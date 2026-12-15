@@ -136,9 +136,9 @@ fn loaded_read(
             .is_none()
             .then(|| own_slot_type(known, first))
             .flatten(),
-        ic: load.as_ref().and_then(ic_hole),
+        ic: load.as_deref().and_then(ic_hole),
         formed: load.as_ref().and_then(|load| load.formed),
-        typed: load.and_then(typed_slot),
+        typed: load.as_deref().and_then(typed_slot),
         ..row
     }
 }
@@ -257,7 +257,7 @@ pub fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Dec
         .then(|| {
             own_flat_load(known, site)
                 .filter(|load| stores_number(load.ty))
-                .as_ref()
+                .as_deref()
                 .and_then(ic_hole)
         })
         .flatten();
@@ -287,8 +287,8 @@ fn stores_number(ty: quench_runtime::typed_ir::Type) -> bool {
 fn own_flat_load(
     known: Known,
     site: u16,
-) -> Option<crate::compiled::object_slots::NativeFieldLoad> {
-    let [load] = <[crate::compiled::object_slots::NativeFieldLoad; 1]>::try_from(known.reads?(site)).ok()?;
+) -> Option<std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>> {
+    let [load] = <[std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>; 1]>::try_from(known.reads?(site)).ok()?;
     // The row reads and writes either storage form, as the record's inline flag says.
     (load.holder.is_none() && load.valid() && load.inherited.is_none() && !load.function_shape)
         .then_some(load)
@@ -300,7 +300,7 @@ fn own_flat_load(
 /// (`Type::is_direct_object_family`), whose words are direct object words (`SlotDependency::ty` names which,
 /// so the consumer branches on it, and an exact shape names the shape the loaded object holds).
 fn typed_slot(
-    load: crate::compiled::object_slots::NativeFieldLoad,
+    load: &crate::compiled::object_slots::NativeFieldLoad,
 ) -> Option<quench_runtime::code_dependencies::SlotDependency> {
     let kept = load.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER)
         || load.ty.is_direct_object_family();
@@ -348,8 +348,8 @@ fn own_slot_type(known: Known, site: u16) -> Option<quench_runtime::typed_ir::Ty
 fn own_slot_load(
     known: Known,
     site: u16,
-) -> Option<crate::compiled::object_slots::NativeFieldLoad> {
-    let [load] = <[crate::compiled::object_slots::NativeFieldLoad; 1]>::try_from(known.reads?(site)).ok()?;
+) -> Option<std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>> {
+    let [load] = <[std::rc::Rc<crate::compiled::object_slots::NativeFieldLoad>; 1]>::try_from(known.reads?(site)).ok()?;
     (load.holder.is_none() && load.valid()).then_some(load)
 }
 

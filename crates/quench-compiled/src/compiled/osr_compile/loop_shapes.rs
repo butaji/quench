@@ -95,7 +95,7 @@ fn read_shape(
 /// met, whose facts the region already names, and its row guards the shape it holds.
 pub(super) fn stored_after_reads(
     instructions: &[quench_runtime::bytecode::WideInstruction],
-    fields: &mut Vec<Option<Vec<NativeFieldLoad>>>,
+    fields: &mut Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>>,
 ) {
     for (at, store) in instructions.iter().enumerate() {
         let Some(receiver) = store.field_store_register() else {

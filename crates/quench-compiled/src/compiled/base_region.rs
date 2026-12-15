@@ -96,7 +96,7 @@ pub struct Known<'a> {
     /// prototype chain holds folds to the value the holder holds now (`folded_read`), which a change of the
     /// holder's values or of a layout on the way retires the code over (`Body::holders`, `Body::chains`). `None`
     /// where no fact may be held.
-    pub reads: Option<&'a dyn Fn(u16) -> Vec<NativeFieldLoad>>,
+    pub reads: Option<&'a dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>>,
     /// The add a cache site recorded for an atom, as a define's (`false`) or an adding store's (`true`,
     /// whose proved prototype chain is then a Stable fact) transition (`Vm::native_field_add`): a
     /// `DefineField` or an adding `SetField` runs it as `staged::add`'s row. `None` where no fact may be held.

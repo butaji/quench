@@ -65,7 +65,7 @@ pub struct Stitched {
     /// The copies a leave inside each frame runs first (`InlineSite::copies`), by frame.
     pub copies: Vec<Vec<(Register, Register)>>,
     /// The feedback of each frame's callee (`InlineSite::feedback`), by frame: the kinds its rows read and its sites.
-    pub feedback: Vec<Feedback>,
+    pub feedback: Vec<std::rc::Rc<Feedback>>,
     /// The Stable facts the sites fold: the code is subscribed to each.
     pub facts: Vec<GlobalFact>,
     /// The first row of each caller PC of the span that has rows (PC, row): where the interpreter's resume at the PC

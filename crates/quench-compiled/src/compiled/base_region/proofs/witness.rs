@@ -12,11 +12,11 @@ pub(super) enum ShapeWitness {
 }
 
 impl ShapeWitness {
-    pub(super) fn of(proven: bool) -> Self {
-        if proven {
-            Self::Proved(Assumes::NONE.assume::<Shape>())
-        } else {
-            Self::Unproved(Assumes::NONE)
+    /// The witness of the exact shape a producer proved for the receiver (`None`: no shape proven).
+    pub(super) fn of(proven: Option<quench_edge::ShapeId>) -> Self {
+        match proven.and_then(|shape| Assumes::NONE.produced::<Shape>(SiteFact::Shape(shape.raw()))) {
+            Some(assumes) => Self::Proved(assumes),
+            None => Self::Unproved(Assumes::NONE),
         }
     }
 }

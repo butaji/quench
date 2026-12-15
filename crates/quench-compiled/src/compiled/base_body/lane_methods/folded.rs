@@ -75,7 +75,7 @@ impl Vm {
         (function, registers): (u32, u16),
     ) -> Result<Body, crate::compiled::Refusal> {
         let folds = inputs.folds;
-        let reads = |site: u16| self.native_field_read_descriptors(site);
+        let reads = |site: u16| self.native_field_read_descriptors(site).into_iter().map(std::rc::Rc::new).collect::<Vec<_>>();
         let instanceofs = |pc: usize| self.instanceof_at(&inputs.site.constructors, pc);
         let adds = |site: u16, atom, chained| self.native_field_add(site, atom, chained);
         let names = |site: u16, atom| self.native_function_name(site, atom);
@@ -84,7 +84,7 @@ impl Vm {
             program,
             stitch: &self.programs.tiers().stitch,
             stores: folds,
-            reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>),
+            reads: folds.then_some(&reads as &dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>),
             adds: folds.then_some(&adds as &dyn Fn(u16, Atom, bool) -> Option<AddSite>),
             names: folds.then_some(&names as &dyn Fn(u16, Atom) -> Option<(Transition, u64)>),
             constants: self.programs.constants(self.active.program),

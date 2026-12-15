@@ -23,15 +23,6 @@ pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, Refusal> {
     Ok(reached)
 }
 
-/// Whether a part of the run `planned` is a guard: it leaves at `pc` before the row's effects (`HoleKind::Pc`).
-fn guarded(planned: &Planned, pc: u32) -> bool {
-    crate::compiled::forced_miss::ENABLED
-        && std::iter::once(planned)
-            .chain(&planned.pre)
-            .chain(&planned.post)
-            .any(|part| part.exits.contains(&HoleKind::Pc(pc)))
-}
-
 /// A row that leaves at `pc` unless the frame slot at byte offset `slot` holds a Number.
 pub fn number_guard(pc: u32, slot: u64) -> Result<Planned, Refusal> {
     Ok(Planned {

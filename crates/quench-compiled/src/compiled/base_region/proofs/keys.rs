@@ -20,7 +20,7 @@ pub(super) fn exact_shape(
     let (_, shape) = exact.iter().find(|(checked, _)| *checked == root)?;
     Some(ExactShape {
         link: shape.link.filter(|_| linked),
-        layout: held.layout(root).and_then(LayoutSet::single).map(|layout| layout.raw()),
+        layout: held.layout(root).and_then(LayoutSet::single),
         ..*shape
     })
 }

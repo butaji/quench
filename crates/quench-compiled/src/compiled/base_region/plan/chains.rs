@@ -31,7 +31,7 @@ pub fn chain_reads(
     };
     reads(cache)
         .into_iter()
-        .map(|load| chain_read(load, receiver, scratch, row))
+        .map(|load| chain_read(&load, receiver, scratch, row))
         .filter_map(Result::transpose)
         .take(crate::compiled::tier_policy::POLYMORPHISM)
         .collect()
@@ -41,7 +41,7 @@ pub fn chain_reads(
 /// holder and an inherited value of a chain (`chain_reads`). A load that names none is no entry (`None`);
 /// a stencil the library lacks refuses the region.
 fn chain_read(
-    load: NativeFieldLoad,
+    load: &NativeFieldLoad,
     receiver: Register,
     scratch: Register,
     row: HeapRow,

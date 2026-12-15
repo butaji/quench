@@ -302,7 +302,7 @@ impl ExitTable {
         }
         let stores = sig.live.live.iter().map(|&(slot, home)| {
             let Home::Scratch(at) = home;
-            format!("{slot}>{}", at.raw())
+            format!("{}>{at}", slot.raw())
         });
         format!(
             " s{} {fact} {}",

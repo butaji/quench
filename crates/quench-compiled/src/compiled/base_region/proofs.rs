@@ -12,6 +12,7 @@
 use super::*;
 use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape, Forget};
 use quench_rows::guard::{Assumes, Cons, Nil, Shape};
+use quench_rows::SiteFact;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::staged::Form;
 use quench_runtime::staged::ic::{form_of_layout, layout_shape};

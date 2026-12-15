@@ -302,7 +302,7 @@ pub fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> Option<u
         Symbol::HeapValue(key) => Some(heap_value(image, vm, key)?.to_bits()),
         Symbol::Shape(key) => Some(u64::from(shape(image, vm, key)?)),
         Symbol::GuardShape(key) => Some(u64::from(
-            guarded_shape(image, vm, key).map_or(UNBUILT_SHAPE, |(shape, _, _)| shape),
+            guarded_shape(image, vm, key).map_or(UNBUILT_SHAPE, |(shape, _, _)| shape.raw()),
         )),
         Symbol::HolderLink(key) => {
             Some(holder_constant(image, vm, key).map_or(NO_LINK, |(_, link, _)| u64::from(link)))

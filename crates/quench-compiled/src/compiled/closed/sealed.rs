@@ -1,5 +1,5 @@
 //! The sealed-record and element primitives a closed row emits without a frame: field, element and wide-unit reads and writes.
-//! Field, element and variable accesses go through the lenses of `staged::optic` (and `VariableLens` below).
+//! Field, element and variable accesses go through the lenses of `staged::optic`.
 use super::*;
 use quench_runtime::staged::optic::{ElementLens, FieldLens, Lens};
 
@@ -116,22 +116,4 @@ pub fn element_write(
 /// The address of the word at the non-negative int32 `index` of the words at `base` (`staged::sealed::element`).
 pub fn element(builder: &mut Builder<'_>, base: ir::Value, index: ir::Value) -> ir::Value {
     staged::sealed::element(&mut object_slots::emit(builder), base, index)
-}
-
-/// A register-kept field (`StorePlan::Variable`): the SSA variable its store defines. The whole is nothing (the variable
-/// holds the part), so a get reads the variable and a put defines it with the value's word, under its proof.
-#[derive(Clone, Copy)]
-pub(super) struct VariableLens(pub(super) quench_emit::Variable);
-
-impl<'a, 'b> Lens<Emit<'a, 'b>> for VariableLens {
-    type Whole = ();
-    type Part = ir::Value;
-
-    fn get(&self, stage: &mut Emit<'a, 'b>, _whole: ()) -> ir::Value {
-        stage.builder.use_var(self.0)
-    }
-
-    fn put(&self, stage: &mut Emit<'a, 'b>, _whole: (), part: quench_facts::held::StoredValue<ir::Value>) {
-        stage.builder.def_var(self.0, part.word());
-    }
 }

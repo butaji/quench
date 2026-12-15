@@ -8,12 +8,12 @@ pub use quench_runtime::vm::engine_types::LaneDependencies;
 #[quench_macros::ext(LaneDependenciesOps1)]
 impl LaneDependencies {
     pub fn of(
-        loads: impl Iterator<Item = NativeFieldLoad> + Clone,
+        loads: impl Iterator<Item = std::rc::Rc<NativeFieldLoad>> + Clone,
         direct: &[DirectCallee],
     ) -> Self {
         let mut slots: Vec<_> = loads
             .clone()
-            .filter_map(NativeFieldLoad::slot_dependency)
+            .filter_map(|load| load.slot_dependency())
             .chain(
                 direct
                     .iter()
@@ -53,7 +53,7 @@ impl LaneDependencies {
 /// The field cache sites the loads and the direct callees' bodies read, each once: a step of any of their shape sets
 /// retires the body (`LaneDependencies::subscribe`).
 fn field_cache_owners(
-    loads: impl Iterator<Item = NativeFieldLoad>,
+    loads: impl Iterator<Item = std::rc::Rc<NativeFieldLoad>>,
     direct: &[DirectCallee],
 ) -> Vec<u32> {
     let mut owners: Vec<u32> = loads

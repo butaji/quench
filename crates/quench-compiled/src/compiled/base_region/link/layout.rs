@@ -47,7 +47,7 @@ pub struct Layout<'a> {
     /// The loop-invariant receivers whose exact shape the entry checks, and the proofs seed (`Known::shapes`, `Heap::Shape`).
     pub shapes: Vec<super::function::ShapeProto>,
     /// The VM's reads of a cache site (`Known::reads`), which a method call's chain reads (`plan::chain_reads`).
-    pub reads: Option<&'a dyn Fn(u16) -> Vec<crate::compiled::NativeFieldLoad>>,
+    pub reads: Option<&'a dyn Fn(u16) -> Vec<std::rc::Rc<crate::compiled::NativeFieldLoad>>>,
     /// The holders the planned chains read through, which the body subscribes to with its own (`function::assemble`).
     pub holders: &'a std::cell::RefCell<Vec<u32>>,
     /// Whether a store is admitted on the run's stores word the entry checks (`Heap::Stores`, `proofs::prove`).
@@ -66,8 +66,6 @@ pub struct Layout<'a> {
     pub arguments: ArgFacts,
     /// The argument observations of the region's call sites, by PC (`BodySpec::observed_args`).
     pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
-    /// The argument facts the body is keyed by: the object tests and Number guards of its entry they may drop.
-    pub arg_key: super::arg_facts::ArgFacts,
     /// The frame register each parameter enters in, by parameter index (`BodySpec::param_registers`).
     pub param_registers: &'a [quench_runtime::bytecode::Register],
 }

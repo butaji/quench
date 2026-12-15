@@ -20,7 +20,7 @@ struct LoopFacts {
     invalidation: Invalidation,
     globals: Option<quench_runtime::vm::global_facts::GlobalReads>,
     /// The field sites' loads (`loop_fields`), with the stores that follow a read's loads.
-    fields: Vec<Option<Vec<NativeFieldLoad>>>,
+    fields: Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>>,
     shapes: Vec<super::super::base_region::function::ShapeProto>,
     constants: Vec<quench_runtime::value::Value>,
 }
@@ -68,7 +68,7 @@ fn known_pending(
     let filled = |site: u16| !reads(site).is_empty();
     let stored = input.stores;
     let filled = stored.then_some(&filled as &dyn Fn(u16) -> bool);
-    let reads = stored.then_some(&reads as &dyn Fn(u16) -> Vec<NativeFieldLoad>);
+    let reads = stored.then_some(&reads as &dyn Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>>);
     let known = super::super::base_region::Known {
         program: input.program,
         stores: input.stores,
@@ -99,8 +99,8 @@ fn known_pending(
 
 /// The loads a field site's read holds, by site: the cached loads `fields` keeps, empty where it keeps none.
 fn field_reads(
-    fields: &[Option<Vec<NativeFieldLoad>>],
-) -> impl Fn(u16) -> Vec<NativeFieldLoad> + '_ {
+    fields: &[Option<Vec<std::rc::Rc<NativeFieldLoad>>>],
+) -> impl Fn(u16) -> Vec<std::rc::Rc<NativeFieldLoad>> + '_ {
     move |site| {
         fields
             .get(usize::from(site))
@@ -248,7 +248,7 @@ fn ready_lowered(
 fn loop_fields(
     region: &LoopRegion,
     observation: &Observation,
-) -> Vec<Option<Vec<NativeFieldLoad>>> {
+) -> Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>> {
     let reads = region.field_reads().filter_map(|(offset, index)| {
         let Some(FieldLookup::Atom { cache_site, .. }) =
             region.instructions()[offset as usize].field_lookup()

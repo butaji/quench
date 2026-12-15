@@ -1,6 +1,6 @@
 //! The optics of state: a `Lens` reads and writes one part of a whole word. Every access kind a lowering makes to state is one
 //! instance: a record's field (`FieldLens`), an array's element (`ElementLens`), an environment cell reached through its parent
-//! links (`CellLens`), and a register-kept field (`VariableLens`, in the compiled backend, whose machine holds the variable).
+//! links (`CellLens`).
 //! Each instance keeps one implementation of its access, here, so a lowering reaches memory through a lens alone.
 //!
 //! The laws every instance keeps, for a whole `w`, parts `a` and `b`, and `put` taking the proof its value carries:

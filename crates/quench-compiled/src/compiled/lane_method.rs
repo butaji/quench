@@ -10,7 +10,7 @@ use quench_facts::call_facts::{Forget, ReturnFact};
 pub struct LaneMethodFacts {
     pub unit: lane_unit::Unit,
     pub stable: region_facts::StableFacts,
-    pub fields: Vec<Option<Vec<NativeFieldLoad>>>,
+    pub fields: Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>>,
     pub direct: Box<[DirectCallee]>,
     pub closed: bool,
     pub function: u32,
@@ -93,7 +93,7 @@ fn lane_dependencies(
 ) -> (LaneDependencies, crate::compiled::lane_interface::LaneRecoverySpace) {
     (
         LaneDependencies::of(
-            facts.fields.iter().flatten().flatten(),
+            facts.fields.iter().flatten().flatten().cloned(),
             &facts.direct,
         ),
         crate::compiled::lane_interface::recovery_space_inlined(&facts.unit.frames),

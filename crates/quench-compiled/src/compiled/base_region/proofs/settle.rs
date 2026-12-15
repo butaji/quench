@@ -51,7 +51,9 @@ pub(super) fn settle(
         if row.class_read
             && let Some(register) = row.a.and_then(register_of)
         {
-            match ShapeWitness::of(held.shapes.contains(&register)) {
+            let proven = held.shapes.contains(&register).then(|| held.root(register));
+            let shape = proven.and_then(|root| exact.iter().find(|(at, _)| *at == root).map(|(_, fact)| fact.shape));
+            match ShapeWitness::of(shape) {
                 ShapeWitness::Proved(shape) => constant_read(row, shape),
                 ShapeWitness::Unproved(_) => {}
             }

@@ -59,7 +59,7 @@ impl Vm {
         unit: &lane_unit::Unit,
         generic: &[usize],
         view: Option<&crate::compiled::lane_interface::LaneView>,
-    ) -> Vec<Option<Vec<NativeFieldLoad>>> {
+    ) -> Vec<Option<Vec<std::rc::Rc<NativeFieldLoad>>>> {
         let generic = Self::generic_field_sites(program, unit, generic);
         let functions = self.heap_reads().function_shapes();
         // Base regions read the live cache, whose entries name no form (`loop_tier::native_field_loads`).
@@ -110,7 +110,7 @@ impl Vm {
         read: bool,
         view: Option<&crate::compiled::lane_interface::LaneView>,
         functions: &quench_runtime::bitset::BitSet,
-    ) -> Vec<NativeFieldLoad> {
+    ) -> Vec<std::rc::Rc<NativeFieldLoad>> {
         let formed = match (read, view, unit.origins.get(pc)) {
             (true, Some(view), Some(lane_unit::Origin::Caller(caller))) => {
                 crate::compiled::lane_interface::lane_view_own_field_hint(view, *caller as usize)
@@ -124,18 +124,18 @@ impl Vm {
         };
         loads
             .into_iter()
-            .map(|load| NativeFieldLoad {
+            .map(|load| std::rc::Rc::new(NativeFieldLoad {
                 function_shape: load
                     .shape()
                     .is_some_and(|shape| functions.contains(shape.index())),
                 formed,
                 ..load
-            })
+            }))
             .collect()
     }
 
     /// Whether field site `site` speculates on its `shapes` loads, by its evidence (`site_posterior`).
-    fn site_speculates(&self, site: u16, shapes: &[NativeFieldLoad]) -> bool {
+    fn site_speculates(&self, site: u16, shapes: &[std::rc::Rc<NativeFieldLoad>]) -> bool {
         !shapes.is_empty()
             && site_posterior::SiteEvidence::of(
                 self.programs.tiers(),

@@ -7,7 +7,6 @@ use crate::aot_image::{
     self, AotImage,
     live::{self, LiveImage},
 };
-use quench_edge::ShapeId;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use quench_runtime::compile::aot_facts::AotFacts;

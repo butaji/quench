@@ -147,7 +147,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         register: Register,
         _miss: ir::Block,
     ) -> Option<Self::Number> {
-        Some(staged::Proven::of(self.read(stage, register)))
+        Some(staged::Proven::of(staged::Frame::read(self, stage, register)))
     }
     fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
         let (word, rep) = self.operand(stage, operand)?;

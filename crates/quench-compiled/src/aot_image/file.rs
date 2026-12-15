@@ -189,8 +189,8 @@ fn put_exits(out: &mut Vec<u8>, exits: &ExitTable) {
         put_count(out, sig.live.live.len());
         for &(slot, home) in sig.live.live.iter() {
             let Home::Scratch(at) = home;
-            out.extend(slot.to_le_bytes());
-            out.extend(at.raw().to_le_bytes());
+            out.extend(slot.raw().to_le_bytes());
+            out.extend(at.to_le_bytes());
         }
         put_frame_facts(out, &sig.facts);
     }

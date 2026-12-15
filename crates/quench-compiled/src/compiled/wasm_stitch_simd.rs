@@ -33,7 +33,7 @@ const VECTOR_HALF_BYTES: usize = 8;
 /// The frame byte of vector register `register` in a function of `registers` registers: its low
 /// word (the high word is 8 more).
 pub const fn vector_slot(registers: u16, register: Register) -> u64 {
-    slot(registers) + VECTOR_SLOT_BYTES * register.raw() as u64
+    slot(Register::from_raw(registers)) + VECTOR_SLOT_BYTES * register.raw() as u64
 }
 
 /// The frame's bytes of a function of `registers` registers: the scalar frame (`frame_bytes`), and

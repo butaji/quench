@@ -165,6 +165,13 @@ impl<S: FactSet> Assumes<S> {
         Assumes(PhantomData)
     }
 
+    /// The residual that also assumes `K` on a producer's proof: the fact the analysis that produced the value proved at
+    /// its edge (an allocation's exact shape). Only a fact `K` admits yields the kind (`Establishes`), as for
+    /// `Discharge`.
+    pub fn produced<K: Establishes>(self, fact: SiteFact) -> Option<Assumes<Cons<K, S>>> {
+        K::admits(fact).then(|| self.assume::<K>())
+    }
+
     /// The token a guard of kind `K` is emitted with. Minted only where the residual does not assume `K`: a guard over an
     /// assumed fact has no token, so it does not type.
     pub fn check<K: Guard>(&self) -> Unassumed<K>

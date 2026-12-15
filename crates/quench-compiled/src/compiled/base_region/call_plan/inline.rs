@@ -64,7 +64,7 @@ pub struct Callee<'f> {
     /// The Stable fact the callee register's by-name read took: the global cell holding `identity`.
     pub stable: Option<GlobalFact>,
     /// The callee's feedback (`Feedback`), which its rows carry as the site's own.
-    pub feedback: &'f Feedback,
+    pub feedback: std::rc::Rc<Feedback>,
     /// The address and length of the closure's own capture slots (its environment's dense run), which
     /// the site's proof fixes with `identity`: a depth-0 capture read is a read of one slot's address.
     pub captures: (usize, usize),
@@ -173,7 +173,7 @@ pub struct InlineSite {
     /// (`Vm::body_inlined_activation_in_lane`).
     pub frame: InlinedCall,
     /// The callee's feedback (`Feedback`), by its PC, which the stitch keeps for the frame.
-    pub feedback: Feedback,
+    pub feedback: std::rc::Rc<Feedback>,
 }
 
 /// The first reason `callee` does not inline at `shape`: the call site's, then the callee's own, then its opcodes'.
