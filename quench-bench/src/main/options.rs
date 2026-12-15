@@ -17,9 +17,7 @@ pub(crate) struct Options {
     pub(crate) bun: PathBuf,
     pub(crate) qjs: PathBuf,
     pub(crate) quench: PathBuf,
-    pub(crate) quench_peer: Option<PathBuf>,
     pub(crate) rounds: usize,
-    pub(crate) fixed_work: bool,
     pub(crate) timeout_ms: u64,
     pub(crate) output: Option<PathBuf>,
     pub(crate) checkpoint: Option<PathBuf>,
@@ -99,8 +97,6 @@ fn selective_ab_mode_conflicts(options: &Options) -> bool {
         || options.jit_wasm_root_only
         || options.jit_wasm_root_first
         || options.jit_wasm_selective
-        || options.fixed_work
-        || options.quench_peer.is_some()
 }
 
 pub(crate) fn parse_options() -> Options {
@@ -146,9 +142,7 @@ fn initial_options(first: &str) -> Options {
         bun: "bun".into(),
         qjs: "qjs".into(),
         quench: "target/experiment/quench".into(),
-        quench_peer: None,
         rounds: MIN_QUALIFYING_ROUNDS,
-        fixed_work: false,
         timeout_ms: DEFAULT_TIMEOUT_MS,
         output: None,
         checkpoint: None,
@@ -226,7 +220,6 @@ fn apply_path_flag(
         "--bun" => options.bun = required_path(args, "--bun"),
         "--qjs" => options.qjs = required_path(args, "--qjs"),
         "--quench" => options.quench = required_path(args, "--quench"),
-        "--quench-peer" => options.quench_peer = Some(required_path(args, "--quench-peer")),
         "--out" => options.output = Some(required_path(args, "--out")),
         "--checkpoint" => options.checkpoint = Some(required_path(args, "--checkpoint")),
         "--resume" => options.resume = Some(required_path(args, "--resume")),
@@ -241,7 +234,6 @@ fn apply_run_flag(
     args: &mut impl Iterator<Item = String>,
 ) -> bool {
     match arg {
-        "--fixed-work" => options.fixed_work = true,
         "--runs" => {
             options.rounds = usize::try_from(required_number(args, "--runs"))
                 .unwrap_or_else(|_| usage("--runs is too large"));
@@ -267,9 +259,8 @@ fn check_options(options: &Options) {
     check_checkpoint_pairs(options);
     check_all_and_fixtures(options);
     check_preflight_checkpoints(options);
-    check_fixed_work_suite(options);
     check_jit_options(options);
-    check_fixed_work_and_output(options);
+    check_checkpoint_output(options);
 }
 
 fn check_preflight_fixtures(options: &Options) {
@@ -302,12 +293,6 @@ fn check_all_and_fixtures(options: &Options) {
 fn check_preflight_checkpoints(options: &Options) {
     if options.preflight_only && (options.checkpoint.is_some() || options.resume.is_some()) {
         usage("--preflight-only cannot use checkpoints");
-    }
-}
-
-fn check_fixed_work_suite(options: &Options) {
-    if options.fixed_work && options.suite != Suite::V8V7 {
-        usage("--fixed-work measures V8-v7 fixtures only");
     }
 }
 
@@ -351,15 +336,7 @@ fn check_jit_options(options: &Options) {
     }
 }
 
-fn check_fixed_work_and_output(options: &Options) {
-    if options.quench_peer.is_some() && !options.fixed_work {
-        usage("--quench-peer requires --fixed-work");
-    }
-    if options.fixed_work
-        && (options.preflight_only || options.checkpoint.is_some() || options.resume.is_some())
-    {
-        usage("--fixed-work cannot use preflight or checkpoints");
-    }
+fn check_checkpoint_output(options: &Options) {
     if let (Some(checkpoint), Some(output)) = (
         options.checkpoint.as_ref().or(options.resume.as_ref()),
         &options.output,
@@ -419,33 +396,6 @@ pub(crate) fn fixture_selection_is_valid(suite: Suite, files: &[PathBuf]) -> boo
         Suite::V8V7 => {
             files.iter().cloned().collect::<BTreeSet<_>>()
                 == suite.fixtures().into_iter().collect::<BTreeSet<_>>()
-        }
-    }
-}
-
-#[test]
-fn fixed_work_pair_launches_the_selected_mode_on_both_sides() {
-    let mut options = initial_options("--all");
-    options.quench = std::env::current_exe().unwrap();
-    options.quench_peer = Some(options.quench.clone());
-    options.fixed_work = true;
-    for mode in [JitMode::Jit, JitMode::NoJit] {
-        options.jit_mode = mode;
-        let pair = crate::engines::quench_pair_specs(&options);
-        assert_eq!(pair.len(), 2);
-        for engine in pair {
-            if mode == JitMode::NoJit {
-                assert_eq!(engine.argv, ["--no-jit"]);
-                assert_eq!(engine.jit_mode, "interpreter");
-                let command = &engine.jit_proof_command;
-                assert_eq!(command[1], engine.executable.display().to_string());
-                assert!(command[2..].starts_with(&engine.argv));
-                assert_eq!(command[2 + engine.argv.len()], "-e");
-            } else {
-                assert!(engine.argv.is_empty());
-                assert_eq!(engine.jit_mode, "enabled-by-default");
-                assert_eq!(engine.jit_proof_command[1..], engine.argv);
-            }
         }
     }
 }

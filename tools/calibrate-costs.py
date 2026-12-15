@@ -34,7 +34,7 @@ from tiers import TIERS
 TABLE = os.path.join(ROOT, "crates", "quench-rows", "src", "cost_table.txt")
 QUENCH = "target/experiment/quench"
 
-LO, HI = 2, 6  # the sizes each program runs at under callgrind (tier-ir.sh's pair)
+LO, HI = 2, 6  # the sizes each program runs at under callgrind
 
 # Micro programs (quench-bench/primitives). Each count is filled from the program's own trace:
 # QUENCH_TRACE=bytecode=lanes gives the records one loop iteration runs (the bytecode count).
@@ -45,7 +45,7 @@ P1_BYTECODES_PER_LOOP = None  # fill: bytecodes one p1 loop iteration runs
 P14_ENTRIES_PER_N = None  # fill: lane-body entries p14_closure_call.js makes per n
 P14_BYTECODES_PER_ENTRY = None  # fill: bytecodes of the body one entry runs (deducted at BasePerBytecode)
 
-SYNC = {"QUENCH_DEV": "sync-compile"}  # exact counts: synchronous codegen (tier-ir.sh)
+SYNC = {"QUENCH_DEV": "sync-compile"}  # exact counts: synchronous codegen
 
 
 def product(*factors):

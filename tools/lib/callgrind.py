@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Callgrind measurements shared by the tools: a run's total Ir, Ir per iteration by differencing two runs,
-and the self-cost function table of a profile. Also a small CLI for the shell tools (tier-ir.sh):
+and the self-cost function table of a profile. Also a small CLI for the shell tools:
 
     callgrind.py total FILE                   Ir total of a valgrind stderr file (`Collected : N`)
     callgrind.py per-iter [--miss] HI LO N    per-iteration Ir (or mispredicted branches, Bcm + Bim)

@@ -34,11 +34,6 @@ pub(crate) fn median_u64(mut values: Vec<u64>) -> Option<u64> {
     values.get(values.len() / UPPER_MEDIAN_DIVISOR).copied()
 }
 
-pub(crate) fn median_u128(mut values: Vec<u128>) -> Option<u128> {
-    values.sort_unstable();
-    values.get(values.len() / UPPER_MEDIAN_DIVISOR).copied()
-}
-
 pub(crate) fn now_ns() -> u128 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

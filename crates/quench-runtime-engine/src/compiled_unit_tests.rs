@@ -97,10 +97,6 @@ pub(crate) mod compiled_lane_compile_tests;
 #[path = "../../quench-compiled/src/compiled/lane_unit/tests.rs"]
 pub(crate) mod compiled_lane_unit_tests;
 
-#[cfg(all(feature = "jit", target_arch = "x86_64"))]
-#[path = "../../quench-compiled/src/compiled/object_slots/emit/ir_predict_tests.rs"]
-pub(crate) mod compiled_object_slots_emit_ir_predict_tests;
-
 /// The `Emit` tests' shared imports.
 #[cfg(feature = "jit")]
 #[path = "../../quench-compiled/src/compiled/object_slots/emit/fixtures.rs"]

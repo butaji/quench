@@ -2378,7 +2378,6 @@ dependencies = [
  "cranelift-module",
  "cranelift-native",
  "cranelift-object",
- "iced-x86",
  "libc",
  "object",
  "oxc_ast",

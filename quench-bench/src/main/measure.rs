@@ -58,7 +58,6 @@ pub(crate) fn run_measured(engine: &EngineSpec, arguments: &[OsString], timeout_
         involuntary_context_switches: time_metric(&stderr, "involuntary context switches"),
         host_before: None,
         host_after: None,
-        contention: None,
         stdout,
         stderr,
     }
@@ -160,7 +159,6 @@ fn collect_sample(
         involuntary_context_switches: Some(usage.involuntary_context_switches),
         host_before: None,
         host_after: None,
-        contention: None,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr,
     }
@@ -347,7 +345,6 @@ pub(crate) fn invalid_sample(started: Instant, error: String) -> Sample {
         involuntary_context_switches: None,
         host_before: None,
         host_after: None,
-        contention: None,
         stdout: String::new(),
         stderr: error,
     }

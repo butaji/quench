@@ -3,11 +3,8 @@ mod analysis;
 mod artifacts;
 #[path = "main/checkpoint.rs"]
 mod checkpoint;
-mod contention;
 #[path = "main/engines.rs"]
 mod engines;
-#[path = "main/fixed_work.rs"]
-mod fixed_work;
 #[path = "main/fixtures.rs"]
 mod fixtures;
 #[path = "main/host.rs"]
@@ -33,7 +30,6 @@ mod tier_invariant;
 use artifacts::*;
 use checkpoint::*;
 use engines::*;
-use fixed_work::*;
 use fixtures::*;
 use host::*;
 use measure::*;
@@ -80,64 +76,8 @@ const RELEASE_DIRECTORY: &str = "release";
 /// The warning printed whenever a score bar is computed from a non-release quench.
 pub(crate) const NON_RELEASE_WARNING: &str =
     "warning: quench under test is not a release build; score bars are not qualifying";
-const FIXED_WORK_REPORT_SCHEMA: u32 = 5;
 const SUITE_REPORT_SCHEMA: u32 = 16;
-const FIXED_WORK_MEASUREMENT_MODE: &str = "fixed_work_diagnostic";
-const FIXED_WORK_MARKER_PREFIX: &str = "__quenchFixedWork:";
-const FIXED_WORK_SUITE_COUNT: usize = 1;
-const FIXED_WORK_MARKER_COUNT: usize = 1;
-const FIXED_WORK_SAMPLE_ORDER_PERIOD: usize = 2;
 const HOST_CPU_CONSUMER_LIMIT: usize = 5;
-const FIXED_WORK_PLANS: &[FixedWorkPlan] = &[
-    FixedWorkPlan {
-        fixture: "crypto.js",
-        suite: "Crypto",
-        benchmark_count: 2,
-        iterations_per_benchmark: 4,
-    },
-    FixedWorkPlan {
-        fixture: "deltablue.js",
-        suite: "DeltaBlue",
-        benchmark_count: 1,
-        iterations_per_benchmark: 40,
-    },
-    FixedWorkPlan {
-        fixture: "earley-boyer.js",
-        suite: "EarleyBoyer",
-        benchmark_count: 2,
-        iterations_per_benchmark: 3,
-    },
-    FixedWorkPlan {
-        fixture: "navier-stokes.js",
-        suite: "NavierStokes",
-        benchmark_count: 1,
-        iterations_per_benchmark: 5,
-    },
-    FixedWorkPlan {
-        fixture: "raytrace.js",
-        suite: "RayTrace",
-        benchmark_count: 1,
-        iterations_per_benchmark: 10,
-    },
-    FixedWorkPlan {
-        fixture: "regexp.js",
-        suite: "RegExp",
-        benchmark_count: 1,
-        iterations_per_benchmark: 1,
-    },
-    FixedWorkPlan {
-        fixture: "richards.js",
-        suite: "Richards",
-        benchmark_count: 1,
-        iterations_per_benchmark: 100,
-    },
-    FixedWorkPlan {
-        fixture: "splay.js",
-        suite: "Splay",
-        benchmark_count: 1,
-        iterations_per_benchmark: 300,
-    },
-];
 const RUNNER: &str = r#"
 let __quenchBenchSucceeded = true;
 const __quenchBenchPrint = typeof console !== "undefined" && typeof console.log === "function"
@@ -303,36 +243,6 @@ impl Suite {
     }
 }
 
-/// Runs the fixed-work measurement, writing its report to the output or printing it, and exits 1
-/// when the measurement is incomplete.
-fn run_fixed_work_main(
-    options: &Options,
-    files: &[PathBuf],
-    engines: &[EngineSpec],
-    engine_records: Vec<EngineRecord>,
-    source_revision: String,
-    source_dirty: bool,
-) {
-    let report = run_fixed_work_report(
-        options,
-        files,
-        engines,
-        engine_records,
-        source_revision,
-        source_dirty,
-    );
-    let bytes = serde_json::to_vec_pretty(&report).unwrap();
-    if let Some(path) = &options.output {
-        write_new_report(path, &bytes);
-        println!("wrote {}", path.display());
-    } else {
-        println!("{}", String::from_utf8(bytes).unwrap());
-    }
-    if !report.complete {
-        std::process::exit(1);
-    }
-}
-
 fn main() {
     let args = env::args().skip(1).collect::<Vec<_>>();
     if let Some(status) = subcommand::run(&args) {
@@ -340,11 +250,7 @@ fn main() {
     }
     let options = parse_options();
     subcommand::reject_exec_trace();
-    let engines = if options.fixed_work && options.quench_peer.is_some() {
-        prepare_quench_pair(&options)
-    } else {
-        prepare_engines(&options)
-    };
+    let engines = prepare_engines(&options);
     let engine_records = engines.iter().map(EngineSpec::record).collect::<Vec<_>>();
     if options.preflight_only {
         println!("{}", serde_json::to_string_pretty(&engine_records).unwrap());
@@ -352,17 +258,6 @@ fn main() {
     }
     let files = selected_fixtures(&options);
     let (source_revision, source_dirty) = source_identity();
-    if options.fixed_work {
-        run_fixed_work_main(
-            &options,
-            &files,
-            &engines,
-            engine_records,
-            source_revision,
-            source_dirty,
-        );
-        return;
-    }
     print_run_header(&options.quench, &engine_records);
     suite_run::run_suite(
         &options,
@@ -379,7 +274,7 @@ const USAGE_EXIT_STATUS: i32 = 2;
 
 fn usage(message: &str) -> ! {
     eprintln!(
-        "{message}\nusage: quench-bench <fixture.js>|--all|--fixtures NAME,NAME,... [--suite v8-v7|jetstream3] [--no-jit] [--jit-diagnostics] [--jit-wasm-root ID] [--jit-wasm-root-only] [--jit-wasm-root-first] [--jit-wasm-selective] [--jit-wasm-selective-ab] [--fixed-work] [--tier-invariant [--tier-tolerance FRACTION] [--tier-q-jit]] [--quench PATH] [--quench-peer PATH] [--qjs PATH] [--bun PATH] [--node PATH] [--runs N] [--timeout-ms N] [--checkpoint PATH|--resume PATH] [--out PATH]\n       quench-bench --preflight-only [--suite v8-v7|jetstream3] [--no-jit] [--jit-diagnostics] [--jit-wasm-root ID] [--jit-wasm-root-only] [--jit-wasm-root-first] [--jit-wasm-selective] [--jit-wasm-selective-ab] [engine options]\n       quench-bench --tier-differential --quench PATH [--seed S] [--count N] [--iterations N] [--timeout-ms N] [--out-dir DIR] [--stress-bin PATH [--force-guards N]] [--fixtures DIR]\n       quench-bench --residuals [--quench PATH] [--kernels NAME,NAME,...] [--ratchet PATH] [--update-ratchet] [--timeout-ms N]\n       quench-bench --analyze REPORT [--out JSON]"
+        "{message}\nusage: quench-bench <fixture.js>|--all|--fixtures NAME,NAME,... [--suite v8-v7|jetstream3] [--no-jit] [--jit-diagnostics] [--jit-wasm-root ID] [--jit-wasm-root-only] [--jit-wasm-root-first] [--jit-wasm-selective] [--jit-wasm-selective-ab] [--tier-invariant [--tier-tolerance FRACTION] [--tier-q-jit]] [--quench PATH] [--qjs PATH] [--bun PATH] [--node PATH] [--runs N] [--timeout-ms N] [--checkpoint PATH|--resume PATH] [--out PATH]\n       quench-bench --preflight-only [--suite v8-v7|jetstream3] [--no-jit] [--jit-diagnostics] [--jit-wasm-root ID] [--jit-wasm-root-only] [--jit-wasm-root-first] [--jit-wasm-selective] [--jit-wasm-selective-ab] [engine options]\n       quench-bench --tier-differential --quench PATH [--seed S] [--count N] [--iterations N] [--timeout-ms N] [--out-dir DIR] [--stress-bin PATH [--force-guards N]] [--fixtures DIR]\n       quench-bench --residuals [--quench PATH] [--kernels NAME,NAME,...] [--ratchet PATH] [--update-ratchet] [--timeout-ms N]\n       quench-bench --analyze REPORT [--out JSON]"
     );
     std::process::exit(USAGE_EXIT_STATUS)
 }
@@ -400,10 +295,6 @@ mod jit_wasm_root_only_tests;
 #[cfg(test)]
 #[path = "main/jit_wasm_selective_ab_tests.rs"]
 mod jit_wasm_selective_ab_tests;
-
-#[cfg(test)]
-#[path = "main/fixed_work_tests.rs"]
-mod fixed_work_tests;
 
 #[cfg(all(test, unix, not(target_os = "macos")))]
 #[path = "main/tests.rs"]
