@@ -77,8 +77,7 @@ fn write_source_details(out: &mut BinaryWriter, source: &crate::bytecode::Progra
     out.u32(source.column_offset);
     out.bool(source.call_sites.get().is_some());
     if let Some(sites) = source.call_sites.get() {
-        out.u32(sites.len() as u32);
-        for site in sites.iter() {
+        out.list(sites, |out, site| {
             out.u32(site.offset);
             out.bool(site.construct);
             out.string(&site.callee);
@@ -87,14 +86,13 @@ fn write_source_details(out: &mut BinaryWriter, source: &crate::bytecode::Progra
                 out.u32(span.start);
                 out.u32(span.end);
             }
-        }
+        });
     }
 }
 
 /// The program's module imports: each request's header, then its imported name and local name.
 fn write_module_imports(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.module_imports.len() as u32);
-    for import in &program.module_imports {
+    out.list(&program.module_imports, |out, import| {
         write_request_header(
             out,
             &import.source,
@@ -109,7 +107,7 @@ fn write_module_imports(out: &mut BinaryWriter, program: &crate::bytecode::Resid
             }
         }
         out.string(&import.local);
-    }
+    });
 }
 
 mod constants;
@@ -318,19 +316,17 @@ fn write_site_tables(out: &mut BinaryWriter, program: &crate::bytecode::Residual
 }
 
 fn write_method_sites(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.method_sites.len() as u32);
-    for site in &program.method_sites {
+    out.list(&program.method_sites, |out, site| {
         out.atom(site.atom);
         out.u16(site.cache_site);
         out.u32(site.argument_start);
         out.u16(site.argument_count);
         out.optional_atom_pair(site.receiver_path.get());
-    }
+    });
 }
 
 fn write_field_sites(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.field_sites.len() as u32);
-    for site in &program.field_sites {
+    out.list(&program.field_sites, |out, site| {
         out.u16(site.base.0);
         out.atom_pair(site.first);
         out.optional_atom_pair(site.second);
@@ -341,34 +337,25 @@ fn write_field_sites(out: &mut BinaryWriter, program: &crate::bytecode::Residual
                 out.u32(offset);
             }
         }
-    }
+    });
 }
 
 fn write_object_sites(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.object_sites.len() as u32);
-    for site in &program.object_sites {
-        out.u32(site.atoms.len() as u32);
-        for atom in &site.atoms {
-            out.atom(*atom);
-        }
-    }
+    out.list(&program.object_sites, |out, site| out.list(&site.atoms, |out, atom| out.atom(*atom)));
 }
 
 fn write_regexp_literal_sites(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.regexp_literal_sites.len() as u32);
-    for site in &program.regexp_literal_sites {
+    out.list(&program.regexp_literal_sites, |out, site| {
         out.u32(site.pattern_constant);
         out.u32(site.flags_constant);
         out.bool(site.receiver);
-    }
+    });
 }
 
 /// The literal templates, each a list of steps: a tag and its operand.
 fn write_literal_templates(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.literal_templates.len() as u32);
-    for template in &program.literal_templates {
-        out.u32(template.len() as u32);
-        for step in template {
+    out.list(&program.literal_templates, |out, template| {
+        out.list(template, |out, step| {
             let (tag, operand) = match *step {
                 LiteralStep::Constant(index) => (LITERAL_STEP_CONSTANT, index),
                 LiteralStep::Array(count) => (LITERAL_STEP_ARRAY, count),
@@ -378,13 +365,12 @@ fn write_literal_templates(out: &mut BinaryWriter, program: &crate::bytecode::Re
             };
             out.u8(tag);
             out.u32(operand);
-        }
-    }
+        });
+    });
 }
 
 fn write_superinstructions(out: &mut BinaryWriter, program: &crate::bytecode::ResidualProgram) {
-    out.u32(program.superinstructions.len() as u32);
-    for site in &program.superinstructions {
+    out.list(&program.superinstructions, |out, site| {
         for instruction in site.wide {
             out.instruction(
                 instruction.op(),
@@ -394,7 +380,7 @@ fn write_superinstructions(out: &mut BinaryWriter, program: &crate::bytecode::Re
                 instruction.imm(),
             );
         }
-    }
+    });
 }
 
 /// The room a first-call chunk's sites append into, or none when the program keeps none.

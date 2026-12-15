@@ -24,16 +24,14 @@ pub(super) fn write_declared_types(
 
 /// The declarations and enum constants of a declared environment.
 fn write_declared_entries(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.declared.len() as u32);
-    for entry in &declared.declared {
+    out.list(&declared.declared, |out, entry| {
         out.u8(entry.kind.binary_tag());
         out.string(entry.name.as_deref().unwrap_or(""));
         out.bool(entry.name.is_some());
         out.u32(entry.start);
         out.u32(entry.end);
-    }
-    out.u32(declared.enum_constants.len() as u32);
-    for (enumeration, member, value) in &declared.enum_constants {
+    });
+    out.list(&declared.enum_constants, |out, (enumeration, member, value)| {
         out.string(enumeration);
         out.string(member);
         match value {
@@ -46,75 +44,64 @@ fn write_declared_entries(out: &mut BinaryWriter, declared: &crate::bytecode::De
                 out.string(text);
             }
         }
-    }
+    });
 }
 
 /// The class fields, signatures, locals and parameter members of a declared environment.
 fn write_declared_members(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.fields.len() as u32);
-    for field in &declared.fields {
+    out.list(&declared.fields, |out, field| {
         out.u32(field.class_start);
         out.string(&field.name);
         out.u16(field.languages);
         out.u16(field.elements);
         out.u8(u8::from(field.is_static));
-    }
-    out.u32(declared.signatures.len() as u32);
-    for signature in &declared.signatures {
+    });
+    out.list(&declared.signatures, |out, signature| {
         out.u32(signature.start);
         out.u16(signature.returns);
         out.u16(signature.rest);
         out.u16(signature.this);
-    }
-    out.u32(declared.locals.len() as u32);
-    for local in &declared.locals {
+    });
+    out.list(&declared.locals, |out, local| {
         out.u32(local.function);
         out.string(&local.name);
         out.u16(local.languages);
         out.u16(local.elements);
-    }
-    out.u32(declared.members.len() as u32);
-    for member in &declared.members {
+    });
+    out.list(&declared.members, |out, member| {
         out.u32(member.function);
         out.u16(member.parameter);
         out.string(&member.name);
         out.u16(member.languages);
-    }
+    });
 }
 
 /// The parameter classes and parameter language sets of a declared environment.
 fn write_declared_parameters(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.parameter_classes.len() as u32);
-    for parameter in &declared.parameter_classes {
+    out.list(&declared.parameter_classes, |out, parameter| {
         out.u32(parameter.function);
         out.u16(parameter.parameter);
         out.u32(parameter.class);
-    }
-    out.u32(declared.parameters.len() as u32);
-    for parameter in &declared.parameters {
+    });
+    out.list(&declared.parameters, |out, parameter| {
         out.u32(parameter.function);
         out.u16(parameter.parameter);
         out.u16(parameter.languages);
-    }
+    });
 }
 
 /// The receiver layouts and local members of a declared environment.
 fn write_declared_layouts(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.u32(declared.layouts.len() as u32);
-    for layout in &declared.layouts {
+    out.list(&declared.layouts, |out, layout| {
         out.u32(layout.class_start);
-        out.u32(layout.names.len() as u32);
-        for name in &layout.names {
-            out.string(name);
-        }
-    }
-    out.u32(declared.local_members.len() as u32);
-    for member in &declared.local_members {
+        out.list(&layout.names, |out, name| out.string(name));
+    });
+    out.list(&declared.local_members, |out, member| {
         out.u32(member.function);
         out.string(&member.local);
         out.string(&member.member);
         out.u16(member.languages);
-    }
+    });
 }
 
 /// The declared type names, or none (0) when the environment has none (1 otherwise).
@@ -126,8 +113,7 @@ fn write_type_names(
         None => out.u8(0),
         Some(names) => {
             out.u8(1);
-            out.u32(names.len() as u32);
-            for name in names.iter() {
+            out.list(names, |out, name| {
                 out.string(&name.name);
                 out.u16(name.languages);
                 out.bool(name.alias);
@@ -135,13 +121,12 @@ fn write_type_names(
                 out.u32(name.class.unwrap_or(0));
                 out.bool(name.members.is_some());
                 if let Some(members) = &name.members {
-                    out.u32(members.len() as u32);
-                    for (member, languages) in members.iter() {
+                    out.list(members, |out, (member, languages)| {
                         out.string(member);
                         out.u16(*languages);
-                    }
+                    });
                 }
-            }
+            });
         }
     }
 }
@@ -348,12 +333,11 @@ fn write_declared_docs(
     out: &mut BinaryWriter,
     docs: &[crate::bytecode::declared_types::DeclaredDoc],
 ) {
-    out.u32(docs.len() as u32);
-    for doc in docs {
+    out.list(docs, |out, doc| {
         out.u32(doc.function);
         out.u32(doc.start);
         out.u32(doc.end);
-    }
+    });
 }
 
 fn read_declared_docs(

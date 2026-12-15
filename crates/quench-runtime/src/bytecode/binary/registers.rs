@@ -7,10 +7,7 @@ impl BinaryWriter {
     }
 
     pub(super) fn registers(&mut self, registers: &[Register]) {
-        self.u32(registers.len() as u32);
-        for &register in registers {
-            self.register(register);
-        }
+        self.list(registers, |out, register| out.register(*register));
     }
 }
 

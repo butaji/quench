@@ -23,15 +23,14 @@ fn read_optional_string(input: &mut BinaryReader<'_>) -> Result<Option<String>, 
 }
 
 pub(super) fn write_module_requests(out: &mut BinaryWriter, requests: &[ModuleRequest]) {
-    out.u32(requests.len() as u32);
-    for request in requests {
+    out.list(requests, |out, request| {
         write_request_header(
             out,
             &request.source,
             request.phase,
             request.module_type.as_deref(),
         );
-    }
+    });
 }
 
 /// A module request's header: its source, phase and module type, as a request and an import
@@ -72,18 +71,15 @@ pub(super) fn write_module_link_plan(out: &mut BinaryWriter, plan: Option<&Modul
         return;
     };
     out.u8(MODULE_LINK_PLAN_SOME);
-    out.u32(plan.locals.len() as u32);
-    for (local, exported) in &plan.locals {
+    out.list(&plan.locals, |out, (local, exported)| {
         out.string(local);
         out.string(exported);
-    }
-    out.u32(plan.hoisted_functions.len() as u32);
-    for (binding, function) in &plan.hoisted_functions {
+    });
+    out.list(&plan.hoisted_functions, |out, (binding, function)| {
         out.string(binding);
         out.string(function);
-    }
-    out.u32(plan.reexports.len() as u32);
-    for reexport in &plan.reexports {
+    });
+    out.list(&plan.reexports, |out, reexport| {
         out.u8(reexport.kind().binary_tag());
         match reexport {
             ModuleReexport::Named {
@@ -101,7 +97,7 @@ pub(super) fn write_module_link_plan(out: &mut BinaryWriter, plan: Option<&Modul
                 out.string(exported);
             }
         }
-    }
+    });
 }
 
 pub(super) fn read_module_link_plan(

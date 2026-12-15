@@ -35,20 +35,18 @@ fn write_closure_reads(out: &mut BinaryWriter, reads: Option<&crate::bytecode::C
     let Some(reads) = reads else {
         return;
     };
-    out.u32(reads.functions.len() as u32);
-    for function in reads.functions.iter() {
+    out.list(&reads.functions, |out, function| {
         out.option_u32(function.enclosing());
         out.u8(u8::from(function.is_arrow));
         out.u8(u8::from(function.reads.is_some()));
         if let Some(pairs) = &function.reads {
-            out.u32(pairs.len() as u32);
-            for &(distance, slot) in pairs.iter() {
+            out.list(pairs, |out, &(distance, slot)| {
                 out.u32(distance);
                 out.u16(slot);
-            }
+            });
         }
         out.u16s(&function.named_slots);
-    }
+    });
 }
 
 fn read_closure_reads(
