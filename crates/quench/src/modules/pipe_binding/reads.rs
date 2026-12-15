@@ -85,7 +85,7 @@ fn live_resource(shared: &Rc<RefCell<SharedNodeState>>, handle: RootId) -> Optio
         .pipe
         .entries
         .values()
-        .find(|e| e.owner == handle && !e.closing)
+        .find(|e| e.owner == handle && e.liveness.is_open())
         .map(|e| e.resource)
 }
 
@@ -181,7 +181,7 @@ fn is_open(shared: &Rc<RefCell<SharedNodeState>>, id: u64) -> bool {
         .pipe
         .entries
         .get(&id)
-        .is_some_and(|e| !e.closing)
+        .is_some_and(|e| e.liveness.is_open())
 }
 
 /// Adopts a received socket as a UDP or TCP handle, by its socket type.

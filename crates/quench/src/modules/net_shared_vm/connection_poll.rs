@@ -43,7 +43,7 @@ fn settle_connect(
     connection: ConnectingSocket,
     result: Result<SocketStream, ConnectFailure>,
 ) {
-    let referenced = connection.referenced;
+    let referenced = connection.referenced.has_ref();
     match result {
         Ok(stream) => {
             apply_connect_options(&stream, connection.options);
@@ -162,7 +162,7 @@ pub(super) fn poll_native_connects(transport: &mut Transport) -> Vec<TransportEv
         let request = connection.request;
         let status = match result {
             Ok(true) => {
-                let referenced = connection.socket.referenced;
+                let referenced = connection.socket.referenced.has_ref();
                 let stream = SocketStream::Plain(RawStream::Tcp(connection.socket.into_stream()));
                 transport
                     .sockets

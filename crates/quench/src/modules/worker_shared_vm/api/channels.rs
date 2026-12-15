@@ -1,6 +1,7 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
+use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
 use super::*;
 
@@ -151,8 +152,7 @@ pub(crate) fn port_close(
 ) -> Result<RootId, RootedError> {
     let id = receiver_port(c, receiver)?;
     super::super::with_port(c, id, |port| {
-        if !port.closing {
-            port.closing = true;
+        if port.liveness.begin_closing() {
             port.endpoint.close();
         }
     });
@@ -165,7 +165,7 @@ pub(super) fn set_referenced(
     referenced: bool,
 ) -> Result<RootId, RootedError> {
     let id = receiver_port(c, receiver)?;
-    super::super::with_port(c, id, |port| port.referenced = referenced);
+    super::super::with_port(c, id, |port| port.referenced = RefState::from(referenced));
     Ok(c.undefined())
 }
 
@@ -197,7 +197,7 @@ pub(crate) fn port_has_ref(
         .messaging
         .ports
         .get(&id)
-        .is_some_and(|port| port.referenced && !port.closing);
+        .is_some_and(|port| port.referenced.has_ref() && port.liveness.is_open());
     Ok(c.boolean(referenced))
 }
 
@@ -218,7 +218,7 @@ pub(crate) fn port_listener_hook(
         return Ok(c.undefined());
     };
     super::super::with_port(c, id, |port| {
-        port.referenced = size > 0.0;
+        port.referenced = RefState::from(size > 0.0);
         port.started |= size > 0.0;
     });
     Ok(c.undefined())

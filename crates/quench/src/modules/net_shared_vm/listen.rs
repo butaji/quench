@@ -1,4 +1,5 @@
 //! Listener binds, connect paths and listen errors of the shared TCP projection.
+use crate::modules::handle_state::RefState;
 use super::*;
 
 mod bind;
@@ -42,7 +43,7 @@ pub(crate) fn reserve_lookup(transport: &mut Transport) -> Result<u64, String> {
         id,
         ConnectingSocket {
             completion: ConnectCompletion::ExternalLookup,
-            referenced: true,
+            referenced: RefState::Referenced,
             protocol: SocketProtocol::Tcp,
             options: TcpOptions::default(),
             read_demand: ReadDemand::Active,

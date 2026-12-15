@@ -1,5 +1,6 @@
 //! `BroadcastChannel` operations: its name record, subscription, posting and references.
 
+use crate::modules::handle_state::RefState;
 use super::*;
 
 /// `new BroadcastChannel(name)`.
@@ -134,7 +135,7 @@ pub(super) fn broadcast_reference(
 ) -> Result<RootId, RootedError> {
     broadcast_record(c, receiver)?;
     if let Some(id) = broadcast_port(c, receiver)? {
-        super::super::with_port(c, id, |port| port.referenced = referenced);
+        super::super::with_port(c, id, |port| port.referenced = RefState::from(referenced));
     }
     Ok(receiver)
 }

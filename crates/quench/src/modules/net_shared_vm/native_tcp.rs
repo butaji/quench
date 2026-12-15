@@ -1,4 +1,5 @@
 //! Native TCP handle lifecycle: create, bind, listen, connect, close and receive.
+use crate::modules::handle_state::RefState;
 use super::*;
 
 pub(crate) fn native_tcp_create(transport: &mut Transport) -> std::io::Result<u64> {
@@ -44,9 +45,9 @@ pub(crate) fn native_tcp_listen(
         .native_tcp_unbound
         .remove(&id)
         .expect("validated live socket");
-    let referenced = socket.referenced;
+    let referenced = socket.referenced.has_ref();
     let mut listener = Listener::new(ListenerSocket::Tcp(socket.into_listener()));
-    listener.referenced = referenced;
+    listener.referenced = RefState::from(referenced);
     transport.listeners.insert(id, listener);
     Ok(())
 }
@@ -102,18 +103,18 @@ pub(crate) fn native_tcp_close(transport: &mut Transport, id: u64) {
     let referenced = transport
         .native_tcp_unbound
         .remove(&id)
-        .map(|socket| socket.referenced)
+        .map(|socket| socket.referenced.has_ref())
         .or_else(|| {
             transport
                 .native_tcp_connecting
                 .remove(&id)
-                .map(|connection| connection.socket.referenced)
+                .map(|connection| connection.socket.referenced.has_ref())
         })
         .or_else(|| {
             transport
                 .listeners
                 .remove(&id)
-                .map(|listener| listener.referenced)
+                .map(|listener| listener.referenced.has_ref())
         });
     if let Some(referenced) = referenced {
         request_socket_close(transport, id, referenced);
@@ -123,9 +124,9 @@ pub(crate) fn native_tcp_close(transport: &mut Transport, id: u64) {
 }
 pub(crate) fn native_tcp_reference(transport: &mut Transport, id: u64, referenced: bool) {
     if let Some(socket) = transport.native_tcp_unbound.get_mut(&id) {
-        socket.referenced = referenced;
+        socket.referenced = RefState::from(referenced);
     } else if let Some(connection) = transport.native_tcp_connecting.get_mut(&id) {
-        connection.socket.referenced = referenced;
+        connection.socket.referenced = RefState::from(referenced);
     } else if transport.listeners.contains_key(&id) {
         listener_reference(transport, id, referenced);
     } else {
@@ -136,12 +137,12 @@ pub(crate) fn native_tcp_has_ref(transport: &Transport, id: u64) -> bool {
     transport
         .native_tcp_unbound
         .get(&id)
-        .map(|socket| socket.referenced)
+        .map(|socket| socket.referenced.has_ref())
         .or_else(|| {
             transport
                 .native_tcp_connecting
                 .get(&id)
-                .map(|connection| connection.socket.referenced)
+                .map(|connection| connection.socket.referenced.has_ref())
         })
         .or_else(|| listener_has_ref(transport, id))
         .or_else(|| socket_has_ref(transport, id))
@@ -252,7 +253,7 @@ pub(crate) fn native_shutdown_request(
         .sockets
         .get_mut(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::ENOTCONN))?;
-    if socket.end_after_write || socket.write_ended {
+    if socket.end_after_write || socket.ends.write_ended() {
         return Err(std::io::Error::from_raw_os_error(libc::ENOTCONN));
     }
     socket.shutdown_request = Some(request);
@@ -292,14 +293,16 @@ pub(crate) fn udp_close_reference(transport: &mut Transport, id: u64, referenced
         .iter_mut()
         .find(|(key, _)| *key == CloseTarget::Datagram(id))
     {
-        owner.referenced = referenced;
+        owner.referenced = RefState::from(referenced);
     }
 }
 pub(crate) fn udp_close_has_ref(transport: &Transport, id: u64) -> Option<bool> {
     transport
         .closing_sockets
         .iter()
-        .find_map(|(key, owner)| (*key == CloseTarget::Datagram(id)).then_some(owner.referenced))
+        .find_map(|(key, owner)| {
+            (*key == CloseTarget::Datagram(id)).then_some(owner.referenced.has_ref())
+        })
 }
 
 /// New kernel descriptor received over SCM_RIGHTS becomes this endpoint's sole
