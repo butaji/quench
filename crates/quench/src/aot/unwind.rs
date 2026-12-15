@@ -235,17 +235,18 @@ extern "C" fn throw_from(error: usize, kind: i32, pc: usize, fp: usize) -> ! {
     // SAFETY: the throw edge passes its own call's return address and frame pointer.
     match unsafe { table().resume_call(pc, fp) } {
         // SAFETY: the handler's frame is live: every frame above it is abandoned.
-        Some(resume) => unsafe { resume_at(&resume, error) },
+        Some(resume) => unsafe { resume_at(&resume, error, kind as usize) },
         None => super::uncaught(error, kind),
     }
 }
 
-/// Jumps to `resume`'s handler with its frame's stack and frame pointers, `error` in the first payload register.
+/// Jumps to `resume`'s handler with its frame's stack and frame pointers, the thrown `error` in the first payload
+/// register and its `kind` in the second (`rdx`), as the handler's two exception payloads read them.
 ///
 /// # Safety
 /// `resume` must name a live frame's handler.
 #[cfg(target_arch = "x86_64")]
-unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
+unsafe fn resume_at(resume: &Resume, error: usize, kind: usize) -> ! {
     // SAFETY: the caller's contract.
     unsafe {
         core::arch::asm!(
@@ -256,17 +257,19 @@ unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
             fp = in(reg) resume.fp,
             pc = in(reg) resume.pc,
             in("rax") error,
+            in("rdx") kind,
             options(noreturn),
         )
     }
 }
 
-/// Jumps to `resume`'s handler with its frame's stack and frame pointers, `error` in the first payload register.
+/// Jumps to `resume`'s handler with its frame's stack and frame pointers, the thrown `error` in the first payload
+/// register and its `kind` in the second (`x1`), as the handler's two exception payloads read them.
 ///
 /// # Safety
 /// `resume` must name a live frame's handler.
 #[cfg(target_arch = "aarch64")]
-unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
+unsafe fn resume_at(resume: &Resume, error: usize, kind: usize) -> ! {
     // SAFETY: the caller's contract.
     unsafe {
         core::arch::asm!(
@@ -277,6 +280,7 @@ unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
             fp = in(reg) resume.fp,
             pc = in(reg) resume.pc,
             in("x0") error,
+            in("x1") kind,
             options(noreturn),
         )
     }
@@ -290,7 +294,10 @@ pub(super) mod context {
     pub(crate) const FP: usize = GREGS + 10 * 8;
     pub(crate) const SP: usize = GREGS + 15 * 8;
     pub(crate) const PC: usize = GREGS + 16 * 8;
+    /// The first payload register (`rax`): the thrown word.
     pub(crate) const PAYLOAD: usize = GREGS + 13 * 8;
+    /// The second payload register (`rdx`): the thrown word's kind.
+    pub(crate) const KIND: usize = GREGS + 12 * 8;
     /// x86-64's `call` leaves the return address at the stack pointer.
     pub(crate) const LINK: Option<usize> = None;
 }
@@ -303,7 +310,10 @@ pub(super) mod context {
     pub(crate) const FP: usize = REGS + 29 * 8;
     pub(crate) const SP: usize = REGS + 31 * 8;
     pub(crate) const PC: usize = REGS + 32 * 8;
+    /// The first payload register (`x0`): the thrown word.
     pub(crate) const PAYLOAD: usize = REGS;
+    /// The second payload register (`x1`): the thrown word's kind.
+    pub(crate) const KIND: usize = REGS + 8;
     /// AArch64's `bl` leaves the return address in the link register.
     pub(crate) const LINK: Option<usize> = Some(REGS + 30 * 8);
 }
@@ -333,6 +343,8 @@ pub(crate) unsafe fn resume_fault(context: *mut u8, error: usize) -> bool {
         *word(context::SP) = resume.sp;
         *word(context::FP) = resume.fp;
         *word(context::PAYLOAD) = error;
+        // A fault is the TypeError of a null object's read (`NULL_READ`), an Error record.
+        *word(context::KIND) = thrown_kind::ERROR_RECORD as usize;
         true
     }
 }

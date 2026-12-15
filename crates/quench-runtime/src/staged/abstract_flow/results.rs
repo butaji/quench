@@ -9,17 +9,6 @@ use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
 use crate::staged::program_set::TextId;
 
-/// The join of an optional kind with the kind of one more raise, where `None` is no raise yet.
-fn join_kind(
-    joined: Option<crate::staged::thrown::Thrown>,
-    kind: Option<crate::staged::thrown::Thrown>,
-) -> Option<crate::staged::thrown::Thrown> {
-    match (joined, kind) {
-        (Some(a), Some(b)) => Some(a.join(b)),
-        (a, b) => a.or(b),
-    }
-}
-
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
     /// A fused return reads the post-write frame inside the same instruction.
@@ -209,12 +198,12 @@ impl Flow<'_> {
     }
 
     /// The effect the row at `pc` proved. Only a program's solve records effects (`before`).
-    fn effect_at(&self, pc: usize) -> Option<Effect> {
+    pub(super) fn effect_at(&self, pc: usize) -> Option<Effect> {
         self.before.get(pc)?.as_ref()?.effect
     }
 
     /// The body the call at `pc` enters: its `Direct` body, or the one closure its `Callee` names.
-    fn callee_body(&self, pc: usize) -> Option<u32> {
+    pub(super) fn callee_body(&self, pc: usize) -> Option<u32> {
         match self.effect_at(pc)? {
             Effect::Direct(body) | Effect::Super(body) => Some(body),
             Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
@@ -222,67 +211,6 @@ impl Flow<'_> {
         }
     }
 
-    /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
-    /// A completely projected call has only its normal results. An unresolved callee may throw any word.
-    pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
-        if !call || self.effect_at(pc).and_then(Effect::normal_results).is_some() {
-            return;
-        }
-        let thrown = match (self.program.as_ref(), self.callee_body(pc)) {
-            (Some((_, _, calls)), Some(body)) => calls.abrupt[body as usize],
-            _ => Slot::ANY,
-        };
-        self.escape(block, thrown);
-    }
-
-    /// Joins what the row of `control` throws out of this function: the value a throw raises, or any word where the
-    /// row always raises (`Effect::Abrupt`).
-    pub(super) fn escapes(&mut self, block: usize, frame: &AbstractFrame, control: Option<AbstractControl>) {
-        if let Some(AbstractControl::Raise(register)) = control {
-            self.escape(block, frame.slot(register));
-        }
-        if matches!(frame.effect, Some(Effect::Abrupt)) {
-            self.escape(block, Slot::ANY);
-        }
-    }
-
-    /// Joins `thrown` into what this function throws out of itself, unless a handler of `block` catches it, in which
-    /// case it joins what the block's handlers bind (`Flow::caught`).
-    fn escape(&mut self, block: usize, thrown: Slot) {
-        let caught = self.blocks.targets[block]
-            .iter()
-            .zip(&self.blocks.kinds[block])
-            .any(|(_, kind)| *kind == ControlEdge::Handler);
-        if caught {
-            self.caught[block] = self.caught[block].join(self.stage.get_mut(), thrown);
-            let kind = crate::staged::thrown::Thrown::raised(self.stage.get_mut(), thrown);
-            self.caught_kinds[block] = join_kind(self.caught_kinds[block], kind);
-        } else {
-            self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
-        }
-    }
-
-    /// The kind each handler binds: the join of the kinds of the raises of every block whose handler edges enter it,
-    /// keyed by the handler's target pc (`Solved::caught`).
-    pub(super) fn caught_targets(&self) -> Vec<(u32, crate::staged::thrown::Thrown)> {
-        let mut targets: Vec<(u32, crate::staged::thrown::Thrown)> = Vec::new();
-        for (block, kind) in self.caught_kinds.iter().enumerate() {
-            let Some(kind) = *kind else { continue };
-            let handlers = self.blocks.targets[block]
-                .iter()
-                .zip(&self.blocks.kinds[block])
-                .filter(|(_, kind)| **kind == ControlEdge::Handler)
-                .map(|(&target, _)| target);
-            for target in handlers {
-                let at = self.blocks.ranges[target].start as u32;
-                match targets.iter().position(|(pc, _)| *pc == at) {
-                    Some(slot) => targets[slot].1 = targets[slot].1.join(kind),
-                    None => targets.push((at, kind)),
-                }
-            }
-        }
-        targets
-    }
 
     #[cold]
     pub(super) fn record_return(&mut self, frame: &AbstractFrame, register: Register) {

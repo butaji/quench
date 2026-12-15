@@ -229,6 +229,12 @@ impl Calls {
         }
     }
 
+    /// Whether the body being solved, whose source is `source`, tests the call at `pc` (`record_edge_check`): a failed
+    /// test raises a TypeError, so the call's handler binds an Error record.
+    pub(super) fn tests_edge(&self, source: u32, pc: usize) -> bool {
+        self.edges.iter().any(|check| check.caller() == source && check.pc() as usize == pc)
+    }
+
     /// The checks the body just solved recorded, which its `Solved` keeps (`Solved::edge_checks`).
     pub(super) fn take_edges(&mut self) -> Vec<EdgeCheck> {
         std::mem::take(&mut self.edges)

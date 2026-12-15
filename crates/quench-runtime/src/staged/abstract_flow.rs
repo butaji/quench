@@ -25,6 +25,7 @@ use crate::dataflow;
 mod induction;
 mod propagation;
 use propagation::refined;
+mod escape;
 mod results;
 mod rows;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
@@ -50,9 +51,9 @@ pub struct Solved {
     pub returned: Slot,
     /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
     pub exits: Exits,
-    /// The kind a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
+    /// The kinds a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
     /// (`Flow::caught_targets`). A handler no throw enters has no entry.
-    pub caught: Vec<(u32, crate::staged::thrown::Thrown)>,
+    pub caught: Vec<(u32, crate::staged::thrown::Caught)>,
     pub count: Count,
     /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
     /// computes none, so every reader observes its value whole.
@@ -118,7 +119,7 @@ impl<'code> Body<'code> {
             entries: Vec::new(),
             before: Vec::new(),
             returned: flow.returned,
-            exits: Exits::of(flow.returned, flow.thrown),
+            exits: Exits::of(flow.returned, flow.thrown, flow.thrown_kinds),
             caught: flow.caught_targets(),
             count: flow.count,
             demand: super::demand::Demands::default(),
@@ -144,14 +145,15 @@ impl<'code> Body<'code> {
             speculated: false,
             demand: Demand::Frame,
         };
-        let (entries, before, returned, thrown, caught, count) = {
+        let (entries, before, returned, thrown, kinds, caught, count) = {
             let mut flow = Flow::new(self, context, stage, (index, entry));
             flow.before = vec![None; self.code.len()];
             flow.program = program;
             flow.open = Some(&mut open);
             let entries = dataflow::solve(&mut flow);
             let caught = flow.caught_targets();
-            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, caught, flow.count)
+            let kinds = flow.thrown_kinds;
+            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, kinds, caught, flow.count)
         };
         // The demands run after the forward solve, so an additive op passes its result's demand to its operands only where
         // the int32 facts prove them exact integers.
@@ -162,7 +164,7 @@ impl<'code> Body<'code> {
             entries,
             before,
             returned,
-            exits: Exits::of(returned, thrown),
+            exits: Exits::of(returned, thrown, kinds),
             caught,
             count,
             demand,
@@ -209,10 +211,12 @@ struct Flow<'a> {
     returned: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
+    /// The kinds of the values in `thrown` (`escape`).
+    thrown_kinds: crate::staged::thrown::Caught,
     /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
     caught: Vec<Slot>,
-    /// The kind of each block's raises that reach a handler, `None` where none does (`escape`).
-    caught_kinds: Vec<Option<crate::staged::thrown::Thrown>>,
+    /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
+    caught_kinds: Vec<crate::staged::thrown::Caught>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -246,8 +250,9 @@ impl<'a> Flow<'a> {
             induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
+            thrown_kinds: crate::staged::thrown::Caught::NONE,
             caught: vec![Slot::UNSET; blocks.ranges.len()],
-            caught_kinds: vec![None; blocks.ranges.len()],
+            caught_kinds: vec![crate::staged::thrown::Caught::NONE; blocks.ranges.len()],
             count: Count::Pending,
             masks,
             open: None,

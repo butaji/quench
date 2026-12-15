@@ -1,9 +1,10 @@
 //! The handlers of a function's try regions, realized as catch blocks: a call or throw inside a region is a protected
-//! call (`Builder::call_protected`), whose exception edge enters the region's catch block with the thrown word. The
-//! unwinder (`aot::unwind`) resumes there with that word in the payload register. The catch block binds the word to
-//! the handler's register and continues at the handler's target. What the word is comes from the solve's join of the
-//! kinds that enter the handler (`Proofs::caught_at`): a Number that every throw into it is, the word's bits as a
-//! binary64 (`bound`); a Mixed join, which no closed home holds, is refused.
+//! call (`Builder::call_protected`), whose exception edge enters the region's catch block with the thrown word and its
+//! kind. The unwinder (`aot::unwind`) resumes there with both in the two payload registers. The catch block binds the
+//! word to the handler's register and continues at the handler's target. What the word is comes from the solve's set of
+//! the kinds that enter the handler (`Proofs::caught_at`, a `Caught`): a Number alone is the word's bits as a binary64
+//! (`Binding::Number`); a set with no Number is the word as it is (`Binding::Word`); a Number with another kind
+//! (`Binding::Mixed`) is bound as the word a word home holds, the Number boxed where the payload's kind says it is one.
 //!
 //! A `finally` needs no completion-kind dispatch: the compiler emits its body as copies (`try_statement.rs`), one on
 //! normal fallthrough, one at the catch-all target that rethrows the error local, and one inline before each abrupt
@@ -12,17 +13,38 @@ use super::super::homes::{self, Reps};
 use super::super::module::Unit;
 use super::super::refusal::{Missing, Refused};
 use super::{Definer, proven};
+use quench_emit::EXCEPTION_PAYLOADS;
 use quench_layers::engine::closed::{Rep, convert};
 use quench_layers::engine::closed_code::frontend::Builder;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Handler, Register, ThrownValueSlot};
 use quench_runtime::staged::proofs::Proofs;
-use quench_runtime::staged::thrown::Thrown;
+use quench_runtime::staged::thrown::{Binding, Thrown};
+use quench_runtime::staged::value;
 
 /// The representation a catch binds its thrown word as when the thrown values are words: the word the unwinder passes.
 const BOUND: Rep = Rep::Word;
 
-/// Each handler of a function with its catch block, which takes the thrown word as its one parameter.
+/// How a handler binds its thrown word: as one closed representation, or, where a Number mixes with another kind, as
+/// the word a word home holds, its Number boxed by the payload's kind (`Binding::Mixed`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Bound {
+    Rep(Rep),
+    Mixed,
+}
+
+impl Bound {
+    /// The representation the handler's register holds.
+    fn rep(self) -> Rep {
+        match self {
+            Self::Rep(rep) => rep,
+            Self::Mixed => BOUND,
+        }
+    }
+}
+
+/// Each handler of a function with its catch block, which takes the thrown word and its kind as its two parameters
+/// (`EXCEPTION_PAYLOADS`).
 pub(super) fn catch_blocks(
     builder: &mut Builder<'_>,
     handlers: &[Handler],
@@ -31,7 +53,9 @@ pub(super) fn catch_blocks(
         .iter()
         .map(|&handler| {
             let block = builder.create_block();
-            builder.append_block_param(block, types::I64);
+            for _ in EXCEPTION_PAYLOADS.iter() {
+                builder.append_block_param(block, types::I64);
+            }
             (handler, block)
         })
         .collect()
@@ -49,25 +73,28 @@ pub(super) fn bind_reps(
     for handler in handlers {
         if let Some(ThrownValueSlot::Register(register)) = handler.slot {
             let at = usize::from(register);
-            let rep = proven(module, |proofs| bound(proofs, index, handler.target as usize, register))?;
+            let rep = proven(module, |proofs| bound(proofs, index, handler.target as usize, register))?.rep();
             reps[at] = reps[at].with(Some(rep))?;
         }
     }
     Ok(())
 }
 
-/// The representation the handler at `target` binds its register `register` as. A Number every throw into the handler
-/// is binds its binary64 (an int32 where the solve proves the register one), but only where no edge test can raise a
-/// TypeError the kinds do not type: such an Error record's pointer would be read as bits. A Mixed join is refused.
-fn bound(proofs: &Proofs<'_>, index: u32, target: usize, register: Register) -> Result<Rep, Missing> {
-    match proofs.caught_at(index, target) {
-        Thrown::Mixed => Err(Missing::MixedCatch),
-        Thrown::Number if !proofs.edge_tests_absent() => Err(Missing::EdgeTestCatch),
-        Thrown::Number => match homes::proven_rep(proofs.rep_at(index, target, register))? {
-            Some(rep @ (Rep::Int32 | Rep::Float64)) => Ok(rep),
+/// How the handler at `target` binds its register `register`, from the kinds of the throws that enter it. A Number alone
+/// binds its binary64 (an int32 where the solve proves the register one). A Number with another kind binds the word of a
+/// word home, which the solve must prove the register is; no closed home holds a Number-or-other kind otherwise, so
+/// that refuses (`Missing::MixedCatch`).
+fn bound(proofs: &Proofs<'_>, index: u32, target: usize, register: Register) -> Result<Bound, Missing> {
+    match proofs.caught_at(index, target).binding() {
+        Binding::Word => Ok(Bound::Rep(BOUND)),
+        Binding::Number => match homes::proven_rep(proofs.rep_at(index, target, register))? {
+            Some(rep @ (Rep::Int32 | Rep::Float64)) => Ok(Bound::Rep(rep)),
             _ => Err(Missing::CatchBinding),
         },
-        Thrown::Text | Thrown::ErrorRecord | Thrown::Other => Ok(BOUND),
+        Binding::Mixed => match homes::proven_rep(proofs.rep_at(index, target, register))? {
+            Some(Rep::Word) => Ok(Bound::Mixed),
+            _ => Err(Missing::MixedCatch),
+        },
     }
 }
 
@@ -105,8 +132,10 @@ impl Definer<'_, '_, '_> {
             return Ok(());
         };
         if let Some(slot) = handler.slot {
-            let payload = self.builder.block_params(block)[0];
-            self.bind_catch(slot, target, payload)?;
+            let &[word, kind] = self.builder.block_params(block) else {
+                return Err(Missing::CatchBinding);
+            };
+            self.bind_catch(slot, target, word, kind)?;
         }
         code::jump(self.builder, next, &[]);
         Ok(())
@@ -126,30 +155,60 @@ impl Definer<'_, '_, '_> {
             .is_none_or(|row| row.iter().any(|instruction| instruction.op().suspends()))
     }
 
-    /// Stores the thrown `payload` in the handler's `slot` as `bound` names: a word as it is, a Number's bits read back
-    /// as the binary64 (`number_from_bits`) and converted to the home the solve proves. A local binding, a binding with
-    /// no home, or a representation the conversion does not reach refuses.
-    fn bind_catch(&mut self, slot: ThrownValueSlot, target: usize, payload: ir::Value) -> Result<(), Missing> {
+    /// Stores the thrown `word`, of kind `kind`, in the handler's `slot` as `bound` names: a word as it is, a Number's
+    /// bits read back as the binary64 (`number_from_bits`) and converted to the home the solve proves, or a mixed word
+    /// whose kind selects its boxing (`mixed_word`). A local binding, a binding with no home, or a representation the
+    /// conversion does not reach refuses.
+    fn bind_catch(
+        &mut self,
+        slot: ThrownValueSlot,
+        target: usize,
+        word: ir::Value,
+        kind: ir::Value,
+    ) -> Result<(), Missing> {
         let ThrownValueSlot::Register(register) = slot else {
             return Err(Missing::CatchBinding);
         };
         let index = self.index;
-        let rep = self.proven(|proofs| bound(proofs, index, target, register))?;
+        let bound = self.proven(|proofs| bound(proofs, index, target, register))?;
         let held = self.proven(|proofs| homes::proven_rep(proofs.rep_at(index, target, register)))?;
+        let rep = bound.rep();
         if held != Some(rep) {
             return Err(Missing::CatchBinding);
         }
-        let value = match rep {
-            Rep::Word => payload,
-            number => {
-                let binary64 = code::number_from_bits(self.builder, payload);
+        let value = match bound {
+            Bound::Rep(Rep::Word) => word,
+            Bound::Rep(number) => {
+                let binary64 = code::number_from_bits(self.builder, word);
                 convert(self.builder, binary64, Rep::Float64, number).map_err(|_| Missing::CatchBinding)?
             }
+            Bound::Mixed => self.mixed_word(word, kind)?,
         };
         let vars = &self.vars[usize::from(register)];
         match homes::define(self.builder, vars, value, rep) {
             Ok(Some(_)) => Ok(()),
             _ => Err(Missing::CatchBinding),
         }
+    }
+
+    /// The word of a handler whose kinds mix a Number with another kind: where the payload's kind is the Number's
+    /// (`Thrown::Number`), the Number's bits boxed as a word home holds them (`value::number_word`); else the word as it
+    /// is. The two arms join on the word, which the handler binds.
+    fn mixed_word(&mut self, word: ir::Value, kind: ir::Value) -> Result<ir::Value, Missing> {
+        let number_kind = Thrown::Number.kind().ok_or(Missing::MixedCatch)?;
+        let number = self.builder.create_block();
+        let other = self.builder.create_block();
+        let join = self.builder.create_block();
+        let result = self.builder.append_block_param(join, types::I64);
+        let is_number = code::word_is(self.builder, kind, i64::from(number_kind));
+        code::branch(self.builder, is_number, number, other);
+        self.builder.switch_to_block(number);
+        let binary64 = code::number_from_bits(self.builder, word);
+        let boxed = value::number_word(code::scalar_machine(self.builder), binary64);
+        code::jump(self.builder, join, &[boxed]);
+        self.builder.switch_to_block(other);
+        code::jump(self.builder, join, &[word]);
+        self.builder.switch_to_block(join);
+        Ok(result)
     }
 }

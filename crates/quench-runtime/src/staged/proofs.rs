@@ -9,7 +9,7 @@ use super::abstract_program::callees_of;
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
 use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoredProof};
-use super::thrown::Thrown;
+use super::thrown::{Caught, Thrown};
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::staged::demand::{self, Wraps};
 use crate::staged::edge_checks::EdgeCheck;
@@ -46,8 +46,8 @@ pub enum Exit {
     Returns,
     /// No path returns normally: every path leaves abruptly or never leaves.
     NoReturn,
-    /// It throws out of itself on some path, the kind of value the throws carry (the join of all of them).
-    Throws(Thrown),
+    /// It throws out of itself on some path, with the kinds of the values the throws carry (the join of all of them).
+    Throws(Caught),
 }
 
 /// Frequency of a body: how often one run of the program enters it.
@@ -187,7 +187,7 @@ impl<'a> Proofs<'a> {
     pub fn exit_of(&self, function: u32) -> Option<Exit> {
         let exits = self.body(function)?.exits;
         Some(match (exits.abrupt, exits.normal) {
-            (Some(thrown), _) => Exit::Throws(Thrown::of(self.stage, thrown)),
+            (Some(_), _) => Exit::Throws(exits.kinds),
             (None, Some(_)) => Exit::Returns,
             (None, None) => Exit::NoReturn,
         })
@@ -202,17 +202,11 @@ impl<'a> Proofs<'a> {
         }
     }
 
-    /// The kind a handler at `target` (its target pc) of `function` binds: the join of the kinds of every throw that
-    /// enters it (`Solved::caught`). `Other` where no throw enters it, which binds as a word as before.
-    pub fn caught_at(&self, function: u32, target: usize) -> Thrown {
+    /// The kinds a handler at `target` (its target pc) of `function` binds: the join of the kinds of every throw that
+    /// enters it (`Solved::caught`). None where no throw enters it, which binds as a word.
+    pub fn caught_at(&self, function: u32, target: usize) -> Caught {
         let caught = self.body(function).and_then(|solved| solved.caught.iter().find(|(at, _)| *at as usize == target));
-        caught.map_or(Thrown::Other, |&(_, kind)| kind)
-    }
-
-    /// Whether no body of the program tests a call edge (`Solved::edge_checks`). A test that fails raises a TypeError,
-    /// an Error record the solve does not type as a thrown kind, so a handler binds no Number while one is set.
-    pub fn edge_tests_absent(&self) -> bool {
-        self.bodies.iter().flatten().all(|solved| solved.edge_checks.is_empty())
+        caught.map_or(Caught::NONE, |&(_, kinds)| kinds)
     }
 
     /// What the host row at `pc` proved of its effect.

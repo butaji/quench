@@ -260,8 +260,9 @@ impl Definer<'_, '_, '_> {
     /// does, which unwinds to the frames' handlers, unless the thrown value is one no edge prints (`Thrown::Other`).
     fn lowerable_exit(&self, callee: u32) -> Result<Exit, Missing> {
         match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
-            // A mixed exit (a Number with another kind) is refused as before: its catches need the kind at run time.
-            Exit::Throws(thrown @ (Thrown::Other | Thrown::Mixed)) => Err(Missing::ThrowOf(thrown)),
+            // A throw of a value no edge prints refuses. Any other kind set lowers: each throw passes its own kind, and a
+            // catch that binds a mixed set reads it at run time (`catch::bound`).
+            Exit::Throws(kinds) if kinds.contains(Thrown::Other) => Err(Missing::ThrowOf(Thrown::Other)),
             exit => Ok(exit),
         }
     }

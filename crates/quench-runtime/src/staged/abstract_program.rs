@@ -15,6 +15,8 @@ pub(super) use readers::{Location, Readers};
 use super::DecodeContext;
 use super::abstract_bindings::Stored;
 use super::abstract_flow::{Count, Solved};
+use super::exits::Exits;
+use super::thrown::Caught;
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_objects::records;
 use super::abstract_stage::Abstract;
@@ -124,6 +126,8 @@ pub struct Calls {
     pub(super) returned: Vec<Slot>,
     /// What each function throws out of itself (`Solved::exits`): what a call of it throws out of its caller.
     pub(super) abrupt: Vec<Slot>,
+    /// The kinds of what each function throws out of itself (`Solved::exits`), joined with `abrupt`.
+    pub(super) abrupt_kinds: Vec<Caught>,
     pub(super) counts: Vec<Count>,
     /// Program-wide cells initialized on every normal exit. None until a return is reachable.
     normal: Vec<Option<Vec<Stored>>>,
@@ -152,6 +156,7 @@ impl Calls {
             entries: vec![None; functions],
             returned: vec![Slot::UNSET; functions],
             abrupt: vec![Slot::UNSET; functions],
+            abrupt_kinds: vec![Caught::NONE; functions],
             counts: vec![Count::Pending; functions],
             normal: vec![None; functions],
             rounds: crate::dataflow::Widening::default(),
@@ -214,6 +219,7 @@ impl Calls {
         self.entries.push(None);
         self.returned.push(Slot::UNSET);
         self.abrupt.push(Slot::UNSET);
+        self.abrupt_kinds.push(Caught::NONE);
         self.counts.push(Count::Pending);
         self.normal.push(None);
         self.callers.push(Vec::new());
@@ -293,18 +299,21 @@ impl Calls {
         self.wake_callers(index);
     }
 
-    /// Joins what function `index` throws out of itself into `abrupt`; its callers run again where that grew.
+    /// Joins what function `index` throws out of itself, its values and their kinds, into `abrupt` and `abrupt_kinds`;
+    /// its callers run again where that grew.
     #[cold]
-    fn throws(&mut self, stage: &mut Abstract, index: usize, thrown: Option<Slot>) {
+    fn throws(&mut self, stage: &mut Abstract, index: usize, exits: &Exits) {
         let before = self.abrupt[index];
-        let mut joined = before.join(stage, thrown.unwrap_or(Slot::UNSET));
-        if joined == before {
+        let kinds = self.abrupt_kinds[index].join(exits.kinds);
+        let mut joined = before.join(stage, exits.abrupt.unwrap_or(Slot::UNSET));
+        if joined == before && kinds == self.abrupt_kinds[index] {
             return;
         }
         if self.rounds.visit(index) {
             joined = joined.widened(before);
         }
         self.abrupt[index] = joined;
+        self.abrupt_kinds[index] = kinds;
         self.wake_callers(index);
     }
 

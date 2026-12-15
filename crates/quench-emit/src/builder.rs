@@ -14,8 +14,10 @@ use quench_runtime::WasmTrap;
 use quench_runtime::staged::region::Access;
 use quench_runtime::wasm::trap::COMPILED_TRAPS;
 
-/// The index of the exception payload a `try_call`'s handler takes as its block argument (`BlockArg::TryCallExn`).
-const EXCEPTION_PAYLOAD: u32 = 0;
+/// The exception payloads a `try_call`'s handler takes as its block arguments, in order (`BlockArg::TryCallExn`): the
+/// thrown word, then its kind. Cranelift's exception ABI passes them in the first two payload registers (`rax`, `rdx`
+/// on x86-64; `x0`, `x1` on AArch64), so a handler reads both where the unwinder resumes it.
+pub const EXCEPTION_PAYLOADS: [u32; 2] = [0, 1];
 
 /// A Cranelift function under construction. The fields are private: nothing outside this crate
 /// reaches the instruction builder, only the methods below and the machine traits.
@@ -193,8 +195,9 @@ impl<'b> Builder<'b> {
     }
 
     /// Calls `callee` with `arguments` under `handler`: a `try_call` whose exception edge enters `handler` with the
-    /// thrown word as its one parameter. The call's return address catches (`code_sites`), so the unwinder resumes
-    /// there. The builder continues in the normal block, whose parameters are the callee's results.
+    /// thrown word and its kind as its two parameters (`EXCEPTION_PAYLOADS`). The call's return address catches
+    /// (`code_sites`), so the unwinder resumes there. The builder continues in the normal block, whose parameters are
+    /// the callee's results.
     pub fn call_protected(&mut self, callee: FuncRef, arguments: &[ir::Value], handler: Block) -> Vec<ir::Value> {
         let signature = self.builder.func.dfg.ext_funcs[callee].signature;
         let returns: Vec<Type> = self.builder.func.dfg.signatures[signature]
@@ -206,7 +209,8 @@ impl<'b> Builder<'b> {
         let results: Vec<ir::Value> = returns.iter().map(|&ty| self.append_block_param(normal, ty)).collect();
         let normal_args: Vec<ir::BlockArg> = (0..returns.len()).map(|index| ir::BlockArg::TryCallRet(index as u32)).collect();
         let normal_return = self.block_call(normal, &normal_args);
-        let exception = self.block_call(handler, &[ir::BlockArg::TryCallExn(EXCEPTION_PAYLOAD)]);
+        let payloads = EXCEPTION_PAYLOADS.map(ir::BlockArg::TryCallExn);
+        let exception = self.block_call(handler, &payloads);
         let table = self.builder.func.dfg.exception_tables.push(ir::ExceptionTableData::new(
             signature,
             normal_return,

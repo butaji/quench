@@ -40,12 +40,9 @@ pub enum Missing {
     NoReturnValue,
     /// A throw of a value no throw edge prints (`Thrown::Other`), or a call of a callee that throws one.
     ThrowOf(Thrown),
-    /// A handler whose thrown values mix a Number with another kind: the payload's kind is needed at run time, and the
-    /// closed homes hold no boxed value to pass it in (`Thrown::Mixed`).
+    /// A handler whose thrown values mix a Number with another kind, where the solve does not home the caught register as
+    /// a word: no closed home holds a boxed Number beside another kind, so the kind's binding has no representation.
     MixedCatch,
-    /// A handler a Number reaches in a program whose call edges test a declared type: a failed test throws a TypeError
-    /// the solve does not type as a thrown kind, so the payload may be a pointer the Number binding misreads.
-    EdgeTestCatch,
     /// A handler whose `finally` a generator's `return()` resumes inside the handler's range (`return_target` with a
     /// suspension in range), or one that unwinds `with` scopes (`with_depth`): dynamic exception flow the image does
     /// not lower.
@@ -117,7 +114,6 @@ impl fmt::Display for Missing {
             Self::NoReturnValue => f.write_str("a fused return without a normal result"),
             Self::ThrowOf(kind) => write!(f, "a throw of a {kind:?}, which no throw edge prints"),
             Self::MixedCatch => f.write_str("a catch whose thrown values mix a Number with another kind"),
-            Self::EdgeTestCatch => f.write_str("a catch a Number reaches in a program with typed call edges"),
             Self::Finally => f.write_str("a finally a generator resumes at a suspension, or a handler that unwinds with scopes"),
             Self::CatchBinding => f.write_str("a catch binding the solve does not prove a word at its handler"),
             Self::CatchTarget => f.write_str("a catch whose target no block starts"),
