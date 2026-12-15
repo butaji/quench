@@ -55,3 +55,36 @@ fn mode_listing_matches_runtime_order_and_flags() {
     }
     assert_eq!(rows.next(), None);
 }
+
+#[cfg(feature = "jit")]
+#[test]
+fn a_callee_reached_only_by_tail_calls_warms_up_and_returns_both_values() {
+    let output = Command::new(CLI)
+        .env("QUENCH_TRACE", "js-jit")
+        .args([
+            "-e",
+            r#"
+            local function pair(x) return x, x + 1 end
+            local function forward(x) return pair(x) end
+            local sum = 0
+            for i = 1, 1000 do
+                local a, b = forward(i)
+                sum = sum + a + b
+            end
+            print(sum)
+        "#,
+        ])
+        .output()
+        .unwrap();
+    let trace = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{trace}");
+    assert_eq!(output.stdout, b"1002000\n");
+    // Function 1 is pair. Its only incoming edge replaces forward's frame.
+    assert!(
+        trace.lines().any(|line| {
+            (line.starts_with("QUENCH_LANE_STATE ") || line.starts_with("QUENCH_LANE_BODY "))
+                && line.contains(r#""function":1,"#)
+        }),
+        "tail callee never warmed up\n{trace}"
+    );
+}
