@@ -1,15 +1,14 @@
 //! A flat string's units as a staged read of its record, and the string rows of `builtins`
 //! over them where the width is the string's own: `charCodeAt`, `charAt` and `length` of a
 //! string in a specializer's code. The record is read in place (`staged::string_layout`): its
-//! flat text's units are a run of an arena (`StringBases`); a rope and a parts string are other
+//! flat text's units are a run of an arena (`LatinUnits` or `WideUnits`); a rope and a parts string are other
 //! kinds, and leave at the row's `miss`.
 //! The interpreter reads the same units through `FlatUnits::view`: `concrete_char_code_at` and
 //! `concrete_char_at` take the string in either form (`ConcreteString`).
 
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::builtins::UnitWidth;
 use super::region::Region;
-use super::string_layout::StringBases;
 
 #[path = "strings_trim.rs"]
 mod trim;
@@ -64,18 +63,16 @@ pub struct FlatString<W> {
     pub wide: W,
 }
 
-/// The flat string `value` names among the string records in `bases`: its units, length and
-/// width, read from its record (`string_length::flat_record`), or `None` (leaving at `miss`)
-/// where that leaves.
+/// The flat string `value` names among the string records: its units, length and width, read
+/// from its record (`string_length::flat_record`), or `None` (leaving at `miss`) where that leaves.
 #[inline(always)]
-pub fn flat_string<S: Stage>(
+pub fn flat_string<S: ArenaStage>(
     stage: &mut S,
-    bases: StringBases<S::Word>,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<FlatString<S::Word>> {
     let (record, wide) = super::string_length::flat_record(stage, value, miss)?;
-    let (units, length) = super::string_length::unit_words(stage, bases, record, wide);
+    let (units, length) = super::string_length::unit_words(stage, record, wide);
     let (one, zero) = (stage.constant(1), stage.constant(0));
     let wide = stage.select(wide, one, zero);
     Some(FlatString {

@@ -1,6 +1,5 @@
 //! What native code may cache of the record spaces.
 use super::*;
-use crate::staged::string_layout::StringBases;
 
 impl Heap {
     /// The layout id sits above any collection and block count in `native_layout_epoch`.
@@ -26,24 +25,22 @@ impl Heap {
                 + self.string_records.block_count()) as u64
     }
 
-    /// The bases native code reads a string's units in place by, once the record range is reserved: the
-    /// Latin-1 and wide arenas' (`staged::string_layout::StringBases`); the record range is `string_record_base`.
-    /// A reader takes them from a current live, rooted direct-string Value, and finishes before any
-    /// safepoint (a parts string is written out there, and a rope or parts kind leaves the row).
+    /// The bases of the Latin-1 and wide unit arenas (`Table::LatinUnits`, `Table::WideUnits`), once the
+    /// string record range is reserved. A reader takes them from a current live, rooted direct-string Value,
+    /// and finishes before any safepoint (a parts string is written out there, and a rope or parts kind
+    /// leaves the row).
     #[inline(always)]
-    pub fn string_bases(&self) -> Option<StringBases<u64>> {
-        self.string_records.base_ptr().map(|_| self.bases_at())
+    pub fn string_unit_bases(&self) -> Option<(u64, u64)> {
+        self.string_records.base_ptr().map(|_| {
+            let (latin1, wide) = self.string_arenas.unit_bases();
+            (latin1 as u64, wide as u64)
+        })
     }
 
     /// The string record range's base, the `StringRecords` family's table (`Table::StringRecords`), where reserved.
     #[inline(always)]
     pub fn string_record_base(&self) -> Option<*const u8> {
         self.string_records.base_ptr().map(|base| base as *const u8)
-    }
-
-    fn bases_at(&self) -> StringBases<u64> {
-        let (latin1, wide) = self.string_arenas.unit_bases();
-        StringBases { latin1: latin1 as u64, wide: wide as u64 }
     }
 
     /// The fixed base of the Wasm GC record range once it has been reserved (`NATIVE_WASM_GC_LAYOUT`

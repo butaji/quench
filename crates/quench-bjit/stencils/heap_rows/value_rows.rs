@@ -11,16 +11,15 @@ use super::*;
 /// `charCodeAt` of the flat string in the frame slot at hole 1, at the int32 index at hole 2 where it is in range: the code unit
 /// (`code_units::code_unit`), an int32. Any other receiver, form, index or unit leaves with nothing written.
 #[inline(always)]
-fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
+fn char_code_at_row<const D: u8, const B: u8>(s: S) -> Out {
     let index = need!(s, index_of::<B, HOLE_B>(&s));
     let mut frame = Places::new::<D, MEM, B>(s);
     let mut stage = bound_stage(&s, 0);
     let base = frame.read(&mut stage, LEFT);
-    let strings = string_bases(payload);
     let index = index as i64 as u64;
     let unit = need!(
         frame.s,
-        step_char_code_at_of(&mut stage, (strings, base), index, ())
+        step_char_code_at_of(&mut stage, base, index, ())
     );
     deliver::<D>(frame.s, int_bits(unit as u32 as i32))
 }
@@ -28,12 +27,11 @@ fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
 /// `parseInt` of the flat string in the frame slot at hole 1, in radix 10: the int32 `parse_int::decimal_int32_row` answers over its
 /// code units. Any other text leaves with nothing written.
 #[inline(always)]
-fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
+fn parse_int_row<const D: u8>(s: S) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
     let mut stage = bound_stage(&s, 0);
     let base = frame.read(&mut stage, LEFT);
-    let strings = string_bases(payload);
-    let value = need!(frame.s, step_parse_int_of(&mut stage, (strings, base), ()));
+    let value = need!(frame.s, step_parse_int_of(&mut stage, base, ()));
     deliver::<D>(frame.s, int_bits(value))
 }
 
@@ -81,8 +79,8 @@ fn empty_row<const KIND: u8, const D: u8>(s: S, payload: usize) -> Out {
 #[inline(always)]
 pub(super) fn run<const KIND: u8, const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     match KIND {
-        CHAR_CODE_AT_ROW => char_code_at_row::<D, B>(s, payload),
-        PARSE_INT_ROW => parse_int_row::<D>(s, payload),
+        CHAR_CODE_AT_ROW => char_code_at_row::<D, B>(s),
+        PARSE_INT_ROW => parse_int_row::<D>(s),
         _ => empty_row::<KIND, D>(s, payload),
     }
 }

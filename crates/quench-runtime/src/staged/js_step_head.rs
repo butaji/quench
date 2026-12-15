@@ -69,7 +69,7 @@ pub struct JsStepHead<V> {
     /// (`staged::environment::run_header`); zero where absent. Read again after a callout (`refresh_object_bases`).
     pub environment_run_base: usize,
     /// The bases of the Latin-1 and wide string arenas, whose runs a string's units are read in
-    /// (`string_layout::StringBases`); refreshed with `string_record_base`.
+    /// (`Table::LatinUnits`, `Table::WideUnits`); refreshed with `string_record_base`.
     pub string_latin1_base: usize,
     pub string_wide_base: usize,
     /// The function records' mark blocks and their count, which a store into a function's own

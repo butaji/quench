@@ -27,15 +27,15 @@ const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
 /// object records, array records, extras records, element runs, environment runs, function records,
-/// string records, iterator records and collection records.
+/// string records, iterator records, collection records, Latin-1 units and wide units.
 #[derive(Clone, Copy)]
-pub struct Arenas([u64; 10]);
+pub struct Arenas([u64; 12]);
 
 impl Arenas {
-    /// The ten bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// The twelve bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
     /// property values, object records, array records, extras records, element runs, environment runs,
-    /// function records, string records, iterator records and collection records (zero where the heap
-    /// has none).
+    /// function records, string records, iterator records, collection records, and the Latin-1 and wide
+    /// unit arenas (zero where the heap has none).
     #[inline(always)]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
@@ -46,6 +46,7 @@ impl Arenas {
         environment: &crate::heap::EnvironmentRuns,
         functions: u64,
         (strings, iterators, collections): (u64, u64, u64),
+        (latin1, wide): (u64, u64),
     ) -> Self {
         Self([
             values.values_base() as u64,
@@ -58,6 +59,8 @@ impl Arenas {
             strings,
             iterators,
             collections,
+            latin1,
+            wide,
         ])
     }
 }
@@ -134,6 +137,7 @@ impl Concrete<Arenas> {
                 heap.iterator_record_base().map_or(0, |base| base as u64),
                 heap.collection_record_base().map_or(0, |base| base as u64),
             ),
+            heap.string_unit_bases().unwrap_or_default(),
         ))
     }
 
@@ -194,6 +198,8 @@ impl ArenaStage for Concrete<Arenas> {
             Table::StringRecords => self.arenas.0[7],
             Table::IteratorRecords => self.arenas.0[8],
             Table::CollectionRecords => self.arenas.0[9],
+            Table::LatinUnits => self.arenas.0[10],
+            Table::WideUnits => self.arenas.0[11],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

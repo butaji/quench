@@ -145,7 +145,7 @@ view_handler! {
             // The record's plan: its own-field hint over the object records the lane bound; an
             // unbound table is the miss's to bind.
             // A JavaScript view carries its context (`script_handler!`); an own-field row is
-            // installed only once the lane bound the object records (`row_get_field_own_refresh`).
+            // installed only where the heap reserves the object records (`row_get_field_own_refresh`).
             let script: *mut LaneContext = view.memory.bytes.cast();
             debug_assert_eq!(script, cx, "a JavaScript view carries its context");
             if const { crate::dispatch_fast::math_site(FLAG) } {
@@ -299,13 +299,13 @@ view_handler! {
             } else {
             let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
             if const { crate::dispatch_fast::own_site_form(FLAG) == HINTED_FORM } {
-                // The form of no particular hint is the row a site starts on, before the lane bound
-                // its object records: its first miss binds them.
+                // The form of no particular hint is the row a site starts on, before the heap reserves
+                // its object records: its first miss finds them unreserved.
                 if bound == 0 {
                     if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) {
-                        sibling!(row_get_field_own_refresh::<true, false>, r, ip, Carried::script_in(script, view))
+                        sibling!(row_get_field_own_refresh::<true>, r, ip, Carried::script_in(script, view))
                     }
-                    sibling!(row_get_field_own_refresh::<false, false>, r, ip, Carried::script_in(script, view))
+                    sibling!(row_get_field_own_refresh::<false>, r, ip, Carried::script_in(script, view))
                 }
             }
             debug_assert_ne!(bound, 0, "an own-field row runs over bound object records");

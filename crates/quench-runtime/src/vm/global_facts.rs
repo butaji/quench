@@ -59,7 +59,7 @@ pub enum ReceiverLink {
     /// A direct array linked to `Array.prototype`, whose link this is (`elements::plain_array_of`).
     Array(u32),
     /// A Map or Set of the exact shape and prototype link the read's cache observed, whose prototype
-    /// holds the member (`elements::collection_of`).
+    /// holds the member.
     Collection { shape: u32, link: u32 },
 }
 

@@ -8,6 +8,7 @@ use crate::layout::{
     JS_STEP_ARRAY_RECORD_BASE, JS_STEP_COLLECTION_RECORD_BASE, JS_STEP_ITERATOR_RECORD_BASE, JS_STEP_STRING_RECORD_BASE, JS_STEP_ELEMENT_RUN_BASE, JS_STEP_ENVIRONMENT_RUN_BASE,
     JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
     JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
+    JS_STEP_STRING_LATIN1_BASE, JS_STEP_STRING_WIDE_BASE,
     JS_STEP_STORE_WATCH, JS_STEP_STORES_SPECIALIZED, LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
 };
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
@@ -439,6 +440,17 @@ impl<A> ArenaStage for StencilStage<A> {
                 Region::Dispatch.mutable(),
                 self.dispatch(),
                 JS_STEP_COLLECTION_RECORD_BASE as i32,
+            ),
+            // The Latin-1 and wide unit arenas' bases, which the dispatch head holds beside the string record base.
+            Table::LatinUnits => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_STRING_LATIN1_BASE as i32,
+            ),
+            Table::WideUnits => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_STRING_WIDE_BASE as i32,
             ),
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,

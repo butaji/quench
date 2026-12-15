@@ -156,7 +156,7 @@ const fn refresh_of<const FLAG: u8>(this: bool) -> LaneRow {
     match (crate::dispatch_fast::held_other_site(FLAG), this) {
         (true, true) => lane_row!(row_get_field_holder_refresh::<true>; true),
         (true, false) => lane_row!(row_get_field_holder_refresh::<false>; false),
-        (false, true) => lane_row!(row_get_field_own_refresh::<true, true>; true, true),
-        (false, false) => lane_row!(row_get_field_own_refresh::<false, true>; false, true),
+        (false, true) => lane_row!(row_get_field_own_refresh::<true>; true),
+        (false, false) => lane_row!(row_get_field_own_refresh::<false>; false),
     }
 }

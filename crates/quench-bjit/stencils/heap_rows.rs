@@ -76,7 +76,7 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
-use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, hop, int_bits, payload, string_bases, word_at};
+use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, hop, int_bits, payload, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 
 mod element_rows;

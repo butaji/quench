@@ -34,7 +34,7 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
 
 /// Binds the own-field hint of the local `GetField` record at `ip` to the primary own entry of `site`
 /// as `object` holds it, so the local-field row reads that field (`set_field_hint`). Only a direct
-/// object whose primary entry is an own one binds; the object records are bound on the first bind.
+/// object whose primary entry is an own one binds, and only where the heap has object records.
 pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value, site: u16) {
     // SAFETY: the context's program outlives the lane run.
     let vm = unsafe { vm(cx) };
@@ -43,12 +43,8 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
     {
         return;
     }
-    if unsafe { (*cx).binding.object_base }.is_null() {
-        let Some(base) = vm.heap_reads().object_record_base() else {
-            return;
-        };
-        // SAFETY: the context is the running lane's, and the object records it binds are live for the run.
-        unsafe { (*cx).binding.object_base = base };
+    if vm.heap_reads().object_record_base().is_none() {
+        return;
     }
     crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, vm.form_hint(entry, object));
     requicken(

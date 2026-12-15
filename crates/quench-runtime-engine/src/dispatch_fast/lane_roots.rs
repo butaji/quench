@@ -51,14 +51,8 @@ fn retire_outer_binding(outer: *mut (), collected: bool) {
     if outer.is_null() || !collected {
         return;
     }
-    // SAFETY: every active context has the repr(C) prefix, whose callback owns its Host.
-    unsafe {
-        (outer
-            .cast::<LaneBinding>()
-            .as_ref()
-            .unwrap_unchecked()
-            .retire)(outer)
-    };
+    // SAFETY: every active context is a `LaneContext`, whose binding is its retirement.
+    unsafe { ((*outer.cast::<LaneContext>()).binding.retire)(outer) };
 }
 
 #[quench_macros::ext(LaneRootOps1)]
@@ -276,14 +270,9 @@ impl Vm {
             .then_some(self.programs.tiers().wasm.backedges_per_entry)
     }
 
-    /// The binding a lane run resumes and retires with, at the heap's current object base.
+    /// The binding a lane run retires with: its own Host's retirement of what the run resolved.
     fn lane_binding(&self) -> LaneBinding {
         LaneBinding {
-            object_base: self
-                .heap_reads()
-                .object_record_base()
-                .unwrap_or(std::ptr::null()),
-            resume: resume_lane_binding,
             retire: retire_lane_binding,
         }
     }
@@ -329,14 +318,6 @@ impl Vm {
     /// restores the floor this run raised (`entered`).
     fn leave_lane(&mut self, outer: *mut (), entered: LaneFloor) {
         LANE_CONTEXT.with(|current| current.set(outer));
-        if !outer.is_null() {
-            // SAFETY: every active context has this repr(C) prefix. Its callback owns the
-            // actual Host type, which may differ from this nested run's Host.
-            let binding = unsafe { &*outer.cast::<LaneBinding>() };
-            if binding.object_base.is_null() {
-                unsafe { (binding.resume)(outer) };
-            }
-        }
         self.leave_lane_floor(entered);
     }
     /// The activation at `depth` of a lane run with `root` becomes a frame whose call is in

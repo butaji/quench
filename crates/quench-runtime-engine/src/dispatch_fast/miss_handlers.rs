@@ -203,13 +203,9 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
 
 /// The own-field row past its hit (`row_get_field_own_refresh`): the probe's own constant row, the general
 /// row for a receiver with no object record, or the hint the hit proves.
-fn own_refresh_resumed<const THIS: bool, const BOUND: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
+fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
     let (object, id, value) = hit;
     let vm = unsafe { vm(cx) };
-    if !BOUND {
-        // SAFETY: a successful direct-object lookup proves the range is reserved.
-        unsafe { (*cx).binding.object_base = vm.heap_reads().object_record_base().unwrap_unchecked() };
-    }
     // The own hit already produced the value. The probe selects only the next row.
     if !THIS && !holds_loop_site(ip) {
         use quench_runtime::vm::OwnConstantProbe;
@@ -242,8 +238,8 @@ miss_projection! {
     /// the own-field row (`own_formed_handler`) past its record's hint: the site's primary own entry, whose hit
     /// becomes the hint; any other read goes through `row_get_field_miss`.
     #[inline(never)]  // AUDIT(TOD-2539 #66) open work order (do it, then delete this comment; never delete it unfixed): Express this row_get_field_* miss as a staged miss plan generated with generated_row!, not a hand-written handler.
-    pub(super) fn row_get_field_own_refresh<THIS: bool, BOUND: bool>(cx, r, ip, i, view) chain [
+    pub(super) fn row_get_field_own_refresh<THIS: bool>(cx, r, ip, i, view) chain [
         let Some(hit) = own_hit::<THIS>(cx, r, i), else sibling!(row_get_field_miss);
-        resume own_refresh_resumed::<THIS, BOUND>(cx, r, ip, i, view, hit)
+        resume own_refresh_resumed::<THIS>(cx, r, ip, i, view, hit)
     ]
 }

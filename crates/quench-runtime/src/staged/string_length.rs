@@ -6,8 +6,8 @@ use super::Stage;
 use super::region::Region;
 use super::stage::{Family, family_base, id_of_bits, id_of_index};
 use super::string_layout::{
-    KIND_PARTS, KIND_ROPE, KIND_WIDE, STRING_KIND_OFFSET, STRING_LEN_OFFSET, STRING_RECORD_SIZE,
-    STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES, StringBases,
+    KIND_PARTS, KIND_ROPE, KIND_WIDE, STRING_KIND_OFFSET, STRING_LATIN1_UNIT_BYTES, STRING_LEN_OFFSET,
+    STRING_RECORD_SIZE, STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES,
 };
 use super::value::{Kind, is_kind, length_value};
 use super::{ArenaStage, Table};
@@ -26,6 +26,24 @@ pub(crate) struct StringRecords;
 impl Family for StringRecords {
     const TABLE: Table = Table::StringRecords;
     const STRIDE: u64 = STRING_RECORD_SIZE as u64;
+}
+
+/// The Latin-1 unit arena's runs: a flat text's run is its index, one byte a unit.
+#[derive(Clone, Copy)]
+pub(crate) struct LatinUnits;
+
+impl Family for LatinUnits {
+    const TABLE: Table = Table::LatinUnits;
+    const STRIDE: u64 = STRING_LATIN1_UNIT_BYTES;
+}
+
+/// The wide unit arena's runs: a flat text's run is its index, two bytes a unit.
+#[derive(Clone, Copy)]
+pub(crate) struct WideUnits;
+
+impl Family for WideUnits {
+    const TABLE: Table = Table::WideUnits;
+    const STRIDE: u64 = STRING_WIDE_UNIT_BYTES;
 }
 
 /// The record of the direct string `value` and its kind word, where `value` is a direct string
@@ -67,18 +85,17 @@ pub(crate) fn flat_record<S: ArenaStage>(
 }
 
 /// The first unit and the unit count of the flat text whose record is `record`, the text being
-/// wide where `wide` says: the run's address in its arena (`bases`), and the record's length.
+/// wide where `wide` says: the run's address in its arena (`LatinUnits` or `WideUnits`), and the
+/// record's length.
 #[inline(always)]
-pub(crate) fn unit_words<S: Stage>(
+pub(crate) fn unit_words<S: ArenaStage>(
     stage: &mut S,
-    bases: StringBases<S::Word>,
     record: S::Word,
     wide: S::Cond,
 ) -> (S::Word, S::Word) {
     let run = stage.load_u32(Region::HeapMeta.mutable(), record, STRING_RUN_OFFSET);
-    let narrow_at = stage.add(bases.latin1, run);
-    let wide_bytes = stage.mul_imm(run, STRING_WIDE_UNIT_BYTES);
-    let wide_at = stage.add(bases.wide, wide_bytes);
+    let narrow_at = id_of_index::<_, LatinUnits>(run).resolve(stage);
+    let wide_at = id_of_index::<_, WideUnits>(run).resolve(stage);
     let units = stage.select(wide, wide_at, narrow_at);
     (units, unit_count(stage, record))
 }

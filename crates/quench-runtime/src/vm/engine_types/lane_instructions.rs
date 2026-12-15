@@ -288,15 +288,13 @@ miss_reasons! {
     NativeNotCompleted => "native:not-completed",
 }
 
-/// A lane's immutable record-range binding and its owning Host's resume operation.
-/// Every context starts with this prefix, so nested runs can resume a different Host safely.
+/// A lane's retirement operation for its owning Host. Every context starts with this prefix, so a
+/// nested run can retire a different Host's context safely.
 #[repr(C)]
 pub struct LaneBinding {
-    pub resume: unsafe fn(*mut ()),
     /// Drops what the context resolved under the collection epoch before
     /// (`retire_lane_binding`), for its owning Host.
     pub retire: unsafe fn(*mut ()),
-    pub object_base: *const Object,
 }
 
 /// What a lane run starts from.

@@ -5,7 +5,6 @@ use super::super::object::Form;
 use super::super::steps::{step_local_of, step_of, step_value_of};
 use super::super::{Constant, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::Register;
-use super::super::string_layout::StringBases;
 
 /// Whether a step held its value: the row's proof is its `Value` outcome.
 #[inline(always)]
@@ -257,31 +256,31 @@ pub(crate) fn step_empty_allocation_of<S: super::super::ArenaStage, F: super::su
     super::super::bump::bump_record::<S, F>(stage, cursor, template, miss)
 }
 
-/// `charCodeAt` of the flat string `base` names among the string records at `strings`, at `index` (an int32,
+/// `charCodeAt` of the flat string `base` names among the string records, at `index` (an int32,
 /// sign-extended): its code unit where the index is in range (`code_units::code_unit`); else `miss`.
 #[inline(always)]
 pub(crate) fn step_char_code_at_of<S: super::super::Stage + crate::staged::ArenaStage<Word = u64, Cond = bool>>(
     stage: &mut S,
-    (strings, base): (StringBases<u64>, u64),
+    base: u64,
     index: u64,
     miss: S::Miss,
 ) -> Option<u64> {
-    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, base, miss)?;
     let within = stage.ult(index, string.length);
     stage.guard(within, miss)?;
     let wide = string.wide != 0;
     Some(super::super::code_units::code_unit(stage, wide, string.units, index))
 }
 
-/// `parseInt` in radix 10 of the flat string `base` names among the string records at `strings`: the int32
+/// `parseInt` in radix 10 of the flat string `base` names among the string records: the int32
 /// `parse_int::decimal_int32_row` answers over its code units; any other text leaves at `miss`.
 #[inline(always)]
 pub(crate) fn step_parse_int_of<S: super::super::Stage + crate::staged::ArenaStage<Word = u64, Cond = bool>>(
     stage: &mut S,
-    (strings, base): (StringBases<u64>, u64),
+    base: u64,
     miss: S::Miss,
 ) -> Option<i32> {
-    let string = super::super::strings::flat_string(stage, strings, base, miss)?;
+    let string = super::super::strings::flat_string(stage, base, miss)?;
     let wide = string.wide != 0;
     let (parsed, value) =
         super::super::parse_int::decimal_int32_row(stage, wide, string.units, string.length);

@@ -262,8 +262,7 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 #[inline(always)]
 fn string_truthy(s: &S, word: u64) -> Option<bool> {
     let mut stage = stage();
-    let bases = string_bases(payload(s));
-    let string = strings::flat_string(&mut stage, bases, word, ())?;
+    let string = strings::flat_string(&mut stage, word, ())?;
     Some(string.length != 0)
 }
 
