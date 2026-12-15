@@ -274,7 +274,7 @@ impl ValueArena {
     ) -> bool {
         self.tracking && {
             let owner = self.slot_owner(shape, slot);
-            self.join_owner_type(owner, || SlotType::from_class(*class.fact()), referent)
+            self.join_owner_type(owner, || *class.fact(), referent)
         }
     }
 

@@ -416,7 +416,7 @@ impl Vm {
                 if value.is_deleted() {
                     continue;
                 }
-                let class = SlotType::of(value);
+                let class = SlotType::from(value);
                 let joined = classes.entry((shape, SlotIndex::from_usize(slot))).or_insert(class);
                 *joined = joined.join(class);
             }

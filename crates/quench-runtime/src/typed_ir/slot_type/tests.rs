@@ -42,10 +42,10 @@ fn compact_observations_join_by_semantics_not_discriminant_order() {
         Value::heap(1),
         Value::DELETED,
     ] {
-        assert_eq!(SlotType::of(value), SlotType::Tagged);
+        assert_eq!(SlotType::from(value), SlotType::Tagged);
     }
-    assert_eq!(SlotType::of(Value::TRUE), SlotType::Boolean);
-    assert_eq!(SlotType::of(Value::direct_string(1)), SlotType::String);
+    assert_eq!(SlotType::from(Value::TRUE), SlotType::Boolean);
+    assert_eq!(SlotType::from(Value::direct_string(1)), SlotType::String);
     assert_of_matches_immediate_type();
 }
 
@@ -63,7 +63,7 @@ fn assert_of_matches_immediate_type() {
         Value::DELETED,
     ] {
         assert_eq!(
-            SlotType::of(value),
+            SlotType::from(value),
             SlotType::from_type(Type::immediate(value))
         );
     }
@@ -94,8 +94,8 @@ fn admits_is_the_join_of_the_values_class() {
     for &slot in SlotType::ALL {
         for value in values {
             assert_eq!(
-                quench_edge::prove_slot_class(slot.edge_class(), value.to_bits()).is_some(),
-                slot.join(SlotType::of(value)) == slot,
+                quench_edge::prove_slot_class(slot, value.to_bits()).is_some(),
+                slot.join(SlotType::from(value)) == slot,
                 "{slot:?} admits {value:?}"
             );
         }
@@ -117,4 +117,15 @@ fn slot_types_and_referents_are_bounded_lattices() {
         Referent::Layouts { layouts: both, shape: ShapeId::from_raw(1) },
         Referent::Layouts { layouts: one, shape: ShapeId::from_raw(2) },
     ]);
+}
+
+#[test]
+fn admission_demands_only_the_constrained_facts() {
+    let any = SlotObservation::new(SlotType::Tagged, Referent::Mixed);
+    assert!(any.admits(|| panic!("top needs no class"), || panic!("top needs no referent")));
+    let shape = Referent::Shape(ShapeId::from_raw(1));
+    let object = SlotObservation::new(SlotType::DirectObject, shape);
+    assert!(!object.admits(|| SlotType::Number, || panic!("class already failed")));
+    assert!(object.admits(|| SlotType::DirectObject, || shape));
+    assert!(!object.admits(|| SlotType::DirectObject, || Referent::Mixed));
 }

@@ -48,6 +48,6 @@ pub use proof::{Fact, Proven};
 pub use prove::{prove_closed_world, prove_site};
 pub use read::{as_bool, is_double};
 pub use site::{ARG_SLOTS, ArgFactBits, Observed, SiteFact};
-pub use slot::{SlotClass, class as slot_class, class_of, prove_slot_class};
+pub use slot::{SlotClass, class_of, prove_slot_class};
 pub use value::{Narrowed, Value, narrow};
 pub use world::ClosedWorld;

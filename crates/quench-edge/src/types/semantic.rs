@@ -236,7 +236,7 @@ impl Type {
 
     /// Nullish alternatives of a refined direct-object union. This never
     /// implies record range, heap ownership, shape or physical storage.
-    fn direct_family_nullish(self) -> Option<u16> {
+    pub(crate) fn direct_family_nullish(self) -> Option<u16> {
         match self.0 {
             TypeKind::DirectObjectFamily => Some(0),
             TypeKind::DirectObjectShape { nullish, .. } => Some(nullish),

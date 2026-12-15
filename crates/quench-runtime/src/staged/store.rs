@@ -29,7 +29,7 @@ pub(super) fn recorded_fact(
     class: &Proven<SlotClass>,
 ) -> Type {
     let recorded = heap.slot_type(shape, usize::from(slot));
-    if SlotType::from_type(recorded).edge_class().contains(*class.fact()) {
+    if SlotType::from_type(recorded).contains(*class.fact()) {
         recorded
     } else {
         Type::ANY
