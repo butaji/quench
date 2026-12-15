@@ -139,7 +139,7 @@ function dropSites(){sites=null}
         Engine::specialize_unspecialized(source, "stack-name-roots.js").unwrap(),
         Engine::specialize(source, "stack-name-roots.js").unwrap(),
     ] {
-        assert_remembered_liveness(&program, &steps);
+        assert_remembered_liveness(constructor_provenance_host, &program, &steps);
     }
 }
 

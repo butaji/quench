@@ -59,33 +59,7 @@ assignment(kept,0);binding(kept);nested(kept,0);exhausted(kept);abrupt(kept);clo
 function* suspended(first){let value;[value]=[9];yield first===kept;const [other]=[4];return first===kept && value===9 && other===4;}
 const generator=suspended(kept);print(generator.next().value);print(generator.next().value);
 "#;
-    assert_residual_round_trip(
-        source,
-        "destructuring-live-parameters.js",
-        "quench-destructure-live",
-        &["true"; 8],
-    );
-}
-
-/// Compiles `source` both specialized and unspecialized, round-trips each residual
-/// through a binary file, and checks every decoded copy prints `expected`.
-fn assert_residual_round_trip(source: &str, file: &str, temp_stem: &str, expected: &[&str]) {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, file).unwrap();
-        let path = std::env::temp_dir().join(format!("{temp_stem}-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            Runtime::new(host).execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), expected);
-        }
-    }
+    assert_output_in_program_forms(source, "destructuring-live-parameters.js", &["true"; 8]);
 }
 
 #[test]

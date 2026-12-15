@@ -191,5 +191,5 @@ var out = [];
 for (var c = 0; c < 300; c++) out.push(walk(a, -2 + (c % 3), 40));
 print(out.slice(290).join(" "));
 "#;
-    assert_compiled_matches_interpreted(source, "osr-negative-roots.js");
+    assert_compiled_matches_interpreted(source, "osr-negative-roots.js", None);
 }
