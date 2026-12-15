@@ -78,7 +78,7 @@ pub fn element_access_operation<W, P>(operation: Option<&Operation<W, P>>) -> Op
     match operation? {
         Operation::ElementRead { .. } => Some(true),
         Operation::ElementWrite { .. } | Operation::RequireObjectCoercible { .. } => Some(false),
-        Operation::CountedLoop { .. } | operation_variants!() => None,
+        Operation::CountedLoop(_) | operation_variants!() => None,
     }
 }
 

@@ -189,6 +189,11 @@ pub const LOOP_WINDOW_LEN: u16 = LoopSlot::Mode as u16 + 1;
 pub struct LoopWindow(Register);
 
 impl LoopWindow {
+    /// The five live homes in counter, limit, step, remaining and mode order.
+    pub const fn registers(self) -> [Register; LOOP_WINDOW_LEN as usize] {
+        [self.counter(), self.limit(), self.step(), self.remaining(), self.mode()]
+    }
+
     /// The exclusive end must fit the register file.
     #[inline(always)]
     pub fn new(base: Register) -> Option<Self> {

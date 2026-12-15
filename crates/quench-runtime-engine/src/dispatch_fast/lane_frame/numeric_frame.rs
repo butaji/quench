@@ -155,6 +155,15 @@ macro_rules! lane_arith_frame {
                 self.registers.int(register, &edge)
             }
 
+            #[inline]
+            fn available_int(
+                &mut self,
+                stage: &mut Concrete<Arenas>,
+                operand: Operand,
+            ) -> Option<quench_runtime::staged::Int32<u64>> {
+                self.int_operand(stage, operand, ())
+            }
+
             /// The program constant a constant operand names (`Reads::word`), which the numeric stage folds.
             #[inline(always)]
             fn constant_operand(&mut self, operand: Operand) -> Option<Value> {

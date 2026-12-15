@@ -23,6 +23,29 @@ use crate::registry::{FrameId, Registry};
 use crate::residual::{Certificate, Exits, Residual};
 use crate::snapshot::Snapshot;
 
+/// The state of an entry the registry holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Live;
+
+/// A memo has removed this frame from its live index.
+#[derive(Debug)]
+pub struct Retired;
+
+/// A registry identity with a linear right to use it in the memo.
+/// Only publication can create a live frame. Retirement consumes it.
+#[derive(Debug)]
+#[repr(transparent)]
+pub struct Frame<S> {
+    id: FrameId,
+    state: PhantomData<S>,
+}
+
+impl Frame<Live> {
+    fn retire(self) -> Frame<Retired> {
+        Frame { id: self.id, state: PhantomData }
+    }
+}
+
 /// A specialized residual awaiting installation at depth `D`, with the generations it rests on. Only `specialize` makes one.
 ///
 /// ```compile_fail,E0451
@@ -52,14 +75,13 @@ impl<D: DepthLevel, R> Plan<D, R> {
 /// ```compile_fail,E0451
 /// use quench_rows::depth_state::Full;
 /// use quench_rows::lifecycle::Entry;
-/// use quench_rows::registry::FrameId;
 /// fn forge(entry: Entry<Full, u32>) -> Entry<Full, u32> {
-///     Entry { frame: FrameId::from_raw(0), residual: 1, ..entry }
+///     Entry { residual: 1, ..entry }
 /// }
 /// ```
 #[derive(Debug)]
-pub struct Entry<D: DepthLevel, R> {
-    frame: FrameId,
+pub struct Entry<D: DepthLevel, R, S = Live> {
+    frame: Frame<S>,
     residual: R,
     evidence: Evidence,
     certificate: Certificate,
@@ -71,12 +93,12 @@ impl<D: DepthLevel, R> Entry<D, R> {
     /// Release only while its original stamps still hold, since the slot may have been reused.
     pub fn release(self, registry: &mut crate::Dependencies) {
         if self.stamps().iter().all(|stamp| changed(stamp, registry).is_none()) {
-            registry.release(self.frame);
+            registry.release(self.frame.id);
         }
     }
 
     pub fn frame(&self) -> FrameId {
-        self.frame
+        self.frame.id
     }
     pub fn residual(&self) -> &R {
         &self.residual
@@ -87,13 +109,27 @@ impl<D: DepthLevel, R> Entry<D, R> {
     pub fn certificate(&self) -> Certificate {
         self.certificate
     }
-    /// The residual, once the entry is no longer live (evicted by its memo, which hands the residual back).
-    pub fn into_residual(self) -> R {
-        self.residual
+    pub(crate) fn retire(self) -> Entry<D, R, Retired> {
+        Entry { frame: self.frame.retire(), residual: self.residual, evidence: self.evidence, certificate: self.certificate, _depth: PhantomData }
     }
     /// The entry with its depth erased, for a memo keyed by depth (`Memo<(K, Depth), AnyDepth, R>`).
     pub fn erase(self) -> Entry<AnyDepth, R> {
         Entry { frame: self.frame, residual: self.residual, evidence: self.evidence, certificate: self.certificate, _depth: PhantomData }
+    }
+}
+
+impl<D: DepthLevel, R> Entry<D, R, Retired> {
+    /// Extracting code requires eviction from the live index.
+    ///
+    /// ```compile_fail,E0599
+    /// use quench_rows::depth_state::Full;
+    /// use quench_rows::lifecycle::Entry;
+    /// fn bypass_eviction(entry: Entry<Full, u32>) -> u32 {
+    ///     entry.into_residual()
+    /// }
+    /// ```
+    pub fn into_residual(self) -> R {
+        self.residual
     }
 }
 
@@ -223,7 +259,7 @@ fn publish_with<D: DepthLevel, R>(
     if !changed.is_empty() {
         return Err(Stale { changed });
     }
-    let frame = registry.enroll(&stamps);
+    let frame = Frame { id: registry.enroll(&stamps), state: PhantomData };
     Ok(Entry { frame, residual, evidence: Evidence::new(stamps), certificate, _depth: PhantomData })
 }
 

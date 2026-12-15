@@ -2,6 +2,42 @@
 //! `Concrete` and the tiers generate with `Emit`.
 use super::*;
 
+/// A stage interprets a row with only the effect capability it declares.
+/// A pure row takes `()`. Composition threads the same capability in order.
+pub trait Row<S: Stage> {
+    type Input;
+    type Output;
+    type Effects;
+
+    fn run(&self, stage: &mut S, input: Self::Input, effects: &mut Self::Effects) -> Self::Output;
+}
+
+/// Compose only where both the intermediate value and the effect capability agree.
+pub struct Seq<A, B>(A, B);
+
+#[cfg_attr(stencil_build, inline(always))]
+#[cfg_attr(not(stencil_build), inline)]
+pub fn seq<A, B>(first: A, second: B) -> Seq<A, B> {
+    Seq(first, second)
+}
+
+impl<S: Stage, A, B> Row<S> for Seq<A, B>
+where
+    A: Row<S>,
+    B: Row<S, Input = A::Output, Effects = A::Effects>,
+{
+    type Input = A::Input;
+    type Output = B::Output;
+    type Effects = A::Effects;
+
+    #[cfg_attr(stencil_build, inline(always))]
+    #[cfg_attr(not(stencil_build), inline)]
+    fn run(&self, stage: &mut S, input: A::Input, effects: &mut A::Effects) -> B::Output {
+        let next = self.0.run(stage, input, effects);
+        self.1.run(stage, next, effects)
+    }
+}
+
 /// The body of a dispatcher's arm. Unoptimized (`cfg(quench_unoptimized)`), each arm is a frame of
 /// its own: LLVM keeps every always-inlined row's locals apart without optimization, so one frame
 /// holding them all would take megabytes, and a guest call nested in a host call would overflow

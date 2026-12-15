@@ -15,7 +15,7 @@ pub(super) fn solve_worklist(
     set: &ProgramSet<'_>,
     calls: &mut Calls,
     solved: &mut Vec<Option<Solved>>,
-) {
+) -> Vec<Option<Box<Body<'static>>>> {
     let mut bodies: Vec<Option<Box<Body>>> = (0..set.function_count()).map(|_| None).collect();
     while let Some(index) = calls.next() {
         let Some(entry) = calls.entries[index].clone() else {
@@ -26,7 +26,13 @@ pub(super) fn solve_worklist(
         let body = bodies[source as usize].get_or_insert_with(|| {
             stage.prepare_scope(set, source as usize);
             let function = set.record(source);
-            Box::new(Body::new(function, set.context(source), set.instructions(source).into()))
+            let body = Box::new(Body::new(
+                function,
+                set.context(source),
+                set.instructions(source).into(),
+            ));
+            body.thresholds(stage, set.context(source));
+            body
         });
         let mut function = body.solve(
             stage,
@@ -35,13 +41,14 @@ pub(super) fn solve_worklist(
             Some((set, index as u32, &mut *calls)),
         );
         function.edge_checks = calls.take_edges();
-        calls.returns(stage, index, &function);
+        calls.returns(stage, index, &mut function);
         calls.throws(stage, index, &function.exits);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
         enter_released(stage, set, calls);
         stage.schedule(&mut calls.dirty, solved.as_slice());
     }
+    bodies
 }
 
 /// A function whose closure was released may be called by anything with anything.
@@ -53,7 +60,12 @@ fn enter_released(stage: &mut Abstract, set: &ProgramSet<'_>, calls: &mut Calls)
     };
     for released in stage.take_released() {
         stage.observe_call(released, None);
-        let mut any = entered(stage, set, calls, (Slot::ANY, &anything), released, None);
+        let mut any = entered(
+            stage,
+            (set.record(released), released),
+            (Slot::ANY, &anything),
+            |_, _, value| value,
+        );
         stage.callback_entry(released, &mut any);
         calls.enter(stage, set, released, any);
         calls.pass_extras(stage, set, released, &anything);

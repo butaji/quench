@@ -15,6 +15,33 @@ pub struct FieldStore {
     pub strict: bool,
 }
 
+impl FieldStore {
+    const fn index(self) -> usize {
+        let receiver = match self.receiver {
+            StoreReceiver::Register => 0,
+            StoreReceiver::This => 2,
+        };
+        receiver + self.strict as usize
+    }
+}
+
+// The catalog must give exactly one encoding to every receiver and strictness pair.
+const FIELD_STORES: [Op; 4] = {
+    let mut stores = [None; 4];
+    let mut index = 0;
+    while let Some(op) = Op::from_index(index) {
+        if let Some(store) = op.field_store() {
+            assert!(stores[store.index()].is_none(), "duplicate field store");
+            stores[store.index()] = Some(op);
+        }
+        index += 1;
+    }
+    let [Some(a), Some(b), Some(c), Some(d)] = stores else {
+        panic!("missing field store")
+    };
+    [a, b, c, d]
+};
+
 impl Op {
     #[inline(always)]
     pub const fn field_store(self) -> Option<FieldStore> {
@@ -35,21 +62,7 @@ impl Op {
     /// The named field store of `store`'s receiver and strictness: `field_store`'s inverse, found in the
     /// catalog, so a rewrite that changes a store's receiver names no opcode.
     pub const fn field_store_with(store: FieldStore) -> Op {
-        let mut index = 0;
-        while let Some(op) = Op::from_index(index) {
-            if let Some(found) = op.field_store() {
-                let same_receiver = matches!(
-                    (found.receiver, store.receiver),
-                    (StoreReceiver::This, StoreReceiver::This)
-                        | (StoreReceiver::Register, StoreReceiver::Register)
-                );
-                if same_receiver && found.strict == store.strict {
-                    return op;
-                }
-            }
-            index += 1;
-        }
-        panic!("the catalog holds a named field store of every receiver and strictness")
+        FIELD_STORES[store.index()]
     }
 
     /// Whether this is a strict named field store (`SetFieldStrict`, `SetThisFieldStrict`).

@@ -6,22 +6,24 @@
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
 use super::abstract_calls::{realize, realize_super};
-use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
-use super::int32_facts::{Demand, Int32Facts};
+use super::abstract_frame::{
+    AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries,
+};
 use super::abstract_program::Calls;
-use super::exits::Exits;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
+use super::exits::Exits;
+use super::int32_facts::{Demand, Int32Facts};
 use super::{DecodeContext, Edge, Operation};
-use rows::step;
 use crate::bytecode::{
-    ControlEdge, Successors, ThrownValueSlot, WideInstruction,
-    branch_table_entries,
+    ControlEdge, Successors, ThrownValueSlot, WideInstruction, branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
-use crate::staged::program_set::ProgramSet;
 use crate::dataflow;
+use crate::staged::program_set::ProgramSet;
+use rows::step;
 
+pub(super) mod coverage;
 mod induction;
 mod propagation;
 use propagation::refined;
@@ -72,9 +74,9 @@ pub(super) struct Open {
 /// Function data independent of the incoming frame and shared store.
 /// A closed solve prepares it when a function first becomes reachable.
 pub(super) struct Body<'code> {
-    code: Cow<'code, [WideInstruction]>,
-    blocks: Blocks,
-    constants: Constants,
+    pub(super) code: Cow<'code, [WideInstruction]>,
+    pub(super) blocks: Blocks,
+    pub(super) constants: Constants,
     masks: LiveMasks,
     induction: induction::Induction,
 }
@@ -88,8 +90,20 @@ impl<'code> Body<'code> {
     ) -> Self {
         let blocks = Blocks::of(&Successors::of(function, &code), code.len());
         let constants = Constants::collect(&code, context);
-        let induction = induction::Induction::discover(&blocks, &code, context, &constants, usize::from(function.registers));
-        Self { code, blocks, constants, masks: LiveMasks::new(), induction }
+        let induction = induction::Induction::discover(
+            &blocks,
+            &code,
+            context,
+            &constants,
+            usize::from(function.registers),
+        );
+        Self {
+            code,
+            blocks,
+            constants,
+            masks: LiveMasks::new(),
+            induction,
+        }
     }
 
     /// The same fixpoint as `solve`, with no program to realize calls in: it keeps the int32 facts
@@ -152,7 +166,15 @@ impl<'code> Body<'code> {
             let entries = dataflow::solve(&mut flow);
             let caught = flow.caught_targets();
             let kinds = flow.thrown_kinds;
-            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, kinds, caught, flow.count)
+            (
+                entries,
+                std::mem::take(&mut flow.before),
+                flow.returned,
+                flow.thrown,
+                kinds,
+                caught,
+                flow.count,
+            )
         };
         Solved {
             source: index,
@@ -206,7 +228,13 @@ impl<'a> Flow<'a> {
         stage: &'a mut Abstract,
         (index, entry): (u32, AbstractFrame),
     ) -> Self {
-        let Body { code, blocks, masks, induction, .. } = body;
+        let Body {
+            code,
+            blocks,
+            masks,
+            induction,
+            ..
+        } = body;
         stage.allocation_prefix(index, blocks);
         Self {
             code,
@@ -260,7 +288,13 @@ impl<'a> Flow<'a> {
             if let Some(before) = self.before.get_mut(pc) {
                 *before = Some(Snapshot::from(&*frame));
             }
-            control = step(self.stage.get_mut(), frame, &self.code[pc..], self.context, owner);
+            control = step(
+                self.stage.get_mut(),
+                frame,
+                &self.code[pc..],
+                self.context,
+                owner,
+            );
             self.escapes(block, frame, control);
             self.literal_filled(frame, pc, end);
             // A row that took a Stable fact (`speculated`) is retired where it would miss; any other
@@ -281,18 +315,6 @@ impl<'a> Flow<'a> {
             }
         }
         control
-    }
-
-    /// An array literal its block's definitions fill below its length holds every element below it
-    /// (`Abstract::made_dense`): its records are made with them, before code may read one.
-    fn literal_filled(&mut self, frame: &AbstractFrame, pc: usize, end: usize) {
-        let make = self.code[pc];
-        if make.op() != crate::bytecode::Op::MakeArray {
-            return;
-        }
-        if let Some(length) = super::allocation::literal_defined(make, &self.code[pc + 1..end]) {
-            self.stage.get_mut().made_dense(frame.slot(make.result_register()), length);
-        }
     }
 
     /// A row whose int32 path ran a guard the words did not decide (an overflow) may leave at its
@@ -340,8 +362,7 @@ impl<'a> Flow<'a> {
             Some(AbstractControl::Table(entries)) => {
                 self.table_edges(block, out, entries, &mut push)
             }
-            None |
-            Some(AbstractControl::Jump) => self.normal_edges(block, out, &mut push),
+            None | Some(AbstractControl::Jump { .. }) => self.normal_edges(block, out, &mut push),
         }
         self.handler_edges(block, input, out, &mut push);
         self.induction.send(block, &edges, &mut sent);
@@ -361,7 +382,11 @@ impl<'a> Flow<'a> {
         let end = self.blocks.ranges[block].end;
         let target = self.blocks.block_of[self.code[end - 1].jump_target() as usize];
         for (taken, edge, to) in [
-            (AbstractCond::False, Edge::Following, self.blocks.block_of[end]),
+            (
+                AbstractCond::False,
+                Edge::Following,
+                self.blocks.block_of[end],
+            ),
             (AbstractCond::True, Edge::Target, target),
         ] {
             if condition != taken.not() {

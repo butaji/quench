@@ -24,6 +24,9 @@ impl AbstractFrame {
         };
         let (program, _) = set.function(source);
         match row {
+            HostRow::ExactUnary(op) => {
+                crate::staged::abstract_host::numbers::unary(op, callee, args, site, program, stage, self)
+            }
             HostRow::Extremum(order) => extremum(order, program, site, args),
             HostRow::SetDescriptor { index } => {
                 self.set_descriptor(stage, program, site, args, (callee, index))
@@ -40,10 +43,11 @@ impl AbstractFrame {
             HostRow::ParseNumber(parser) => {
                 stage.parsed_number((callee, parser), site, args, program)
             }
-            HostRow::PackTrailingReturns |
-            HostRow::TakeFirstExtraReturn |
-            HostRow::AsciiLine |
-            HostRow::AsciiOrIntegerLine |
+            HostRow::AppendTrailing |
+            HostRow::PackTrailingReturns { .. } |
+            HostRow::TakeFirstExtraReturn { .. } |
+            HostRow::AsciiLine { .. } |
+            HostRow::AsciiOrIntegerLine { .. } |
             HostRow::PlainText { .. } => None,
         }
     }

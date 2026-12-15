@@ -14,6 +14,15 @@ use crate::staged::{
 use crate::typed_ir::Type;
 
 impl<S: Stage, F: AllocationFrame<S>> AllocationFrame<Guided<S>> for GuidedFrame<'_, F> {
+    fn activation_bytes(
+        &mut self,
+        stage: &mut Guided<S>,
+        proof: crate::staged::lifetime::Region,
+        bytes: u32,
+    ) -> Option<GuidedWord<S>> {
+        self.inner.activation_bytes(stage.inner(), proof, bytes).map(top::<S>)
+    }
+
     fn allocate_value(
         &mut self,
         stage: &mut Guided<S>,

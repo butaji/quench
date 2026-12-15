@@ -8,25 +8,7 @@ use crate::staged::LoopWindow;
 use super::*;
 use crate::bytecode::{Register, ResidualProgram};
 use crate::staged::counted_loop::{MODE_ASC, MODE_DESC, MODE_REM, MODE_SKIP};
-
-/// `2^63`: the binary64 just past every `i64`.
-const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
-
-/// A loop operand as Lua's `forprep` reads it: an exact integer, or a binary64 Number (a string converts).
-#[derive(Clone, Copy)]
-enum LoopNumber {
-    Int(i64),
-    Float(f64),
-}
-
-impl LoopNumber {
-    fn float(self) -> f64 {
-        match self {
-            Self::Int(integer) => integer as f64,
-            Self::Float(float) => float,
-        }
-    }
-}
+use crate::staged::host_rows::{I64_BOUND_F64, I64_MIN_F64, ParsedNumber};
 
 /// The iterations after the first of an integer loop from `init` to `bound` by `step` (nonzero, and `init` within
 /// the loop's direction): Lua's unsigned count, exact for any `i64`.
@@ -57,12 +39,12 @@ impl Vm {
         p: &ResidualProgram,
         value: Value,
         what: &str,
-    ) -> Result<LoopNumber, JsError> {
+    ) -> Result<ParsedNumber, JsError> {
         if let Some(exact) = self.as_exact_int64(value) {
-            return Ok(LoopNumber::Int(exact));
+            return Ok(ParsedNumber::Int(exact));
         }
         match self.primitive_to_number(value) {
-            Some(number) => Ok(LoopNumber::Float(number)),
+            Some(number) => Ok(ParsedNumber::Float(number)),
             None => Err(self.type_error(p, format!("'for' {what} must be a number"))),
         }
     }
@@ -128,11 +110,11 @@ impl Vm {
         step: i64,
     ) -> Result<Option<i64>, JsError> {
         let number = match self.loop_number(p, limit, "limit")? {
-            LoopNumber::Int(bound) => return Ok(Some(bound)),
-            LoopNumber::Float(float) => float,
+            ParsedNumber::Int(bound) => return Ok(Some(bound)),
+            ParsedNumber::Float(float) => float,
         };
         let rounded = if step < 0 { number.ceil() } else { number.floor() };
-        if (-TWO_POW_63..TWO_POW_63).contains(&rounded) {
+        if (I64_MIN_F64..I64_BOUND_F64).contains(&rounded) {
             return Ok(Some(rounded as i64));
         }
         // Past the integers (or NaN): `0 < limit` is Lua's test for a limit too large, which only an ascending loop

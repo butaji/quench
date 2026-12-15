@@ -9,7 +9,6 @@ use super::abstract_flow::Solved;
 use super::abstract_frame::{Effect, Snapshot};
 use super::abstract_program::callees_of;
 use super::abstract_stage::Abstract;
-use super::closed_numbers::Absent;
 use super::lifetime::{Evidence, Passable, Plans};
 use quench_facts::held::{HeldLifetime, StoredProof};
 use quench_facts::thrown::{Caught, Thrown};
@@ -301,11 +300,6 @@ impl<'a> Proofs<'a> {
         self.before(function, pc).is_some()
     }
 
-    /// The row `pc` of `function` as its decided facts; `None` where no path reaches the row.
-    pub fn row(&self, function: u32, pc: usize) -> Option<RowFacts> {
-        self.before(function, pc).map(RowFacts::of)
-    }
-
     /// The call edge test the solve proves at `pc` of `function`, if it tests one (`Solved::edge_checks`), minted fresh.
     pub fn edge_check_at(&self, function: u32, pc: usize) -> Option<EdgeCheck> {
         self.body(function)?.edge_checks.iter().find(|check| check.pc() as usize == pc).map(EdgeCheck::mint)
@@ -444,19 +438,6 @@ impl<'a> Proofs<'a> {
         self.slot(function, pc, register).is_some_and(|slot| text_word(slot.ty))
     }
 
-    /// The absent word register `register` holds whole before row `pc` of `function`: `undefined`'s or `null`'s.
-    pub fn held_absent(&self, function: u32, pc: usize, register: Register) -> Option<Absent> {
-        let slot = self.slot(function, pc, register)?;
-        slot.value.word.as_constant()?;
-        if slot.ty == Type::language(ValueType::Undefined) {
-            Some(Absent::Undefined)
-        } else if slot.ty == Type::language(ValueType::Null) {
-            Some(Absent::Null)
-        } else {
-            None
-        }
-    }
-
     /// Whether register `register` holds `undefined` as a constant word before row `pc` of `function`: the criterion
     /// `abstract_errors` reads a construction's missing message by, so the message word the lowering writes is the
     /// empty string exactly where the solve holds one.
@@ -464,20 +445,6 @@ impl<'a> Proofs<'a> {
         self.slot(function, pc, register).is_some_and(|slot| {
             slot.value.word.as_constant().is_some()
                 && slot.ty.is_subtype(Type::language(ValueType::Undefined))
-        })
-    }
-
-    /// Whether register `register` holds an object or function value before row `pc` of `function`.
-    pub fn object_valued(&self, function: u32, pc: usize, register: Register) -> bool {
-        let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
-        self.slot(function, pc, register).is_some_and(|slot| slot.ty != Type::NEVER && slot.ty.is_subtype(objects))
-    }
-
-    /// Whether register `register` may lack an address before row `pc` of `function` while no representation proof
-    /// gives it a word, so a word home of it is not read.
-    pub fn word_unproven(&self, function: u32, pc: usize, register: Register) -> bool {
-        self.slot(function, pc, register).is_some_and(|slot| {
-            self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(ClosedRep::Word)))
         })
     }
 

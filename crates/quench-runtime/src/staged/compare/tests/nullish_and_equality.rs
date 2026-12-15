@@ -71,7 +71,7 @@ fn an_equality_of_a_constant_the_frame_has_no_word_for_is_unresolved() {
     let mut stage = Concrete::new();
     let mut frame = ConcreteFrame {
         registers: vec![Value::number(1.5).to_bits()],
-        heap: None,
+        inputs: None,
     };
     let operation = Operation::CompareJump {
         comparison: Comparison::Equality {

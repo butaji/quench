@@ -46,6 +46,9 @@ impl Machine for Abstract {
             }
             (Width::I64, IntegerBinary::Or) => self.word_op(a, b, AbstractWord::or, Points::retag),
             (Width::I64, IntegerBinary::And) => self.word_op(a, b, AbstractWord::and, Points::untag),
+            (Width::I64, IntegerBinary::ShiftLeft) => b.word.as_constant()
+                .map(|count| AbstractValue::plain(a.word.shift_left(count as u32)))
+                .unwrap_or(AbstractValue::TOP),
             (Width::I64, IntegerBinary::ShiftRightUnsigned) => {
                 self.word_op(a, b, |x, y| x >> y, |_, _, _, _| Points::NONE)
             }
@@ -56,6 +59,15 @@ impl Machine for Abstract {
     /// The float conversions the stage tracks by their constant bits; any other answers `TOP`.
     fn convert(&mut self, operator: ScalarConversionOperator, value: AbstractValue) -> AbstractValue {
         match operator {
+            ScalarConversionOperator::ExtendI32Signed => {
+                let low = value.word.low32();
+                let negative = AbstractWord::constant(i32::MAX as u64).ult(low);
+                match negative.known() {
+                    Some(false) => AbstractValue::plain(low),
+                    Some(true) => AbstractValue::plain(low.or(AbstractWord::constant(!u64::from(u32::MAX)))),
+                    None => AbstractValue::TOP,
+                }
+            }
             ScalarConversionOperator::PromoteF32 => numeric::float_unary_word(value, |bits| {
                 f64::from(f32::from_bits(bits as u32)).to_bits()
             }),

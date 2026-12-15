@@ -33,6 +33,7 @@ enum Form {
     // on every path. Two instances at one site need not have the same fields.
     Record(Option<i64>, FieldSet),
     Table(Table),
+    Ascii,
     String(TextId),
     Strings(TextSet),
 }
@@ -45,6 +46,7 @@ pub struct Points {
 }
 
 impl Points {
+    pub const ASCII: Self = Self { set: NO_SITES, form: Form::Ascii };
     pub const NONE: Self = Self {
         set: NO_SITES,
         form: Form::None,

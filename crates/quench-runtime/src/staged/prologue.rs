@@ -67,7 +67,7 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump | Operation::JumpIf { .. } | Operation::CountedLoop { .. } |
+        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop(_) |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
@@ -92,8 +92,8 @@ pub(crate) fn step<S: Stage, F: PrologueFrame<S>>(
         Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
         Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
         Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop | Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } | Operation::Nop | Operation::GetField { .. } |
+        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
+        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::GetField { .. } |
         Operation::SetField { .. } | Operation::StoreField { .. } |
         Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
         Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |

@@ -406,7 +406,7 @@ impl Traits {
     /// A named field store (`SetField`, `SetFieldStrict`, `SetThisField`, `SetThisFieldStrict`): its receiver is
     /// field B's register, or the frame's `this` with `FIELD_STORE_THIS`; a rejected write throws with
     /// `FIELD_STORE_STRICT`. Tagged: the four named store rows.
-    pub(crate) const FIELD_STORE: Self = Self(0, 1 << 29);
+    pub(crate) const FIELD_STORE: Self = Self::NAMED_FIELD_WRITE.union(Self::THIS_FIELD_STORE);
     pub(crate) const FIELD_STORE_THIS: Self = Self::THIS_FIELD_STORE;
     /// A write of a named own field of an object: a field store (to `this` or field B's register), or a literal's or
     /// instance's field definition (`FIELD_DEFINE`, to field B's register).

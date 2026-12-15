@@ -9,10 +9,7 @@ use quench_runtime::{Engine, Host, HostFunctionDescriptor};
 
 struct Writer;
 
-static PARSER: NumberParser = NumberParser {
-    convert: |text| text.trim().parse().ok().map(ParsedNumber::Int),
-    grammar: None,
-};
+static PARSER: NumberParser = NumberParser::Literal(|text| text.trim().parse().ok().map(ParsedNumber::Int));
 
 impl Host for Writer {
     fn write_line(&mut self, _: &str) {

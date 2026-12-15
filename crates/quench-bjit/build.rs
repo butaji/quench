@@ -231,17 +231,15 @@ fn main() {
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    let flags = base_args();
-    let linked = deps::build(&out, &flags);
-    let args = linked.append_to(flags);
-    let plans = shard_inputs(&out, &parts, &args, &linked);
+    let linked = deps::build(&out, base_args());
+    let plans = shard_inputs(&out, &parts, &linked);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
             let jobs: Vec<_> = plans
                 .iter()
                 .enumerate()
-                .map(|(index, plan)| shard_job(&out, index, plan, cpu, &args))
+                .map(|(index, plan)| shard_job(&out, index, plan, cpu, &linked.for_family(plan.needs.family).args))
                 .collect();
             (name, compile_shards(&jobs, (arch, read)))
         })
@@ -319,7 +317,6 @@ fn write_shard_files(out: &Path, parts: &[Part<'_>]) {
 fn shard_inputs(
     out: &Path,
     parts: &[Part<'_>],
-    args: &[String],
     linked: &deps::Linked,
 ) -> Vec<ShardPlan> {
     let mut files = cache::Sources::new();
@@ -328,15 +325,13 @@ fn shard_inputs(
     let families: std::collections::BTreeSet<_> =
         parts.iter().map(|part| part.needs.family).collect();
     for family in families {
+        let deps::Inputs { args, files: dependencies } = linked.for_family(family);
         let sources = Discovery::new(out, family, args)
             .sources(&mut files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = cache::Inputs::new();
-        for source in sources.iter().map(PathBuf::as_path).chain(linked.rlibs()) {
+        for source in sources.iter().chain(dependencies) {
             files.add(&mut digest, source);
-        }
-        if !matches!(family, Family::Wasm | Family::Regexp) {
-            files.add(&mut digest, &out.join("operation_kinds.rs"));
         }
         inputs.insert(family, digest);
         watched.extend(sources);

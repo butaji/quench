@@ -1,16 +1,19 @@
 //! The result count is a separate channel from the primary return word.
 //! Track it through tail calls so an applied argument array can disappear.
 mod rows;
-use rows::plain_effects;
 use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
+use rows::plain_effects;
+mod observers;
+mod trailing;
+use super::super::register_frame::Frame;
+use crate::ResidualProgram;
 use crate::bytecode::Register;
-use quench_facts::ids::TextId;
 use crate::compile::liveness::RegisterMasks;
 use crate::staged::abstract_frame::NormalResults;
-use super::super::register_frame::Frame;
+use quench_facts::ids::TextId;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
@@ -95,9 +98,10 @@ impl Count {
             (Self::Pending, value) | (value, Self::Pending) => value,
             (a, b) if a == b => a,
             (Self::Multiple(_), Self::Multiple(_)) => Self::Multiple(None),
-            (Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_), Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_)) => {
-                Self::Dynamic
-            }
+            (
+                Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_),
+                Self::Zero | Self::One | Self::Dynamic | Self::Multiple(_),
+            ) => Self::Dynamic,
         }
     }
 }
@@ -114,7 +118,7 @@ impl Flow<'_> {
                 (*caller, frame),
                 (site, array),
             )),
-            // An open world's callee is the rest of the program's: it returns any word.
+            // An open world's callee may retain every input before writing.
             (Some(Effect::Call(..) | Effect::SuperCall(_)), None) => {
                 super::rows::unknown(self.stage.get_mut(), frame, self.code[pc].split_return().0);
                 None
@@ -131,85 +135,6 @@ impl Flow<'_> {
         if let Some(Some(before)) = self.before.get_mut(pc) {
             before.effect = effect;
         }
-    }
-
-    /// A declaration overwrites the dead-zone marker before any observer
-    /// if its initializer only moves registers or loads constants. Keep the
-    /// initializing store itself, including its captured cell and all uses.
-    fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
-        let Some((set, _, _)) = self.program.as_ref() else {
-            return false;
-        };
-        if !set.record(source).handlers.is_empty()
-            || self.code[pc].returns_from_frame()
-        {
-            return false;
-        }
-        for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
-            if self.blocks.leaders.contains(at) || row.returns_from_frame() {
-                return false;
-            }
-            let operation = Operation::<(), ()>::decode(row, self.context);
-            if matches!(operation, Some(Operation::Move { .. } | Operation::LoadConst { .. })) {
-                continue;
-            }
-            return matches!(
-                operation,
-                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) if slot == opened
-            );
-        }
-        false
-    }
-
-    fn observed(
-        &mut self,
-        pc: usize,
-        frame: &mut AbstractFrame,
-        effect: Option<Effect>,
-    ) -> Option<Effect> {
-        if let Some(Effect::Open(slot)) = effect
-            && self.overwritten_open(frame.at.0, pc, slot)
-        {
-            return Some(Effect::Virtual);
-        }
-        // Under nullish-or-false truth every number is present. Both
-        // successors must discard the original numeric payload.
-        let Some(Effect::Recognize { callee, .. }) = effect else {
-            return effect;
-        };
-        let result = self.code[pc].result_register();
-        if !self.presence_only(frame.at.0, pc, result) {
-            return Some(Effect::Callee(callee));
-        }
-        let ty = crate::typed_ir::Type::language(crate::ValueType::Boolean);
-        frame.write(&mut **self.stage.get_mut(), result, AbstractValue::TOP, ty);
-        effect
-    }
-
-    fn presence_only(&mut self, source: u32, pc: usize, result: Register) -> bool {
-        let branch = pc + 1;
-        if self.code[pc].returns_from_frame() || self.blocks.leaders.contains(branch) {
-            return false;
-        }
-        let Some(&next) = self.code.get(branch) else {
-            return false;
-        };
-        let Some(fields) = Operation::<(), ()>::decode(next, self.context)
-            .and_then(|op| op.as_jump_if())
-        else {
-            return false;
-        };
-        if !matches!(fields.truth, crate::staged::TruthRule::NullishOrFalse) {
-            return false;
-        }
-        let register = fields.register;
-        let edges = crate::bytecode::instruction_successors(branch, next);
-        let &[fallthrough, taken] = edges.as_slice() else {
-            return false;
-        };
-        result == register
-            && self.dead_after(source, fallthrough, result)
-            && self.dead_after(source, taken, result)
     }
 
     /// A projected call names its body. A whole-function solve retains
@@ -324,19 +249,34 @@ impl Flow<'_> {
                     return Some(Effect::Call(site, None));
                 }
                 Some(Effect::Pack(None)) => Effect::Callee(Slot::UNSET),
-                None | Some(Effect::Direct { .. } | Effect::Callee { .. } | Effect::ReturnWindow { .. } |
-                    Effect::Virtual | Effect::Alias { .. } | Effect::Constant { .. } | Effect::Choice { .. } |
-                    Effect::Recognize { .. } | Effect::Literal { .. } | plain_effects!()) => return original,
+                None
+                | Some(
+                    Effect::Direct { .. }
+                    | Effect::Callee { .. }
+                    | Effect::ReturnWindow { .. }
+                    | Effect::Virtual { .. }
+                    | Effect::Alias { .. }
+                    | Effect::Constant { .. }
+                    | Effect::Choice { .. }
+                    | Effect::Recognize { .. }
+                    | Effect::ParseNumber { .. } | Effect::NumberOr { .. } | Effect::Trips(_)
+                    | Effect::Predicate(_) | Effect::TakeFirst(_)
+                    | Effect::Literal { .. }
+                    | plain_effects!(),
+                ) => return original,
             }
         } else if let Some(effect) = self.take_first(pc, frame, site) {
             return Some(effect);
-        } else if let Some(pack) = self.pack(pc, frame, site) {
-            pack
         } else {
-            return original;
+            return self.trailing(pc, frame, site).or(original);
         };
         let empty = Slot::UNSET;
-        frame.write(&mut **self.stage.get_mut(), site.result, empty.value, empty.ty);
+        frame.write(
+            &mut **self.stage.get_mut(),
+            site.result,
+            empty.value,
+            empty.ty,
+        );
         Some(effect)
     }
 
@@ -361,47 +301,20 @@ impl Flow<'_> {
         let second = match self.call_count(pc - 1) {
             Count::Zero | Count::One => Extra::Nil,
             Count::Multiple(Some(value)) => value,
-            Count::Pending | Count::Multiple { .. } | Count::Dynamic => return None,
+            _ => {
+                frame.write(
+                    &mut **self.stage.get_mut(),
+                    site.result,
+                    Slot::ANY.value,
+                    Slot::ANY.ty,
+                );
+                return Some(Effect::TakeFirst(site.result));
+            }
         };
         let (effect, constant) = second.constant();
         let (value, ty) = super::super::abstract_frame::constant_word(constant);
         frame.write(&mut **self.stage.get_mut(), site.result, value, ty);
         Some(effect)
-    }
-
-    /// A scalar tail is already in the last register. Zero results remove
-    /// that register, even though its primary word would also represent nil.
-    fn pack(&mut self, pc: usize, frame: &AbstractFrame, site: Invocation) -> Option<Effect> {
-        let Callee::Register(callee) = site.callee else {
-            return None;
-        };
-        let host = self.stage.get_mut().host_value(frame.slot(callee))?;
-        if !matches!(host, HostObject::Operation(_, HostRow::PackTrailingReturns)) {
-            return None;
-        }
-        let Arguments::Window { first, count } = site.arguments else {
-            return None;
-        };
-        let last = Register::from_raw(first.raw().checked_add(count.checked_sub(1)?)?);
-        if site.forwards
-            || site.receiver == Receiver::Allocated
-            || (first..=last).contains(&site.result)
-        {
-            return None;
-        }
-        if !self.transient(pc, frame.at.0, site.result)
-            || self.code[pc - 1].defined_register() != Some(last)
-        {
-            return None;
-        }
-        let returns = match self.call_count(pc - 1) {
-            Count::Zero => 0,
-            Count::One => 1,
-            Count::Pending => return Some(Effect::Pack(None)),
-            Count::Multiple(_) | Count::Dynamic => return None,
-        };
-        let count = u16::try_from(trailing_window(usize::from(count), returns)?).ok()?;
-        Some(Effect::Pack(Some(Arguments::Window { first, count })))
     }
 
     /// The pack cannot escape into a callee, receiver, handler or later read.
@@ -460,3 +373,28 @@ impl Flow<'_> {
 
 #[cfg(test)]
 mod count_tests;
+
+impl Body<'_> {
+    pub(in crate::staged) fn dead_at(
+        &self,
+        program: &ResidualProgram,
+        source: u32,
+        pc: usize,
+        temp: Register,
+    ) -> bool {
+        if let Some(masks) = program.register_root_masks(source) {
+            return !masks.is_live(pc, temp);
+        }
+        self.masks
+            .get_or_init(|| {
+                RegisterMasks::of(
+                    program.function(source as usize),
+                    program,
+                    &program.field_sites,
+                    &program.superinstructions,
+                )
+            })
+            .as_ref()
+            .is_some_and(|m| !m.is_live(pc, temp))
+    }
+}

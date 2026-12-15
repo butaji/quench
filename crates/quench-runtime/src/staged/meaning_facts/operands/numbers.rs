@@ -21,7 +21,7 @@ pub fn compared_operands<W, P>(
             right,
             ..
         }) => Some((*comparison, *left, *right)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -41,7 +41,7 @@ pub fn int_case_destination<W, P>(operation: Option<&Operation<W, P>>) -> Option
         Some(Operation::Number(NumberOperation::IntCase(IntCaseOperation {
             destination, ..
         }))) => Some(*destination),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -52,7 +52,7 @@ pub fn to_numeric_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Re
         Some(Operation::Number(NumberOperation::ToNumeric(ToNumericOperation {
             source, ..
         }))) => Some(*source),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -69,7 +69,7 @@ pub fn numeric_arithmetic_operands<W, P>(
             right,
             ..
         }))) => Some((*operation, *destination, *left, *right)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -86,7 +86,7 @@ pub fn numeric_bitwise_operands<W, P>(
             right,
             mode: ArithmeticMode::Canonical,
         }))) => Some((*operation, *destination, *left, *right)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -102,7 +102,7 @@ pub fn canonical_remainder_operands<W, P>(
             mode: ArithmeticMode::Canonical,
             ..
         }))) => Some((*left, *right)),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -117,7 +117,7 @@ pub fn decremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option
             decrement: true,
             ..
         }))) if destination == source => Some(*destination),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -132,7 +132,7 @@ pub fn incremented_in_place<W, P>(operation: Option<&Operation<W, P>>) -> Option
             decrement: false,
             ..
         }))) if destination == source => Some(*destination),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 
@@ -145,7 +145,7 @@ pub fn inc_dec_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Regis
             Operation::Number(NumberOperation::IncDec(IncDecOperation { source, .. }))
             | Operation::IncDecLocal { source, .. },
         ) => Some(*source),
-        None | Some(Operation::CountedLoop { .. } | operation_variants!()) => None,
+        None | Some(Operation::CountedLoop(_) | operation_variants!()) => None,
     }
 }
 

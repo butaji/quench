@@ -151,7 +151,7 @@ fn word_step<W, T, C>(step: staged::Step<(W, T), C>) -> staged::Step<W, C> {
 /// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).
 fn admitted(plans: &ClosedPlans, decoder: Option<Decoder>) -> bool {
     match decoder {
-        Some(Decoder::Flow) => true,
+        Some(Decoder::Flow | Decoder::CountedLoop) => true,
         Some(Decoder::Value) => value_admitted(plans),
         Some(Decoder::Names | Decoder::Local) => environment_admitted(plans),
         Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),

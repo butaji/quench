@@ -40,7 +40,7 @@ impl<W, P> Operation<W, P> {
             Self::InitializeLocal { .. } => [None, None],
             Self::RequireObjectCoercible { register } => [Some(register), None],
             Self::LoadConst { .. } |
-            Self::Jump { .. } | Self::CountedLoop { .. } |
+            Self::Jump { .. } | Self::CountedLoop(_) |
             Self::JumpIf { .. } |
             Self::LoadCallee { .. } |
             Self::RequireIteratorResult { .. } |

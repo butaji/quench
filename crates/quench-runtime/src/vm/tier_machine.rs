@@ -123,8 +123,9 @@ impl<K: Hash + Eq + Clone, R> Residuals<K, R> {
     /// Removes the residual held under `key` and frees its frame: the withdrawal of a residual the memo gives up.
     pub fn remove(&mut self, key: &K) -> Option<Rc<R>> {
         let entry = self.memo.remove(key)?;
-        self.registry.release(entry.frame());
-        Some(entry.into_residual())
+        let residual = Rc::clone(entry.residual());
+        entry.release(&mut self.registry);
+        Some(residual)
     }
 
     /// Retires `owner`'s dependency: evicts every residual of the owner and returns them, keyed, for the owners'

@@ -1,4 +1,4 @@
-//! One row's decided facts, sealed. `Proofs::row` is the only maker of a `RowFacts`: it owns a copy of the row the solve
+//! One row's decided facts, sealed. `ClosedWorld::row` is the only maker of a `RowFacts`: it borrows the row the solve
 //! proves, and answers each question the lowering asks with a typed value. Its fields are private, so a caller reads
 //! what this module decides from the solve (a type, an effect target, a fitted slot), never the solve's registers or
 //! demands themselves.
@@ -20,11 +20,11 @@ pub enum Fit {
     Wrapped,
 }
 
-/// The decided facts of one row (`Proofs::row`). Sealed: the fields are private and only `Proofs` builds one. Linear.
+/// The decided facts of one row (`ClosedWorld::row`). Sealed: the fields are private and only the closed world builds one. Linear.
 #[must_use]
 #[derive(Debug)]
-pub struct RowFacts {
-    row: Snapshot,
+pub struct RowFacts<'a> {
+    row: &'a Snapshot,
 }
 
 /// An environment cell a row reads or writes, with the representation the solve proves its value takes
@@ -68,10 +68,10 @@ impl EnvironmentCell {
     }
 }
 
-impl RowFacts {
+impl<'a> RowFacts<'a> {
     /// The facts of a row the solve reached.
-    pub(super) fn of(row: &Snapshot) -> Self {
-        Self { row: row.clone() }
+    pub(in crate::staged) fn of(row: &'a Snapshot) -> Self {
+        Self { row }
     }
 
     /// The type register `register` has before the row, where the solve proves one.

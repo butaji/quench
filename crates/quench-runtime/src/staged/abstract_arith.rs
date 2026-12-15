@@ -3,16 +3,16 @@
 //! answers, and the release of an object operand, whose conversion to a primitive may run code
 //! the solve does not see (`valueOf`, `toString`).
 
-use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
 use super::{Float64, GeneralBinary, Int32, IntOf, NumberOf, NumericUpdate};
-use quench_edge::{int32_of_type, number_of_type};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
+use crate::staged::abstract_half::AbstractHalf;
 use crate::typed_ir::{IntRange, Lattice, Reals, Type};
 use crate::vm::operations::{BINARY_OP_CONCAT, binary_operator as op, unary_operator as unary};
+use quench_edge::{int32_of_type, number_of_type};
 
 /// A Number or a BigInt: what an arithmetic operator answers on primitives.
 fn numeric() -> Type {
@@ -28,7 +28,9 @@ fn lacks(ty: Type, kind: ValueType) -> bool {
 /// or function whose conversion to a primitive may answer one. A Number, `null`, `undefined`, a
 /// Boolean, a string or a symbol never converts to a BigInt.
 fn may_be_bigint(ty: Type) -> bool {
-    !lacks(ty, ValueType::BigInt) || !lacks(ty, ValueType::Object) || !lacks(ty, ValueType::Function)
+    !lacks(ty, ValueType::BigInt)
+        || !lacks(ty, ValueType::Object)
+        || !lacks(ty, ValueType::Function)
 }
 
 /// What a numeric operator answers on operands of `types`, one rule for every operator. A BigInt is
@@ -113,7 +115,9 @@ impl AbstractFrame {
             if slot.ty != Type::language(ValueType::String) {
                 return None;
             }
-            let &[index] = stage.string_indices(&slot.value)? else { return None };
+            let &[index] = stage.string_indices(&slot.value)? else {
+                return None;
+            };
             let atom = stage.objects.string_key(index)?;
             stage.objects.names.get(atom.index())
         };
@@ -122,9 +126,8 @@ impl AbstractFrame {
             super::Comparison::Relation { relation, .. } => {
                 relation.of_ordering(a.encode_utf16().cmp(b.encode_utf16()))
             }
-            super::Comparison::Equality { negated, .. } | super::Comparison::ValueEquality { negated } => {
-                Some((a == b) != negated)
-            }
+            super::Comparison::Equality { negated, .. }
+            | super::Comparison::ValueEquality { negated } => Some((a == b) != negated),
             super::Comparison::Nullish { .. }
             | super::Comparison::Bitwise(_)
             | super::Comparison::Boolean { .. }
@@ -133,6 +136,29 @@ impl AbstractFrame {
             | super::Comparison::Decided(_)
             | super::Comparison::Operator(_) => None,
         }
+    }
+
+    /// Integer spelling preserves ASCII. A generated string has no
+    /// literal identity, even if both operands have known spellings.
+    #[cold]
+    fn ascii_part(stage: &Abstract, slot: Slot) -> bool {
+        if slot.ty.is_subtype(Type::NUMBER) {
+            return true;
+        }
+        slot.value.points == super::abstract_stage::Points::ASCII
+            || stage.string_indices(&slot.value).is_some_and(|indices| {
+                !indices.is_empty()
+                    && indices.iter().all(|&index| {
+                        stage
+                            .objects
+                            .string_keys
+                            .get(index.index() as usize)
+                            .copied()
+                            .flatten()
+                            .and_then(|atom| stage.objects.names.get(atom.index()))
+                            .is_some_and(|text| text.is_ascii())
+                    })
+            })
     }
 
     /// The extended operator concatenates strings and numeric spellings.
@@ -150,14 +176,24 @@ impl AbstractFrame {
         if types.contains(&Type::NEVER) {
             return (Slot::UNSET.value, Type::NEVER);
         }
-        if !types.iter().all(|ty| ty.is_subtype(text.join(Type::NUMBER))) {
+        if !types
+            .iter()
+            .all(|ty| ty.is_subtype(text.join(Type::NUMBER)))
+        {
             stage.converted(operands);
             return (AbstractValue::TOP, Type::ANY);
         }
+        let mut result = AbstractValue::TOP;
         if types.iter().all(|ty| *ty == text || ty.is_int32()) {
             self.effect = concatenate(binary, types);
         }
-        (AbstractValue::TOP, text)
+        if operands
+            .into_iter()
+            .all(|part| Self::ascii_part(stage, part))
+        {
+            result.points = super::abstract_stage::Points::ASCII;
+        }
+        (result, text)
     }
 
     /// The VM's binary operator on the abstract frame: its type, with its operands released where
@@ -165,11 +201,12 @@ impl AbstractFrame {
     /// `!=` of two values neither a primitive the other converts to).
     #[cold]
     fn operated(&mut self, stage: &mut Abstract, binary: GeneralBinary) -> (AbstractValue, Type) {
-        let operands = [binary.left, binary.right].map(|operand| {
-            self.operand_slot(operand)
-                .unwrap_or(Slot::ANY)
-        });
-        if matches!(super::Comparison::of_operator(binary.operator), super::Comparison::ValueEquality { .. }) {
+        let operands = [binary.left, binary.right]
+            .map(|operand| self.operand_slot(operand).unwrap_or(Slot::ANY));
+        if matches!(
+            super::Comparison::of_operator(binary.operator),
+            super::Comparison::ValueEquality { .. }
+        ) {
             // The VM's equality hook takes two objects. A nil check cannot
             // invoke the hook or expose either operand to guest code.
             if operands.iter().all(|slot| !primitive(slot.ty)) {
@@ -182,7 +219,11 @@ impl AbstractFrame {
         }
         let types = stage.converted_types(binary.operator, operands);
         let ty = binary_type(binary.operator, types);
-        if operands.iter().zip(types).any(|(slot, ty)| ty == Type::NUMBER && !primitive(slot.ty)) {
+        if operands
+            .iter()
+            .zip(types)
+            .any(|(slot, ty)| ty == Type::NUMBER && !primitive(slot.ty))
+        {
             self.effect = Some(Effect::TimeValue);
         }
         if binary.operator == op::Addition && ty == Type::language(ValueType::String) {
@@ -209,10 +250,12 @@ impl Abstract {
         // A Date converts by its realm `valueOf` to its time value, except with the
         // default hint used by addition and loose equality.
         let hinted = !matches!(operator, op::Addition | op::Equality | op::Inequality);
-        let types = operands.map(|operand| match converts && hinted && self.time_value(operand) {
-            true => Type::NUMBER,
-            false => operand.ty,
-        });
+        let types = operands.map(
+            |operand| match converts && hinted && self.time_value(operand) {
+                true => Type::NUMBER,
+                false => operand.ty,
+            },
+        );
         if converts {
             self.converted(
                 operands
@@ -255,7 +298,10 @@ impl Abstract {
     /// Without a definite time field no slot can satisfy `dates`.
     #[cold]
     pub(super) fn has_date_sites(&self) -> bool {
-        self.objects.definite.iter().any(|&(_, field)| field == super::abstract_objects::TIME_VALUE)
+        self.objects
+            .definite
+            .iter()
+            .any(|&(_, field)| field == super::abstract_objects::TIME_VALUE)
     }
 
     /// Whether every value `slot` holds is a Date record of the program that code the solve does
@@ -267,7 +313,9 @@ impl Abstract {
             && slot.ty.is_subtype(Type::language(ValueType::Object))
             && !sites.is_empty()
             && sites.iter().all(|&site| {
-                self.objects.definite.contains(&(site, super::abstract_objects::TIME_VALUE))
+                self.objects
+                    .definite
+                    .contains(&(site, super::abstract_objects::TIME_VALUE))
                     && !self.objects.released.contains(site as usize)
             })
     }
@@ -275,16 +323,18 @@ impl Abstract {
     /// Values a conversion to a primitive reads: an object among them may run its `valueOf` or
     /// `toString`, code the solve does not see, so it is released.
     #[cold]
-    pub(super) fn converted(
-        &mut self,
-        values: impl IntoIterator<Item = Slot>,
-    ) {
+    pub(super) fn converted(&mut self, values: impl IntoIterator<Item = Slot>) {
         self.release(values.into_iter().filter(|slot| !primitive(slot.ty)));
     }
 }
 
 impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     type Number = super::Proven<AbstractValue>;
+
+    fn number_by_facts(&self, decoded: super::NumberOperation) -> super::NumberOperation {
+        self.exact_arithmetic(decoded)
+    }
+
     fn general_operators(&self) -> bool {
         true
     }
@@ -331,7 +381,11 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         let stage = stage.abstract_half();
         let operand = self.slot(source);
         if operator == crate::bytecode::UNARY_OP_SEQUENCE_LENGTH {
-            return Some((AbstractValue::TOP, stage.sequence_type(operand)));
+            let ty = stage.sequence_type(operand);
+            let value = ty
+                .int_range()
+                .map_or(AbstractValue::TOP, super::abstract_stage::int_value);
+            return Some((value, ty));
         }
         let ty = unary_type(operator, operand.ty);
         if operator == unary::UnaryPlus && text_word(operand.ty) {
@@ -424,15 +478,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         _stage: &mut T,
         [left, right]: [Operand; 2],
     ) -> Option<super::compare::PairFact> {
-        let (left, right) = (self.operand_slot(left)?.ty, self.operand_slot(right)?.ty);
-        if number_and_absent(left, right) {
-            return Some(super::compare::PairFact::Absent);
-        }
-        // A plain number read requires a Number proof on both sides.
-        // An optional operand has that proof only on its present edge.
-        let domains = [left, right].map(comparison_domain);
-        let optional = domains.contains(&super::compare::Held::Optional);
-        super::compare::pair_fact(domains[0], domains[1], optional)
+        comparison(self.operand_slot(left)?.ty, self.operand_slot(right)?.ty)
     }
     /// A number and a missing value differ. Two optional values can
     /// agree on either outcome, so the solve must retain both edges.
@@ -473,4 +519,16 @@ fn comparison_domain(ty: Type) -> super::compare::Held {
     } else {
         Held::Other
     }
+}
+
+/// The operand domain proved by a pair of entry facts, before any stage chooses its homes.
+pub(super) fn comparison(left: Type, right: Type) -> Option<super::compare::PairFact> {
+    if number_and_absent(left, right) {
+        return Some(super::compare::PairFact::Absent);
+    }
+    // A plain number read requires a Number proof on both sides.
+    // An optional operand has that proof only on its present edge.
+    let domains = [left, right].map(comparison_domain);
+    let optional = domains.contains(&super::compare::Held::Optional);
+    super::compare::pair_fact(domains[0], domains[1], optional)
 }

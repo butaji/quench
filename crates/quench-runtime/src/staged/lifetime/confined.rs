@@ -127,7 +127,7 @@ fn walk_body<'s>(
     bits: &'s [Vec<bool>],
 ) -> (Vec<usize>, Vec<Site>) {
     let record = set.record(body.source);
-    if record.wide.len() != body.before.len() {
+    if record.instructions().len() != body.before.len() {
         return unknown_body(record, stage, body);
     }
     let start = Found { sites: exit_sites(stage, body).collect(), unknown: false };

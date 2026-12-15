@@ -120,8 +120,8 @@ pub enum FieldLayout {
     ConstructArguments,
     ElementCount,
     RegisterWindowBase,
-    /// The base of a counted loop's window: the `LOOP_WINDOW_LEN` registers from the base, which the row reads and
-    /// writes as a whole (`staged::counted_loop`). Its window length is the layout's, so no count field carries it.
+    /// The base of a counted loop's window: the `LOOP_WINDOW_LEN` registers from the base, renamed as a whole.
+    /// Preparation reads through the step and initializes the remaining count and mode for the back edge.
     LoopWindowBase,
     RegisterCount,
     FieldBase,

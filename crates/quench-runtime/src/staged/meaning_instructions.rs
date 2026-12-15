@@ -22,7 +22,7 @@ pub fn global_name_store(instruction: WideInstruction) -> Option<bool> {
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump | Operation::JumpIf { .. } | Operation::CountedLoop { .. } |
+        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop(_) |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
@@ -46,8 +46,8 @@ pub fn global_name_store(instruction: WideInstruction) -> Option<bool> {
         Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
         Operation::Protocol { .. } | Operation::ForInNext { .. } |
         Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
-        Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop |
-        Operation::StringCaseIndex { .. } | Operation::Suspend { .. } | Operation::Nop |
+        Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+        Operation::StringCaseIndex { .. } | Operation::Suspend { .. } | Operation::Nop { .. } |
         Operation::GetField { .. } | Operation::SetField { .. } | Operation::StoreField { .. } |
         Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
         Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
@@ -76,7 +76,7 @@ pub fn loaded_name_atom(instruction: WideInstruction) -> Option<Atom> {
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump | Operation::JumpIf { .. } | Operation::CountedLoop { .. } |
+        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop(_) |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
@@ -100,8 +100,8 @@ pub fn loaded_name_atom(instruction: WideInstruction) -> Option<Atom> {
         Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
         Operation::Protocol { .. } | Operation::ForInNext { .. } |
         Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
-        Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop |
-        Operation::StringCaseIndex { .. } | Operation::Suspend { .. } | Operation::Nop |
+        Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
+        Operation::StringCaseIndex { .. } | Operation::Suspend { .. } | Operation::Nop { .. } |
         Operation::GetField { .. } | Operation::SetField { .. } | Operation::StoreField { .. } |
         Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
         Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
@@ -168,7 +168,7 @@ pub fn delegated_iterator_registers(instruction: WideInstruction) -> Option<(Reg
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump | Operation::JumpIf { .. } | Operation::CountedLoop { .. } |
+        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::CountedLoop(_) |
         Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
@@ -193,8 +193,8 @@ pub fn delegated_iterator_registers(instruction: WideInstruction) -> Option<(Reg
         Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
         Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
         Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop | Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } | Operation::Nop | Operation::GetField { .. } |
+        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
+        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::GetField { .. } |
         Operation::SetField { .. } | Operation::StoreField { .. } |
         Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
         Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |

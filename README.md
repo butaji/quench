@@ -131,7 +131,11 @@ The engine follows a few laws, enforced by lints and tests in this repository ([
 
 | Crate | What it is |
 | ----- | ---------- |
-| [`quench-runtime`](crates/quench-runtime) | Interpreter, object model, GC, u-jit and AOT |
+| [`quench-runtime`](crates/quench-runtime) | Interpreter, object model, GC |
+| [`quench-compiled`](crates/quench-compiled) · [`quench-emit`](crates/quench-emit) | The compiled tiers (u-jit and AOT); Cranelift is private to `quench-emit` |
+| [`quench-rows`](crates/quench-rows) | Row algebra and the one specialization lifecycle the tiers share |
+| [`quench-edge`](crates/quench-edge) · [`quench-facts`](crates/quench-facts) · [`quench-layout`](crates/quench-layout) | Where facts are proven, the fact data and record layouts (`no_std`, linked by the stencils too) |
+| [`quench-lua`](crates/quench-lua) | Lua 5.1 front end on the JavaScript engine |
 | [`quench-bjit`](crates/quench-bjit) | Copy-and-patch stencils for b-jit |
 | [`quench`](crates/quench) | The `quench` binary and Node-compatible APIs |
 | [`quench-wasm`](crates/quench-wasm) | WebAssembly |

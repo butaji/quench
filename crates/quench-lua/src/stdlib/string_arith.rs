@@ -1,6 +1,6 @@
 //! Lua 5.4 string arithmetic coercion metamethods (`__add`, `__sub`, `__mul`, `__div`, `__idiv`, `__mod`, `__pow`, `__unm`).
 
-use super::helpers::{LuaNum, check_arg, lookup_meta_field, lua_num_as_f64, opt_lua_num, raise_msg};
+use super::helpers::{LuaNum, check_arg, lookup_meta_field, opt_lua_num, raise_msg};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 #[derive(Clone, Copy)]
@@ -82,8 +82,8 @@ fn str_arith_bin(
     {
         return Ok(res);
     }
-    let fa = lua_num_as_f64(na);
-    let fb = lua_num_as_f64(nb);
+    let fa = na.float();
+    let fb = nb.float();
     Ok(cx.float64(float_arith(op, fa, fb)))
 }
 

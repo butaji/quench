@@ -81,6 +81,15 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
         crate::staged::Int32::checked(Value::from_bits(word), &FactEdge::at(EdgeEvent::Miss))
     }
 
+    #[inline]
+    fn available_int(
+        &mut self,
+        stage: &mut Concrete<Arenas>,
+        operand: Operand,
+    ) -> Option<crate::staged::Int32<u64>> {
+        self.int_operand(stage, operand, ())
+    }
+
     #[inline(always)]
     fn number_operand(
         &mut self,
@@ -145,10 +154,7 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
         if local.index() >= self.locals_len {
             return false;
         }
-        let value = match fact {
-            InterpreterFact::Value => Value::from_bits(word),
-            InterpreterFact::Double => Value::number(f64::from_bits(word)),
-        };
+        let value = fact.tag(word);
         // SAFETY: `local` is inside the frame's local slots.
         unsafe { *self.locals.add(local.index()) = value };
         true

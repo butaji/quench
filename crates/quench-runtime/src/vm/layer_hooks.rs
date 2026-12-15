@@ -150,8 +150,6 @@ layer_hooks! {
     /// Installs the JIT's compile routes (the engine's `jit_routes`) and every lane handler, as
     /// `Vm::new` makes a runtime: a VM only restored at rest (`Vm::new_at_rest`) names neither.
     safe fn enable_jit => quench_layer_enable_jit() -> ();
-    /// Releases a compiled body's code memory (the engine's code heap), as `CodeMemory` drops.
-    safe fn drop_code_memory => quench_engine_drop_code_memory(memory: &mut engine_types::CodeMemory) -> ();
     /// Forgets the lane's inlined views (N7) among `views`, as the program arena holding them drops:
     /// a later program's views may take their addresses.
     safe fn forget_lane_views => quench_engine_forget_lane_views(views: &[engine_types::LaneView]) -> ();

@@ -211,6 +211,7 @@ impl Abstract {
     pub(in crate::staged) fn backing(&self, site: Site) -> Option<Site> {
         match self.sites[site as usize].0 {
             Position::Backing(_) => Some(site),
+            _ if self.objects.virtual_views.contains(site as usize) => Some(site),
             _ if self.objects.view_inputs.contains(site as usize) => Some(site),
             _ => Some(self.objects.views.get(&site)?.backing),
         }

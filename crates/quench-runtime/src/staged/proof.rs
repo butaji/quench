@@ -45,6 +45,12 @@ impl<W: Copy, T: ProofTag> Proved<W, T> {
 }
 
 impl<W: Copy> Int32<W> {
+    #[cfg_attr(stencil_build, inline(always))]
+    #[cfg_attr(not(stencil_build), inline)]
+    pub(crate) fn add<S: NumericStage<Word = W>>(self, stage: &mut S, rhs: Self) -> Self {
+        Self::of_row(stage.int_wrapping(crate::vm::operations::NumberArithmetic::Add, self.word(), rhs.word()))
+    }
+
     /// The int32 a held token proved: its word, no test runs.
     #[inline]
     pub fn by_fact(fact: edge::Held<edge::Int32, W>) -> Self {

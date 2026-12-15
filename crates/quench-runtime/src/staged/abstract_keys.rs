@@ -7,7 +7,7 @@
 use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
-use super::abstract_objects::{ELEMENTS, Position, records, undefined};
+use super::abstract_objects::{Position, records, undefined};
 use super::abstract_program::Location;
 use super::abstract_realm::{Parent, parent_of};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
@@ -136,12 +136,11 @@ impl Abstract {
         if !self.within_elements(base, key) {
             self.holed(base);
         }
-        let cell = if key.ty.is_subtype(index()) {
-            ELEMENTS
+        if key.ty.is_subtype(index()) {
+            self.store_index(base, key, value);
         } else {
-            ANY_KEY
-        };
-        self.named_store(base, cell, value);
+            self.named_store(base, ANY_KEY, value);
+        }
         None
     }
 

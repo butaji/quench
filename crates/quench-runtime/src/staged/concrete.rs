@@ -293,10 +293,6 @@ impl<A: Copy> Stage for Concrete<A> {
         crate::Value::number_inline(f64::from_bits(number.word())).to_bits()
     }
     #[inline(always)]
-    fn box_float(&mut self, number: super::Float64<u64>) -> u64 {
-        crate::Value::from_float_bits64(number.word()).to_bits()
-    }
-    #[inline(always)]
     fn clamp_u8(&mut self, a: u64) -> u64 {
         u64::from(super::math::clamp_u8(f64::from_bits(a)))
     }

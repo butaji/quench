@@ -1,7 +1,6 @@
 //! The inner crates the stencil rows link as real rlibs (`quench-layout`, `quench-edge`, then `quench-facts`). Each is
 //! compiled once per build by the shards' rustc with the shards' flags, and the rows name it by `--extern`. Its sources are rerun
-//! triggers, and its bytes are part of every shard's input digest (`shard_inputs`), so an edit to either crate
-//! recompiles the shards and nothing else does.
+//! triggers, and only the families that link these crates include their bytes in the input digest.
 
 use super::*;
 
@@ -15,42 +14,73 @@ const CRATES: [(&str, &str); 3] = [
 /// The directory the rlibs are written to, under `OUT_DIR`.
 const DIR: &str = "stencil_deps";
 
-/// The rlibs of `CRATES`, in that order, and the directory that holds them.
+/// Discovery, cache keys and compilation all read the same link inputs.
+pub(super) struct Inputs {
+    pub(super) args: Vec<String>,
+    pub(super) files: Vec<PathBuf>,
+}
+
 pub(super) struct Linked {
-    dir: PathBuf,
-    rlibs: Vec<(&'static str, PathBuf)>,
+    standalone: Inputs,
+    machine: Inputs,
 }
 
 impl Linked {
-    /// The rlibs' bytes are shard inputs: each is added to a family's digest with the family's sources.
-    pub(super) fn rlibs(&self) -> impl Iterator<Item = &Path> {
-        self.rlibs.iter().map(|(_, rlib)| rlib.as_path())
+    fn new(flags: Vec<String>, out: &Path, crates: Vec<(&'static str, PathBuf)>) -> Self {
+        let dir = out.join(DIR);
+        let mut args = flags.clone();
+        args.push("--cfg=stencil_js".to_string());
+        let mut files: Vec<_> = crates.into_iter().map(|(name, path)| {
+            args.extend(["--extern".to_string(), format!("{name}={}", path.display())]);
+            path
+        }).collect();
+        files.push(out.join("operation_kinds.rs"));
+        args.extend(["-L".to_string(), format!("dependency={}", dir.display())]);
+        Self {
+            standalone: Inputs { args: flags, files: Vec::new() },
+            machine: Inputs { args, files },
+        }
     }
 
-    /// `flags` with the `--extern` of each rlib and the directory they are found in.
-    pub(super) fn append_to(&self, mut flags: Vec<String>) -> Vec<String> {
-        for (name, rlib) in &self.rlibs {
-            flags.extend(["--extern".to_string(), format!("{name}={}", rlib.display())]);
+    /// Wasm and RegExp share no JS machine state. Without externs or a search path, an accidental
+    /// dependency on a machine crate fails compilation instead of bypassing the cache key.
+    pub(super) fn for_family(&self, family: Family) -> &Inputs {
+        match family {
+            Family::Wasm | Family::Regexp => &self.standalone,
+            _ => &self.machine,
         }
-        flags.extend([
-            "-L".to_string(),
-            format!("dependency={}", self.dir.display()),
-        ]);
-        flags
+    }
+}
+
+#[test]
+fn only_machine_rows_link_and_track_the_machine_crates() {
+    let flags = vec!["--cfg".to_string(), "stencil_build".to_string()];
+    let path = Path::new(DIR).join("libquench_layout.rlib");
+    let linked = Linked::new(flags.clone(), Path::new(""), vec![("quench_layout", path.clone())]);
+    for family in [Family::Regexp, Family::Wasm] {
+        let inputs = linked.for_family(family);
+        assert_eq!(inputs.args, flags);
+        assert!(inputs.files.is_empty());
+    }
+    for family in [Family::Fixed, Family::Call, Family::number(super::library::ADD)] {
+        let inputs = linked.for_family(family);
+        assert_eq!(inputs.files, [path.clone(), PathBuf::from("operation_kinds.rs")]);
+        assert!(inputs.args.iter().any(|arg| arg == "--cfg=stencil_js"));
+        assert!(inputs.args.contains(&format!("quench_layout={}", path.display())));
     }
 }
 
 /// Compiles each of `CRATES` as an rlib with `flags` (the shards' flags, without their crate type, name or emit)
 /// and registers the sources each one read as rerun triggers.
-pub(super) fn build(out: &Path, flags: &[String]) -> Linked {
+pub(super) fn build(out: &Path, flags: Vec<String>) -> Linked {
     let dir = out.join(DIR);
     fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("create {}: {e}", dir.display()));
     let mut rlibs: Vec<(&'static str, PathBuf)> = Vec::new();
     for (name, crate_dir) in CRATES {
-        let rlib = compile(out, &dir, flags, &rlibs, (name, Path::new(crate_dir)));
+        let rlib = compile(out, &dir, &flags, &rlibs, (name, Path::new(crate_dir)));
         rlibs.push((name, rlib));
     }
-    Linked { dir, rlibs }
+    Linked::new(flags, out, rlibs)
 }
 
 /// Compiles one crate of `CRATES` to `dir/lib<name>.rlib` with the crates before it already in `linked`, and prints its

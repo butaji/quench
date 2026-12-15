@@ -3,13 +3,7 @@
 
 use super::*;
 
-/// The fact the interpreter keeps about a register: how its word becomes a `Value`. A staged
-/// numeric row defines a binary64 result as its raw bits, which the write boxes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(in crate::vm) enum InterpreterFact {
-    Value,
-    Double,
-}
+pub(in crate::vm) use crate::staged::registers::InterpreterFact;
 
 /// Where the interpreter frame's row goes beyond an edge: a return or a raise (the frame's
 /// completion).

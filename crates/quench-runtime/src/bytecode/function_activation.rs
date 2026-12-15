@@ -26,7 +26,7 @@ impl Function {
 
     /// Every instruction in fixed-width form.
     #[inline]
-    pub fn instructions(&self) -> impl Iterator<Item = WideInstruction> + '_ {
+    pub fn instructions(&self) -> impl ExactSizeIterator<Item = WideInstruction> + '_ {
         self.code.iter().map(|&packed| self.widened(packed))
     }
 

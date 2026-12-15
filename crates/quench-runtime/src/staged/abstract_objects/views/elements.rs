@@ -5,7 +5,7 @@ use crate::bitset::BitSet;
 use crate::staged::program_set::{ProgramSet};
 use quench_facts::ids::{ConstantId};
 use crate::staged::typed_elements::{
-    NATIVE_LITTLE_ENDIAN, NativeKind, element_number, element_word,
+    Bits, NATIVE_LITTLE_ENDIAN, NativeKind, ViewKind, element_number, element_word,
 };
 use crate::typed_ir::IntRange;
 
@@ -90,13 +90,13 @@ impl Abstract {
         write: bool,
     ) -> Option<Effect> {
         let access = self.access(site, range)?;
-        NativeKind::new(access.kind)?;
+        let native = NativeKind::new(access.kind)?;
         let view = self.objects.views.get(&site)?;
         Some(Effect::LocalElement(ViewAccess {
             backing: view.backing,
             offset: view.offset.try_into().ok()?,
             length: view.length?.try_into().ok()?,
-            kind: access.kind,
+            kind: ViewKind::Static(native),
             write,
         }))
     }
@@ -259,11 +259,20 @@ pub struct ViewAccess {
     backing: Site,
     offset: i32,
     length: u32,
-    kind: TypedArrayKind,
+    kind: ViewKind<core::convert::Infallible>,
     write: bool,
 }
 
 impl ViewAccess {
+    pub(in crate::staged) fn packed_bits(self) -> Option<(Bits, u32)> {
+        let ViewKind::Bits(bits) = self.kind else { return None };
+        Some((bits, self.length))
+    }
+
+    pub(in crate::staged) fn packed(backing: Site, length: u32, initial: bool, write: bool) -> Self {
+        Self { backing, offset: 0, length, kind: ViewKind::Bits(Bits::new(initial)), write }
+    }
+
     pub fn backing(self) -> Site {
         self.backing
     }
@@ -274,11 +283,10 @@ impl ViewAccess {
         self.write
     }
     pub fn integer(self) -> bool {
-        self.native().is_int32()
-    }
-
-    fn native(self) -> NativeKind {
-        NativeKind::new(self.kind).expect("proved native element")
+        match self.kind {
+            ViewKind::Static(native) => native.is_int32(),
+            ViewKind::Bits(_) => true,
+        }
     }
 
     pub fn view<S: crate::staged::Stage>(
@@ -286,11 +294,11 @@ impl ViewAccess {
         stage: &mut S,
         values: S::Word,
     ) -> crate::staged::typed_elements::TypedView<S::Word> {
-        use crate::staged::typed_elements::{TypedView, ViewKind};
+        use crate::staged::typed_elements::TypedView;
         TypedView {
             values,
             length: stage.constant(self.length.into()),
-            kind: ViewKind::Static(self.native()),
+            kind: self.kind.map(|never| match never {}),
             within: true,
         }
     }
@@ -305,6 +313,9 @@ impl ViewAccess {
         use crate::staged::typed_elements::{typed_read, typed_read_integer};
         let view = self.view(stage, values);
         let index = stage.uextend32(index);
+        if let ViewKind::Bits(bits) = self.kind {
+            return Some(bits.read(stage, values, index));
+        }
         if self.integer() {
             typed_read_integer(stage, view, index, miss)
         } else {

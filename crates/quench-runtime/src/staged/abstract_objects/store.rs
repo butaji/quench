@@ -82,6 +82,25 @@ impl Abstract {
 
     #[cold]
     pub(super) fn store_property(&mut self, base: Slot, atom: Atom, value: Slot, initial: bool) {
+        self.store_cell(base, atom, value, initial, None);
+    }
+
+    pub(in crate::staged) fn store_index(&mut self, base: Slot, key: Slot, value: Slot) {
+        self.store_cell(base, ELEMENTS, value, false, Some(key));
+    }
+
+    pub(in crate::staged) fn private_literal(&self, site: Site) -> Option<&[Atom]> {
+        let Allocation::ObjectLiteral { site: shape, .. } = self.allocation(site) else {
+            return None;
+        };
+        if !self.typed_table(site) || self.objects.released.contains(site as usize) {
+            return None;
+        }
+        self.objects.literals.get(shape as usize).map(Vec::as_slice)
+    }
+
+    #[cold]
+    fn store_cell(&mut self, base: Slot, atom: Atom, value: Slot, initial: bool, key: Option<Slot>) {
         // A store to `null` or `undefined` raises: it writes nothing.
         if base.ty.is_subtype(Type::NULLISH) {
             return;
@@ -98,6 +117,9 @@ impl Abstract {
         }
         let sites = self.sites(base.value).to_vec();
         for site in sites {
+            if atom == ELEMENTS || atom == super::super::abstract_keys::ANY_KEY {
+                self.extend_border(site, key);
+            }
             if !initial
                 && (matches!(self.allocation(site), Allocation::ObjectLiteral { .. } | Allocation::ConstArray { .. } | Allocation::Array { .. })
                     || matches!(self.sites[site as usize].0, Position::Rest(_) | Position::Intrinsic(Holder::ArrayPrototype)))
@@ -105,6 +127,7 @@ impl Abstract {
             {
                 self.changed(Location::Object(site));
             }
+            self.observe_writer(site, atom);
             self.grow((site, atom), value);
             if self.objects.released.contains(site as usize) {
                 self.release([value]);

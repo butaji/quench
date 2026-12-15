@@ -65,6 +65,7 @@ pub const TIME_VALUE: Atom = Atom::from_raw(u32::MAX - 2);
 /// The program's objects as the solve knows them.
 #[derive(Default)]
 pub struct Objects {
+    borders: HashMap<Site, Type>,
     key_rule: crate::bytecode::KeyRule,
     pub(super) views: HashMap<Site, views::View>,
     pub(super) virtual_views: crate::bitset::BitSet,
@@ -310,20 +311,7 @@ impl Abstract {
     pub fn constructed(&mut self, at: (u32, u32), callee: Slot) -> Slot {
         let site = self.site_at(Position::Construction(at.0, at.1), Allocation::Empty);
         let link = self.named_load(callee, self.objects.prototype);
-        let old = self
-            .objects
-            .links
-            .get(&site)
-            .copied()
-            .unwrap_or(Slot::UNSET);
-        let new = old.join(self, link);
-        if new != old {
-            self.objects.links.insert(site, new);
-            self.changed(Location::Object(site));
-            if self.objects.released.contains(site as usize) {
-                self.release([link]);
-            }
-        }
+        self.inherit_link(site, link);
         let value = self.record_of(site, super::abstract_word::AbstractWord::TOP);
         Slot {
             value,
@@ -407,7 +395,12 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + Are
         let read = match lookup {
             FieldLookup::Atom { atom, base, .. } => {
                 let base = self.base(stage, base);
-                let read = stage.read_field(base, atom, &self.stored);
+                let read = stage.reading(self.at.1, |s| s.read_field(base, atom, &self.stored));
+                if stage.before_write(base, atom, self.at) {
+                    self.effect = Some(super::abstract_frame::Effect::Constant(crate::Value::UNDEFINED));
+                    let absent = undefined();
+                    return Some((absent.value, absent.ty));
+                }
                 self.effect = Some(stage.field_read(base, atom, destination, read));
                 read
             }
@@ -424,7 +417,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()> + Are
             atom: store.atom,
             access: super::abstract_frame::Access::Store(store.value),
         });
-        stage.named_store(base, store.atom, self.slot(store.value));
+        stage.writing(self.at.1, |s| s.named_store(base, store.atom, self.slot(store.value)));
         self.remember_field(stage, store.object, store.atom);
         Some(AbstractValue::TOP)
     }

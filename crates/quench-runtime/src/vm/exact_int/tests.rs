@@ -33,10 +33,10 @@ fn floor_div_rem_and_shifts() {
     assert_eq!(floor_rem_i64(i64::MIN, -1), Some(0));
     assert_eq!(floor_div_f64(-5.0, 2.0), -3.0);
     assert_eq!(floor_rem_f64(-5.0, 2.0), 1.0);
-    assert_eq!(shift_left_i64(1, 63), i64::MIN);
-    assert_eq!(shift_right_i64(i64::MIN, 63), 1);
-    assert_eq!(shift_left_i64(-1, 64), 0);
-    assert_eq!(shift_right_i64(-1, -64), 0);
+    assert_eq!(Shift::<true>.exact(1, 63), i64::MIN);
+    assert_eq!(Shift::<false>.exact(i64::MIN, 63), 1);
+    assert_eq!(Shift::<true>.exact(-1, 64), 0);
+    assert_eq!(Shift::<false>.exact(-1, -64), 0);
 }
 
 #[test]

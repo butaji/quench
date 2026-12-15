@@ -220,8 +220,14 @@ pub trait Stage: Machine + crate::projection::Sealed {
     fn box_number(&mut self, number: super::Float64<Self::Word>) -> Self::Word;
     /// The `Value` bits of an `f64` word preserving its float subtype (`Value::from_float_bits64`).
     #[inline(always)]
-    fn box_float(&mut self, number: super::Float64<Self::Word>) -> Self::Word {
-        self.box_number(number)
+    fn box_float(&mut self, number: super::Float64<Self::Word>) -> Self::Word
+    where
+        Self: Sized,
+    {
+        let bits = self.convert(ScalarConversionOperator::ReinterpretF64I64, number.word());
+        let double = super::value::is_kind(self, bits, super::value::Kind::Double);
+        let nan = self.constant(crate::value::ValueLayout::CANONICAL_NAN);
+        self.select(double, bits, nan)
     }
     /// Stores the low 8 (`store_u8`) or 16 (`store_u16`) bits of `value`.
     #[inline]
