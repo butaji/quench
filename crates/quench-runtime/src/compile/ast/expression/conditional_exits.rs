@@ -1,7 +1,7 @@
 //! JS truth tests and fused comparison branches.
 
 use super::*;
-use crate::bytecode::{ConditionCompiler, Pc, Test};
+use crate::bytecode::{ConditionCompiler, Operations as _, Pc, Test};
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn condition(&mut self, value: &Expression<'_>) -> ConditionExits {
@@ -39,21 +39,12 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
     }
 
     fn unconditional_jump(&mut self) -> Pc {
-        self.emit(
-            Op::Jump,
-            Register::from_raw(0),
-            Register::from_raw(0),
-            Register::from_raw(0),
-            0,
-        )
-        .into()
+        self.jump(Pc::UNPATCHED)
     }
 
     fn truth_jump(&mut self, value: &Expression<'a>, when: bool) -> Pc {
         let test = self.expression(value);
-        let op = if when { Op::JumpTrue } else { Op::JumpFalse };
-        self.emit(op, test, Register::from_raw(0), Register::from_raw(0), 0)
-            .into()
+        self.jump_if(test, 0, when, Pc::UNPATCHED)
     }
 
     fn comparison_exit(&mut self, value: &Expression<'a>) -> Option<Pc> {
@@ -64,28 +55,10 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
             return None;
         }
         if let Some(test) = self.typeof_test(binary) {
-            return Some(
-                self.emit(
-                    Op::JumpFalse,
-                    test,
-                    Register::from_raw(0),
-                    Register::from_raw(0),
-                    0,
-                )
-                .into(),
-            );
+            return Some(self.jump_if(test, 0, false, Pc::UNPATCHED));
         }
         let (left, right) = self.binary_operands(binary);
         let (operator, left, right) = constant_right(binary.operator as u32, left, right);
-        Some(
-            self.emit(
-                Op::JumpBinaryFalse,
-                Register::from_raw(operator as u16),
-                left,
-                right,
-                0,
-            )
-            .into(),
-        )
+        Some(self.jump_unless(operator, left, right, Pc::UNPATCHED))
     }
 }

@@ -360,8 +360,8 @@ impl Promotion<'_> {
                 .map(|(index, value)| {
                     Instr::new(
                         REGISTER_MOVE,
-                        self.first_scalar.offset(index as u16),
-                        *value,
+                        self.first_scalar.offset(index as u16).raw(),
+                        value.raw(),
                         0,
                         0,
                     )
@@ -409,7 +409,7 @@ impl Promotion<'_> {
         Some(smallvec::smallvec![Instr::new(
             REGISTER_MOVE,
             instruction.result_register().raw(),
-            self.scalar_register(atom)?,
+            self.scalar_register(atom)?.raw(),
             0,
             0
         )])
@@ -428,7 +428,7 @@ impl Promotion<'_> {
         }
         Some(smallvec::smallvec![Instr::new(
             REGISTER_MOVE,
-            self.scalar_register(Atom::from_raw(instruction.imm()))?,
+            self.scalar_register(Atom::from_raw(instruction.imm()))?.raw(),
             instruction.a(),
             0,
             0

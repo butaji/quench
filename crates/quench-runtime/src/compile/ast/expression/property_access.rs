@@ -1,7 +1,8 @@
 //! Expression compilation: property access.
 
+use crate::bytecode::Operations as _;
 use super::*;
-use crate::bytecode::Emit as _;
+use crate::bytecode::Emit;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn static_get(
@@ -97,7 +98,7 @@ impl FunctionCompiler<'_, '_> {
     pub(crate) fn emit_binary(&mut self, op: u32, left: Operand, right: Operand) -> Register {
         let (op, left, right) = constant_right(op, left, right);
         let dst = self.reg();
-        self.emit(Op::Binary, dst, left.0, right.0, op);
+        Emit::emit_binary(self, dst, left, right, op);
         dst
     }
 
@@ -188,13 +189,7 @@ impl FunctionCompiler<'_, '_> {
             let prototype = self.reg();
             let atom = self.owner.atom("prototype");
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::GetField,
-                prototype,
-                FieldBase::register(base).0,
-                cache,
-                atom,
-            );
+            self.get_field(prototype, base, cache, atom);
             prototype
         } else {
             self.expression(object)
@@ -227,12 +222,11 @@ impl FunctionCompiler<'_, '_> {
         site: u16,
         atom: Atom,
     ) {
-        let op = if self.strict {
-            Op::SetFieldStrict
+        if self.strict {
+            self.emit_set_field_strict(value, object, site, atom);
         } else {
-            Op::SetField
-        };
-        self.emit(op, value, object, site, atom);
+            Emit::emit_set_field(self, value, object, site, atom);
+        }
     }
 
     pub(in crate::compile::ast) fn emit_set_this_field(
@@ -241,12 +235,11 @@ impl FunctionCompiler<'_, '_> {
         site: u16,
         atom: Atom,
     ) {
-        let op = if self.strict {
-            Op::SetThisFieldStrict
+        if self.strict {
+            self.emit_set_this_field_strict(value, site, atom);
         } else {
-            Op::SetThisField
-        };
-        self.emit(op, value, Register::from_raw(0), site, atom);
+            Emit::emit_set_this_field(self, value, site, atom);
+        }
     }
 
     /// Compiles an expression whose value is discarded. A postfix update then needs no

@@ -1,5 +1,6 @@
 //! Call expression compilation: callee resolution.
 
+use crate::bytecode::Operations as _;
 use super::*;
 
 impl FunctionCompiler<'_, '_> {
@@ -30,13 +31,7 @@ impl FunctionCompiler<'_, '_> {
         let cache = self.owner.cache_site();
         let source = self.static_access_source_offset(member);
         self.with_source_offset(source, |compiler| {
-            compiler.emit(
-                Op::GetField,
-                callee,
-                FieldBase::register(receiver).0,
-                cache,
-                atom,
-            )
+            compiler.get_field(callee, receiver, cache, atom)
         });
         if let Some(end) = end {
             self.patch(end);
@@ -85,13 +80,7 @@ impl FunctionCompiler<'_, '_> {
         let atom = self.owner.private_name_atom(member.field.span);
         let cache = self.owner.cache_site();
         self.with_source_offset(member.field.span.start, |compiler| {
-            compiler.emit(
-                Op::GetField,
-                callee,
-                FieldBase::register(receiver).0,
-                cache,
-                atom,
-            )
+            compiler.get_field(callee, receiver, cache, atom)
         });
         if let Some(end) = end {
             self.patch(end);

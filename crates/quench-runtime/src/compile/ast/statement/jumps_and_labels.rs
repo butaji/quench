@@ -158,9 +158,9 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    pub(in crate::compile::ast) fn patch_edges(&mut self, edges: &[usize], target: u32) {
+    pub(in crate::compile::ast) fn patch_edges(&mut self, edges: &[impl Copy + Into<usize>], target: u32) {
         for edge in edges {
-            self.patch_to(*edge, target);
+            self.patch_to((*edge).into(), target);
         }
     }
 

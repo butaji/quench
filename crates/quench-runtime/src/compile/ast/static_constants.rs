@@ -4,6 +4,7 @@
 //! reads the residual constant. A computed property key whose value is static names its
 //! property the same way (`static_property_key`).
 
+use crate::bytecode::{Emit as _, Operations as _};
 use super::destructure::AssignmentReference;
 use super::*;
 
@@ -59,13 +60,7 @@ impl FunctionCompiler<'_, '_> {
             return false;
         };
         let (atom, cache) = (self.owner.atom(&name), self.owner.cache_site());
-        self.emit(
-            Op::GetField,
-            dst,
-            FieldBase::register(object).0,
-            cache,
-            atom,
-        );
+        self.get_field(dst, object, cache, atom);
         true
     }
 
@@ -99,13 +94,7 @@ impl FunctionCompiler<'_, '_> {
         Some(if truthy {
             Default::default()
         } else {
-            smallvec::smallvec![self.emit(
-                Op::Jump,
-                Register::from_raw(0),
-                Register::from_raw(0),
-                Register::from_raw(0),
-                0
-            )]
+            smallvec::smallvec![self.emit_jump(0)]
         })
     }
 

@@ -1,5 +1,6 @@
 //! Function compiler core: parameter bindings.
 
+use crate::bytecode::Emit as _;
 use super::*;
 
 /// The binary operator code of `===` (`Binary`'s operand selects it).
@@ -129,13 +130,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
             return;
         }
         let site = self.owner.cache_site();
-        self.emit(
-            Op::SetFunctionName,
-            value,
-            Register::from_raw(0),
-            site,
-            name,
-        );
+        self.emit_set_function_name(value, site, name);
     }
 
     /// A fresh local named `name`, or `name` with a `HIDDEN_LOCAL_SUFFIX` and a count when a

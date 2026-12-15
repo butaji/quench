@@ -13,14 +13,14 @@ impl LexicalNames {
     fn unwind(&mut self, start: u32) {
         for binding in self.bindings.drain(start as usize..).rev() {
             match binding.shadowed {
-                Some(shadowed) => self.innermost.insert(binding.source, shadowed),
-                None => self.innermost.remove(&binding.source),
+                Some(shadowed) => self.innermost.insert(binding.source.raw(), shadowed),
+                None => self.innermost.remove(&binding.source.raw()),
             };
         }
     }
 
     fn declare(&mut self, source: Atom, target: Atom, kind: LexicalBindingKind, scope: u32) {
-        let shadowed = self.innermost.insert(source, self.end());
+        let shadowed = self.innermost.insert(source.raw(), self.end());
         self.bindings.push(LexicalBinding {
             source,
             target,
@@ -39,7 +39,7 @@ impl LexicalNames {
         live: std::ops::Range<u32>,
     ) -> impl Iterator<Item = u32> + '_ {
         let std::ops::Range { start, end } = live;
-        std::iter::successors(self.innermost.get(&source).copied(), move |at| {
+        std::iter::successors(self.innermost.get(&source.raw()).copied(), move |at| {
             self.bindings[*at as usize].shadowed
         })
         .skip_while(move |at| *at >= end)

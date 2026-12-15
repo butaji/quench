@@ -19,7 +19,7 @@ impl<'a, 'b> FunctionCompiler<'a, 'b> {
 
     pub(in crate::compile) fn reg(&mut self) -> Register {
         let value = self.regs.next_reg;
-        if value >= SET_THIS_REGISTER {
+        if value.raw() >= SET_THIS_REGISTER {
             self.reject_packed_domain("register allocation exceeds its encoded domain");
             return Register::from_raw(0);
         }

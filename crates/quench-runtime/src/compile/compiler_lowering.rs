@@ -84,7 +84,7 @@ impl<'a> Compiler<'a> {
             .filter(|&slot| {
                 register_local_facts
                     .nested_written_names
-                    .contains(&self.atoms[locals[usize::from(slot)] as usize])
+                    .contains(&self.atoms[locals[usize::from(slot)].index()])
             })
             .collect()
     }
@@ -289,7 +289,7 @@ impl<'a> Compiler<'a> {
         if nameable {
             self.functions.name_released(id, name);
             if let Some(encoding) = &mut self.replays.load_encoding {
-                encoding.name(id, name);
+                encoding.name(id, name.raw());
             }
         }
         nameable
@@ -308,7 +308,7 @@ impl<'a> Compiler<'a> {
             let mut distance = 0;
             let mut current = function;
             loop {
-                if !current.kind.is_arrow() {
+                if !current.is_arrow {
                     return false;
                 }
                 distance += 1;

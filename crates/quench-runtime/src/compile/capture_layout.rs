@@ -111,7 +111,7 @@ pub(super) fn closure_reads(
                 .unwrap_or(InstanceInitializer::Unknown);
             crate::bytecode::FunctionReadFacts {
                 parent: function.parent,
-                is_arrow: function.kind.is_arrow(),
+                is_arrow: function.is_arrow,
                 captures: &function.captures,
                 named_slots: &function.named_slots,
                 dynamic: dynamic_scopes.contains(id)

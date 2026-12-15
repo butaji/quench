@@ -179,22 +179,10 @@ impl FunctionCompiler<'_, '_> {
             );
         } else if let Some(declaration) = self.root_lexical_declaration(binding.atom) {
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::StoreGlobalLexical,
-                value,
-                u16::from(initializing),
-                cache,
-                declaration,
-            );
+            self.emit_store_global_lexical(value, initializing, cache, declaration);
         } else {
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::StoreName,
-                value,
-                u16::from(initializing),
-                cache,
-                binding.atom,
-            );
+            self.emit_store_name(value, initializing, cache, binding.atom);
         }
     }
 
@@ -224,13 +212,7 @@ impl FunctionCompiler<'_, '_> {
                 self.emit(Op::Move, register, value, Register::from_raw(0), 0);
             }
         } else {
-            self.emit(
-                Op::StoreLocal,
-                value,
-                Register::from_raw(0),
-                u16::from(initializing),
-                u32::from(slot),
-            );
+            self.emit_store_local(value, None, initializing, u32::from(slot));
         }
     }
 
@@ -251,13 +233,7 @@ impl FunctionCompiler<'_, '_> {
             && !(self.strict && self.owner.eval_context.is_some())
         {
             let cache = self.owner.cache_site();
-            self.emit(
-                Op::StoreName,
-                value,
-                u16::from(initializing),
-                cache,
-                source_atom,
-            );
+            self.emit_store_name(value, initializing, cache, source_atom);
         }
     }
 

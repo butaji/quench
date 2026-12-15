@@ -74,11 +74,9 @@ fn is(role: &Ident, name: &str) -> bool {
 
 /// The field roles that name a register: their emitter parameter is a `Register`. Boolean flags take
 /// a `bool`. Cache sites, counts and offsets take a raw `u16` word.
-const REGISTER_ROLES: [&str; 8] = [
+const REGISTER_ROLES: [&str; 6] = [
     "Register",
     "ResultRegister",
-    "OptionalRegister",
-    "OptionalReadRegister",
     "WriteRegister",
     "ReadWriteRegister",
     "RegisterWindowBase",
@@ -119,6 +117,9 @@ fn signature(row: &Row) -> (Vec<TokenStream>, Vec<TokenStream>) {
         } else if is(role, "BooleanFlag") {
             parameters.push(quote!(#field: bool));
             arguments.push(quote!(Register::from_raw(u16::from(#field))));
+        } else if is(role, "OptionalRegister") || is(role, "OptionalReadRegister") {
+            parameters.push(quote!(#field: Option<Register>));
+            arguments.push(quote!(encode_optional_register(#field)));
         } else if REGISTER_ROLES.iter().any(|name| is(role, name)) {
             parameters.push(quote!(#field: Register));
             arguments.push(quote!(#field));
