@@ -1,27 +1,49 @@
 //! Lua 5.4 string arithmetic coercion metamethods (`__add`, `__sub`, `__mul`, `__div`, `__idiv`, `__mod`, `__pow`, `__unm`).
 
 use super::helpers::{LuaNum, check_arg, lookup_meta_field, opt_lua_num, raise_msg};
+use quench_runtime::vm::operations::{NumberArithmetic, NumberArithmeticStage, NumberF64Stage};
 use quench_runtime::{MetaHook, NativeContext, RootId, RootedError, ValueType};
 
 #[derive(Clone, Copy)]
 enum StrArithOp {
-    Add,
-    Sub,
-    Mul,
-    Div,
+    /// `+`, `-`, `*` or `/`: the operators the runtime's Number dispatch computes.
+    Arith(NumberArithmetic),
     Idiv,
     Mod,
     Pow,
+}
+
+/// Lua's 64-bit integer `+`, `-` and `*`, which wrap. The runtime's integer stages are int32.
+struct WrappingInt64;
+
+quench_runtime::projection!(WrappingInt64 => Concrete);
+
+impl NumberArithmeticStage<i64> for WrappingInt64 {
+    type Output = Option<i64>;
+
+    fn add(&mut self, left: i64, right: i64) -> Self::Output {
+        Some(left.wrapping_add(right))
+    }
+    fn subtract(&mut self, left: i64, right: i64) -> Self::Output {
+        Some(left.wrapping_sub(right))
+    }
+    fn multiply(&mut self, left: i64, right: i64) -> Self::Output {
+        Some(left.wrapping_mul(right))
+    }
+    /// Lua's `/` is a float division even of integers, so the integer path has no integer result for it.
+    fn divide(&mut self, _: i64, _: i64) -> Self::Output {
+        None
+    }
 }
 
 impl StrArithOp {
     /// The metamethod hook this operator is looked up under on the other operand.
     const fn hook(self) -> MetaHook {
         match self {
-            Self::Add => MetaHook::Add,
-            Self::Sub => MetaHook::Sub,
-            Self::Mul => MetaHook::Mul,
-            Self::Div => MetaHook::Div,
+            Self::Arith(NumberArithmetic::Add) => MetaHook::Add,
+            Self::Arith(NumberArithmetic::Subtract) => MetaHook::Sub,
+            Self::Arith(NumberArithmetic::Multiply) => MetaHook::Mul,
+            Self::Arith(NumberArithmetic::Divide) => MetaHook::Div,
             Self::Idiv => MetaHook::FloorDiv,
             Self::Mod => MetaHook::Mod,
             Self::Pow => MetaHook::Pow,
@@ -31,10 +53,10 @@ impl StrArithOp {
     /// The metamethod field name, for argument errors.
     const fn meta_name(self) -> &'static str {
         match self {
-            Self::Add => "__add",
-            Self::Sub => "__sub",
-            Self::Mul => "__mul",
-            Self::Div => "__div",
+            Self::Arith(NumberArithmetic::Add) => "__add",
+            Self::Arith(NumberArithmetic::Subtract) => "__sub",
+            Self::Arith(NumberArithmetic::Multiply) => "__mul",
+            Self::Arith(NumberArithmetic::Divide) => "__div",
             Self::Idiv => "__idiv",
             Self::Mod => "__mod",
             Self::Pow => "__pow",
@@ -43,19 +65,19 @@ impl StrArithOp {
 }
 
 pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Add)
+    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Add))
 }
 
 pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Sub)
+    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Subtract))
 }
 
 pub(crate) fn host_str_mul(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Mul)
+    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Multiply))
 }
 
 pub(crate) fn host_str_div(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Div)
+    str_arith_bin(cx, args, StrArithOp::Arith(NumberArithmetic::Divide))
 }
 
 pub(crate) fn host_str_idiv(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -107,14 +129,12 @@ fn int_arith(
     y: i64,
 ) -> Result<Option<RootId>, RootedError> {
     let val = match op {
-        StrArithOp::Add => x.wrapping_add(y),
-        StrArithOp::Sub => x.wrapping_sub(y),
-        StrArithOp::Mul => x.wrapping_mul(y),
-        StrArithOp::Idiv => floor_div_i64(cx, x, y)?,
-        StrArithOp::Mod => floor_mod_i64(cx, x, y)?,
-        StrArithOp::Div | StrArithOp::Pow => return Ok(None),
+        StrArithOp::Arith(operation) => operation.apply(&mut WrappingInt64, x, y),
+        StrArithOp::Idiv => Some(floor_div_i64(cx, x, y)?),
+        StrArithOp::Mod => Some(floor_mod_i64(cx, x, y)?),
+        StrArithOp::Pow => None,
     };
-    Ok(Some(cx.exact_int64(val)))
+    Ok(val.map(|val| cx.exact_int64(val)))
 }
 
 fn floor_div_i64(cx: &mut NativeContext<'_>, x: i64, y: i64) -> Result<i64, RootedError> {
@@ -141,10 +161,7 @@ fn floor_mod_i64(cx: &mut NativeContext<'_>, x: i64, y: i64) -> Result<i64, Root
 
 fn float_arith(op: StrArithOp, fa: f64, fb: f64) -> f64 {
     match op {
-        StrArithOp::Add => fa + fb,
-        StrArithOp::Sub => fa - fb,
-        StrArithOp::Mul => fa * fb,
-        StrArithOp::Div => fa / fb,
+        StrArithOp::Arith(operation) => operation.apply(&mut NumberF64Stage, fa, fb),
         StrArithOp::Idiv => (fa / fb).floor(),
         StrArithOp::Pow => fa.powf(fb),
         StrArithOp::Mod => floor_mod_f64(fa, fb),
