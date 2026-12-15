@@ -53,13 +53,10 @@ fn null_value(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn link_constructor(
     c: &mut Context<'_>,
     constructor: RootId,
-    prototype: RootId,
     stream: RootId,
     state_class: RootId,
-) -> Result<(), RootedError> {
-    let stream_prototype = get(c, stream, "prototype")?;
-    c.set_prototype_rooted(prototype, stream_prototype)?;
-    c.set_prototype_rooted(constructor, stream)?;
+) -> Result<RootId, RootedError> {
+    let prototype = inherit(c, constructor, stream)?;
     let members = [Member::Data(
         MemberKey::Name("WritableState"),
         DataValue::Capture(0),
@@ -72,7 +69,7 @@ fn link_constructor(
         FunctionName::Exact("value"),
     )];
     install_members(c, constructor, &has_instance, Attrs::of(&[]), &[])?;
-    Ok(())
+    Ok(prototype)
 }
 
 /// The methods `Writable.prototype` defines to destroy and recover a stream.
@@ -104,8 +101,7 @@ pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) ->
         operation!("streamWritable"),
         "Writable",
     )?;
-    let prototype = get(c, constructor, "prototype")?;
-    link_constructor(c, constructor, prototype, stream, state_class)?;
+    let prototype = link_constructor(c, constructor, stream, state_class)?;
     install_members(c, prototype, PROTOTYPE_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &WRITEV_NULL, Attrs::ENUMERABLE, &[])?;
     let members = [plain_method(

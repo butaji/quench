@@ -264,6 +264,33 @@ pub(crate) fn intrinsic(c: &mut Context<'_>, name: &str) -> Outcome {
     get(c, intrinsics, name)
 }
 
+/// The `[kControllerErrorFunction]` a stream keeps: its controller's `error`, or a no-op.
+pub(crate) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
+    let key = intrinsic(c, key::ERROR_FUNCTION)?;
+    define_data(c, object, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+    Ok(())
+}
+
+/// `stream[kIsClosedPromise]`, which the stream utilities' `finished` reads.
+pub(crate) fn expose_closed_promise(c: &mut Context<'_>, object: RootId, closed: RootId) -> Done {
+    let holder = literal(c, &[crate::modules::keys::PROMISE], &[closed])?;
+    let key = intrinsic(c, key::IS_CLOSED)?;
+    define_data(c, object, &[(Key::Rooted(key), holder)], Attrs::ENUMERABLE)?;
+    Ok(())
+}
+
+/// Whether `object[name]` holds a value rather than `undefined`.
+pub(crate) fn present(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
+    let value = get(c, object, name)?;
+    Ok(!is_undefined(c, value))
+}
+
+/// Sets `object[name]` to `undefined`.
+pub(crate) fn clear(c: &mut Context<'_>, object: RootId, name: &str) -> Done {
+    let undefined = c.undefined();
+    put(c, object, name, undefined)
+}
+
 fn build_intrinsics(c: &mut Context<'_>) -> Outcome {
     let state = c.private_symbol_rooted(Some("kState"));
     let table = record(c, &[key::STATE], &[state])?;
