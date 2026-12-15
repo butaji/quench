@@ -7,8 +7,6 @@
 //! int32 here. A function with exception handlers, a generator or async state, a dynamic scope or an
 //! aliasing `arguments` object proves none: the analysis does not model the states those reach.
 
-use super::super::facts::{self, Text};
-use super::super::region_facts::{leaders, writes};
 use super::*;
 use quench_runtime::bytecode::{Constant, Function};
 use quench_runtime::bitset::BitSet;
@@ -56,35 +54,19 @@ pub fn checked(kind: Kind) -> Kind {
 /// from pc 0 with every register unknown; `None` where the analysis models less than the function does: handlers,
 /// a generator or async state resumed at a saved PC, a dynamic scope (`eval`), or an `arguments` object that may alias a register.
 fn exact_pcs(function: &Function, constants: &[Constant]) -> Option<Box<[u32]>> {
-    if !super::call_args::is_modelled(function) {
-        return None;
-    }
-    let instructions: Vec<WideInstruction> = function.instructions().collect();
-    let blocks = leaders(&instructions);
     let initial = vec![Type::ANY; usize::from(function.registers)];
-    let text = Text {
-        entry: 0,
-        instructions: &instructions,
-        leaders: &blocks,
+    super::call_args::analyze_unseeded(
+        function,
         constants,
-        written: &writes,
-        own_shape: &|_| None,
-        native_calls: true,
-        raises: &[],
-    };
-    let seeds = super::call_args::unseeded();
-    let mut exact: BitSet = BitSet::new(instructions.len());
-    facts::analyze_text(&text, &initial, seeds).replay(&text, seeds, |pc, point| {
-        if point.overflow_free(constants, instructions[pc]) {
-            exact.insert(pc);
-        }
-    });
-    Some(
-        (0..instructions.len())
-            .filter(|&pc| exact.contains(pc))
-            .map(|pc| pc as u32)
-            .collect(),
+        &initial,
+        BitSet::new,
+        |exact, pc, instruction, point| {
+            if point.overflow_free(constants, instruction) {
+                exact.insert(pc);
+            }
+        },
     )
+    .map(|exact| exact.iter().map(|pc| pc as u32).collect())
 }
 
 /// Plans the no-overflow kind on each caller row (a body's or a region's) whose instruction the analysis proved

@@ -51,4 +51,4 @@ fn recursion_prints_what_the_interpreter_prints() {
          print(fib(22)); print(fib(5)); print(fib(1.5));",
     );
     assert_eq!(interpreted, compiled);
-
+}

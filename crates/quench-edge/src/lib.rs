@@ -39,7 +39,10 @@ pub use held::{
     Held, Pinned, Tested, int32_of_representation, int32_of_type, number_of_representation, number_of_type,
     object_of_type,
 };
-pub use id::{FrameId, FrameMint, FunctionId, Id, IdFamily, IdMint, LayoutId, ShapeId, ShapeMint, SiteId, SpaceId};
+pub use id::{
+    DenseKey, FrameId, FrameMint, FunctionId, Id, IdFamily, IdMint, LayoutId, ShapeId, ShapeMint,
+    SiteId, SpaceId,
+};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
 pub use lattice::Lattice;

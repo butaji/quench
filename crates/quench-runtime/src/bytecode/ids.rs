@@ -51,3 +51,27 @@ impl From<Register> for i32 {
         Self::from(register.raw())
     }
 }
+
+impl quench_edge::DenseKey for Atom {
+    #[inline]
+    fn index(self) -> usize {
+        Self::index(self)
+    }
+
+    #[inline]
+    fn from_index(index: usize) -> Self {
+        Self::from_raw(index as u32)
+    }
+}
+
+impl quench_edge::DenseKey for Register {
+    #[inline]
+    fn index(self) -> usize {
+        Self::index(self)
+    }
+
+    #[inline]
+    fn from_index(index: usize) -> Self {
+        Self::from_raw(index as u16)
+    }
+}

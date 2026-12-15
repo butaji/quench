@@ -6,6 +6,9 @@ use std::mem::size_of;
 
 use quench_edge::Kind as EdgeKind;
 use quench_rows::Effects as RowEffects;
+use quench_runtime::bitset::{BitSet, TypedBitSet};
+use quench_runtime::bytecode::{Atom, Register};
+use quench_runtime::dense_map::{DenseMap, FlatMap};
 use quench_runtime::staged::region::Region;
 use quench_runtime::staged::string_layout::{KIND_ASCII, STRING_PAD_BYTES, StringText};
 use quench_runtime::staged::value_encoding::Kind as StagedKind;
@@ -15,9 +18,7 @@ use quench_runtime::staged::{
     Shaped, Stage, StoreCell, Viewed, tag,
 };
 use quench_runtime::tier_surface::Native;
-use quench_runtime::typed_ir::{
-    BindingTime, Division, Proof, Provenance, Rep, SiteProof, Type, VerifiedFact,
-};
+use quench_runtime::typed_ir::{BindingTime, Division, Rep, Type};
 use quench_runtime::vm::{IntlIntrinsic, IntlRealmIntrinsics, RealmIntrinsics, Vm};
 use quench_runtime::Value;
 
@@ -25,7 +26,6 @@ const SAMPLE_WORD: u64 = 42;
 const OTHER_WORD: u64 = 99;
 const SAMPLE_SHAPE: quench_edge::ShapeId = quench_edge::ShapeId::from_raw(9);
 const EXPECTED_FACT_SIZE: usize = 0;
-const LEGAL_PROVENANCE_COUNT: usize = 7;
 const SAMPLE_MEMORY_PATTERN: u64 = 0xfedc_ba98_7654_32f6;
 const ZERO_OFFSET: i32 = 0;
 const EXPECTED_INTL_SLOT_COUNT: usize = 20;
@@ -131,57 +131,23 @@ fn staged_and_row_effects_share_one_encoding() {
 }
 
 #[test]
-fn provenance_enum_enumerates_exact_legal_pairs() {
-    let bindings = [
-        BindingTime::Static,
-        BindingTime::Location,
-        BindingTime::Stable,
-        BindingTime::Site,
-        BindingTime::Dynamic,
-    ];
-    let proofs = [
-        Proof::Static,
-        Proof::CanonicalValue,
-        Proof::EntryGuard,
-        Proof::Definition,
-        Proof::Dependency,
-    ];
-    let mut legal = 0;
-    for binding in bindings {
-        for proof in proofs {
-            if let Some(provenance) = Provenance::from_parts(binding, proof) {
-                legal += 1;
-                assert_eq!(provenance.binding_time(), binding);
-                assert_eq!(provenance.proof(), proof);
-            }
+fn division_folds_match_binding_time_rules() {
+    for (division, expected) in [
+        (Division::Offline, [true, true, false, false, false]),
+        (Division::Frozen, [true, true, true, false, false]),
+        (Division::Online, [true, true, true, true, false]),
+    ] {
+        let times = [
+            BindingTime::Static,
+            BindingTime::Location,
+            BindingTime::Stable,
+            BindingTime::Site,
+            BindingTime::Dynamic,
+        ];
+        for (time, expected_folds) in times.into_iter().zip(expected) {
+            assert_eq!(division.folds(time), expected_folds);
         }
     }
-    assert_eq!(legal, LEGAL_PROVENANCE_COUNT);
-    assert!(Provenance::Stable.folds_under(Division::Frozen));
-    assert!(!Provenance::Site(SiteProof::EntryGuard).folds_under(Division::Frozen));
-}
-
-#[test]
-fn verified_fact_smart_constructors_enforce_invariants() {
-    assert_eq!(
-        VerifiedFact::canonical_location().provenance(),
-        Provenance::Location(SiteProof::CanonicalValue)
-    );
-    assert_eq!(
-        VerifiedFact::canonical_site().provenance(),
-        Provenance::Site(SiteProof::CanonicalValue)
-    );
-    assert!(VerifiedFact::static_fact(Type::INT32, Rep::Int32).is_some());
-    assert!(VerifiedFact::guarded_location(Type::NUMBER, Rep::Float64).is_some());
-    assert!(VerifiedFact::guarded_site(Type::INT32, Rep::Int32).is_some());
-    assert!(VerifiedFact::dynamic(Type::ANY, Rep::Tagged).is_some());
-
-    let shaped = Type::direct_object(SAMPLE_SHAPE);
-    assert!(VerifiedFact::static_fact(shaped, Rep::Tagged).is_none());
-    let guarded = VerifiedFact::guarded_site(shaped, Rep::Tagged).unwrap();
-    assert_eq!(guarded.provenance(), Provenance::Site(SiteProof::EntryGuard));
-    let stable = VerifiedFact::stable(Type::INT32, Rep::Int32).unwrap();
-    assert_eq!(stable.provenance(), Provenance::Stable);
 }
 
 #[test]
@@ -295,5 +261,118 @@ fn edge_and_runtime_share_nominal_kind_and_string_layout() {
     let rope = StringText::rope(SAMPLE_WORD as u32, SAMPLE_WORD as u32, OTHER_WORD as u32);
     assert_eq!(rope.pad, [0; STRING_PAD_BYTES]);
     assert!(rope.is_rope());
+}
+
+#[test]
+fn dense_map_supports_typed_keys() {
+    assert_eq!(size_of::<DenseMap<u32, Atom>>(), size_of::<DenseMap<u32>>());
+    const FIRST_ATOM: u32 = 2;
+    const SECOND_ATOM: u32 = 5;
+    const THIRD_ATOM: u32 = 8;
+    const VALUE_A: u32 = 10;
+    const VALUE_B: u32 = 20;
+    const VALUE_C: u32 = 30;
+    const VALUE_B_UPDATED: u32 = 25;
+
+    let first = Atom::from_raw(FIRST_ATOM);
+    let second = Atom::from_raw(SECOND_ATOM);
+    let third = Atom::from_raw(THIRD_ATOM);
+    let mut map: DenseMap<u32, Atom> = [
+        (third, VALUE_C),
+        (first, VALUE_A),
+        (second, VALUE_B),
+    ]
+    .into_iter()
+    .collect();
+
+    assert_eq!(map.insert(second, VALUE_B_UPDATED), Some(VALUE_B));
+    assert_eq!(map.get(&first), Some(&VALUE_A));
+    assert!(map.contains_key(&second));
+    if let Some(slot) = map.get_mut(&third) {
+        *slot += VALUE_A;
+    }
+    assert_eq!(map.remove(&first), Some(VALUE_A));
+    map.retain(|atom, _| atom == second);
+    assert_eq!(
+        map.into_iter().collect::<Vec<_>>(),
+        vec![(second, VALUE_B_UPDATED)]
+    );
+
+    let reg = Register::from_raw(FIRST_ATOM as u16);
+    let mut reg_map: DenseMap<u16, Register> = DenseMap::default();
+    reg_map.insert(reg, OTHER_WORD as u16);
+    assert_eq!(reg_map.get(&reg), Some(&(OTHER_WORD as u16)));
+
+    let mut shape_map: DenseMap<u8, quench_edge::ShapeId> = DenseMap::default();
+    shape_map.insert(SAMPLE_SHAPE, THIRD_ATOM as u8);
+    assert_eq!(shape_map.get(&SAMPLE_SHAPE), Some(&(THIRD_ATOM as u8)));
+}
+
+#[test]
+fn typed_bitset_preserves_key_identity_and_zero_overhead() {
+    assert_eq!(size_of::<TypedBitSet<Register>>(), size_of::<BitSet>());
+    const REG_LOW: u16 = 1;
+    const REG_MID: u16 = 4;
+    const REG_HIGH: u16 = 130;
+
+    let low = Register::from_raw(REG_LOW);
+    let mid = Register::from_raw(REG_MID);
+    let high = Register::from_raw(REG_HIGH);
+    let mut left = TypedBitSet::<Register>::new(usize::from(REG_MID) + 1);
+    let mut right = TypedBitSet::<Register>::EMPTY;
+
+    assert!(left.insert(low));
+    assert!(left.insert_growing(high));
+    assert!(right.insert_growing(mid));
+    assert!(right.insert_growing(high));
+    assert!(left.intersect_with(&right));
+    assert_eq!(left.iter().collect::<Vec<_>>(), vec![high]);
+    assert!(left.union_with(&right));
+    assert_eq!(left.pop_first(), Some(mid));
+    left.remove(high);
+    assert!(left.is_empty());
+
+    let mut atoms = TypedBitSet::<Atom>::EMPTY;
+    let atom = Atom::from_raw(u32::from(REG_HIGH));
+    atoms.insert_growing(atom);
+    assert!(atoms.contains(atom));
+    assert_eq!(atoms.iter().collect::<Vec<_>>(), vec![atom]);
+}
+
+#[test]
+fn flat_map_keeps_first_entry_and_sorted_order() {
+    const ATOM_LOW: u32 = 3;
+    const ATOM_HIGH: u32 = 9;
+    const ATOM_EXTRA: u32 = 6;
+    const FIRST_SLOT: usize = 1;
+    const SECOND_SLOT: usize = 7;
+    const OTHER_SLOT: usize = 4;
+    const OVERWRITE_SLOT: usize = 11;
+
+    let low = Atom::from_raw(ATOM_LOW);
+    let high = Atom::from_raw(ATOM_HIGH);
+    let extra = Atom::from_raw(ATOM_EXTRA);
+    let mut map = FlatMap::from_unsorted_keep_first([
+        (high, OTHER_SLOT),
+        (low, FIRST_SLOT),
+        (low, SECOND_SLOT),
+    ]);
+
+    assert_eq!(map.get(&low), Some(&FIRST_SLOT));
+    assert_eq!(map.insert(extra, OTHER_SLOT), None);
+    assert_eq!(map.insert(low, OVERWRITE_SLOT), Some(FIRST_SLOT));
+    if let Some(slot) = map.get_mut(&extra) {
+        *slot = SECOND_SLOT;
+    }
+    assert_eq!(
+        map.iter().map(|(&k, &v)| (k, v)).collect::<Vec<_>>(),
+        vec![
+            (low, OVERWRITE_SLOT),
+            (extra, SECOND_SLOT),
+            (high, OTHER_SLOT)
+        ],
+    );
+    assert_eq!(map.remove(&extra), Some(SECOND_SLOT));
+    assert!(!map.contains_key(&extra));
 }
 

@@ -10,7 +10,7 @@ mod sealed {
 }
 
 /// A family of dense identifiers. Sealed: implemented only by the markers of this module.
-pub trait IdFamily: sealed::Sealed + 'static {
+pub trait IdFamily: sealed::Sealed + Copy + Eq + 'static {
     /// The family's name, for `Debug`.
     const NAME: &'static str;
 }
@@ -93,6 +93,64 @@ impl<F: IdFamily> Id<F> {
 impl<F: IdFamily> From<Id<F>> for u64 {
     fn from(id: Id<F>) -> Self {
         u64::from(id.0)
+    }
+}
+
+/// A dense integer-backed identifier that indexes flat arrays and bitsets directly,
+/// preventing unrelated key families from being mixed.
+pub trait DenseKey: Copy + Eq {
+    /// Zero-based dense table index.
+    fn index(self) -> usize;
+
+    /// Reconstructs the key from its zero-based dense table index.
+    fn from_index(index: usize) -> Self;
+}
+
+impl DenseKey for u32 {
+    #[inline]
+    fn index(self) -> usize {
+        self as usize
+    }
+
+    #[inline]
+    fn from_index(index: usize) -> Self {
+        index as Self
+    }
+}
+
+impl DenseKey for u16 {
+    #[inline]
+    fn index(self) -> usize {
+        usize::from(self)
+    }
+
+    #[inline]
+    fn from_index(index: usize) -> Self {
+        index as Self
+    }
+}
+
+impl DenseKey for usize {
+    #[inline]
+    fn index(self) -> usize {
+        self
+    }
+
+    #[inline]
+    fn from_index(index: usize) -> Self {
+        index
+    }
+}
+
+impl<F: IdFamily> DenseKey for Id<F> {
+    #[inline]
+    fn index(self) -> usize {
+        Self::index(self)
+    }
+
+    #[inline]
+    fn from_index(index: usize) -> Self {
+        Self::from_raw(index as u32)
     }
 }
 

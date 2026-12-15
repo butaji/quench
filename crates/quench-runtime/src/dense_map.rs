@@ -2,32 +2,41 @@
 //! vector indexed by the id: a lookup is an index, never a hash or a tree walk. Iteration runs in
 //! ascending id order, the order a `BTreeMap` over the same ids gives.
 
-/// Values by dense `u32` id; an id with no entry holds `None`.
+mod flat;
+
+use std::marker::PhantomData;
+
+pub use flat::FlatMap;
+pub use quench_edge::DenseKey;
+
+/// Values by dense typed id (`K`); an id with no entry holds `None`.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DenseMap<V> {
+pub struct DenseMap<V, K: DenseKey = u32> {
     slots: Vec<Option<V>>,
     len: usize,
+    key: PhantomData<fn() -> K>,
 }
 
-impl<V> Default for DenseMap<V> {
+impl<V, K: DenseKey> Default for DenseMap<V, K> {
     fn default() -> Self {
         Self {
             slots: Vec::new(),
             len: 0,
+            key: PhantomData,
         }
     }
 }
 
-impl<V> DenseMap<V> {
-    pub fn get(&self, id: &u32) -> Option<&V> {
-        self.slots.get(*id as usize)?.as_ref()
+impl<V, K: DenseKey> DenseMap<V, K> {
+    pub fn get(&self, id: &K) -> Option<&V> {
+        self.slots.get(id.index())?.as_ref()
     }
 
-    pub fn get_mut(&mut self, id: &u32) -> Option<&mut V> {
-        self.slots.get_mut(*id as usize)?.as_mut()
+    pub fn get_mut(&mut self, id: &K) -> Option<&mut V> {
+        self.slots.get_mut(id.index())?.as_mut()
     }
 
-    pub fn contains_key(&self, id: &u32) -> bool {
+    pub fn contains_key(&self, id: &K) -> bool {
         self.get(id).is_some()
     }
 
@@ -39,8 +48,8 @@ impl<V> DenseMap<V> {
         self.len == 0
     }
 
-    fn slot(&mut self, id: u32) -> &mut Option<V> {
-        let index = id as usize;
+    fn slot(&mut self, id: K) -> &mut Option<V> {
+        let index = id.index();
         if index >= self.slots.len() {
             self.slots.resize_with(index + 1, || None);
         }
@@ -48,22 +57,22 @@ impl<V> DenseMap<V> {
     }
 
     /// Sets `id`'s value, returning the one it replaced.
-    pub fn insert(&mut self, id: u32, value: V) -> Option<V> {
+    pub fn insert(&mut self, id: K, value: V) -> Option<V> {
         let previous = self.slot(id).replace(value);
         self.len += usize::from(previous.is_none());
         previous
     }
 
-    pub fn remove(&mut self, id: &u32) -> Option<V> {
-        let removed = self.slots.get_mut(*id as usize)?.take();
+    pub fn remove(&mut self, id: &K) -> Option<V> {
+        let removed = self.slots.get_mut(id.index())?.take();
         self.len -= usize::from(removed.is_some());
         removed
     }
 
     /// `id`'s value, made by `make` where it has none.
-    pub fn get_or_insert_with(&mut self, id: u32, make: impl FnOnce() -> V) -> &mut V {
+    pub fn get_or_insert_with(&mut self, id: K, make: impl FnOnce() -> V) -> &mut V {
         let len = &mut self.len;
-        let index = id as usize;
+        let index = id.index();
         if index >= self.slots.len() {
             self.slots.resize_with(index + 1, || None);
         }
@@ -84,9 +93,9 @@ impl<V> DenseMap<V> {
     }
 
     /// Keeps the entries `keep` accepts.
-    pub fn retain(&mut self, mut keep: impl FnMut(u32, &mut V) -> bool) {
+    pub fn retain(&mut self, mut keep: impl FnMut(K, &mut V) -> bool) {
         for (id, slot) in self.slots.iter_mut().enumerate() {
-            if slot.as_mut().is_some_and(|value| !keep(id as u32, value)) {
+            if slot.as_mut().is_some_and(|value| !keep(K::from_index(id), value)) {
                 *slot = None;
                 self.len -= 1;
             }
@@ -94,23 +103,23 @@ impl<V> DenseMap<V> {
     }
 
     /// The entries, by ascending id.
-    pub fn iter(&self) -> impl Iterator<Item = (u32, &V)> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = (K, &V)> + '_ {
         self.slots
             .iter()
             .enumerate()
-            .filter_map(|(id, slot)| Some((id as u32, slot.as_ref()?)))
+            .filter_map(|(id, slot)| Some((K::from_index(id), slot.as_ref()?)))
     }
 
     /// The entries mutably, by ascending id.
-    pub fn iter_mut(&mut self) -> impl Iterator<Item = (u32, &mut V)> + '_ {
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = (K, &mut V)> + '_ {
         self.slots
             .iter_mut()
             .enumerate()
-            .filter_map(|(id, slot)| Some((id as u32, slot.as_mut()?)))
+            .filter_map(|(id, slot)| Some((K::from_index(id), slot.as_mut()?)))
     }
 
     /// The ids with an entry, ascending.
-    pub fn keys(&self) -> impl Iterator<Item = u32> + '_ {
+    pub fn keys(&self) -> impl Iterator<Item = K> + '_ {
         self.iter().map(|(id, _)| id)
     }
 
@@ -119,15 +128,15 @@ impl<V> DenseMap<V> {
     }
 }
 
-impl<V: Default> DenseMap<V> {
+impl<V: Default, K: DenseKey> DenseMap<V, K> {
     /// `id`'s value, its default where it has none.
-    pub fn entry_or_default(&mut self, id: u32) -> &mut V {
+    pub fn entry_or_default(&mut self, id: K) -> &mut V {
         self.get_or_insert_with(id, V::default)
     }
 }
 
-impl<V> FromIterator<(u32, V)> for DenseMap<V> {
-    fn from_iter<I: IntoIterator<Item = (u32, V)>>(entries: I) -> Self {
+impl<V, K: DenseKey> FromIterator<(K, V)> for DenseMap<V, K> {
+    fn from_iter<I: IntoIterator<Item = (K, V)>>(entries: I) -> Self {
         let mut map = Self::default();
         for (id, value) in entries {
             map.insert(id, value);
@@ -136,20 +145,20 @@ impl<V> FromIterator<(u32, V)> for DenseMap<V> {
     }
 }
 
-impl<V> std::ops::Index<&u32> for DenseMap<V> {
+impl<V, K: DenseKey> std::ops::Index<&K> for DenseMap<V, K> {
     type Output = V;
 
     /// `id`'s value; an id with no entry panics, as a map's index does.
-    fn index(&self, id: &u32) -> &V {
+    fn index(&self, id: &K) -> &V {
         self.get(id).expect("the dense map holds the id")
     }
 }
 
-impl<V> IntoIterator for DenseMap<V> {
-    type Item = (u32, V);
+impl<V, K: DenseKey> IntoIterator for DenseMap<V, K> {
+    type Item = (K, V);
     type IntoIter = std::iter::FilterMap<
         std::iter::Enumerate<std::vec::IntoIter<Option<V>>>,
-        fn((usize, Option<V>)) -> Option<(u32, V)>,
+        fn((usize, Option<V>)) -> Option<(K, V)>,
     >;
 
     /// The entries, by ascending id.
@@ -157,11 +166,11 @@ impl<V> IntoIterator for DenseMap<V> {
         self.slots
             .into_iter()
             .enumerate()
-            .filter_map(occupied_slot as fn(_) -> _)
+            .filter_map(occupied_slot::<K, V> as fn(_) -> _)
     }
 }
 
 /// An owned slot's entry, where it holds one.
-fn occupied_slot<V>((id, slot): (usize, Option<V>)) -> Option<(u32, V)> {
-    Some((id as u32, slot?))
+fn occupied_slot<K: DenseKey, V>((id, slot): (usize, Option<V>)) -> Option<(K, V)> {
+    Some((K::from_index(id), slot?))
 }

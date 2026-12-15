@@ -362,6 +362,7 @@ use crate::snapshot::Snap;
 
 /// A suspended activation as a snapshot records it: its frame record, then its resumer's.
 impl Snap for Continuation {
+    #[cold]
     fn snap(&self, writer: &mut crate::snapshot::Writer) -> crate::snapshot::SnapshotResult<()> {
         self.frame.snap(writer)?;
         self.completion.snap(writer)?;
@@ -369,6 +370,7 @@ impl Snap for Continuation {
         self.promise.snap(writer)
     }
 
+    #[cold]
     fn unsnap(reader: &mut crate::snapshot::Reader<'_>) -> crate::snapshot::SnapshotResult<Self> {
         Ok(Self {
             frame: Box::new(Snap::unsnap(reader)?),
