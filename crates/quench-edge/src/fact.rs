@@ -1,9 +1,8 @@
 //! The value facts: each marker is a `Fact` over the raw word, and its `holds` is the predicate that decides it.
 //! The markers and their checks live here, so a core crate names a `Proven<Int32>` and never runs the check.
 
-use quench_rows::binding::Fact;
-
 use crate::predicate;
+use crate::proof::{Fact, Holds, sealed::Sealed};
 
 /// The word is an int32.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,37 +20,19 @@ pub struct Object;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Function;
 
-impl Fact for Int32 {
-    type Subject = u64;
-    fn holds(self, raw: &u64) -> bool {
-        predicate::int32(*raw)
-    }
+/// Each value marker is a fact over the raw word: its `Holds` is the one predicate that decides it.
+macro_rules! word_fact {
+    ($($marker:ident => $predicate:ident),* $(,)?) => {$(
+        impl Sealed for $marker {}
+        impl Fact for $marker {
+            type Subject = u64;
+        }
+        impl Holds for $marker {
+            fn holds(self, raw: &u64) -> bool {
+                predicate::$predicate(*raw)
+            }
+        }
+    )*};
 }
 
-impl Fact for Number {
-    type Subject = u64;
-    fn holds(self, raw: &u64) -> bool {
-        predicate::number(*raw)
-    }
-}
-
-impl Fact for Str {
-    type Subject = u64;
-    fn holds(self, raw: &u64) -> bool {
-        predicate::string(*raw)
-    }
-}
-
-impl Fact for Object {
-    type Subject = u64;
-    fn holds(self, raw: &u64) -> bool {
-        predicate::object(*raw)
-    }
-}
-
-impl Fact for Function {
-    type Subject = u64;
-    fn holds(self, raw: &u64) -> bool {
-        predicate::function(*raw)
-    }
-}
+word_fact!(Int32 => int32, Number => number, Str => string, Object => object, Function => function);

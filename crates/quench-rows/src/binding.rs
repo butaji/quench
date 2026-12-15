@@ -1,6 +1,8 @@
 //! Binding times as types. A value known when the code is built is `Static`; one known while a dependency holds is
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
-//! through a `Proven` fact, which only an edge's mint (`EdgeMint`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
+//! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
+
+pub use quench_edge::{Fact, Proven};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -176,6 +178,12 @@ impl<T, D: Dependency> Stable<T, D> {
     pub fn generation(&self) -> Generation {
         self.generation
     }
+    /// A value fixed while `dependency` holds, taken from a proof: its value is the subject the edge checked, so a
+    /// `Dyn` becomes `Stable` only with the proof that it holds.
+    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> (Self, Proven<F>) {
+        let value = proof.subject().clone();
+        (Self { value, dependency, generation }, proof)
+    }
 }
 
 /// A value known only when the code runs: a residual computes it.
@@ -195,83 +203,18 @@ impl<T> Dyn<T> {
     }
 }
 
-/// A fact about a subject: a type, a shape, a range. Checking it is the edge's job, once.
-pub trait Fact: Copy {
-    /// What the fact is about. A proof keeps its subject, so the subject is cheap to copy (a raw word, a record id).
-    type Subject: Clone;
-    /// Whether `subject` has this fact; run only by an edge's mint (`EdgeMint::prove`).
-    fn holds(self, subject: &Self::Subject) -> bool;
-}
-
-/// The seal of the edge's mint. Only quench-edge implements it (quench-lint rejects any other impl), so
-/// `EdgeMint` is implemented there alone and every public proof comes from quench-edge's checks.
-#[doc(hidden)]
-pub mod __edge {
-    pub trait Sealed {}
-}
-
-/// The edge's mint: its provided methods check a fact and mint its proof. The implementor is quench-edge's `Edge`.
-pub trait EdgeMint: __edge::Sealed {
-    /// The proof that `subject` has `fact`, or `None` where it does not hold.
-    fn prove<F: Fact>(&self, fact: F, subject: F::Subject) -> Option<Proven<F>> {
-        check(fact, subject)
-    }
-
-    /// Promotes exactly the subject checked here: a `Dyn` becomes `Stable` only with the proof that it holds.
-    fn promote<F: Fact, D: Dependency>(
-        &self,
-        fact: F,
-        value: Dyn<F::Subject>,
-        dependency: D,
-        generation: Generation,
-    ) -> Result<(Stable<F::Subject, D>, Proven<F>), Dyn<F::Subject>> {
-        let Some(proof) = self.prove(fact, value.get().clone()) else {
-            return Err(value);
-        };
-        Ok((Stable { value: value.0, dependency, generation }, proof))
-    }
-}
-
-/// The check every mint runs. Crate-private: outside this crate a proof comes only from `EdgeMint`.
-pub(crate) fn check<F: Fact>(fact: F, subject: F::Subject) -> Option<Proven<F>> {
-    fact.holds(&subject).then(|| Proven { fact, subject })
-}
-
-/// A fact an edge proved of a subject. No public constructor: holding one is the proof.
-#[derive(Clone)]
-pub struct Proven<F: Fact> {
-    fact: F,
-    subject: F::Subject,
-}
-
-impl<F: Fact> Proven<F> {
-    /// The fact, carrying any data it names.
-    pub fn fact(&self) -> F {
-        self.fact
-    }
-    /// The subject the proof holds of (for a value fact, the raw word).
-    pub fn subject(&self) -> &F::Subject {
-        &self.subject
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Clone, Copy)]
-    struct Int32;
-    impl Fact for Int32 {
-        type Subject = f64;
-        fn holds(self, subject: &f64) -> bool {
-            f64::from(*subject as i32) == *subject
-        }
-    }
+    use quench_edge::{Observed, SiteFact, prove_site};
 
     #[test]
-    fn a_proof_exists_only_where_the_fact_holds() {
-        let proof = check(Int32, 3.0).expect("3 is an int32");
-        assert_eq!(*proof.subject(), 3.0);
-        assert!(check(Int32, 0.5).is_none());
+    fn a_stable_value_is_the_subject_its_proof_holds_of() {
+        let dep = Dep::owner(Space(9), 7);
+        let proof = prove_site(SiteFact::Target(7), Observed::Target(7)).expect("target 7 is 7");
+        let (stable, kept) = Stable::proved(proof, dep, Generation::INITIAL);
+        assert_eq!(*stable.get(), Observed::Target(7));
+        assert_eq!(*kept.subject(), Observed::Target(7));
+        assert!(prove_site(SiteFact::Target(7), Observed::Target(8)).is_none());
     }
 }

@@ -1,50 +1,41 @@
-//! Bit tests over a raw value word. Private to this crate: a core crate cannot call them.
+//! The value facts' predicates, each a disjunction of `KINDS` rows. Private to this crate: a core crate cannot call them.
 
-use crate::encoding::{
-    DIRECT_ARRAY_TAG, DIRECT_FUNCTION_TAG, DIRECT_ITERATOR_TAG, DIRECT_OBJECT_TAG,
-    DIRECT_PROMISE_TAG, DIRECT_STRING_TAG, ValueLayout, is_double_bits, is_int_bits,
-};
+use crate::kind::{Kind, is_kind};
 
-/// The family field is the word's top bits (`ValueLayout::HEAP_FAMILY_MASK`), so a family test is one
-/// shift and a compare, as in `staged/value.rs`.
-const FAMILY_SHIFT: u32 = ValueLayout::HEAP_FAMILY_MASK.trailing_zeros();
-const _: () = assert!(ValueLayout::HEAP_FAMILY_MASK == u64::MAX << FAMILY_SHIFT);
+/// The kinds each fact admits: the predicate is "any of these rows holds".
+const INT32: &[Kind] = &[Kind::Int32];
+const NUMBER: &[Kind] = &[Kind::Int32, Kind::Double];
+const STRING: &[Kind] = &[Kind::DirectString];
+const FUNCTION: &[Kind] = &[Kind::DirectFunction];
+/// The object families that are not callable: `value_type` tests functions first, so `Object` excludes them.
+const OBJECT: &[Kind] = &[Kind::DirectObject, Kind::DirectArray, Kind::DirectPromise, Kind::DirectIterator];
 
 #[inline(always)]
-fn family_is(raw: u64, tag: u64) -> bool {
-    raw >> FAMILY_SHIFT == tag >> FAMILY_SHIFT
+fn any(raw: u64, kinds: &[Kind]) -> bool {
+    kinds.iter().any(|&kind| is_kind(raw, kind))
 }
 
 #[inline(always)]
 pub(crate) fn int32(raw: u64) -> bool {
-    is_int_bits(raw)
+    any(raw, INT32)
 }
 
-/// An int32 or a binary64 (`staged::value::tag_languages`' NUMBER bit).
 #[inline(always)]
 pub(crate) fn number(raw: u64) -> bool {
-    is_int_bits(raw) || is_double_bits(raw)
+    any(raw, NUMBER)
 }
 
 #[inline(always)]
 pub(crate) fn string(raw: u64) -> bool {
-    family_is(raw, DIRECT_STRING_TAG)
+    any(raw, STRING)
 }
 
 #[inline(always)]
 pub(crate) fn function(raw: u64) -> bool {
-    family_is(raw, DIRECT_FUNCTION_TAG)
+    any(raw, FUNCTION)
 }
 
-/// The object families that are not callable: `value_type` tests functions first, so `Object` excludes them.
 #[inline(always)]
 pub(crate) fn object(raw: u64) -> bool {
-    [
-        DIRECT_OBJECT_TAG,
-        DIRECT_ARRAY_TAG,
-        DIRECT_PROMISE_TAG,
-        DIRECT_ITERATOR_TAG,
-    ]
-    .into_iter()
-    .any(|tag| family_is(raw, tag))
+    any(raw, OBJECT)
 }

@@ -1,15 +1,20 @@
-//! The edge: the only crate that inspects a raw value word. Its `Edge` is the one implementor of
-//! `quench_rows::binding::EdgeMint`, so every value fact a core crate holds was checked here.
+//! The edge: the root of the fact algebra, and the only crate that inspects a raw value word. It depends on no other
+//! workspace crate. `Fact` is sealed here and its check is crate-private, so every `Proven` in the workspace is one a
+//! prover of this crate made; core crates (`quench-rows`) consume proofs and never mint them.
 //!
-//! The value encoding is mounted from its one source file, the same mount the stencil crate and
-//! the AOT replay make, so the bits this crate tests are the bits the runtime writes.
+//! The value encoding is mounted from its one source file, the same mount the stencil crate and the AOT replay make,
+//! so the bits this crate tests are the bits the runtime writes.
 
 mod family;
 mod fact;
 mod immediate;
+mod kind;
 mod predicate;
+mod proof;
 mod prove;
 mod read;
+mod site;
+mod world;
 
 #[allow(dead_code)]
 #[path = "../../quench-runtime/src/float_layout.rs"]
@@ -21,14 +26,11 @@ mod encoding;
 pub use family::{Family, direct_index, is_object_family};
 pub use fact::{Function, Int32, Number, Object, Str};
 pub use immediate::{Immediate, immediate_kind};
-pub use prove::{prove_function, prove_int32, prove_number, prove_object, prove_string};
+pub use kind::Kind;
+pub use proof::{Fact, Proven};
+pub use prove::{
+    prove_closed_world, prove_function, prove_int32, prove_number, prove_object, prove_site, prove_string,
+};
 pub use read::{as_bool, is_double};
-
-use quench_rows::binding::{EdgeMint, __edge};
-
-/// The minter: the only value of this type, and the only implementor of `__edge::Sealed` in the workspace.
-#[derive(Clone, Copy, Debug)]
-pub struct Edge;
-
-impl __edge::Sealed for Edge {}
-impl EdgeMint for Edge {}
+pub use site::{Observed, SiteFact};
+pub use world::ClosedWorld;

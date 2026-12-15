@@ -1,6 +1,6 @@
 use super::*;
 use crate::lifecycle::{Change, install, invalidate, specialize};
-use crate::binding::check;
+use quench_edge::prove_site;
 use crate::region::FunctionId;
 use crate::snapshot::Snapshot;
 use crate::specialization::{self, Observed, SiteFact, Specialization};
@@ -23,7 +23,7 @@ fn observe(
     fact: SiteFact,
     seen: &Observed,
 ) -> Option<Specialization> {
-    specialization::observe(registry, site, dependency, check(fact, *seen)?)
+    specialization::observe(registry, site, dependency, prove_site(fact, *seen)?)
 }
 
 fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Specialization {

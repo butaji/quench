@@ -10,7 +10,7 @@
 //! access. A proof the entry seed alone reaches needs no such gate: a resume stub re-runs the declared entry rows.
 
 use super::*;
-use super::arg_facts::{ArgFacts, ExactShape};
+use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape};
 use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
 
@@ -415,7 +415,7 @@ fn settle(
         row.recheck = rechecked.contains(k);
         if let Some(Step::Call(shape)) = row.step {
             row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {
-                object_fact(&held, exact, register)
+                object_fact(&held, exact, register).map_or(ArgFact::UNKNOWN, arg_facts::direct_object)
             });
         }
         row.admitted =

@@ -14,8 +14,6 @@ use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_edge::Edge;
-use quench_rows::binding::EdgeMint;
 use quench_rows::{Combinator, Cost, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
 use std::rc::Rc;
 
@@ -86,7 +84,7 @@ impl Specializations {
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
     ) -> Option<Specialization> {
-        let proven = Edge.prove(fact, seen)?;
+        let proven = quench_edge::prove_site(fact, seen)?;
         registry(|registry| observe(registry, site, dependency, proven))
     }
 
