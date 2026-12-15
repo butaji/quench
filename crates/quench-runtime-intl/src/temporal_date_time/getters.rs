@@ -12,14 +12,14 @@ impl Vm {
         Ok(CalendarView::new(date, calendar))
     }
 
-    /// The time field at `index`: hour 0, minute 1, second 2, millisecond 3, microsecond 4, nanosecond 5.
+    /// The wall-clock field named by `field`.
     pub(crate) fn temporal_plain_date_time_clock_getter(
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        index: usize,
+        field: ClockField,
     ) -> Result<Value, JsError> {
         let (_, time, _) = self.temporal_plain_date_time_slots(p, this)?;
-        Ok(Value::number(f64::from(time[index])))
+        Ok(Value::number(f64::from(field.read(time))))
     }
 }

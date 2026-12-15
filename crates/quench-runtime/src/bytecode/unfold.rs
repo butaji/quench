@@ -329,12 +329,21 @@ struct Unfolding {
     len: usize,
 }
 
+/// Resolves a callee register into the caller's window, honoring read-only parameter aliases.
+pub fn renamed_register(
+    base: Register,
+    aliases: &[(Register, Register)],
+    register: Register,
+) -> Register {
+    aliases
+        .iter()
+        .find(|(home, _)| *home == register)
+        .map_or_else(|| base.offset(register.raw()), |(_, argument)| *argument)
+}
+
 impl Unfolding {
     fn register(&self, register: Register) -> Register {
-        self.aliases
-            .iter()
-            .find(|(home, _)| *home == register)
-            .map_or_else(|| self.base.offset(register.raw()), |(_, argument)| *argument)
+        renamed_register(self.base, &self.aliases, register)
     }
 
     /// Whether control reaches a callee instruction after `pc`.

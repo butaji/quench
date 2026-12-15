@@ -2,12 +2,6 @@
 
 use super::*;
 
-/// The `PLAIN_TIME_FIELDS` index of each PlainTime getter from the second on (the hour and minute are 0 and 1).
-const PLAIN_TIME_SECOND_FIELD: usize = 2;
-const PLAIN_TIME_MILLISECOND_FIELD: usize = 3;
-const PLAIN_TIME_MICROSECOND_FIELD: usize = 4;
-const PLAIN_TIME_NANOSECOND_FIELD: usize = 5;
-
 #[quench_macros::ext(TemporalTimeRoutes)]
 impl Vm {
     fn temporal_plain_time_route(
@@ -84,28 +78,15 @@ impl Vm {
         call: PlainTimeNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        match call {
-            // The fields in `PLAIN_TIME_FIELDS` order: hour, minute, second, millisecond,
-            // microsecond, nanosecond.
-            PlainTimeNative::TimeHourGetter => {
-                self.temporal_plain_time_getter(p, this, 0)
-            }
-            PlainTimeNative::TimeMinuteGetter => {
-                self.temporal_plain_time_getter(p, this, 1)
-            }
-            PlainTimeNative::TimeSecondGetter => {
-                self.temporal_plain_time_getter(p, this, PLAIN_TIME_SECOND_FIELD)
-            }
-            PlainTimeNative::TimeMillisecondGetter => {
-                self.temporal_plain_time_getter(p, this, PLAIN_TIME_MILLISECOND_FIELD)
-            }
-            PlainTimeNative::TimeMicrosecondGetter => {
-                self.temporal_plain_time_getter(p, this, PLAIN_TIME_MICROSECOND_FIELD)
-            }
-            PlainTimeNative::TimeNanosecondGetter => {
-                self.temporal_plain_time_getter(p, this, PLAIN_TIME_NANOSECOND_FIELD)
-            }
+        let field = match call {
+            PlainTimeNative::TimeHourGetter => ClockField::Hour,
+            PlainTimeNative::TimeMinuteGetter => ClockField::Minute,
+            PlainTimeNative::TimeSecondGetter => ClockField::Second,
+            PlainTimeNative::TimeMillisecondGetter => ClockField::Millisecond,
+            PlainTimeNative::TimeMicrosecondGetter => ClockField::Microsecond,
+            PlainTimeNative::TimeNanosecondGetter => ClockField::Nanosecond,
             _ => unreachable!("the route families before this one route their natives"),
-        }
+        };
+        self.temporal_plain_time_getter(p, this, field)
     }
 }

@@ -161,8 +161,8 @@ impl Vm {
             ZonedDateTimeMoreNative::OffsetNanoseconds => {
                 self.temporal_zoned_date_time_offset_nanoseconds_getter(p, this)
             }
-            _ => match zoned_clock_index(call) {
-                Some(index) => self.zoned_clock_field(p, this, index),
+            _ => match zoned_clock_field_for(call) {
+                Some(field) => self.zoned_clock_field(p, this, field),
                 None => self.temporal_zoned_date_time_calendar_route(p, call, this),
             },
         }
@@ -183,23 +183,15 @@ impl Vm {
     }
 }
 
-/// The clock field positions of `clock_fields`, in its order.
-const CLOCK_HOUR: usize = 0;
-const CLOCK_MINUTE: usize = 1;
-const CLOCK_SECOND: usize = 2;
-const CLOCK_MILLISECOND: usize = 3;
-const CLOCK_MICROSECOND: usize = 4;
-const CLOCK_NANOSECOND: usize = 5;
-
-/// The clock field position a `ZonedDateTime` clock getter reads, if it is one.
-fn zoned_clock_index(call: ZonedDateTimeMoreNative) -> Option<usize> {
+/// The wall-clock field a `ZonedDateTime` clock getter reads, if it is one.
+fn zoned_clock_field_for(call: ZonedDateTimeMoreNative) -> Option<ClockField> {
     Some(match call {
-        ZonedDateTimeMoreNative::Hour => CLOCK_HOUR,
-        ZonedDateTimeMoreNative::Minute => CLOCK_MINUTE,
-        ZonedDateTimeMoreNative::Second => CLOCK_SECOND,
-        ZonedDateTimeMoreNative::Millisecond => CLOCK_MILLISECOND,
-        ZonedDateTimeMoreNative::Microsecond => CLOCK_MICROSECOND,
-        ZonedDateTimeMoreNative::Nanosecond => CLOCK_NANOSECOND,
+        ZonedDateTimeMoreNative::Hour => ClockField::Hour,
+        ZonedDateTimeMoreNative::Minute => ClockField::Minute,
+        ZonedDateTimeMoreNative::Second => ClockField::Second,
+        ZonedDateTimeMoreNative::Millisecond => ClockField::Millisecond,
+        ZonedDateTimeMoreNative::Microsecond => ClockField::Microsecond,
+        ZonedDateTimeMoreNative::Nanosecond => ClockField::Nanosecond,
         _ => return None,
     })
 }
