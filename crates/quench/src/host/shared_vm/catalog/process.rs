@@ -7,7 +7,6 @@ macro_rules! process {
         method "processRawUmask" (0) => raw_umask,
         method "gc" (0) => collect_garbage,
         method "uptime" (0) => uptime,
-        method "processIrMark" (0) => ir_mark,
         method "processExitCodeGet" (0) => exit_code_get,
         method "processExitCodeSet" (1) => exit_code_set,
         method "processExit" (1) => exit,

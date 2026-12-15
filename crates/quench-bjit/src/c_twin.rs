@@ -5,9 +5,8 @@
 //! the catalog's heap rows and Number kinds (`row_catalog.rs`, a line without `twin:` matches no arm of any
 //! consumer) and the staged `Operation` (`quench-runtime` `staged::c_twins`, an exhaustive match).
 //!
-//! The bound, `default Ir/iter <= 3 * C + 6` for every `CTwin::Kernel` row (C the kernel's callgrind count), is
-//! section `c-bound` of `quench-gate --only ir-budget`, held by `quench-tier-corpus/c_bound_allowance.txt`;
-//! `CTwin::None` rows are listed there as unmeasured.
+//! The bound this twin feeds, `default Ir/iter <= 3 * C + 6` for every `CTwin::Kernel` row (C the kernel's
+//! callgrind count), is checked by no gate step; `CTwin::None` rows are unmeasured.
 
 /// The kernel a row is measured against, or why it has none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

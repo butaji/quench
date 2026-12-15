@@ -121,10 +121,8 @@ pub fn generic_records(layout: &Layout, decoded: &[Decoded], reached: &BitSet) -
 /// interpreter runs the loop. A helper step with a packed row (`Decoded::packed`: a family runs the
 /// instruction without the PC re-decode, `family_helpers`) is built; the others, and a call-out, are
 /// not. A call keeps its call row in every build: a loop that calls is built,
-/// its calls direct rows into the callee's cell or the helper row, and the tier-ladder gate
-/// (`quench-gate --only ir-budget`: call_direct, call_closure, k03_call_add) holds the call protocol
-/// at most the interpreter's. A fast arm's slow arm (`Step::Fast`), a throw and a leave are off the
-/// loop's steady path.
+/// and its calls direct rows into the callee's cell or the helper row. A fast arm's slow arm
+/// (`Step::Fast`), a throw and a leave are off the loop's steady path.
 pub fn interprets(row: &Decoded) -> bool {
     match row.step {
         Some(Step::Helper) => row.packed.is_none(),

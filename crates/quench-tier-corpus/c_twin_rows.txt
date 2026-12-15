@@ -1,6 +1,5 @@
 # Every staged row and its C twin (S1.17, TOD-2193): `row kernel`, or `row - reason` where no ops.c kernel isolates it.
-# Generated from the code: QUENCH_C_TWIN_WRITE=1 cargo test -p quench-runtime --test c_twin. Read by quench-gate's
-# ir-budget step (section c-bound: default Ir/iter <= 3 * C + 6, held by c_bound_allowance.txt). Never edit by hand.
+# Generated from the code: QUENCH_C_TWIN_WRITE=1 cargo test -p quench-runtime --test c_twin. Never edit by hand.
 Operation::Move c_locals_rotate
 Operation::LoadConst - constant load: no benchmark op isolates it
 Operation::LoadLocalPlain c_locals_rotate
