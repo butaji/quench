@@ -1,4 +1,5 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
@@ -71,15 +72,7 @@ pub(crate) fn plan(
     invocation.extend(arguments);
     let arguments = context.array_rooted(&invocation)?;
     let stdio = fork_stdio_option(context, options)?;
-    install_members(
-        context,
-        options,
-        &[
-            Member::Data(Key::Name("stdio"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[stdio],
-    )?;
+    define_data(context, options, &[(Key::Name("stdio"), stdio)], Attrs::ENUMERABLE)?;
     let plan = context.object_rooted()?;
     install_members(
         context,
@@ -167,27 +160,16 @@ fn fork_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Root
     if !is_nullish(context, options) {
         for key in context.enumerable_own_keys_rooted(options, true, true)? {
             let value = context.get_property_rooted(options, key)?;
-            install_members(
+            define_data(
                 context,
                 copied,
-                &[
-                    Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-                ],
+                &[(Key::Rooted(key), value)],
                 Attrs::ENUMERABLE,
-                &[value],
             )?;
         }
     }
     let shell = context.boolean(false);
-    install_members(
-        context,
-        copied,
-        &[
-            Member::Data(Key::Name("shell"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[shell],
-    )?;
+    define_data(context, copied, &[(Key::Name("shell"), shell)], Attrs::ENUMERABLE)?;
     Ok(copied)
 }
 
@@ -210,15 +192,7 @@ fn fork_exec_path(
     let mut file = get(context, options, "execPath")?;
     if !context.truthy_rooted(file)? {
         file = get(context, process, "execPath")?;
-        install_members(
-            context,
-            options,
-            &[
-                Member::Data(Key::Name("execPath"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[file],
-        )?;
+        define_data(context, options, &[(Key::Name("execPath"), file)], Attrs::ENUMERABLE)?;
     }
     null_check(context, file, "options.execPath")?;
     Ok(file)

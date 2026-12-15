@@ -1,4 +1,5 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
+use crate::modules::host_members::define_data;
 use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
@@ -18,13 +19,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .map(|name| c.string_rooted(name))
         .collect::<Vec<_>>();
     let encodings = c.array_rooted(&encodings)?;
-    install_members(
-        c,
-        binding,
-        &[Member::Data(Key::Name("encodings"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[encodings],
-    )?;
+    define_data(c, binding, &[(Key::Name("encodings"), encodings)], Attrs::ENUMERABLE)?;
     install_members(c, binding, &DECODER_FUNCTIONS, Attrs::ENUMERABLE, &[])?;
     Ok(binding)
 }
@@ -42,13 +37,7 @@ fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError
     ] {
         let value = c.number(number as f64);
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            binding,
-            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, binding, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -235,13 +224,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     install_members(c, prototype, &DECODER_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &FIELD_GETTERS, Attrs::ENUMERABLE, &[])?;
     let module = c.object_rooted()?;
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Name("StringDecoder"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[class],
-    )?;
+    define_data(c, module, &[(Key::Name("StringDecoder"), class)], Attrs::ENUMERABLE)?;
     Ok(module)
 }
 
@@ -320,13 +303,7 @@ pub(crate) fn construct(
         return Err(unknown_encoding_error(c, encoding)?);
     };
     let name_root = c.string_rooted(name);
-    install_members(
-        c,
-        this,
-        &[Member::Data(Key::Name("encoding"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[name_root],
-    )?;
+    define_data(c, this, &[(Key::Name("encoding"), name_root)], Attrs::ENUMERABLE)?;
     let mut bytes = [0; Layout::SIZE];
     bytes[Layout::ENCODING] = ENCODINGS
         .iter()

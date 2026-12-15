@@ -1,5 +1,6 @@
 //! Node argument parsing over the shared VM's original ECMAScript operations.
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, is_nullish, node_host, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -196,15 +197,11 @@ pub(crate) fn function(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         for &(method, key) in methods {
             let function = original(c, owner, method)?;
             let install_key = c.string_rooted(key);
-            install_members(
+            define_data(
                 c,
                 api,
-                &[Member::Data(
-                    Key::Rooted(install_key),
-                    DataValue::Capture(0),
-                )],
+                &[(Key::Rooted(install_key), function)],
                 Attrs::ENUMERABLE,
-                &[function],
             )?;
         }
     }
@@ -214,27 +211,9 @@ pub(crate) fn function(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn positional(c: &mut Context<'_>, index: RootId, value: RootId) -> Result<RootId, RootedError> {
     let token = c.object_rooted()?;
     let kind = c.string_rooted("positional");
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("kind"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[kind],
-    )?;
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[index],
-    )?;
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("value"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(c, token, &[(Key::Name("kind"), kind)], Attrs::ENUMERABLE)?;
+    define_data(c, token, &[(Key::Name("index"), index)], Attrs::ENUMERABLE)?;
+    define_data(c, token, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
     Ok(token)
 }
 fn option_token(
@@ -247,55 +226,16 @@ fn option_token(
 ) -> Result<RootId, RootedError> {
     let token = c.object_rooted()?;
     let kind = c.string_rooted("option");
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("kind"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[kind],
-    )?;
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[name],
-    )?;
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("rawName"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[raw],
-    )?;
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[index],
-    )?;
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("value"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(c, token, &[(Key::Name("kind"), kind)], Attrs::ENUMERABLE)?;
+    define_data(c, token, &[(Key::Name("name"), name)], Attrs::ENUMERABLE)?;
+    define_data(c, token, &[(Key::Name("rawName"), raw)], Attrs::ENUMERABLE)?;
+    define_data(c, token, &[(Key::Name("index"), index)], Attrs::ENUMERABLE)?;
+    define_data(c, token, &[(Key::Name("value"), value)], Attrs::ENUMERABLE)?;
     let inline = match inline {
         Some(value) => c.boolean(value),
         None => c.undefined(),
     };
-    install_members(
-        c,
-        token,
-        &[Member::Data(
-            Key::Name("inlineValue"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[inline],
-    )?;
+    define_data(c, token, &[(Key::Name("inlineValue"), inline)], Attrs::ENUMERABLE)?;
     Ok(token)
 }
 
@@ -338,13 +278,7 @@ pub(crate) fn positional_map(
     let index = get(c, state, "index")?;
     let index = c.to_number(index)? + 1.0;
     let index = c.number(index);
-    install_members(
-        c,
-        state,
-        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[index],
-    )?;
+    define_data(c, state, &[(Key::Name("index"), index)], Attrs::ENUMERABLE)?;
     let value = args.first().copied().unwrap_or_else(|| c.undefined());
     positional(c, index, value)
 }
@@ -456,31 +390,10 @@ pub(crate) fn parse(
     let values = c.null_object_rooted()?;
     let positionals = c.array_rooted(&[])?;
     let result = c.object_rooted()?;
-    install_members(
-        c,
-        result,
-        &[Member::Data(Key::Name("values"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[values],
-    )?;
-    install_members(
-        c,
-        result,
-        &[Member::Data(
-            Key::Name("positionals"),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[positionals],
-    )?;
+    define_data(c, result, &[(Key::Name("values"), values)], Attrs::ENUMERABLE)?;
+    define_data(c, result, &[(Key::Name("positionals"), positionals)], Attrs::ENUMERABLE)?;
     if settings.tokens_requested {
-        install_members(
-            c,
-            result,
-            &[Member::Data(Key::Name("tokens"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[tokens],
-        )?;
+        define_data(c, result, &[(Key::Name("tokens"), tokens)], Attrs::ENUMERABLE)?;
     }
     collect_tokens(c, op, &settings, tokens, values, positionals)?;
     apply_defaults(c, op, settings.options, values)?;

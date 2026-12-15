@@ -1,5 +1,6 @@
 //! Native TLS configuration, discovery, and certificate name authorization.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::{
     modules::js::node_state,
     modules::node_errors_shared_vm::{Plain, throw_plain_coded},
@@ -59,23 +60,11 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
     handle::registry(context)?;
     let net = crate::host::shared_vm::commonjs::net_module(context)?;
     let net_key = context.string_rooted("identityNet");
-    install_members(
-        context,
-        api,
-        &[Member::Data(Key::Rooted(net_key), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[net],
-    )?;
+    define_data(context, api, &[(Key::Rooted(net_key), net)], Attrs::of(&[]))?;
     let binding = facade::binding(context)?;
     let constructor = crate::modules::js::get(context, binding, "SecureContext")?;
     let key = context.string_rooted("contextConstructor");
-    install_members(
-        context,
-        api,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[constructor],
-    )?;
+    define_data(context, api, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
     let defaults = default_versions(context);
     let module = surface::build(context, api, net, &defaults)?;
     for (name, field) in [
@@ -84,13 +73,7 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
     ] {
         let class = crate::modules::js::get(context, module, name)?;
         let key = context.string_rooted(field);
-        install_members(
-            context,
-            api,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::of(&[]),
-            &[class],
-        )?;
+        define_data(context, api, &[(Key::Rooted(key), class)], Attrs::of(&[]))?;
     }
     let key = context.string_rooted("module");
     context.set_property_rooted(api, key, module, api)?;

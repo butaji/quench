@@ -1,7 +1,8 @@
 //! The `async_hooks` module's classes over the shared async context state
 //! (`async_hooks_shared_vm`, `async_hook_registry_shared_vm`): `AsyncLocalStorage`,
 //! `AsyncResource`, `createHook`'s `AsyncHook`, and the execution context queries.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, Context, THIRD_ARGUMENT};
 use quench_runtime::{RootId, RootedError};
 
@@ -173,24 +174,8 @@ pub(crate) fn resource_bind(
         binding,
     )?;
     let length = get(c, function, "length")?;
-    install_members(
-        c,
-        bound,
-        &[
-            Member::Data(Key::Name("length"), DataValue::Capture(0)),
-        ],
-        Attrs::CONFIGURABLE,
-        &[length],
-    )?;
-    install_members(
-        c,
-        bound,
-        &[
-            Member::Data(Key::Name("asyncResource"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[receiver],
-    )?;
+    define_data(c, bound, &[(Key::Name("length"), length)], Attrs::CONFIGURABLE)?;
+    define_data(c, bound, &[(Key::Name("asyncResource"), receiver)], Attrs::ENUMERABLE)?;
     Ok(bound)
 }
 

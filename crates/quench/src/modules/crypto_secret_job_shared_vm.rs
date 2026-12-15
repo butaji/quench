@@ -1,4 +1,5 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
@@ -287,15 +288,7 @@ fn register(
     let shared = node_state(c);
     let id = super::async_hooks_shared_vm::create_context(&shared);
     let id_value = c.number(id as f64);
-    install_members(
-        c,
-        record,
-        &[
-            Member::Data(Key::Name("asyncId"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[id_value],
-    )?;
+    define_data(c, record, &[(Key::Name("asyncId"), id_value)], Attrs::ENUMERABLE)?;
     let identity = c.host_weak_root(job)?;
     shared
         .borrow_mut()
@@ -322,19 +315,16 @@ fn build_record(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Result<RootId
     for (name, value) in fields {
         {
             let member_key = c.string_rooted(name);
-            install_members(c, record, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[*value])?;
+            define_data(
+                c,
+                record,
+                &[(Key::Rooted(member_key), *value)],
+                Attrs::ENUMERABLE,
+            )?;
         }
     }
     let no = c.boolean(false);
-    install_members(
-        c,
-        record,
-        &[
-            Member::Data(Key::Name("started"), DataValue::Capture(0)),
-        ],
-        Attrs::ENUMERABLE,
-        &[no],
-    )?;
+    define_data(c, record, &[(Key::Name("started"), no)], Attrs::ENUMERABLE)?;
     Ok(record)
 }
 #[cfg(quench_openssl_provider)]

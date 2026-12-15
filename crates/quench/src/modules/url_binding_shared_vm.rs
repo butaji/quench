@@ -1,7 +1,8 @@
 //! `internalBinding('url')` (src/node_url.cc): WHATWG URL parsing and setters for Node's
 //! lib/internal/url.js. The `url` crate stands in for ada; both implement the WHATWG URL
 //! Standard, and ada's component offsets are derived from the crate's.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
 use quench_runtime::{RootId, RootedError};
@@ -171,23 +172,21 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             let constructor = c.get_named_property_rooted(global, "Uint32Array")?;
             let length = c.number(COMPONENTS as f64);
             let components = c.construct_rooted(constructor, constructor, &[length])?;
-            install_members(
+            define_data(
                 c,
                 binding,
-                &[Member::Data(Key::Name("urlComponents"), DataValue::Capture(0))],
+                &[(Key::Name("urlComponents"), components)],
                 Attrs::ENUMERABLE,
-                &[components],
             )?;
             for &(name, operation) in NATIVES {
                 let operation = operation.id();
                 let function = c.host_function_named_with_data(operation, name, components)?;
                 let install_key = c.string_rooted(name);
-                install_members(
+                define_data(
                     c,
                     binding,
-                    &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+                    &[(Key::Rooted(install_key), function)],
                     Attrs::ENUMERABLE,
-                    &[function],
                 )?;
             }
             Ok(binding)
@@ -241,12 +240,11 @@ fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> 
             if let Some(value) = value {
                 let value = c.string_rooted(value);
                 let install_key = c.string_rooted(name);
-                install_members(
+                define_data(
                     c,
                     error,
-                    &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+                    &[(Key::Rooted(install_key), value)],
                     Attrs::ENUMERABLE,
-                    &[value],
                 )?;
             }
         }

@@ -1,5 +1,6 @@
 //! Net endpoint overloads select TCP ports or local paths before OS effects.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, is_undefined};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -261,13 +262,7 @@ fn plan_object(
         ("options", selection.options),
     ] {
         let key = context.string_rooted(name);
-        install_members(
-            context,
-            plan,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, plan, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(plan)
 }
@@ -303,13 +298,7 @@ fn invalid_options(
     {
         let normalized = context.object_rooted()?;
         let key = context.string_rooted("port");
-        install_members(
-            context,
-            normalized,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[options],
-        )?;
+        define_data(context, normalized, &[(Key::Rooted(key), options)], Attrs::ENUMERABLE)?;
         normalized
     } else {
         options

@@ -1,5 +1,6 @@
 //! Legacy public binding policy over the configured SDK/native binding registry.
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::{
     modules::js::node_state,
     modules::node_errors_shared_vm::{plain_coded, Plain},
@@ -34,12 +35,11 @@ fn legacy_wrapper(context: &mut NativeContext<'_>, name: &str) -> Result<RootId,
         for predicate in LEGACY_UTIL_TYPES {
             let key = context.string_rooted(predicate);
             let function = context.get_property_rooted(types, key)?;
-            install_members(
+            define_data(
                 context,
                 result,
-                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                &[(Key::Rooted(key), function)],
                 Attrs::ENUMERABLE,
-                &[function],
             )?;
         }
     }
@@ -57,13 +57,7 @@ fn permission_denied_error(context: &mut NativeContext<'_>) -> Result<RootId, Ro
     for (name, value) in [("permission", ""), ("resource", "")] {
         let key = context.string_rooted(name);
         let value = context.string_rooted(value);
-        install_members(
-            context,
-            error,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(error)
 }

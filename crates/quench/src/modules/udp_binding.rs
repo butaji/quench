@@ -1,4 +1,5 @@
 //! UDPWrap native objects own genuine sockets and actual async identities.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::udp_transport::{Endpoint, Pending, SendMode, Submission};
 use crate::host::shared_vm::marked_operation;
@@ -96,13 +97,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         wrap::install_socket_methods(c, prototype)?;
         wrap::install_datagram_methods(c, prototype)?;
         wrap::install_fd_accessor(c, prototype)?;
-        install_members(
-            c,
-            b,
-            &[Member::Data(Key::Name("UDP"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[constructor],
-        )?;
+        define_data(c, b, &[(Key::Name("UDP"), constructor)], Attrs::ENUMERABLE)?;
         wrap::install_send_wrap(c, b)?;
         wrap::install_constants(c, b)?;
         Ok(b)
@@ -488,43 +483,19 @@ fn report_buffer_size_error(
 ) -> Result<RootId, RootedError> {
     let errno = -error.raw_os_error().unwrap_or(libc::EIO);
     let number = c.number(errno as f64);
-    install_members(
-        c,
-        ctx,
-        &[Member::Data(Key::Name("errno"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[number],
-    )?;
+    define_data(c, ctx, &[(Key::Name("errno"), number)], Attrs::ENUMERABLE)?;
     let code = c.string_rooted(&super::util_system_error_shared_vm::system_error_name(
         errno as f64,
     ));
-    install_members(
-        c,
-        ctx,
-        &[Member::Data(Key::Name("code"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[code],
-    )?;
+    define_data(c, ctx, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
     let message = super::util_system_error_shared_vm::error_message(c, missing, &[number])?;
-    install_members(
-        c,
-        ctx,
-        &[Member::Data(Key::Name("message"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[message],
-    )?;
+    define_data(c, ctx, &[(Key::Name("message"), message)], Attrs::ENUMERABLE)?;
     let syscall = c.string_rooted(if recv {
         "uv_recv_buffer_size"
     } else {
         "uv_send_buffer_size"
     });
-    install_members(
-        c,
-        ctx,
-        &[Member::Data(Key::Name("syscall"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[syscall],
-    )?;
+    define_data(c, ctx, &[(Key::Name("syscall"), syscall)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 

@@ -1,6 +1,10 @@
 //! `events.EventEmitterAsyncResource`: an EventEmitter whose emits run in the scope of its own
 //! `AsyncResource`, an `EventEmitterReferencingAsyncResource` that names it back.
-use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members, api, attach_slot, receiver_slot};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{
+    Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members, api,
+    attach_slot, receiver_slot,
+};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{arg, get, is_nullish, put, Context};
 use quench_runtime::{RootId, RootedError};
@@ -74,13 +78,7 @@ fn subclass(
     let prototype = get(c, class, "prototype")?;
     let base_prototype = get(c, base, "prototype")?;
     c.set_prototype_rooted(prototype, base_prototype)?;
-    install_members(
-        c,
-        class,
-        &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     Ok((class, prototype))
 }
 

@@ -3,9 +3,10 @@
 //! spellings of the same host. Each object keeps its native state as a byte record under a
 //! private slot: a SocketAddress one record, a BlockList its rules newest first.
 
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use crate::host::shared_vm::MarkedOperation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::modules::js::{arg, get, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 use std::net::{Ipv4Addr, Ipv6Addr};
@@ -181,34 +182,16 @@ fn define_inspect(
     operation: MarkedOperation,
 ) -> Result<(), RootedError> {
     let custom = c.host_function_named(operation.id(), "[nodejs.util.inspect.custom]")?;
-    install_members(
-        c,
-        prototype,
-        &[Member::Data(Key::Rooted(inspect), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[custom],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(inspect), custom)], Attrs::HIDDEN)?;
     Ok(())
 }
 
 fn build(c: &mut Context<'_>) -> Outcome {
     let holder = c.null_object_rooted()?;
     let socket_slot = c.private_symbol_rooted(Some("kHandle"));
-    install_members(
-        c,
-        holder,
-        &[Member::Data(Key::Name("socketSlot"), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[socket_slot],
-    )?;
+    define_data(c, holder, &[(Key::Name("socketSlot"), socket_slot)], Attrs::HIDDEN)?;
     let rules_slot = c.private_symbol_rooted(Some("kHandle"));
-    install_members(
-        c,
-        holder,
-        &[Member::Data(Key::Name("rulesSlot"), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[rules_slot],
-    )?;
+    define_data(c, holder, &[(Key::Name("rulesSlot"), rules_slot)], Attrs::HIDDEN)?;
     let inspect = registered_symbol(c, "nodejs.util.inspect.custom")?;
     socket_address::build_class(c, holder, inspect)?;
     block_list::build_class(c, holder, inspect)?;

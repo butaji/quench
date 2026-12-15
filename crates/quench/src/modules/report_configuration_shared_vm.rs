@@ -5,7 +5,8 @@
 //!
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
-use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
     Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, memo, node_state,
@@ -298,12 +299,11 @@ fn create_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
         ] {
             let function = context.host_function_named_with_data(operation.id(), name, data)?;
             let install_key = context.string_rooted(name);
-            install_members(
+            define_data(
                 context,
                 module,
-                &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+                &[(Key::Rooted(install_key), function)],
                 Attrs::ENUMERABLE,
-                &[function],
             )?;
         }
     }
@@ -438,13 +438,7 @@ fn string(
 ) -> Result<(), RootedError> {
     let value = context.string_rooted(value);
     let install_key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(context, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
 }
 fn number(
     context: &mut Context<'_>,
@@ -454,13 +448,7 @@ fn number(
 ) -> Result<(), RootedError> {
     let value = context.number(value);
     let install_key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(context, object, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)
 }
 
 pub(crate) fn report_on_uncaught_exception(context: &mut Context<'_>) -> bool {

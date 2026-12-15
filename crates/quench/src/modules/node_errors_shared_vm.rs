@@ -2,11 +2,12 @@
 
 pub(crate) mod codes;
 
+use crate::modules::host_members::define_data;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     install_members, Accessor, AccessorName, Attrs, Key, Member, Method, MethodData,
 };
-use crate::modules::event_target_shared_vm::{Attr, DataValue};
+use crate::modules::event_target_shared_vm::Attr;
 use crate::modules::js::{get, node_state};
 use codes::Code;
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -265,36 +266,12 @@ fn decorate_coded_error(
     context.delete_property_rooted(error, message_key)?;
     let code = context.string_rooted(code.as_str());
     let key = context.string_rooted("code");
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[code],
-    )?;
+    define_data(context, error, &[(Key::Rooted(key), code)], Attrs::ENUMERABLE)?;
     for &(name, value) in fields {
         let install_key = context.string_rooted(name);
-        install_members(
-            context,
-            error,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, error, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
-    install_members(
-        context,
-        error,
-        &[Member::Data(
-            Key::Rooted(message_key),
-            DataValue::Capture(0),
-        )],
-        Attrs::HIDDEN,
-        &[message],
-    )?;
+    define_data(context, error, &[(Key::Rooted(message_key), message)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -351,15 +328,11 @@ pub(crate) fn source_positions(
         ("startColumn", column),
     ] {
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             result,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), value)],
             Attrs::ENUMERABLE,
-            &[value],
         )?;
     }
     Ok(result)
@@ -386,38 +359,29 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
     ] {
         let function = context.host_function_named(operation, name)?;
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             binding,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), function)],
             Attrs::ENUMERABLE,
-            &[function],
         )?;
     }
     let codes = context.object_rooted()?;
     for &(name, code) in super::node_protocol_constants::EXIT_CODES {
         let value = context.number(f64::from(code));
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             codes,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), value)],
             Attrs::of(&[Attr::Enumerable]),
-            &[value],
         )?;
     }
-    install_members(
+    define_data(
         context,
         binding,
-        &[Member::Data(Key::Name("exitCodes"), DataValue::Capture(0))],
+        &[(Key::Name("exitCodes"), codes)],
         Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[codes],
     )?;
     Ok(binding)
 }
@@ -547,13 +511,7 @@ pub(crate) fn plain_text_coded(
         Plain::SyntaxError => context.syntax_error_rooted(message),
     }?;
     let code = context.string_rooted(code);
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Name("code"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[code],
-    )?;
+    define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
     Ok(error)
 }
 
@@ -592,13 +550,7 @@ pub(crate) fn throw_with_code(
     code: &str,
 ) -> RootedError {
     let code = context.string_rooted(code);
-    match install_members(
-        context,
-        error,
-        &[Member::Data(Key::Name("code"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[code],
-    ) {
+    match define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE) {
         Ok(()) => context.throw(error),
         Err(failure) => failure,
     }

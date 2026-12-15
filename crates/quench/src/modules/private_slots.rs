@@ -1,7 +1,8 @@
 //! Internal slots of host classes (Node's `#private` fields): own properties keyed by
 //! host-private symbols, which script can neither see nor reach. Each slot's symbol is
 //! made once per realm and cached under its name.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, memo};
 use quench_runtime::{RootId, RootedError};
 
@@ -32,12 +33,6 @@ pub(crate) fn write(
     value: RootId,
 ) -> Result<(), RootedError> {
     let symbol = symbol(c, name)?;
-    install_members(
-        c,
-        object,
-        &[Member::Data(Key::Rooted(symbol), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[value],
-    )?;
+    define_data(c, object, &[(Key::Rooted(symbol), value)], Attrs::HIDDEN)?;
     Ok(())
 }

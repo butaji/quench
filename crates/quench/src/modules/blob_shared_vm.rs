@@ -4,6 +4,7 @@
 //! A Blob's slots are its binding handle (`internalBinding('blob')`), size and type; the
 //! handle's parts own the bytes, so slices share them.
 
+use crate::modules::host_members::define_data;
 use crate::modules::blob_binding_shared_vm as binding;
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member as TableMember, install_members,
@@ -158,24 +159,12 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
     let constructor = crate::modules::host_members::constructor(c, member, name)?;
     web::set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
-    install_members(
-        c,
-        constructor,
-        &[TableMember::Data(Key::Name("prototype"), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     let tag = get(c, symbol, "toStringTag")?;
     let value = c.string_rooted(name);
-    install_members(
-        c,
-        prototype,
-        &[TableMember::Data(Key::Rooted(tag), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[value],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(tag), value)], Attrs::CONFIGURABLE)?;
     let registry = get(c, symbol, "for")?;
     let description = c.string_rooted("nodejs.util.inspect.custom");
     let key = c.call_rooted(registry, symbol, &[description])?;
@@ -185,13 +174,7 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
         "[nodejs.util.inspect.custom]",
         INSPECT_CUSTOM_LENGTH,
     )?;
-    install_members(
-        c,
-        prototype,
-        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[function],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
     Ok(constructor)
 }
 

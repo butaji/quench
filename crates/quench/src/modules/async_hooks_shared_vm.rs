@@ -3,7 +3,8 @@
 //! Async identity counters are shared by both adapters; shared roots and the
 //! exported classes live on the shared-VM side of the host boundary.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::async_hooks_state::{JobContext, StoreContext};
 use super::host_members::leading;
 use crate::host::NodeHost;
@@ -318,22 +319,20 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         "asyncQueueDestroyAsyncId",
     ))?;
     let queue_destroy_key = context.string_rooted("\0quench:async_hooks:queueDestroyAsyncId");
-    install_members(
+    define_data(
         context,
         module,
-        &[Member::Data(Key::Rooted(queue_destroy_key), DataValue::Capture(0))],
+        &[(Key::Rooted(queue_destroy_key), queue_destroy)],
         Attrs::of(&[]),
-        &[queue_destroy],
     )?;
     let set_promise_hooks =
         context.host_function(crate::host::shared_vm::operation!("asyncSetPromiseHooks"))?;
     let set_promise_hooks_key = context.string_rooted("\0quench:async_hooks:setPromiseHooks");
-    install_members(
+    define_data(
         context,
         module,
-        &[Member::Data(Key::Rooted(set_promise_hooks_key), DataValue::Capture(0))],
+        &[(Key::Rooted(set_promise_hooks_key), set_promise_hooks)],
         Attrs::of(&[]),
-        &[set_promise_hooks],
     )?;
     let retained = context.retain(module)?;
     node_state(context).borrow_mut().async_hooks.module = Some(retained);

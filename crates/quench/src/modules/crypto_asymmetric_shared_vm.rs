@@ -7,7 +7,8 @@ mod jwk;
 mod raw;
 mod store;
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::crypto_key_layout::Kind as NativeKind;
 pub(crate) use super::crypto_key_material_shared_vm::{
     asymmetric as key, register_asymmetric as register,
@@ -281,21 +282,18 @@ fn define_key_details(
             let value = c.number(f64::from(value));
             {
                 let member_key = c.string_rooted(name);
-                install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?
+                define_data(
+                    c,
+                    target,
+                    &[(Key::Rooted(member_key), value)],
+                    Attrs::ENUMERABLE,
+                )?
             }
         }
     }
     if let Some(bytes) = details.public_exponent {
         let value = super::crypto_secret_job_shared_vm::encode_bytes(c, &bytes)?;
-        install_members(
-            c,
-            target,
-            &[
-                Member::Data(Key::Name("publicExponent"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?
+        define_data(c, target, &[(Key::Name("publicExponent"), value)], Attrs::ENUMERABLE)?
     }
     for (name, value) in [
         ("namedCurve", details.named_curve),
@@ -306,21 +304,18 @@ fn define_key_details(
             let value = c.string_rooted(&value);
             {
                 let member_key = c.string_rooted(name);
-                install_members(c, target, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?
+                define_data(
+                    c,
+                    target,
+                    &[(Key::Rooted(member_key), value)],
+                    Attrs::ENUMERABLE,
+                )?
             }
         }
     }
     if let Some(value) = details.salt_length {
         let value = c.number(f64::from(value));
-        install_members(
-            c,
-            target,
-            &[
-                Member::Data(Key::Name("saltLength"), DataValue::Capture(0)),
-            ],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?
+        define_data(c, target, &[(Key::Name("saltLength"), value)], Attrs::ENUMERABLE)?
     }
     Ok(())
 }
