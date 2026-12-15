@@ -13,7 +13,7 @@ pub(super) fn pin_field_registers(instruction: WideInstruction, pinned: &mut BTr
             | FieldLayout::ReadWriteRegister
             | FieldLayout::OptionalRegister
             | FieldLayout::OptionalReadRegister => {
-                pinned.insert(raw);
+                pinned.insert(Register::from_raw(raw));
             }
             FieldLayout::RegisterWindowBase => {
                 let registers = instruction.register_window();
@@ -21,7 +21,8 @@ pub(super) fn pin_field_registers(instruction: WideInstruction, pinned: &mut BTr
             }
             FieldLayout::LoopWindowBase => {
                 pinned.extend(
-                    (0..quench_runtime::bytecode::LOOP_WINDOW_LEN).map(|index| raw.saturating_add(index)),
+                    (0..quench_runtime::bytecode::LOOP_WINDOW_LEN)
+                        .map(|index| Register::from_raw(raw.saturating_add(index))),
                 );
             }
             _ => {}

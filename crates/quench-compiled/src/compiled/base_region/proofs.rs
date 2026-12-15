@@ -30,7 +30,6 @@ mod settle;
 use state::*;
 use transfer::*;
 use stores::*;
-use fixpoint::*;
 use settle::*;
 
 pub use fixpoint::prove;

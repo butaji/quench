@@ -41,11 +41,11 @@ pub(super) fn certify_exit_kinds(layout: &Layout, planned: &[Planned], labels: &
 /// What an exit is, as the census counts it: a guard that leaves the code (`Pc`, `At`), the status a
 /// helper left with (an effect, `Status`), a fast arm's miss into its helper (`Ahead`). `Entry` and
 /// `Return` are leave rows' kinds, which no body row exits to.
-pub(super) fn exit_class(exit: &Exit) -> ExitClass {
+pub(super) fn exit_class(exit: &HoleKind) -> ExitClass {
     match exit {
-        Exit::Pc(_) | Exit::At(_) | Exit::Entry | Exit::Return { .. } => ExitClass::Guard,
-        Exit::Status => ExitClass::Status,
-        Exit::Ahead(_) => ExitClass::Miss,
+        HoleKind::Pc(_) | HoleKind::At(_) | HoleKind::Entry | HoleKind::Return { .. } => ExitClass::Guard,
+        HoleKind::Status => ExitClass::Status,
+        HoleKind::Ahead(_) => ExitClass::Miss,
     }
 }
 

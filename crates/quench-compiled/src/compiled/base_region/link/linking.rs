@@ -1,4 +1,5 @@
 use super::*;
+use super::parts::Part;
 use crate::compiled::Refusal;
 use quench_rows::residual::Certificate;
 

@@ -1,7 +1,7 @@
 use super::*;
 use crate::compiled::lane_interface::OperandKinds;
 use crate::compiled::lane_types::OperandClass;
-use quench_runtime::typed_ir::{Rep, Type, at_least, widest};
+use quench_runtime::typed_ir::{Rep, Type};
 
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else
 /// how its values are held. A register takes the widest of what its writers produce.
@@ -182,9 +182,9 @@ fn kind_repr(
     kind: Kind,
     operands: Option<Rep>,
     widened: bool,
-) -> Option<Representation> {
-    if matches!(kind, Kind::Not | Kind::NotNullishOrFalse) || operands == Some(Representation::Tagged) {
-        return Some(Representation::Tagged);
+) -> Option<Rep> {
+    if matches!(kind, Kind::Not | Kind::NotNullishOrFalse) || operands == Some(Rep::Tagged) {
+        return Some(Rep::Tagged);
     }
     rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened))
 }
@@ -435,3 +435,15 @@ pub fn ranked(
     ranked.into_iter().map(|(web, _)| web).collect()
 }
 
+/// The wider of two representations, where `None` is unseen and joins as nothing does (`Rep::join`).
+fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(Rep::join(a, b)),
+        (rep, None) | (None, rep) => rep,
+    }
+}
+
+/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
+fn at_least(operands: Option<Rep>, bound: Rep) -> bool {
+    operands.is_some_and(|rep| rep.numeric_rank() >= bound.numeric_rank())
+}

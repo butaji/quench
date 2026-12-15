@@ -88,7 +88,14 @@ pub fn relation_jump(
         Comparison::Relation { relation, .. } => relation.row_kind(),
         Comparison::Equality { negated: false, .. } => Kind::Eq,
         Comparison::Equality { negated: true, .. } => Kind::Ne,
-        Comparison::ValueEquality { .. } | Comparison::Nullish { .. } | Comparison::Bitwise(_) => {
+        Comparison::ValueEquality { .. }
+        | Comparison::Nullish { .. }
+        | Comparison::Bitwise(_)
+        | Comparison::Boolean { .. }
+        | Comparison::Instanceof
+        | Comparison::Membership
+        | Comparison::Decided(_)
+        | Comparison::Operator(_) => {
             return Err(Refusal::Type(Some(instruction.op())));
         }
     };
@@ -137,7 +144,12 @@ pub fn test_row(
             | NumberBitwise::ShiftLeft
             | NumberBitwise::ShiftRight
             | NumberBitwise::ShiftRightUnsigned,
-        ) => None,
+        )
+        | Comparison::Boolean { .. }
+        | Comparison::Instanceof
+        | Comparison::Membership
+        | Comparison::Decided(_)
+        | Comparison::Operator(_) => None,
     }
 }
 

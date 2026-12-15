@@ -10,6 +10,7 @@ use super::{
     Observation, dump_native_code, lane_unit, native_dump_directory, publish_body,
 };
 use crate::compiled_ext_traits::*;
+use quench_edge::ShapeId;
 use quench_runtime::code_dependencies::Invalidation;
 pub mod base_pending;
 pub mod loop_shapes;
@@ -105,11 +106,13 @@ impl OsrFacts {
     fn observed(observation: &Observation) -> Self {
         let loads = || observation.native_field_loads.iter().flatten();
         let mut shape_dependencies: Vec<_> = loads()
-            .flat_map(|field| field.shape().into_iter().chain(field.holder))
+            .flat_map(|field| field.shape().into_iter().chain(field.holder.map(ShapeId::from_raw)))
             .collect();
         shape_dependencies.sort_unstable();
         shape_dependencies.dedup();
-        let mut departure_shapes: Vec<_> = loads().filter_map(|field| field.holder).collect();
+        let mut departure_shapes: Vec<_> = loads()
+            .filter_map(|field| field.holder.map(ShapeId::from_raw))
+            .collect();
         departure_shapes.sort_unstable();
         departure_shapes.dedup();
         let mut slot_dependencies: Vec<_> = loads()

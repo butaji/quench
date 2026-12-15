@@ -136,9 +136,9 @@ fn loaded_read(
             .is_none()
             .then(|| own_slot_type(known, first))
             .flatten(),
-        ic: load.and_then(ic_hole),
+        ic: load.as_ref().and_then(ic_hole),
+        formed: load.as_ref().and_then(|load| load.formed),
         typed: load.and_then(typed_slot),
-        formed: load.and_then(|load| load.formed),
         ..row
     }
 }
@@ -257,6 +257,7 @@ pub fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Dec
         .then(|| {
             own_flat_load(known, site)
                 .filter(|load| stores_number(load.ty))
+                .as_ref()
                 .and_then(ic_hole)
         })
         .flatten();
@@ -287,8 +288,7 @@ fn own_flat_load(
     known: Known,
     site: u16,
 ) -> Option<crate::compiled::object_slots::NativeFieldLoad> {
-    let loads = known.reads?(site);
-    let [load] = loads[..] else { return None };
+    let [load] = <[crate::compiled::object_slots::NativeFieldLoad; 1]>::try_from(known.reads?(site)).ok()?;
     // The row reads and writes either storage form, as the record's inline flag says.
     (load.holder.is_none() && load.valid() && load.inherited.is_none() && !load.function_shape)
         .then_some(load)
@@ -309,7 +309,7 @@ fn typed_slot(
 
 /// An inline-cache row's entry operands in one word: the exact shape below 32 bits, the slot's byte
 /// offset in the flat run above (`base_region::plan::site_holes` splits them).
-fn ic_hole(load: crate::compiled::object_slots::NativeFieldLoad) -> Option<u64> {
+fn ic_hole(load: &crate::compiled::object_slots::NativeFieldLoad) -> Option<u64> {
     Some(
         u64::from(load.shape()?)
             | (u64::from(load.slot)
@@ -349,9 +349,7 @@ fn own_slot_load(
     known: Known,
     site: u16,
 ) -> Option<crate::compiled::object_slots::NativeFieldLoad> {
-    let [load] = known.reads?(site)[..] else {
-        return None;
-    };
+    let [load] = <[crate::compiled::object_slots::NativeFieldLoad; 1]>::try_from(known.reads?(site)).ok()?;
     (load.holder.is_none() && load.valid()).then_some(load)
 }
 

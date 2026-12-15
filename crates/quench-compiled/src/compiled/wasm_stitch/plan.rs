@@ -1,6 +1,7 @@
 //! The stitch plans: the planned rows of one wasm instruction (their stencil code and holes), the table and compare shapes a control row takes, and the planners for numeric, memory and call instructions.
 
 use super::*;
+use quench_runtime::bytecode::Register;
 use quench_runtime::staged::wasm_float::Float;
 use quench_runtime::staged::wasm_operation::Form;
 use quench_runtime::wasm::conversion::ScalarConversionOperator;

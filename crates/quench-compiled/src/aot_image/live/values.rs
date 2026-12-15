@@ -42,7 +42,7 @@ pub(super) fn place_values(
         words
             .next()
             .expect("the table holds every atom")
-            .copy_from_slice(&u64::from(vm.intern_atom(text)).to_le_bytes());
+            .copy_from_slice(&u64::from(vm.intern_atom(text).raw()).to_le_bytes());
     }
     let mut unresolved = Vec::new();
     place_heap_values(image, vm, &mut words, &mut unresolved);

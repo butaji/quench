@@ -114,8 +114,8 @@ pub(super) fn prove(
     let loops: Vec<Register> = shapes.iter().map(|proto| proto.register).collect();
     let layouts: Vec<(Register, u32)> = prototypes
         .iter()
-        .filter_map(|proto| Some((proto.register, proto.layout?)))
-        .chain(shapes.iter().filter_map(|proto| Some((proto.register, proto.layout?))))
+        .filter_map(|proto| Some((proto.register, proto.layout?.raw())))
+        .chain(shapes.iter().filter_map(|proto| Some((proto.register, proto.layout?.raw()))))
         .collect();
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
@@ -140,7 +140,7 @@ pub(super) fn prove(
 fn exact_shapes(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Register, ExactShape)> {
     let class = prototypes.iter().map(|proto| {
         let shape = ExactShape {
-            shape: proto.shape,
+            shape: proto.shape.raw(),
             link: Some(proto.link),
             layout: None,
         };
@@ -148,7 +148,7 @@ fn exact_shapes(prototypes: &[ClassProto], shapes: &[ShapeProto]) -> Vec<(Regist
     });
     let loops = shapes.iter().map(|proto| {
         let shape = ExactShape {
-            shape: proto.shape,
+            shape: proto.shape.raw(),
             link: None,
             layout: None,
         };

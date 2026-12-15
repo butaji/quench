@@ -1,7 +1,8 @@
 use super::*;
 use quench_edge::{LayoutId, ShapeId};
 use crate::aot_image::unbound_callee;
-use quench_facts::call_facts::{ArgFact, ExactShape};
+use quench_rows::call_facts::{ArgFact, ExactShape};
+use quench_runtime::bytecode::Register;
 
 pub(super) fn read_labels(words: &mut Words<'_>) -> Result<Vec<(u32, u32)>, String> {
     (0..words.half()?)
@@ -67,7 +68,7 @@ pub(super) fn read_exits(words: &mut Words<'_>) -> Result<ExitTable, String> {
                 .get(usize::from(words.byte()?))
                 .ok_or("an exit kind the image cannot name")?;
             let live = (0..words.half()?)
-                .map(|_| Ok((words.pair()?, Home::Scratch(words.pair()?))))
+                .map(|_| Ok((Register::from_raw(words.pair()?), Home::Scratch(words.pair()?))))
                 .collect::<Result<Box<[_]>, String>>()?;
             Ok(ExitSig {
                 kind,

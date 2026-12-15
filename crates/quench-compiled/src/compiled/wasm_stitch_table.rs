@@ -64,7 +64,7 @@ pub fn table(
     let request = op.tag()
         | u64::from(first) << REQUEST_IMM_SHIFT
         | u64::from(second) << REQUEST_SECOND_SHIFT;
-    let [w0, w1, w2] = op.words(instruction).map(|word| word.map(Register::from_raw));
+    let [w0, w1, w2] = op.words(instruction);
     let (a, b, c) = (offset(w0)?, offset(w1)?, offset(w2)?);
     let value = offset(op.value(instruction).map(Register::from_raw))?;
     let flags = callout_flags(op);

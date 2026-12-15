@@ -113,7 +113,9 @@ fn outside(region: &LoopRegion, parts: &[Part], ending: Ending) -> Vec<u32> {
 
 /// The caller's registers (below `registers`) the interpreter may read resuming at `pc`.
 fn callers(region: &LoopRegion, pc: u32, registers: u16) -> impl Iterator<Item = Register> + '_ {
-    (0..registers).filter(move |register| region.is_live(pc, *register))
+    (0..registers)
+        .map(Register::from_raw)
+        .filter(move |register| region.is_live(pc, *register))
 }
 
 /// The parts laid out as one program over the span `region` holds of its function, which has

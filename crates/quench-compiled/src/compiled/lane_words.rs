@@ -200,7 +200,7 @@ fn single_register(mut registers: impl Iterator<Item = Register>) -> Option<Regi
 pub fn memory_register(function: &Function) -> Option<Register> {
     let instructions = || function.code.iter().map(|packed| function.widened(*packed));
     let direct = instructions().filter_map(|instruction| {
-        quench_runtime::staged::wasm_memory::bound_memory_register(instruction).map(Register::from_raw)
+        quench_runtime::staged::wasm_memory::bound_memory_register(instruction)
     });
     single_register(direct).or_else(|| {
         let vector = single_register(
@@ -230,7 +230,7 @@ pub fn fields_fit_in_lane(instruction: WideInstruction, function: &Function) -> 
     ];
     let numeric_local = instruction.writes_numeric_local()
         && instruction.a() & quench_runtime::bytecode::RETURN_REGISTER == 0
-        && instruction.result_register() < function.locals;
+        && instruction.result_register().raw() < function.locals;
     let registers_fit = fields
         .iter()
         .all(|&(field, value)| field_fits(instruction, op, field, value, registers, numeric_local));
@@ -258,7 +258,7 @@ fn field_fits(
         FieldLayout::ResultRegister
             if field == InstructionField::A && returns_into_frame(instruction, op) =>
         {
-            instruction.result_register() < registers
+            instruction.result_register().raw() < registers
         }
         layout => register_layout_fits(layout, value, registers),
     }
@@ -269,7 +269,7 @@ fn register_layout_fits(layout: FieldLayout, value: u16, registers: u16) -> bool
     match layout {
         FieldLayout::FieldBase => field_base_fits(value, registers),
         FieldLayout::OptionalRegister | FieldLayout::OptionalReadRegister => value
-            .checked_sub(quench_runtime::bytecode::OPTIONAL_REGISTER_BIAS)
+            .checked_sub(quench_runtime::bytecode::OPTIONAL_REGISTER_BIAS.raw())
             .is_none_or(|register| register < registers),
         FieldLayout::Operand => operand_fits(value, registers),
         layout => !layout.is_register_field() || value < registers,

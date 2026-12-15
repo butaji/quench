@@ -54,7 +54,7 @@ impl Vm {
         self.compile_program_with_diagnostics(
             program,
             env,
-            jit_diagnostics_enabled(),
+            Diagnostics::from(jit_diagnostics_enabled()),
             unit,
         )
     }
@@ -66,7 +66,7 @@ impl Vm {
         diagnostics: Diagnostics,
         unit: admission::CompiledUnit,
     ) -> Option<CompiledProgram> {
-        let root = jit_root_override().ok()?;
+        let root = jit_root_override();
         self.compile_program_with_diagnostics_and_root(program, env, diagnostics, root, unit)
     }
 
@@ -120,7 +120,6 @@ impl Vm {
         env: Value,
     ) -> bool {
         let Some(compiled) = jit_root_override()
-            .ok()
             .and_then(|root| self.wasm_module_unit(program, root, false))
             .and_then(|unit| {
                 self.compile_program_with_diagnostics(program, env, Diagnostics::On, unit)
@@ -234,7 +233,7 @@ impl Vm {
                     self.compile_program_with_diagnostics_and_root(
                         program,
                         env,
-                        jit_diagnostics_enabled(),
+                        Diagnostics::from(jit_diagnostics_enabled()),
                         Some(id as usize),
                         unit,
                     )

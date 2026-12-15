@@ -8,6 +8,7 @@ use super::{
     meet_relations, set, transfer_observed,
 };
 use crate::compiled_ext_traits::*;
+use quench_edge::ShapeId;
 
 #[path = "run/enter.rs"]
 mod enter;
@@ -73,7 +74,7 @@ pub struct Text<'a> {
     pub leaders: &'a quench_runtime::bitset::BitSet,
     pub constants: &'a [Constant],
     pub written: &'a dyn Fn(WideInstruction) -> super::Writes,
-    pub own_shape: &'a dyn Fn(usize) -> Option<(Register, u32)>,
+    pub own_shape: &'a dyn Fn(usize) -> Option<(Register, ShapeId)>,
     pub native_calls: bool,
     /// The exception edges native code takes (`lane_region::catches`), ascending by PC.
     pub raises: &'a [Raise],

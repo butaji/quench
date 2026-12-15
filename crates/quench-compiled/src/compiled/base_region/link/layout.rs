@@ -60,12 +60,12 @@ pub struct Layout<'a> {
     pub keyed: &'a super::keyed_calls::KeyedCalls,
     /// The facts the caller's key proves of the parameters, at their registers (`entry::key_facts`).
     pub key: quench_runtime::vm::engine_types::FrameFacts,
+    /// The declared guards of the body's parameters the caller's key does not prove (`declared::entry_guards`).
+    pub guards: Vec<crate::compiled::base_region::declared::EntryGuard>,
     /// The argument facts the body's callers prove, which its entry need not test (`entry_rows`).
     pub arguments: ArgFacts,
     /// The argument observations of the region's call sites, by PC (`BodySpec::observed_args`).
     pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
-    /// The body's entry facts, which its entry's arguments prove (`entry::key_facts`).
-    pub key: quench_runtime::vm::engine_types::FrameFacts,
     /// The argument facts the body is keyed by: the object tests and Number guards of its entry they may drop.
     pub arg_key: super::arg_facts::ArgFacts,
     /// The frame register each parameter enters in, by parameter index (`BodySpec::param_registers`).

@@ -15,7 +15,7 @@ use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::wasm_table_rules;
 use quench_runtime::staged::wasm_access_check::ReservationProof;
-use quench_runtime::staged::wasm_memory::effective_address;
+use quench_runtime::staged::wasm_memory::{WasmMemory, effective_address};
 use quench_runtime::staged::wasm_memory_vector::{load_vector, store_vector};
 use quench_runtime::staged::wasm_simd::{Lanes, Native, Simd, WasmSimd, native_of, simd, simd_scalar};
 use quench_runtime::wasm::V128_BYTES;
@@ -243,7 +243,7 @@ impl Analysis<'_> {
     ) -> Option<()> {
         let (memory_register, memory_slot) = memory;
         if let Some(named) = step.memory(instruction) {
-            self.vector_memory(function, state, named, memory_register, memory_slot)?;
+            self.vector_memory(function, state, Register::from_raw(named), memory_register, memory_slot)?;
         }
         match step {
             Simd::Address | Simd::Load | Simd::Store => {

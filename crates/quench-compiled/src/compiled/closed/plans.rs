@@ -1,6 +1,5 @@
 //! The plans the caller reads off its layout facts for one instruction (`ClosedPlans`), and the planned places and facts
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
-use quench_edge::Held;
 use super::*;
 use quench_runtime::staged::demand::WrapProof;
 use quench_runtime::staged::lifetime::{ProofTable, Ticket};

@@ -131,7 +131,7 @@ pub fn parameter_register(
         .ok()
         .filter(|index| *index < function.params)?;
     match function.parameter_registers {
-        Some(base) => base.checked_add(index),
+        Some(base) => base.raw().checked_add(index).map(Register::from_raw),
         None => function
             .local_registers
             .iter()

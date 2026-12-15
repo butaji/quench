@@ -133,7 +133,7 @@ impl Vm {
 
 impl Emitter<'_, '_> {
     /// A 32-bit word operand, zero-extended; an absent one is zero.
-    fn table_word(&mut self, register: Option<u16>) -> ir::Value {
+    fn table_word(&mut self, register: Option<Register>) -> ir::Value {
         match register {
             Some(register) => {
                 let value = self.read(register, Kind::I32);
@@ -148,7 +148,7 @@ impl Emitter<'_, '_> {
     /// callout's out word.
     pub fn table_op(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
         let request = self.table_request(pc, instruction, op);
-        let [w0, w1, w2] = op.words(instruction).map(|word| word.map(Register::from_raw));
+        let [w0, w1, w2] = op.words(instruction);
         let a = self.table_word(w0);
         let b = self.table_word(w1);
         let c = self.table_word(w2);

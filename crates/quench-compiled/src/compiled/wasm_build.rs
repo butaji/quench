@@ -280,8 +280,8 @@ fn zero_registers(emitter: &mut Emitter<'_, '_>, code: &ResidualProgram, functio
     for register in
         (0..zeroed).chain(function.registers..function.registers.saturating_add(function.locals))
     {
-        emitter.write_constant(register, Kind::I32, 0);
-        emitter.write_constant(register, Kind::I64, 0);
+        emitter.write_constant(Register::from_raw(register), Kind::I32, 0);
+        emitter.write_constant(Register::from_raw(register), Kind::I64, 0);
     }
 }
 
@@ -296,7 +296,7 @@ fn write_parameters(
     for (offset, ty) in plan.params.iter().enumerate() {
         let kind = Kind::of(*ty).expect("planned");
         emitter.write(
-            Register::from_raw(parameter_base + offset as u16),
+            parameter_base.offset(offset as u16),
             kind,
             wasm_parameters[offset],
         );

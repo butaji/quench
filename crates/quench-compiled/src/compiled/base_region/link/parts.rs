@@ -52,7 +52,7 @@ pub(super) fn branch_target(
         (None, Some(Branch::Pc(pc))) if (header..=backedge).contains(&pc) => {
             return Ok(Some(entry + starts[(pc - header) as usize]));
         }
-        (None, Some(Branch::Pc(pc))) => Exit::Pc(pc),
+        (None, Some(Branch::Pc(pc))) => HoleKind::Pc(pc),
         (None, None) => return Ok(None),
     };
     Ok(Some(entry + parts + leaves.index(layout, leave)?))

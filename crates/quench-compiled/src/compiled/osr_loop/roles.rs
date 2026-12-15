@@ -298,7 +298,7 @@ pub fn held_paths(
         .iter()
         .filter(|instruction| admitted_store(**instruction))
         .for_each(|instruction| {
-            stored_names.insert_growing(instruction.atom_index() as usize);
+            stored_names.insert_growing(instruction.atom_index().index());
         });
     let rooted: std::collections::BTreeMap<Register, FieldPath> =
         held_registers(instructions, sites, header_live, objects)

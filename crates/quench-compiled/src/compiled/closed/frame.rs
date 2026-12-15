@@ -1,6 +1,5 @@
 //! The register frame of a closed function (`ClosedFrame`): its homes, plans and residue, the operand and slot reads
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
-use quench_edge::Held;
 use super::*;
 use quench_runtime::staged::optic::{CellLens, ElementLens, Lens};
 

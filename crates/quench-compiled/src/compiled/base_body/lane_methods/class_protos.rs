@@ -79,7 +79,7 @@ impl Vm {
             param,
             shape,
             link: link.bits(),
-            holder: data.exact_shape(),
+            holder: data.exact_shape().raw(),
             members,
             layout,
         })
@@ -110,7 +110,7 @@ impl Vm {
             })
             .all(|instruction| {
                 let entry = self.field_cache_entry(instruction.cache_site_index());
-                entry.receiver == shape && entry.holder == quench_runtime::vm::NO_FIELD_HOLDER
+                entry.receiver == shape.raw() && entry.holder == quench_runtime::vm::NO_FIELD_HOLDER
             })
     }
 

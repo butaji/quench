@@ -120,7 +120,7 @@ impl Emitter<'_, '_> {
             .iter()
             .enumerate()
             .map(|(offset, ty)| {
-                self.read(window.base + offset as u16, Kind::of(*ty).expect("planned"))
+                self.read(window.base.offset(offset as u16), Kind::of(*ty).expect("planned"))
             })
             .collect();
         if native_tail {

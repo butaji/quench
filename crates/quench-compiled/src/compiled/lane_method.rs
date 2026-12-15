@@ -93,7 +93,7 @@ fn lane_dependencies(
 ) -> (LaneDependencies, crate::compiled::lane_interface::LaneRecoverySpace) {
     (
         LaneDependencies::of(
-            facts.fields.iter().flatten().flatten().copied(),
+            facts.fields.iter().flatten().flatten(),
             &facts.direct,
         ),
         crate::compiled::lane_interface::recovery_space_inlined(&facts.unit.frames),

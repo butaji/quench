@@ -198,7 +198,7 @@ pub fn membership_row(
         folded: Some(Folded {
             shape: fact.shape,
             link: fact.link,
-            holder: fact.holder,
+            holder: fact.holder.raw(),
             depth: fact.depth,
         }),
         ..row

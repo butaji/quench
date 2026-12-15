@@ -72,7 +72,7 @@ pub fn method_call_inlined(
     instruction: WideInstruction,
 ) -> Option<Vec<What>> {
     let (plain, returning) = instruction.split_return();
-    let scratch = Register::from_raw(u16::try_from(sites.scratch).ok()?);
+    let scratch = sites.scratch;
     let shape =
         super::super::call_plan::method_shape(sites.known.program, plain, pc, scratch, returning)?;
     let method = shape.method?;

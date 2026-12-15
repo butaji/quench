@@ -17,6 +17,7 @@ use crate::compiled::wasm_stitch::HIGH_HALF_SHIFT;
 use crate::compiled::{CONTEXT_NATIVE_ROOTS, NativeRoots};
 use crate::compiled_ext_traits::*;
 use quench_bjit::padded_holes;
+use quench_runtime::bytecode::Register;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_step::Step;

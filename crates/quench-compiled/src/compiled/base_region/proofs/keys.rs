@@ -20,7 +20,7 @@ pub(super) fn exact_shape(
     let (_, shape) = exact.iter().find(|(checked, _)| *checked == root)?;
     Some(ExactShape {
         link: shape.link.filter(|_| linked),
-        layout: held.layout(root).and_then(LayoutSet::single),
+        layout: held.layout(root).and_then(LayoutSet::single).map(|layout| layout.raw()),
         ..*shape
     })
 }
@@ -38,7 +38,7 @@ pub(super) fn frame_facts(held: &Proved, exact: &[(Register, ExactShape)]) -> Fr
     registers.sort_unstable();
     registers.dedup();
     FrameFacts::of(registers.into_iter().map(|register| {
-        (register, arg_facts::direct_object(exact_shape(held, exact, register)))
+        (register.raw(), arg_facts::direct_object(exact_shape(held, exact, register)))
     }))
 }
 

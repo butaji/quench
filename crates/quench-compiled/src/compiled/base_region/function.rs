@@ -101,7 +101,7 @@ pub struct Body {
     pub integrity: bool,
     /// What its completing rows prove of the value it returns (`proofs::returns`), which its publication carries
     /// (`LaneMethod::returns`).
-    pub returns: quench_rows::call_facts::ReturnFact,
+    pub returns: quench_facts::call_facts::ReturnFact,
     /// The frame facts each reached row of the body's own function that leaves holds before it, by PC, ascending
     /// (`assembly::leave_facts`); the leave at that PC carries them (`ExitTable::of_code`).
     pub leaves: Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]>,
@@ -127,16 +127,14 @@ impl Body {
             instanceofs: std::mem::take(&mut self.instanceofs),
             layouts: std::mem::take(&mut self.layouts),
             slots: std::mem::take(&mut self.slot_types),
-            shapes: std::mem::take(&mut self.shapes),
+            shapes: std::mem::take(&mut self.shapes).iter().map(|shape| shape.raw()).collect(),
             sites: std::mem::take(&mut self.sites),
+            integrity: std::mem::take(&mut self.integrity),
             arguments: std::mem::take(&mut self.arguments),
             ..Default::default()
         }
     }
 }
-
-#[path = "function/body_facts.rs"]
-mod body_facts;
 
 /// What a stitch decides its call sites by: the callees they recorded and the stitch's budget, the
 /// program facts its rows read, and what it stitches (`Ending`), with, for a region, whether its
@@ -304,7 +302,7 @@ unsafe fn build(
         targets: &targets,
         context: Context::root(spec.function, window_base, spec.known.stitch),
         registers: spec.registers,
-        scratch: window_base,
+        scratch: Register::from_raw(window_base),
         known,
         ending,
         views,

@@ -9,7 +9,6 @@
 //! retires the body (`ProgramStore::retire_dead_native_calls`), and the identity a word names is
 //! never a reused one.
 
-use quench_edge::Held;
 use super::super::{DirectCallee, DirectCandidates};
 use super::call_plan::builtin::{self, BuiltinCall};
 use super::call_plan::inline::{Callee, Context, InlineSite};
@@ -30,7 +29,7 @@ use std::rc::Rc;
 /// What a callee's feedback holds, by its PC: the kinds its specializations read (`Vm::region_operand_specializations`),
 /// and the owners of its sites (`SpecializedRegion::site_owner`), a gained bit at one of which retires the code that
 /// read it. A body that inlines the callee reads the kinds as its own rows' (`row_kinds`), and subscribes to the owners.
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Feedback {
     pub kinds: Box<[quench_rows::specialization::Specialization]>,
     pub sites: Box<[u32]>,
@@ -65,7 +64,7 @@ impl InlineBody {
         let home = |argument: u16| {
             function
                 .parameter_registers
-                .map(|base| Register::from_raw(base + argument))
+                .map(|base| base.offset(argument))
                 .or_else(|| function.promoted_register(argument))
         };
         let homes = (0..function.params)

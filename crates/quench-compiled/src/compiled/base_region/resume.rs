@@ -8,7 +8,6 @@
 
 use super::arg_facts::ArgFacts;
 use super::link::Target;
-use super::arg_facts::ArgFacts;
 use super::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;

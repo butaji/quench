@@ -1,7 +1,5 @@
 //! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
-use quench_edge::Held;
 use super::frame::ClosedFrame;
-use super::sealed::VariableLens;
 use super::*;
 use quench_runtime::staged::optic::{ElementLens, Lens};
 
@@ -102,8 +100,8 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         }
     }
     /// The atom the caller proved the key names (`ClosedPlans::named`).
-    fn named_key(&self, _key: Operand) -> Option<u32> {
-        self.plans.named
+    fn named_key(&self, _key: Operand) -> Option<quench_runtime::bytecode::Atom> {
+        self.plans.named.map(quench_runtime::bytecode::Atom::from_raw)
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
     /// key's fact bounds it into the literal, so no view, no bound test, no barrier (the arena holds no counts). A

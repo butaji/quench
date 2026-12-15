@@ -58,6 +58,16 @@ pub fn place_routine(
     Ok(())
 }
 
+/// The bytes `rows` take placed (`place_rows`), and each row's start from the first.
+pub fn placement(rows: &[Row]) -> (usize, Vec<usize>) {
+    quench_bjit::placement(rows)
+}
+
+/// The room `rows` need before placement drops their joins: every stencil's full length.
+pub fn room(rows: &[Row]) -> usize {
+    rows.iter().map(|row| row.stencil.code.len()).sum()
+}
+
 /// Resolve row exits against the same layout used for sizing and symbol offsets.
 pub fn place_rows(
     code: &mut [u8],
@@ -85,6 +95,13 @@ pub fn place_rows(
     (len, starts.into_iter().map(|start| at + start).collect())
 }
 
+/// Where an exit of a placed unit goes: another row of the same rows, or an external target (a stub or a routine).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HoleExit<T> {
+    Row(usize),
+    External(T),
+}
+
 #[derive(Clone, Copy)]
 pub struct Routine(pub usize);
 pub type Behind = HoleExit<Routine>;
@@ -104,16 +121,18 @@ pub fn stitch_behind(
         routine_at.push(rows_at);
         rows_at += routine.code.len();
     }
-    let layout = quench_bjit::layout(rows);
-    let mut code = vec![0u8; rows_at + layout.code_len()];
+    let mut code = vec![0u8; rows_at + room(rows)];
     place_routine(&mut code, 0, entry.0, entry.1, rows_at)?;
     for (routine, at) in routines.iter().zip(&routine_at) {
         code[*at..*at + routine.code.len()].copy_from_slice(&routine.code);
     }
     let exit = match exit {
-        Behind::Routine(index) => ResolvedExit::Address(code.as_ptr() as usize + routine_at[index]),
+        Behind::External(Routine(index)) => {
+            ResolvedExit::Address(code.as_ptr() as usize + routine_at[index])
+        }
         Behind::Row(row) => ResolvedExit::Row(row),
     };
-    place_rows(&mut code, rows_at, &layout, |_, _| exit);
-    Ok((code, routine_at, layout.into_starts(rows_at)))
+    let (len, starts) = place_rows(&mut code, rows_at, rows, |_, _| exit);
+    code.truncate(rows_at + len);
+    Ok((code, routine_at, starts))
 }

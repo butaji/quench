@@ -1,6 +1,7 @@
 //! Offering Wasm entries to compiled code: offers, compiled runs, the general loop's Wasm tiers and imported calls.
 
 use super::*;
+use quench_runtime::trace::Diagnostics;
 
 #[path = "wasm_offers/imports.rs"]
 mod imports;
@@ -261,7 +262,7 @@ impl Vm {
         env: Value,
         root_first: bool,
     ) -> Option<Rc<CompiledProgram>> {
-        let diagnose = jit_diagnostics_enabled();
+        let diagnose = Diagnostics::from(jit_diagnostics_enabled());
         let started = diagnose.then(quench_runtime::clock::host_instant);
         let root = jit_root_override();
         let compiled = root
@@ -292,7 +293,7 @@ impl Vm {
         program: ProgramId,
         env: Value,
     ) -> Option<Rc<CompiledProgram>> {
-        let diagnose = jit_diagnostics_enabled().is_on()
+        let diagnose = jit_diagnostics_enabled()
             && self
                 .programs
                 .get(program)

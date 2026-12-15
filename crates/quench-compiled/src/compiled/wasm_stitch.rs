@@ -15,7 +15,7 @@ use super::stitcher::{self, Behind};
 use crate::compiled_ext_traits::*;
 use quench_bjit::wasm::{self as codes, WasmCode};
 use quench_bjit::{HOLES, Row, Stencil, padded_holes};
-use quench_runtime::bytecode::{Function, WideInstruction};
+use quench_runtime::bytecode::{Function, Register, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_flow::Flow;

@@ -21,7 +21,6 @@ use quench_edge::ShapeId;
 #[path = "symbols/guards.rs"]
 mod guards;
 use guards::{GUARD_ACCESS_SHIFT, GUARD_SLOT_BITS, NO_LAYOUT};
-use quench_runtime::bytecode::Atom;
 pub use guards::{
     GuardAccess, guard_read_type, guard_recipe, guarded_layout, guarded_shape,
 };
@@ -314,7 +313,7 @@ pub fn resolve_recipe(symbol: Symbol, image: &AotImage, vm: &mut Vm) -> Option<u
                 .to_bits(),
         ),
         Symbol::GuardLayout(key) => Some(u64::from(
-            guarded_layout(image, vm, key).unwrap_or(NO_LAYOUT),
+            guarded_layout(image, vm, key).map_or(NO_LAYOUT, |layout| layout.raw()),
         )),
         _ => None,
     }
@@ -418,7 +417,7 @@ pub fn holder_constant(
         .filter(|value| !value.is_deleted())?;
     vm.mark_prototype(holder);
     Some((
-        shape,
+        shape.raw(),
         quench_runtime::tier_surface::ProtoLink::of(holder).bits(),
         value,
     ))

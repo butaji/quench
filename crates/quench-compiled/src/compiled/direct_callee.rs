@@ -104,7 +104,7 @@ pub fn direct_callees_in_lane(
     program: &quench_runtime::bytecode::ResidualProgram,
     body: &quench_runtime::bytecode::Function,
 ) -> Vec<crate::compiled::DirectCandidates> {
-    let tail_calls = if vm.execution.proper_tail_calls && body.strict {
+    let tail_calls = if vm.profile.proper_tail_calls && body.strict {
         TailCalls::Proper
     } else {
         TailCalls::Plain

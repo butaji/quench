@@ -5,6 +5,7 @@
 //! displacements. Layout proofs never freeze writable property contents.
 
 use super::*;
+use quench_edge::ShapeId;
 use quench_runtime::tier_surface::PlainPropertyStorage;
 
 /// The stage whose residual `staged` operations that address no arena emit into `builder`.
@@ -24,7 +25,7 @@ pub use quench_runtime::vm::engine_types::NativeFieldLoad;
 pub fn shape_in_set(
     builder: &mut Builder<'_>,
     shape: ir::Value,
-    shapes: &[u32],
+    shapes: &[ShapeId],
 ) -> ir::Value {
     quench_runtime::staged::emitted_words::shape_in_set(builder, shape, shapes)
 }
@@ -54,14 +55,14 @@ impl NativeFieldLoad {
     /// Whether the shape is an ahead image's guess (`ic::SYMBOLIC_SHAPE`), never an observation:
     /// its miss asks the VM's caches and goes on, so no fact of the receiver follows from it, and
     /// its id is a symbol only the guard itself emits.
-    pub fn guessed(self) -> bool {
-        self.shape().is_some_and(|shape| shape & quench_runtime::staged::ic::SYMBOLIC_SHAPE != 0)
+    pub fn guessed(&self) -> bool {
+        self.shape().is_some_and(|shape| shape.raw() & quench_runtime::staged::ic::SYMBOLIC_SHAPE != 0)
     }
 
     /// Whether this is an ahead image's guess of the own slot of a construction that keeps its values
     /// in a plain arena run (more fields than inline storage holds): its guard compares the record's
     /// layout id with the one the loader resolves (`ImageWord::Layout`, `symbols::guarded_layout`).
-    pub fn image_layout(self) -> bool {
+    pub fn image_layout(&self) -> bool {
         self.guessed()
             && self.holder.is_none()
             && self.storage.is_none()
@@ -71,13 +72,13 @@ impl NativeFieldLoad {
 
     /// Whether this is an ahead image's guess that reads its slot as one class, the class every store
     /// of the field writes (`aot_image::symbols::GuardAccess::read`), under the slot's dependency.
-    pub fn closed_typed(self) -> bool {
+    pub fn closed_typed(&self) -> bool {
         self.guessed() && self.holder.is_none() && self.ty != quench_runtime::typed_ir::Type::ANY
     }
 
-    pub fn slot_dependency(self) -> Option<quench_runtime::code_dependencies::SlotDependency> {
+    pub fn slot_dependency(&self) -> Option<quench_runtime::code_dependencies::SlotDependency> {
         use quench_runtime::typed_ir::Type;
-        let shape = self.holder.or(self.shape())?;
+        let shape = self.holder.map(ShapeId::from_raw).or(self.shape())?;
         (self.ty != Type::ANY && self.ty != Type::NEVER).then_some(
             quench_runtime::code_dependencies::SlotDependency {
                 shape,
@@ -107,8 +108,8 @@ impl NativeFieldLoad {
             loads => loads.iter().any(|load| load.holder.is_some()),
         }
     }
-    pub fn valid(self) -> bool {
-        self.shape().is_some_and(|shape| shape & quench_runtime::value_vec::DICTIONARY_STORAGE == 0)
+    pub fn valid(&self) -> bool {
+        self.shape().is_some_and(|shape| shape.raw() & quench_runtime::value_vec::DICTIONARY_STORAGE == 0)
             && usize::from(self.slot) < self.storage_len
             && (self.storage != Some(PlainPropertyStorage::PackedInline)
                 || self.storage_len

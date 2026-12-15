@@ -1,6 +1,8 @@
 //! Per-row facts from the fixpoint: flat layouts, and each reached row's proofs.
 
 use super::*;
+use super::keys::{frame_facts, object_fact};
+use super::witness::{ShapeWitness, constant_read};
 
 /// Whether every layout of `layouts`, the layouts `row`'s receiver is proved of, places the read where the flat read expects:
 /// the site's own layout hint where it has one (`Decoded::formed`), else arena layouts of the row's exact shape. The shape is
@@ -8,10 +10,10 @@ use super::*;
 /// hole's offset, so the set is flat as one; a member in another storage form or of another shape keeps the compare.
 pub(super) fn flat_layouts(row: &Decoded, layouts: LayoutSet) -> bool {
     layouts.iter().all(|layout| match row.formed {
-        Some(formed) => layout == formed,
+        Some(formed) => layout.raw() == formed,
         None => {
             form_of_layout(layout) == Form::Arena
-                && row.ic.is_some_and(|hole| layout_shape(layout) == hole as u32)
+                && row.ic.is_some_and(|hole| layout_shape(layout) == quench_edge::ShapeId::from_raw(hole as u32))
         }
     })
 }
@@ -39,8 +41,8 @@ pub(super) fn settle(
                 .is_some_and(|register| held.layout(register).is_some_and(|layouts| flat_layouts(row, layouts)));
         row.recheck = rechecked.contains(k);
         if let Some(Step::Call(shape)) = row.step {
-            row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {
-                object_fact(&held, exact, register)
+            row.arg_facts = ArgFacts::of_call(shape.window.raw(), shape.argc, |raw| {
+                object_fact(&held, exact, Register::from_raw(raw))
                     .map_or(ArgFact::forget(Forget::Unproved), arg_facts::direct_object)
             });
         }

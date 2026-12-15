@@ -79,6 +79,13 @@ impl<F: IdFamily> Id<F> {
     }
 }
 
+/// An id as the operand word a compiled tier embeds (its raw number, zero-extended).
+impl<F: IdFamily> From<Id<F>> for u64 {
+    fn from(id: Id<F>) -> Self {
+        u64::from(id.0)
+    }
+}
+
 /// The mint of one family's ids: dense numbers from zero, one per entity the runtime creates, in creation order.
 pub struct IdMint<F: IdFamily> {
     next: u32,

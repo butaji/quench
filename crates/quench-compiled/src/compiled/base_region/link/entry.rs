@@ -6,6 +6,7 @@ use crate::compiled::region_facts::parameter_register;
 use quench_rows::guard::{Assumes, Shape, Unassumed};
 use quench_runtime::bytecode::Function;
 use quench_runtime::vm::engine_types::FrameFacts;
+use quench_edge::{LayoutId, ShapeId};
 
 /// An entry row: its stencil and hole values, and where its miss goes. A Number guard's miss is its
 /// taken successor; a declared test's (`Heap::Declared`) is its exit 0. Either leaves to the failed entry.
@@ -319,7 +320,7 @@ pub fn entry_facts(layout: &Layout) -> FrameFacts {
             link: None,
             layout: proto.layout,
         };
-        (proto.register, direct_object(Some(shape)))
+        (proto.register.raw(), direct_object(Some(shape)))
     });
     let classes = layout.prototypes.iter().map(|proto| {
         let shape = ExactShape {
@@ -327,7 +328,7 @@ pub fn entry_facts(layout: &Layout) -> FrameFacts {
             link: Some(proto.link),
             layout: proto.layout,
         };
-        (proto.register, direct_object(Some(shape)))
+        (proto.register.raw(), direct_object(Some(shape)))
     });
     FrameFacts::of(shapes.chain(classes).chain(layout.key.regs.iter().copied()))
 }
@@ -340,7 +341,7 @@ pub fn key_facts(function: &Function, key: &ArgFacts) -> FrameFacts {
             .iter()
             .enumerate()
             .filter(|(_, fact)| **fact != ArgFact::UNKNOWN)
-            .filter_map(|(index, fact)| Some((parameter_register(function, index)?, *fact))),
+            .filter_map(|(index, fact)| Some((parameter_register(function, index)?.raw(), *fact))),
     )
 }
 
@@ -367,22 +368,31 @@ fn guard_object_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, R
     let entry = Assumes::NONE;
     rows.extend(prototype_rows(layout, key)?);
     for proto in layout.shapes.iter().filter(|proto| proto.param.is_some()) {
-        let wanted = ExactShape { shape: proto.shape, link: None, flat: proto.flat };
+        let wanted = ExactShape {
+            shape: proto.shape,
+            link: None,
+            layout: proto.layout,
+        };
         if guaranteed(key, proto.param, wanted) {
             continue;
         }
-        let heap = if proto.flat {
-            Heap::ShapeFlat
-        } else {
-            Heap::Shape
-        };
+        let (heap, compared) = shape_check(proto.shape, proto.layout);
         rows.push(shape_row(
             heap,
-            [u64::from(proto.register) * SLOT, u64::from(proto.shape), 0],
+            [u64::from(proto.register) * SLOT, compared, 0],
             entry.check::<Shape>(),
         )?);
     }
     Ok(rows)
+}
+
+/// The heap check of a shape, and the word it compares: a flat receiver (one with a layout) is checked by its layout id,
+/// which names the shape and the flat form too (`guard::shape`); any other by its shape id.
+fn shape_check(shape: ShapeId, layout: Option<LayoutId>) -> (Heap, u64) {
+    match layout {
+        Some(layout) => (Heap::ShapeFlat, u64::from(layout)),
+        None => (Heap::Shape, u64::from(shape)),
+    }
 }
 
 /// Whether the key guarantees the parameter `param` (where a receiver is one) has the `wanted` exact shape.
@@ -391,7 +401,7 @@ fn guaranteed(key: &ArgFacts, param: Option<usize>, wanted: ExactShape) -> bool 
 }
 
 /// The entry rows of the class-typed receivers: each prototype check (`Heap::Prototype`), then the flat form check
-/// (`Heap::ShapeFlat`) of an instance the observation found flat (`ClassProto::flat`), which the proofs seed as flat. `key`
+/// (`Heap::ShapeFlat`) of an instance the observation found flat (`ClassProto::layout`), which the proofs seed as flat. `key`
 /// drops each check its argument's facts guarantee.
 fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refusal> {
     let mut rows = Vec::new();
@@ -401,7 +411,7 @@ fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refu
         let linked = ExactShape {
             shape: proto.shape,
             link: Some(proto.link),
-            flat: false,
+            layout: None,
         };
         if !guaranteed(key, param, linked) {
             let receiver =
@@ -412,17 +422,19 @@ fn prototype_rows(layout: &Layout, key: &ArgFacts) -> Result<Vec<EntryRow>, Refu
                 Assumes::NONE.check::<Shape>(),
             )?);
         }
-        let flat = ExactShape {
-            shape: proto.shape,
-            link: None,
-            flat: true,
-        };
-        if proto.flat && !guaranteed(key, param, flat) {
-            rows.push(shape_row(
-                Heap::ShapeFlat,
-                [offset, u64::from(proto.shape), 0],
-                Assumes::NONE.check::<Shape>(),
-            )?);
+        if let Some(form) = proto.layout {
+            let flat = ExactShape {
+                shape: proto.shape,
+                link: None,
+                layout: Some(form),
+            };
+            if !guaranteed(key, param, flat) {
+                rows.push(shape_row(
+                    Heap::ShapeFlat,
+                    [offset, u64::from(form), 0],
+                    Assumes::NONE.check::<Shape>(),
+                )?);
+            }
         }
     }
     Ok(rows)
@@ -435,14 +447,10 @@ fn loop_shape_rows(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
     // The entry is where the body's shapes are first checked: no guard before it assumes one, so its tokens are minted here.
     let entry = Assumes::NONE;
     for proto in layout.shapes.iter().filter(|proto| proto.param.is_none()) {
-        // A flat receiver is checked by its layout id, which names the shape and the flat form too (`guard::shape`).
-        let (heap, compared) = match proto.layout {
-            Some(layout) => (Heap::ShapeFlat, layout),
-            None => (Heap::Shape, proto.shape),
-        };
+        let (heap, compared) = shape_check(proto.shape, proto.layout);
         rows.push(shape_row(
             heap,
-            [u64::from(proto.register) * SLOT, u64::from(compared), 0],
+            [u64::from(proto.register) * SLOT, compared, 0],
             entry.check::<Shape>(),
         )?);
     }

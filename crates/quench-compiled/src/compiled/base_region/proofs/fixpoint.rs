@@ -22,7 +22,7 @@ pub fn prove(
     entry: &[Register],
     shaped: &[Register],
     loops: &[Register],
-    layouts: &[(Register, u32)],
+    layouts: &[(Register, quench_edge::LayoutId)],
     exact: &[(Register, ExactShape)],
 ) -> ReturnFact {
     let count = rows.len();

@@ -58,6 +58,6 @@ pub(super) fn called(proved: &mut Proved, row: &Decoded) {
     }
     proved_object(proved, dst);
     if let Some(layout) = row.returns.shape.and_then(|shape| shape.layout) {
-        proved.layouts.push((dst, LayoutSet::one(layout)));
+        proved.layouts.push((dst, LayoutSet::one(quench_edge::LayoutId::from_raw(layout))));
     }
 }

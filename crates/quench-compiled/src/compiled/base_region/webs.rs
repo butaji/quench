@@ -23,7 +23,7 @@ pub struct Webs {
 /// A bytecode PC, and a web's number (the register number a renamed row names it by).
 type Pc = u32;
 type WebId = Register;
-const NO_WEB: WebId = WebId::MAX;
+const NO_WEB: WebId = Register::from_raw(u16::MAX);
 
 /// A set of small numbers, one bit each.
 #[derive(Default)]
@@ -309,7 +309,9 @@ impl Renamer<'_> {
     fn web(&mut self, def: Def) -> WebId {
         let root = self.sets.root(self.defs.node(def));
         if self.number[root] == NO_WEB {
-            self.number[root] = WebId::try_from(self.orig.len()).expect("a web number");
+            self.number[root] = Register::from_raw(
+                u16::try_from(self.orig.len()).expect("a web number"),
+            );
             self.orig.push(self.defs.named[def.column]);
         }
         self.number[root]

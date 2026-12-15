@@ -7,7 +7,6 @@
 //! a row still emits jumps to the frame's miss block, and a projection with a reachable miss is no
 //! Jones-optimal residual: it is refused, so the caller keeps nothing a Static fact decides.
 
-use quench_edge::Held;
 use super::*;
 use crate::compiled::object_slots::Emit;
 

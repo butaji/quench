@@ -246,7 +246,7 @@ fn canonical_arrays(flow: &LoopRegion, values: &Webs) -> Option<Vec<WideInstruct
         let base = if reads {
             Operand::register(root).0
         } else {
-            root
+            root.raw()
         };
         *instruction = WideInstruction::new(
             instruction.op(),
@@ -324,7 +324,7 @@ fn pinned_registers(
     use quench_runtime::bytecode::ImmediateLayout;
     let mut pinned = objects.clone();
     let window = |pinned: &mut BTreeSet<Register>, base: Register, count: u16| {
-        pinned.extend((0..count).map(|index| base + index))
+        pinned.extend((0..count).map(|index| base.offset(index)))
     };
     for instruction in instructions {
         match instruction.op().immediate_layout() {

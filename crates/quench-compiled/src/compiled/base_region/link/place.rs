@@ -1,10 +1,9 @@
 //! Placing a linked body's rows in one code buffer: the entry thunk, the rows copied and patched
-//! (`stitcher::place_rows`), the exit stubs and routines behind them, and the symbolic fields
+//! (`quench_bjit::Layout::copy_patch`), the exit stubs and routines behind them, and the symbolic fields
 //! a loader fills.
 use super::*;
 use crate::aot_image::Symbol;
 use crate::compiled::Refusal;
-use crate::compiled::stitcher::{self, ResolvedExit};
 use quench_bjit::EXIT_STUB_LEN;
 
 /// An AArch64 branch instruction: four bytes, its 26-bit immediate the last field ld64 relocates.
@@ -171,15 +170,16 @@ fn copy_rows(
     addresses: &[Vec<usize>],
     fallback: usize,
 ) {
-    // The stubs and routines written above lie after the copied code, so the copy does not overlap them.
-    let _ = stitcher::place_rows(code, head, rows, |row, kind| {
-        ResolvedExit::Address(
+    // SAFETY: `place_rows` sized `code` for `layout.code_len()` bytes from `head`, disjoint from the rows' source. The
+    // stubs and routines written above lie after the copied code, so the copy does not overlap them.
+    unsafe {
+        layout.copy_patch(code.as_mut_ptr().add(head), |row, kind| {
             addresses[row]
                 .get(kind as usize)
                 .copied()
-                .unwrap_or(fallback),
-        )
-    });
+                .unwrap_or(fallback)
+        });
+    }
 }
 
 /// Writes the region's thunk over the head of the code.

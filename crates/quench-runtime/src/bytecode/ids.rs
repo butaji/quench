@@ -44,3 +44,17 @@ impl Register {
         Self(self.0 + offset)
     }
 }
+
+/// A register as a frame slot index.
+impl From<Register> for usize {
+    fn from(register: Register) -> Self {
+        register.index()
+    }
+}
+
+/// A register as an operand word (a compiled tier's immediate).
+impl From<Register> for u64 {
+    fn from(register: Register) -> Self {
+        u64::from(register.0)
+    }
+}

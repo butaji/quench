@@ -1,6 +1,7 @@
 //! Collect the input slots and departing shapes of a body and its direct callees.
 
 use super::*;
+use quench_edge::ShapeId;
 
 pub use quench_runtime::vm::engine_types::LaneDependencies;
 
@@ -26,7 +27,7 @@ impl LaneDependencies {
         // A slot typed as one exact object shape (`Type::direct_object`) holds that shape only while the object in
         // it keeps its shape, so the loaded object's shape departs with the code too.
         let mut departure_shapes: Vec<_> = loads
-            .flat_map(|load| load.holder.into_iter().chain(load.ty.object_shape()))
+            .flat_map(|load| load.holder.map(ShapeId::from_raw).into_iter().chain(load.ty.object_shape()))
             .chain(
                 direct
                     .iter()

@@ -53,7 +53,7 @@ impl Analysis<'_> {
         let (_, memory_slot) = memory;
         let (first, second) = op.bindings(instruction);
         let (first, second) = (first.map(Register::from_raw), second.map(Register::from_raw));
-        let words = op.words(instruction).map(|word| word.map(Register::from_raw));
+        let words = op.words(instruction);
         match op {
             TableOp::SegmentDrop => Some(()),
             TableOp::Copy | TableOp::Init | TableOp::MemoryInit => self.transfer_segment_op(

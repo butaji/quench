@@ -137,7 +137,7 @@ pub(super) fn reshape(row: &Decoded, before: &Proved, proved: &mut Proved) {
 /// The layout an add row leaves its receiver of: where the row is a store with no helper step behind it (`Step::Guard`, so
 /// its hit is the only way on) into arena form, the transition's after layout (`Add::site`), which a typed read of the
 /// receiver's layout proves as it would (`Proved::layouts`).
-pub(super) fn relaid(row: &Decoded, before: &Proved) -> Option<(Register, u32)> {
+pub(super) fn relaid(row: &Decoded, before: &Proved) -> Option<(Register, quench_edge::LayoutId)> {
     let Some(Step::Guard(Heap::Add { .. })) = row.step else {
         return None;
     };

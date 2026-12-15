@@ -190,7 +190,7 @@ fn put_exits(out: &mut Vec<u8>, exits: &ExitTable) {
         for &(slot, home) in sig.live.live.iter() {
             let Home::Scratch(at) = home;
             out.extend(slot.to_le_bytes());
-            out.extend(at.to_le_bytes());
+            out.extend(at.raw().to_le_bytes());
         }
         put_frame_facts(out, &sig.facts);
     }
@@ -222,9 +222,9 @@ fn put_frame_facts(out: &mut Vec<u8>, facts: &FrameFacts) {
             None => out.push(0),
             Some(shape) => {
                 out.push(1);
-                out.extend(shape.shape.to_le_bytes());
+                out.extend(shape.shape.raw().to_le_bytes());
                 put_optional(out, shape.link);
-                put_optional(out, shape.layout);
+                put_optional(out, shape.layout.map(|layout| layout.raw()));
             }
         }
     }

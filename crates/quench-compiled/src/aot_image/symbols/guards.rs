@@ -2,7 +2,7 @@
 //! from the image's recipes in the VM that runs it.
 
 use super::*;
-use quench_edge::{ShapeId, LayoutId};
+use quench_edge::{Lattice, LayoutId, ShapeId};
 
 /// The bits of a guard key below its recipe (`guard_key`): the access, then the slot.
 pub(super) const GUARD_SLOT_BITS: u32 = 12;
@@ -100,7 +100,7 @@ pub fn guarded_shape(
     image: &AotImage,
     vm: &mut Vm,
     key: u32,
-) -> Option<(u32, u16, quench_runtime::typed_ir::Type)> {
+) -> Option<(ShapeId, u16, quench_runtime::typed_ir::Type)> {
     let slot = (key & ((1 << GUARD_ACCESS_SHIFT) - 1)) as u16;
     let access = *GuardAccess::ALL
         .get(((key >> GUARD_ACCESS_SHIFT) & ((1 << GuardAccess::BITS) - 1)) as usize)?;
@@ -165,7 +165,7 @@ fn holder_shape(
     vm: &mut Vm,
     recipe: u32,
     slot: u16,
-) -> Option<(u32, u16, quench_runtime::typed_ir::Type)> {
+) -> Option<(ShapeId, u16, quench_runtime::typed_ir::Type)> {
     let recipe = image.shapes.get(recipe as usize)?;
     let (Some(holder), [(atom, _)]) = (recipe.prototype, &recipe.fields[..]) else {
         return None;

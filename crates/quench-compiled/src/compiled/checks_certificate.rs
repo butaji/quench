@@ -39,7 +39,7 @@ pub fn b_jit_exits(
     let kind = if code.region { "region" } else { "body" };
     let (function, head) = (code.function, code.head);
     let classified = Residual::classify(code, planned);
-    if quench_runtime::trace::Channel::Jones.on() {
+    if quench_runtime::trace::Trace::Jones.on() {
         let (class, typed) = match &classified {
             Either::Left(residual) => ("exact", residual.certificate().exits),
             Either::Right(residual) => ("exiting", residual.certificate().exits),

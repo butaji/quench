@@ -250,7 +250,7 @@ fn callee_refusal(shape: &CallShape, facts: &DirectFacts, callee: &Callee) -> Op
             Refused::Unfold(unfold::Refused::Arguments),
         ),
         (
-            (0..callee.registers).any(|register| {
+            (0..callee.registers).map(Register::from_raw).any(|register| {
                 callee.live.is_live(0, register)
                     && callee.homes.iter().all(|(_, home)| *home != register)
             }),
@@ -385,7 +385,7 @@ impl InlineSite {
         let copies = emitter
             .aliases
             .iter()
-            .map(|(home, argument)| (base + *home, *argument))
+            .map(|(home, argument)| (base.offset(home.raw()), *argument))
             .collect();
         Ok(Self {
             shape: *shape,

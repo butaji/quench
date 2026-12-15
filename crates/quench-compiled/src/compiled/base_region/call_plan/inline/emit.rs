@@ -26,6 +26,7 @@ impl Emitter<'_> {
     /// instruction at `pc` defines.
     fn live_at(&self, pc: u32, value: Option<Register>) -> Vec<Register> {
         let live = (0..self.callee.registers)
+            .map(Register::from_raw)
             .filter(|register| self.callee.live.is_live(pc as usize, *register));
         live.map(|register| self.register(register))
             .chain(value)

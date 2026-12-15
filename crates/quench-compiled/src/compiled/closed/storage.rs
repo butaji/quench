@@ -1,23 +1,23 @@
 //! Storage is derived from the solved effects, independently of instruction
 //! encoding. A site has one contiguous run of fields in property order.
 //! Captured slots and fields share the same packing rule.
-use quench_edge::Held;
-use quench_runtime::staged::closed_numbers::{Absent, NumberHeld, absent_bytes};
-use super::representation::{join, rep_of};
-use super::{Rep, SlotAt, closed_code, ir};
-use quench_runtime::staged::abstract_flow::Solved;
-use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
-use quench_runtime::staged::abstract_stage::{Abstract, Site};
+use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
+use super::{CellWrite, Rep, SlotAt, closed_code, ir};
+use quench_runtime::staged::abstract_stage::Site;
+use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
+use quench_runtime::staged::lifetime::ProofTable;
+use quench_runtime::staged::proofs::EnvironmentCell;
 use quench_runtime::staged::sealed::{FIELD_BYTES, Held, Place};
 use quench_runtime::staged::storage_facts::{ErrorSite, SiteFacts, StorageFacts, held_of};
 use quench_runtime::bytecode::Atom;
+use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
 
 #[derive(Default)]
 pub struct Storage {
     cells: Vec<Option<Place>>,
     cell_words: usize,
     records: Vec<Record>,
-    fields: Vec<(u32, Option<Place>)>,
+    fields: Vec<(Atom, Option<Place>)>,
 }
 
 #[derive(Clone, Default)]
@@ -121,17 +121,23 @@ impl Storage {
         Ok(first)
     }
 
+    /// The fields of `site`'s record, in atom order, each with the place it keeps (`lay_out`).
+    fn fields_of(&self, site: Site) -> Option<&[(Atom, Option<Place>)]> {
+        let record = self.records.get(site as usize)?;
+        self.fields.get(record.first..record.first + record.count)
+    }
+
     fn place_in(&self, site: Site, atom: Atom) -> Result<Option<Place>, String> {
         let missing = "a read of a field no store reaches";
         let fields = self.fields_of(site).ok_or(missing)?;
         let at = fields
-            .binary_search_by_key(&atom.raw(), |field| field.0)
+            .binary_search_by_key(&atom, |field| field.0)
             .map_err(|_| missing)?;
         Ok(fields[at].1)
     }
 
     /// The places of `site`'s named fields that keep a word, by atom: the variables of a record kept in registers.
-    pub fn field_places(&self, site: Site) -> Vec<(u32, Place)> {
+    pub fn field_places(&self, site: Site) -> Vec<(Atom, Place)> {
         self.fields_of(site)
             .unwrap_or_default()
             .iter()
@@ -251,7 +257,7 @@ pub fn initial_word(builder: &mut super::Builder<'_>, held: Held) -> Option<ir::
 
 /// The place of the next word of `words` a field or cell of representation `rep` keeps; `None` where it keeps no word.
 /// A named field of an optional representation keeps an optional word whatever its word's class.
-fn pack(words: &mut usize, rep: Option<Rep>, property: Option<u32>) -> Option<Place> {
+fn pack(words: &mut usize, rep: Option<Rep>, property: Option<Atom>) -> Option<Place> {
     let held = match (property, rep) {
         (Some(_), Some(Rep::Optional)) => Held::Optional,
         _ => rep.and_then(held_of)?,

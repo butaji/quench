@@ -67,7 +67,7 @@ impl InlinedCall {
         (0..self.arguments.min(callee.params)).filter_map(move |argument| {
             callee
                 .parameter_registers
-                .map(|base| Register::from_raw(base + argument))
+                .map(|base| base.offset(argument))
                 .or_else(|| callee.promoted_register(argument))
                 .map(|register| (self.base.offset(register.raw()), self.window.offset(argument)))
         })
@@ -75,7 +75,7 @@ impl InlinedCall {
 
     /// The parent's register 0: the caller's, or the enclosing callee's.
     pub fn parent_base(&self, frames: &[InlinedCall]) -> Register {
-        self.parent.map_or(0, |parent| frames[parent].base)
+        self.parent.map_or(Register::from_raw(0), |parent| frames[parent].base)
     }
 }
 
@@ -180,7 +180,7 @@ fn renamable(instruction: WideInstruction) -> bool {
             } else {
                 instruction
             };
-            super::osr_loop::renamed(plain, &|register| register, 0, &|target| Some(target))
+            super::osr_loop::renamed(plain, &|register| register, Register::from_raw(0), &|target| Some(target))
                 .is_some()
         }
     }

@@ -3,7 +3,7 @@ use quench_edge::{Held, Pinned};
 use super::frame::ClosedFrame;
 use super::*;
 
-impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     type Number = staged::Proven<ir::Value>;
     /// A constant operand's value, as the caller's decode context types it (`DecodeContext::constant_at`): the row
     /// folds it as the stage's own constant (`i32_constant`, `f64_constant`), so the facts of a guard on it are exact.

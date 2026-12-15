@@ -138,7 +138,7 @@ fn holder_dependencies(
         .collect();
     keys.sort_unstable();
     keys.dedup();
-    let mut shapes: Vec<ShapeId> = keys
+    let mut shapes: Vec<u32> = keys
         .into_iter()
         .filter_map(|key| aot_image::symbols::holder_constant(image, vm, key))
         .map(|(shape, _, _)| shape)

@@ -1,6 +1,7 @@
 //! The loop region's observed shape: which field reads answer from the entry record, the fields a loop's entry loads, and the BaseJIT fast path for a region.
 
 use super::*;
+use quench_edge::{LayoutId, ShapeId};
 
 /// The loop-invariant receivers whose field reads all saw one exact shape at entry: each register a field read of the loop
 /// names and the loop never writes, when every observed load of its reads (`native_field_loads`) holds the same shape. The
@@ -37,7 +38,7 @@ pub(super) fn loop_shapes(
 fn read_shapes(
     region: &LoopRegion,
     observation: &Observation,
-) -> std::collections::BTreeMap<quench_runtime::bytecode::Register, Option<(u32, Option<u32>)>> {
+) -> std::collections::BTreeMap<quench_runtime::bytecode::Register, Option<(ShapeId, Option<LayoutId>)>> {
     let mut shapes = std::collections::BTreeMap::new();
     for (offset, index) in region.field_reads() {
         let Some((register, shape, layout)) = read_shape(region, observation, offset, index) else {
@@ -62,7 +63,7 @@ fn read_shape(
     observation: &Observation,
     offset: u32,
     index: usize,
-) -> Option<(quench_runtime::bytecode::Register, u32, Option<u32>)> {
+) -> Option<(quench_runtime::bytecode::Register, ShapeId, Option<LayoutId>)> {
     let Some(FieldLookup::Atom { base, .. }) =
         region.instructions()[offset as usize].field_lookup()
     else {
@@ -86,7 +87,7 @@ fn read_shape(
         .first()
         .and_then(|load| load.formed)
         .filter(|layout| loads.iter().all(|load| load.formed == Some(*layout)));
-    Some((register, shape, layout))
+    Some((register, shape, layout.map(LayoutId::from_raw)))
 }
 
 /// A store site the observation names no load for, whose receiver register the loop just read the
@@ -114,7 +115,7 @@ pub(super) fn stored_after_reads(
             continue;
         };
         if fields.len() <= site {
-            fields.resize(site + 1, None)
+            fields.resize_with(site + 1, || None);
         }
         fields[site] = Some(loads);
     }

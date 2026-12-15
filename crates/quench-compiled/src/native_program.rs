@@ -233,7 +233,9 @@ impl Vm {
                     .atoms
                     .iter()
                     .enumerate()
-                    .any(|(id, name)| !self.atom_units_equal_str(id as u32, name)))
+                    .any(|(id, name)| {
+                        !self.atom_units_equal_str(quench_runtime::bytecode::Atom::from_raw(id as u32), name)
+                    }))
         {
             return Err(JsError::validation(
                 "native script atom IDs do not match runtime namespace".into(),

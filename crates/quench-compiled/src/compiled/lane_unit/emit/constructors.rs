@@ -81,7 +81,8 @@ pub fn with_trips<'f>(
     let plan = planner.plan_weighted(function_id, function, budget);
     let registers = u16::try_from(planner.registers).ok()?;
     let mut emitter = unit_emitter(&plan, caller_registers, registers);
-    emitter.emit(&plan, None, 0, 0, 0, 0)?;
+    let root = Register::from_raw(0);
+    emitter.emit(&plan, None, root, root, root, 0)?;
     Some(emitter.unit)
 }
 

@@ -235,12 +235,11 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
         self.host_word(stage)
     }
     /// The deletion the caller made at the program's edge (`ClosedPlans::host`).
-    fn delete_reference(
+    fn delete_reference<T: quench_runtime::staged::Strictness>(
         &mut self,
         stage: &mut Emit<'_, '_>,
         _base: Register,
         _key: Register,
-        _strict: bool,
     ) -> Option<(ir::Value, Rep)> {
         self.host_word(stage)
     }

@@ -3,6 +3,7 @@
 
 use super::*;
 use super::super::link::entry::entry_facts;
+use super::super::link::{Linked, link};
 use quench_facts::call_facts::ReturnFact;
 use quench_runtime::vm::pinned::Pinned;
 

@@ -97,7 +97,7 @@ impl Role {
                     written: more,
                 },
             ) if boxed(a) && boxed(b) => Some(Role::Array {
-                elements: a.max(b),
+                elements: Rep::join(a, b),
                 written: written || more,
             }),
             (Role::Array { elements, written }, Role::Scalar(Tagged)) if boxed(elements) => {

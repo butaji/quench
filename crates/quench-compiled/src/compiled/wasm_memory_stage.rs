@@ -168,14 +168,16 @@ impl Emitter<'_, '_> {
             Memory::Load(access) => {
                 let address = self.read(c, Kind::I32);
                 let index = self.memory_index(address);
-                let value = infallible(load(self, access, index, instruction.imm(), true));
+                let proof = self.reservation();
+                let value = infallible(load(self, access, index, instruction.imm(), proof));
                 self.write_typed(a, access.ty, value);
             }
             Memory::Store(access) => {
                 let value = self.read_typed(a, access.ty);
                 let address = self.read(c, Kind::I32);
                 let index = self.memory_index(address);
-                infallible(store(self, access, index, instruction.imm(), value, true));
+                let proof = self.reservation();
+                infallible(store(self, access, index, instruction.imm(), value, proof));
             }
             Memory::Size => {
                 // Compiled memory is admitted only at the default page size
@@ -228,6 +230,7 @@ impl Analysis<'_> {
         let registers = function.registers;
         let (memory_register, memory_slot) = memory;
         for named in step.memories(instruction).into_iter().flatten() {
+            let named = Register::from_raw(named);
             (Some(named) == memory_register && state.get(named, registers) == Some(Slot::Memory))
                 .then_some(())?;
         }
@@ -236,6 +239,7 @@ impl Analysis<'_> {
         .then_some(())?;
         (!step.needs_callouts() || self.callouts).then_some(())?;
         for operand in step.operands(instruction).into_iter().flatten() {
+            let operand = Register::from_raw(operand);
             (value_kind(state.get(operand, registers)?)? == Kind::I32).then_some(())?;
         }
         match step {

@@ -20,7 +20,7 @@ use super::{
     finish_callout, refresh_wasm_gc_records,
 };
 use cranelift_codegen::ir::{self, MemFlagsData};
-use quench_runtime::bytecode::{Function, Op, WideInstruction};
+use quench_runtime::bytecode::{Function, Op, Register, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;
@@ -205,10 +205,10 @@ pub fn allocating_bits(
     instruction: WideInstruction,
     operands: &[(Register, Value)],
 ) -> Result<u64, JsError> {
-    let read = |_: &Vm, register: u16| {
+    let read = |_: &Vm, register: Register| {
         operands
             .iter()
-            .find(|(index, _)| index.raw() == register)
+            .find(|(index, _)| index.raw() == register.raw())
             .map_or(Value::UNDEFINED, |(_, value)| *value)
     };
     let result = vm.wasm_gc_value_step(program, env, instruction, read)?;
