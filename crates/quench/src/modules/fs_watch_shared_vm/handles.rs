@@ -3,6 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::handle_state::{has_ref, set_ref};
+use crate::host::shared_vm::operation;
 
 pub(super) fn handle_id(
     context: &mut NativeContext<'_>,
@@ -131,7 +132,7 @@ pub(crate) fn close(
     handle_close(context, handle, &[handle])?;
     let null = context.null();
     define_data(context, watcher, &[(Key::Name("_handle"), null)], Attrs::ENUMERABLE)?;
-    let callback = context.host_function(crate::host::shared_vm::operation!("fsWatchCloseNT"))?;
+    let callback = context.host_function(operation!("fsWatchCloseNT"))?;
     let undefined = context.undefined();
     super::super::shared_event_loop::queue_next_tick(context, callback, undefined, &[watcher])?;
     Ok(undefined)

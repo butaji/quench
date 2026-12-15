@@ -1,6 +1,7 @@
 //! The Socket's write, end and destroy members, which forward to the transport operations.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `_writev`: writes complete in order, so the last chunk's completion is the flush barrier
 /// and an earlier failure is reported through it.
@@ -14,11 +15,8 @@ pub(crate) fn socket_write_chunks(c: &mut Context<'_>, this: RootId, args: &[Roo
         let chunk = get(c, entry, "chunk")?;
         let last = c.boolean(index + 1 == count);
         let data = c.array_rooted(&[barrier, last])?;
-        let completion = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("netSocketWritevPart"),
-            "",
-            data,
-        )?;
+        let completion =
+            c.host_function_named_with_data(operation!("netSocketWritevPart"), "", data)?;
         let failed = crate::modules::stream_shared_vm::attempt(invoke(
             c,
             "write",

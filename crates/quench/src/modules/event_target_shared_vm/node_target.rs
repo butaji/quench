@@ -9,62 +9,63 @@ use super::registry::{
 };
 use super::target::{event_target_constructor, initialize_target};
 use super::*;
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `NodeEventTarget.prototype`'s methods in Node's order; data is a `NodeMethod`.
 const NODE_TARGET_MEMBERS: [Member; 11] = [
     Member::method(
         "setMaxListeners",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::SetMaxListeners as u8 as f64),
     ),
     Member::method(
         "getMaxListeners",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::GetMaxListeners as u8 as f64),
     ),
     Member::method(
         "eventNames",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::EventNames as u8 as f64),
     ),
     Member::method(
         "listenerCount",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::ListenerCount as u8 as f64),
     ),
     Member::method(
         "off",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::Off as u8 as f64),
     ),
     Member::method(
         "removeListener",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::Off as u8 as f64),
     ),
     Member::method(
         "on",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::On as u8 as f64),
     ),
     Member::method(
         "addListener",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::On as u8 as f64),
     ),
     Member::method(
         "emit",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::Emit as u8 as f64),
     ),
     Member::method(
         "once",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::Once as u8 as f64),
     ),
     Member::method(
         "removeAllListeners",
-        crate::host::shared_vm::marked_operation!("nodeEventTargetMethod"),
+        marked_operation!("nodeEventTargetMethod"),
         MethodData::Index(NodeMethod::RemoveAllListeners as u8 as f64),
     ),
 ];
@@ -105,7 +106,7 @@ pub(crate) fn node_event_target(c: &mut Context<'_>) -> Result<RootId, RootedErr
         let data = crate::modules::events_shared_vm::event_family(c)?;
         let base = get(c, data, "eventTargetCtor")?;
         let class = c.host_constructor_named(
-            crate::host::shared_vm::operation!("nodeEventTargetConstructor"),
+            operation!("nodeEventTargetConstructor"),
             "NodeEventTarget",
         )?;
         c.set_prototype_rooted(class, base)?;

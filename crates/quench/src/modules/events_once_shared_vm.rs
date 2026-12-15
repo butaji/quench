@@ -5,6 +5,7 @@ use super::event_target_shared_vm::{flag, put_flag};
 use super::pull_queue::{add_listener, callable, remove_listener};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The argument position of `once`'s and `on`'s `options`.
 const EMITTER_OPTIONS_ARG: usize = 2;
@@ -122,13 +123,13 @@ fn once_state(
     }
     put_flag(c, state, field::SETTLED, false)?;
     let resolver = c.host_function_with_data(
-        crate::host::shared_vm::operation!("eventsOnceResolve"),
+        operation!("eventsOnceResolve"),
         state,
     )?;
     let error_listener =
-        c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnceError"), state)?;
+        c.host_function_with_data(operation!("eventsOnceError"), state)?;
     let abort_listener = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("eventsOnceAbort"),
+        operation!("eventsOnceAbort"),
         "abortListener",
         state,
     )?;

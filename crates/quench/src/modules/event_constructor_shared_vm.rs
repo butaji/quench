@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::js::{get, is_nullish, node_state};
 use crate::modules::util_shared_vm::validate_boolean;
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 /// The emitter configuration's members that `install` fixes: the private capture key and the
 /// EventEmitter constructor, retained once instead of read per use.
 #[derive(Clone, Copy)]
@@ -83,8 +84,8 @@ fn define_capture_rejections(
 ) -> Result<(), RootedError> {
     let accessor = Member::Accessor(Accessor {
         key: Key::Name("captureRejections"),
-        getter: crate::host::shared_vm::marked_operation!("emitterCaptureDefaultGet"),
-        setter: Some(crate::host::shared_vm::marked_operation!("emitterCaptureDefaultSet")),
+        getter: marked_operation!("emitterCaptureDefaultGet"),
+        setter: Some(marked_operation!("emitterCaptureDefaultSet")),
         getter_data: MethodData::Capture(0),
         setter_data: MethodData::Capture(0),
         naming: AccessorName::Bare,
@@ -215,7 +216,7 @@ fn attach_rejection(
         let arguments = context.array_rooted(event_args)?;
         let callback_data = context.array_rooted(&[data, target, event, arguments])?;
         let rejected = context.host_function_with_data(
-            crate::host::shared_vm::operation!("emitterCaptureRejected"),
+            operation!("emitterCaptureRejected"),
             callback_data,
         )?;
         context.call_rooted(then, result, &[undefined, rejected])?;
@@ -229,7 +230,7 @@ pub(crate) fn capture_rejected(
 ) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("emitterCaptureDeliver"),
+        operation!("emitterCaptureDeliver"),
         data,
     )?;
     let undefined = context.undefined();

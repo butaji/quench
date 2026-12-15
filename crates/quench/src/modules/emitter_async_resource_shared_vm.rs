@@ -5,7 +5,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members, api,
     attach_slot, receiver_slot,
 };
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{arg, get, is_nullish, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -56,7 +56,7 @@ const EVENT_EMITTER: Member = getter_only("eventEmitter", marked_operation!("emi
 pub(super) fn install(c: &mut Context<'_>, emitter: RootId) -> Result<(), RootedError> {
     let class_getter = Member::Accessor(Accessor {
         key: Key::Name(CLASS),
-        getter: crate::host::shared_vm::marked_operation!("emitterAsyncConstructor"),
+        getter: marked_operation!("emitterAsyncConstructor"),
         setter: None,
         getter_data: MethodData::Plain,
         setter_data: MethodData::Plain,
@@ -98,7 +98,7 @@ pub(crate) fn constructor(
     let (class, prototype) = subclass(
         c,
         CLASS,
-        crate::host::shared_vm::operation!("emitterAsyncResourceConstructor"),
+        operation!("emitterAsyncResourceConstructor"),
         emitter,
     )?;
     install_members(c, prototype, &METHODS, Attrs::HIDDEN, &[])?;
@@ -114,7 +114,7 @@ fn define_referencing_class(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
     let (referencing, prototype) = subclass(
         c,
         REFERENCING_CLASS,
-        crate::host::shared_vm::operation!("emitterAsyncReferencingConstructor"),
+        operation!("emitterAsyncReferencingConstructor"),
         resource,
     )?;
     install_members(c, prototype, &[EVENT_EMITTER], Attrs::CONFIGURABLE, &[])?;

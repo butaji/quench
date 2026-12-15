@@ -24,6 +24,7 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use system::Source;
 use transport::Config;
+use crate::host::shared_vm::operation;
 
 pub(crate) use deliver::drain;
 pub(crate) use install::install_channel;
@@ -93,7 +94,7 @@ pub(crate) fn poll(
     crate::modules::process_shared_vm::deliver_each(
         runtime,
         program,
-        crate::host::shared_vm::operation!("caresDrain"),
+        operation!("caresDrain"),
     )
 }
 
@@ -117,7 +118,7 @@ fn channel_slot(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn channel_registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0dns:channel-registry", |c| {
-        let release = c.host_function(crate::host::shared_vm::operation!("caresChannelRelease"))?;
+        let release = c.host_function(operation!("caresChannelRelease"))?;
         let global = c.global_root()?;
         let key = c.string_rooted("FinalizationRegistry");
         let registry = c.get_property_rooted(global, key)?;

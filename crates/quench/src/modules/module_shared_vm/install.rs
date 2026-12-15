@@ -4,6 +4,7 @@
 use super::builtins::BUILTIN_MODULES;
 use super::compile_cache::COMPILE_CACHE_STATUS;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `Module.prototype`'s `constructor` and `parent` accessors.
 pub(super) fn install_prototype_accessors(
@@ -12,10 +13,8 @@ pub(super) fn install_prototype_accessors(
     prototype: RootId,
     parents: RootId,
 ) -> Result<(), RootedError> {
-    let constructor = context.host_function_with_data(
-        crate::host::shared_vm::operation!("moduleConstructorGet"),
-        module,
-    )?;
+    let constructor =
+        context.host_function_with_data(operation!("moduleConstructorGet"), module)?;
     name_function(context, constructor, "get")?;
     accessor(context, prototype, "constructor", constructor, None)?;
     let (parent_get, parent_set, native_parent_set) = parent_accessors(context, parents)?;
@@ -34,14 +33,8 @@ fn parent_accessors(
     context: &mut NativeContext<'_>,
     parents: RootId,
 ) -> Result<(RootId, RootId, RootId), RootedError> {
-    let parent_get = context.host_function_with_data(
-        crate::host::shared_vm::operation!("moduleParentGet"),
-        parents,
-    )?;
-    let parent_set = context.host_function_with_data(
-        crate::host::shared_vm::operation!("moduleParentSet"),
-        parents,
-    )?;
+    let parent_get = context.host_function_with_data(operation!("moduleParentGet"), parents)?;
+    let parent_set = context.host_function_with_data(operation!("moduleParentSet"), parents)?;
     let warned = context.null_object_rooted()?;
     let mut deprecated = Vec::new();
     for target in [parent_get, parent_set] {
@@ -49,7 +42,7 @@ fn parent_accessors(
         set(context, data, "target", target)?;
         set(context, data, "warned", warned)?;
         deprecated.push(context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("moduleParentDeprecated"),
+            operation!("moduleParentDeprecated"),
             "deprecated",
             data,
         )?);
@@ -63,14 +56,8 @@ pub(super) fn install_prototype_methods(
     prototype: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "require",
-            crate::host::shared_vm::operation!("moduleRequire"),
-        ),
-        (
-            "_compile",
-            crate::host::shared_vm::operation!("moduleCompile"),
-        ),
+        ("require", operation!("moduleRequire")),
+        ("_compile", operation!("moduleCompile")),
     ] {
         let method = context.host_constructor(operation)?;
         name_function(context, method, name)?;
@@ -98,7 +85,7 @@ pub(super) fn install_builtin_names(
         .collect::<Vec<_>>();
     let names = context.array_rooted(&names)?;
     set(context, module, "builtinModules", names)?;
-    let is_builtin = context.host_function(crate::host::shared_vm::operation!("isBuiltin"))?;
+    let is_builtin = context.host_function(operation!("isBuiltin"))?;
     set(context, module, "isBuiltin", is_builtin)
 }
 
@@ -107,19 +94,14 @@ pub(super) fn install_module_loader(
     context: &mut NativeContext<'_>,
     module: RootId,
 ) -> Result<(), RootedError> {
-    let create_require = context.host_function_named(
-        crate::host::shared_vm::operation!("createRequire"),
-        "createRequire",
-    )?;
-    let paths =
-        context.host_function_named(crate::host::shared_vm::operation!("moduleNodePaths"), "")?;
-    let stat = context.host_function(crate::host::shared_vm::operation!(
-        "fsBindingInternalModuleStat",
-    ))?;
+    let create_require =
+        context.host_function_named(operation!("createRequire"), "createRequire")?;
+    let paths = context.host_function_named(operation!("moduleNodePaths"), "")?;
+    let stat = context.host_function(operation!("fsBindingInternalModuleStat",))?;
     set(context, module, "createRequire", create_require)?;
     set(context, module, "_nodeModulePaths", paths)?;
     install_global_paths(context, module)?;
-    let run_main = context.host_function(crate::host::shared_vm::operation!("moduleRunMain"))?;
+    let run_main = context.host_function(operation!("moduleRunMain"))?;
     set(context, module, "runMain", run_main)?;
     set(context, module, "_stat", stat)
 }
@@ -145,18 +127,9 @@ pub(super) fn install_compile_cache_functions(
     module: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "enableCompileCache",
-            crate::host::shared_vm::operation!("moduleEnableCompileCache"),
-        ),
-        (
-            "flushCompileCache",
-            crate::host::shared_vm::operation!("moduleFlushCompileCache"),
-        ),
-        (
-            "getCompileCacheDir",
-            crate::host::shared_vm::operation!("moduleGetCompileCacheDir"),
-        ),
+        ("enableCompileCache", operation!("moduleEnableCompileCache")),
+        ("flushCompileCache", operation!("moduleFlushCompileCache")),
+        ("getCompileCacheDir", operation!("moduleGetCompileCacheDir")),
     ] {
         let function = context.host_function_named(operation, name)?;
         set(context, module, name, function)?;
@@ -171,15 +144,12 @@ pub(super) fn install_path_hooks(
     module: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "_initPaths",
-            crate::host::shared_vm::operation!("moduleInitPaths"),
-        ),
+        ("_initPaths", operation!("moduleInitPaths")),
         (
             "_resolveLookupPaths",
-            crate::host::shared_vm::operation!("moduleResolveLookupPaths"),
+            operation!("moduleResolveLookupPaths"),
         ),
-        ("_load", crate::host::shared_vm::operation!("moduleLoad")),
+        ("_load", operation!("moduleLoad")),
     ] {
         let function = context.host_function_named_with_data(operation, name, module)?;
         set(context, module, name, function)?;

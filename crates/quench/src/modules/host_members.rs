@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
+use crate::host::shared_vm::marked_operation;
 
 /// A family of host functions sharing one operation, which dispatches on the member index
 /// its function data leads with; the data's other entries are the function's captures.
@@ -25,7 +26,7 @@ macro_rules! members {
         #[derive(Clone, Copy, PartialEq, Eq)]
         pub(crate) enum $name { $($(#[$meta])* $member),* }
         impl $crate::modules::host_members::Members for $name {
-            const OPERATION: $crate::host::shared_vm::MarkedOperation = $crate::host::shared_vm::marked_operation!($operation);
+            const OPERATION: $crate::host::shared_vm::MarkedOperation = $marked_operation!($operation);
             const ALL: &'static [Self] = &[$(Self::$member),*];
             fn index(self) -> usize { self as usize }
         }

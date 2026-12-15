@@ -4,6 +4,7 @@
 use super::abi::node_api;
 use super::{api, js_api, out, Context, Env, NapiValue, Status, Thrown};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// A promise's resolving functions, retained until one settles it.
 pub(crate) struct Deferred {
@@ -57,7 +58,7 @@ node_api! {
             }
             let constructor = super::objects::intrinsic(env, c, &["Promise"])?;
             let slots = c.array_rooted(&[]).napi(env, c)?;
-            let operation = crate::host::shared_vm::operation!("napiPromiseExecutor");
+            let operation = operation!("napiPromiseExecutor");
             let executor = c.host_function_with_data(operation, slots).napi(env, c)?;
             let created = c.construct_rooted(constructor, constructor, &[executor]).napi(env, c)?;
             let mut functions = [None, None];

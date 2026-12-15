@@ -9,6 +9,7 @@ use crate::modules::js::{get, node_state, Context, Outcome};
 use quench_runtime::{RootId, RootedError};
 use std::io;
 use std::sync::mpsc::{self, TryRecvError};
+use crate::host::shared_vm::operation;
 
 /// What a deferred call starts: its reply now, or a read a worker finishes.
 pub(crate) enum Started {
@@ -96,7 +97,7 @@ pub(crate) fn submit(
 
 fn queue_poll(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let poll =
-        c.host_function_with_data(crate::host::shared_vm::operation!("fsOffloadPoll"), data)?;
+        c.host_function_with_data(operation!("fsOffloadPoll"), data)?;
     crate::modules::native_work::queue_worker_poll(c, poll)
 }
 

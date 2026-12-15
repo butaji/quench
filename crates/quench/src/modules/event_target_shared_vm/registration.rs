@@ -5,6 +5,7 @@ use super::registry::{
 };
 use super::target::target_table;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `addEventListener(type, listener, options)`.
 pub(crate) fn add_event_listener(
@@ -65,7 +66,7 @@ fn remove_on_abort(
     let capture = c.boolean(capture);
     let registration = c.array_rooted(&[target, kind, listener, capture])?;
     let remover = c.host_function_with_data(
-        crate::host::shared_vm::operation!("eventTargetSignalRemove"),
+        operation!("eventTargetSignalRemove"),
         registration,
     )?;
     let signal_options = ListenerOptions {

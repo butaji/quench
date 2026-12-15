@@ -4,6 +4,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use crate::host::shared_vm::operation;
 
 /// Node's `family` numbers in a `_connectionKey`.
 const IPV4_KEY_FAMILY: u8 = 4;
@@ -94,7 +95,7 @@ pub(super) fn queue_tcp_listen_error(
     let error = listen_error_object(context, &error, address, port)?;
     publish_listen_event(context, "error", server, None, Some(error))?;
     publish_listen_event(context, "end", server, None, None)?;
-    let callback = context.host_function(crate::host::shared_vm::operation!("netListenError"))?;
+    let callback = context.host_function(operation!("netListenError"))?;
     let receiver = context.undefined();
     crate::modules::shared_event_loop::queue_next_tick(
         context,

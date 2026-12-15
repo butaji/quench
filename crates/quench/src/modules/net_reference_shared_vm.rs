@@ -2,6 +2,7 @@
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "net_reference_shared_vm/handle_methods.rs"]
 mod handle_methods;
@@ -349,7 +350,7 @@ fn on_connection(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         return Ok(callback);
     }
     let operation =
-        context.host_function(crate::host::shared_vm::operation!("netServerOnConnection"))?;
+        context.host_function(operation!("netServerOnConnection"))?;
     let callback = super::net_internal_shared_vm::method(context, operation, "onconnection")?;
     let retained = context.retain(callback)?;
     shared.borrow_mut().net.server_on_connection = Some(retained);

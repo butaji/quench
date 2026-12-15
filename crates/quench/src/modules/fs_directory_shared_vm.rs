@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, get, node_state};
 use quench_runtime::{RootId, RootedError};
 use std::path::{Path, PathBuf};
+use crate::host::shared_vm::marked_operation;
 pub(crate) struct Entry {
     pub(crate) name: std::ffi::OsString,
     pub(crate) kind: i32,
@@ -127,22 +128,10 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let mut members = Vec::new();
         let mut functions = Vec::new();
         for (name, operation) in [
-            (
-                "writeFileUtf8",
-                crate::host::shared_vm::marked_operation!("fsBindingWriteFileUtf8"),
-            ),
-            (
-                "readdir",
-                crate::host::shared_vm::marked_operation!("fsBindingReaddir"),
-            ),
-            (
-                "readdirRecursive",
-                crate::host::shared_vm::marked_operation!("fsBindingReaddirRecursive"),
-            ),
-            (
-                "internalModuleStat",
-                crate::host::shared_vm::marked_operation!("fsBindingInternalModuleStat"),
-            ),
+            ("writeFileUtf8", marked_operation!("fsBindingWriteFileUtf8")),
+            ("readdir", marked_operation!("fsBindingReaddir")),
+            ("readdirRecursive", marked_operation!("fsBindingReaddirRecursive")),
+            ("internalModuleStat", marked_operation!("fsBindingInternalModuleStat")),
         ] {
             let function = c.host_function(operation.id())?;
             let function_name = c.string_rooted(name);

@@ -9,6 +9,7 @@ use super::{Slot, invalid_type, slot};
 use crate::modules::js::{Context, Outcome, arg, get, put};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{HostFunctionId, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 fn method(
     c: &mut Context<'_>,
@@ -82,7 +83,7 @@ fn install_deprecated_open(
         c,
         prototype,
         "open",
-        crate::host::shared_vm::operation!("fsStreamDeprecatedOpen"),
+        operation!("fsStreamDeprecatedOpen"),
         true,
     )?;
     remember(c, key, open)
@@ -94,28 +95,28 @@ fn install_read_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), Ro
         c,
         prototype,
         "_construct",
-        crate::host::shared_vm::operation!("fsStreamsReadConstruct"),
+        operation!("fsStreamsReadConstruct"),
         true,
     )?;
     method(
         c,
         prototype,
         "_read",
-        crate::host::shared_vm::operation!("fsStreamsReadRead"),
+        operation!("fsStreamsReadRead"),
         true,
     )?;
     method(
         c,
         prototype,
         "_destroy",
-        crate::host::shared_vm::operation!("fsStreamsDestroy"),
+        operation!("fsStreamsDestroy"),
         true,
     )?;
     method(
         c,
         prototype,
         "close",
-        crate::host::shared_vm::operation!("fsStreamsReadClose"),
+        operation!("fsStreamsReadClose"),
         true,
     )?;
     Ok(())
@@ -127,35 +128,35 @@ fn install_write_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
         c,
         prototype,
         "_construct",
-        crate::host::shared_vm::operation!("fsStreamsWriteConstruct"),
+        operation!("fsStreamsWriteConstruct"),
         true,
     )?;
     method(
         c,
         prototype,
         "_write",
-        crate::host::shared_vm::operation!("fsStreamsWriteWrite"),
+        operation!("fsStreamsWriteWrite"),
         true,
     )?;
     method(
         c,
         prototype,
         "_writev",
-        crate::host::shared_vm::operation!("fsStreamsWriteWritev"),
+        operation!("fsStreamsWriteWritev"),
         true,
     )?;
     method(
         c,
         prototype,
         "_destroy",
-        crate::host::shared_vm::operation!("fsStreamsDestroy"),
+        operation!("fsStreamsDestroy"),
         true,
     )?;
     method(
         c,
         prototype,
         "close",
-        crate::host::shared_vm::operation!("fsStreamsWriteClose"),
+        operation!("fsStreamsWriteClose"),
         true,
     )?;
     Ok(())
@@ -166,7 +167,7 @@ pub(crate) fn read_stream_class(c: &mut Context<'_>) -> Outcome {
     let constructor = class(
         c,
         "ReadStream",
-        crate::host::shared_vm::operation!("fsStreamsRead"),
+        operation!("fsStreamsRead"),
         "Readable",
     )?;
     let prototype = get(c, constructor, "prototype")?;
@@ -174,8 +175,8 @@ pub(crate) fn read_stream_class(c: &mut Context<'_>) -> Outcome {
         c,
         prototype,
         "autoClose",
-        crate::host::shared_vm::operation!("fsStreamsReadAutoClose"),
-        Some(crate::host::shared_vm::operation!(
+        operation!("fsStreamsReadAutoClose"),
+        Some(operation!(
             "fsStreamsReadSetAutoClose"
         )),
         Attrs::of(&[]),
@@ -186,7 +187,7 @@ pub(crate) fn read_stream_class(c: &mut Context<'_>) -> Outcome {
         c,
         prototype,
         "pending",
-        crate::host::shared_vm::operation!("fsStreamPending"),
+        operation!("fsStreamPending"),
         None,
         Attrs::CONFIGURABLE,
     )?;
@@ -198,7 +199,7 @@ pub(crate) fn write_stream_class(c: &mut Context<'_>) -> Outcome {
     let constructor = class(
         c,
         "WriteStream",
-        crate::host::shared_vm::operation!("fsStreamsWrite"),
+        operation!("fsStreamsWrite"),
         "Writable",
     )?;
     let prototype = get(c, constructor, "prototype")?;
@@ -206,8 +207,8 @@ pub(crate) fn write_stream_class(c: &mut Context<'_>) -> Outcome {
         c,
         prototype,
         "autoClose",
-        crate::host::shared_vm::operation!("fsStreamsWriteAutoClose"),
-        Some(crate::host::shared_vm::operation!(
+        operation!("fsStreamsWriteAutoClose"),
+        Some(operation!(
             "fsStreamsWriteSetAutoClose"
         )),
         Attrs::of(&[]),
@@ -221,7 +222,7 @@ pub(crate) fn write_stream_class(c: &mut Context<'_>) -> Outcome {
         c,
         prototype,
         "pending",
-        crate::host::shared_vm::operation!("fsStreamPending"),
+        operation!("fsStreamPending"),
         None,
         Attrs::CONFIGURABLE,
     )?;

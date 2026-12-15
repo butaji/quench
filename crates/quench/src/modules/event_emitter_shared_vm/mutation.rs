@@ -1,5 +1,6 @@
 //! Listener registration: `addListener` and `once`, with the once wrapper that removes itself.
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(super) fn mutable_record(
     context: &mut NativeContext<'_>,
@@ -206,7 +207,7 @@ pub(crate) fn once(
     }
     // Named as Node's bound wrapper reads.
     let wrapper = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("emitterOnceInvoke"),
+        operation!("emitterOnceInvoke"),
         "bound onceWrapper",
         state,
     )?;

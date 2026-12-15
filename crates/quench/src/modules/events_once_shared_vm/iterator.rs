@@ -4,6 +4,7 @@ use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_e
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, Member, Method, MethodData, install_members, plain_method_keyed};
 use crate::modules::pull_queue::{Flow, PullQueue, field as queue_field};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `on`'s default low water mark.
 const DEFAULT_LOW_WATER_MARK: f64 = 1.0;
@@ -54,7 +55,7 @@ pub(crate) fn on(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Root
     let queue = on_queue(c, emitter, options)?;
     let iterator = iterator_object(c, queue.state)?;
     let handler =
-        c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnEvent"), queue.state)?;
+        c.host_function_with_data(operation!("eventsOnEvent"), queue.state)?;
     queue.listen(c, name, handler)?;
     track_error_and_close(c, queue, emitter, name, options)?;
     if !is_nullish(c, signal) {
@@ -91,22 +92,22 @@ fn iterator_object(c: &mut Context<'_>, state: RootId) -> Result<RootId, RootedE
     let members = [
         Member::Method(Method::named(
             "next",
-            crate::host::shared_vm::marked_operation!("eventsOnNext"),
+            marked_operation!("eventsOnNext"),
             MethodData::Capture(0),
         )),
         Member::Method(Method::named(
             "return",
-            crate::host::shared_vm::marked_operation!("eventsOnReturn"),
+            marked_operation!("eventsOnReturn"),
             MethodData::Capture(0),
         )),
         Member::Method(Method::named(
             "throw",
-            crate::host::shared_vm::marked_operation!("eventsOnThrow"),
+            marked_operation!("eventsOnThrow"),
             MethodData::Capture(0),
         )),
         plain_method_keyed(
             Key::Rooted(key),
-            crate::host::shared_vm::marked_operation!("timersIntervalIterator"),
+            marked_operation!("timersIntervalIterator"),
             FunctionName::Exact("[Symbol.asyncIterator]"),
         ),
     ];
@@ -125,7 +126,7 @@ fn track_error_and_close(
 ) -> Result<(), RootedError> {
     if !is_error_name(c, name)? && callable(c, emitter, "on")?.is_some() {
         let error_handler =
-            c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnError"), queue.state)?;
+            c.host_function_with_data(operation!("eventsOnError"), queue.state)?;
         let event = string(c, ERROR_EVENT);
         queue.listen(c, event, error_handler)?;
     }
@@ -136,7 +137,7 @@ fn track_error_and_close(
     };
     if !is_nullish(c, close_events) && flag(c, close_events, "length")? {
         let close =
-            c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnClose"), queue.state)?;
+            c.host_function_with_data(operation!("eventsOnClose"), queue.state)?;
         for event in c.array_like_values_rooted(close_events)? {
             queue.listen(c, event, close)?;
         }
@@ -148,7 +149,7 @@ fn track_error_and_close(
 /// kept for `close` to remove.
 fn attach_abort(c: &mut Context<'_>, state: RootId, signal: RootId) -> Result<(), RootedError> {
     let abort =
-        c.host_function_with_data(crate::host::shared_vm::operation!("eventsOnAbort"), state)?;
+        c.host_function_with_data(operation!("eventsOnAbort"), state)?;
     let undefined = c.undefined();
     let disposable =
         crate::modules::events_shared_vm::add_abort_listener(c, undefined, &[signal, abort])?;

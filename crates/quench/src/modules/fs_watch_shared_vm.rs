@@ -6,6 +6,7 @@ use crate::modules::handle_state::RefState;
 use quench_runtime::{BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use crate::host::shared_vm::operation;
 
 mod events;
 pub(crate) mod facade;
@@ -121,7 +122,7 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
         &[exec, regexp],
     )?;
     let api = context.retain(api)?;
-    let dispatch = context.host_function(crate::host::shared_vm::operation!("fsWatchDispatch"))?;
+    let dispatch = context.host_function(operation!("fsWatchDispatch"))?;
     let dispatch = context.retain(dispatch)?;
     let state = node_state(context);
     let mut state = state.borrow_mut();
@@ -191,7 +192,7 @@ pub(crate) fn promise_watch_function(
 ) -> Result<RootId, RootedError> {
     api(context)?;
     let watch = context.host_function_named(
-        crate::host::shared_vm::operation!("fsRecursivePromiseWatch"),
+        operation!("fsRecursivePromiseWatch"),
         "_watch",
     )?;
     let key = context.string_rooted("length");
@@ -433,7 +434,7 @@ fn attach_signal(
     if !is_nullish(context, signal) && context.truthy_rooted(signal)? {
         let aborted = get(context, signal, "aborted")?;
         let abort = context
-            .host_function_with_data(crate::host::shared_vm::operation!("fsWatchAbort"), watcher)?;
+            .host_function_with_data(operation!("fsWatchAbort"), watcher)?;
         if context.truthy_rooted(aborted)? {
             super::shared_event_loop::queue_next_tick(context, abort, undefined, &[])?;
         } else {
@@ -467,7 +468,7 @@ fn attach_signal(
                 &[signal, abort],
             )?;
             let detach = context.host_function_with_data(
-                crate::host::shared_vm::operation!("fsWatchDetachAbort"),
+                operation!("fsWatchDetachAbort"),
                 data,
             )?;
             let once = get(context, watcher, "once")?;

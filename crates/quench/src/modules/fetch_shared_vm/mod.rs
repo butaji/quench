@@ -15,6 +15,7 @@ use crate::modules::host_members::Members;
 use crate::modules::js::{Context, Outcome, get, node_state, put};
 use crate::modules::webstreams_shared_vm::{self as web, record};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The `builtin_cache` key of the realm's fetch classes.
 const CLASSES: &str = "\0fetch:classes";
@@ -274,7 +275,7 @@ pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
 /// The `fetch` global's lazy initializer.
 pub(crate) fn initialize_fetch(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let global = c.global_root()?;
-    let fetch = c.host_function_named(crate::host::shared_vm::operation!("fetch"), "fetch")?;
+    let fetch = c.host_function_named(operation!("fetch"), "fetch")?;
     let key = c.string_rooted("fetch");
     define_data(c, global, &[(Key::Rooted(key), fetch)], Attrs::ENUMERABLE)?;
     Ok(c.undefined())

@@ -10,6 +10,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::methods;
 use crate::modules::{node_errors_shared_vm, stream_shared_vm, util_shared_vm};
+use crate::host::shared_vm::operation;
 
 /// The `family` argument of `addRange(start, end, family)` and `addSubnet(network, prefix, family)`.
 const FAMILY_ARGUMENT: usize = 2;
@@ -102,7 +103,7 @@ pub(super) fn build_class(
     inspect: RootId,
 ) -> Result<(), RootedError> {
     let block_list = c.host_constructor_named(
-        crate::host::shared_vm::operation!("netBlockListConstruct"),
+        operation!("netBlockListConstruct"),
         "BlockList",
     )?;
     let prototype = get(c, block_list, "prototype")?;

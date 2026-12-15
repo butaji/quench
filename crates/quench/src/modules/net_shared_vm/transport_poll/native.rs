@@ -1,6 +1,7 @@
 //! Native stream reads and requests: the deliveries and completions that the transport pump
 //! hands to the raw stream handles, and the cancellation of a socket's pending requests.
 use super::net_queue::retained_root;
+use crate::host::shared_vm::operation;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::buffer_codec::latin1_text;
 use crate::modules::net_shared_vm;
@@ -22,9 +23,7 @@ pub(super) fn queue_native_read(
     };
     let payload = read_payload(runtime, bytes)?;
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!(
-            "nativeStreamDeliverRead"
-        ))
+        .host_function(operation!("nativeStreamDeliverRead"))
         .map_err(|e| e.to_string())?;
     let receiver = runtime.root(
         runtime
@@ -62,7 +61,7 @@ fn read_payload(runtime: &mut Runtime<NodeHost>, bytes: Option<&[u8]>) -> Result
         return Ok(runtime.root(Value::UNDEFINED));
     };
     let operation = runtime
-        .host_function(crate::host::shared_vm::operation!("nativeStreamCopyRead"))
+        .host_function(operation!("nativeStreamCopyRead"))
         .map_err(|e| e.to_string())?;
     let undefined = runtime.root(Value::UNDEFINED);
     let text = runtime.string_rooted(&latin1_text(bytes));
@@ -156,9 +155,7 @@ fn prepare_native_completion(
 ) -> Result<RootId, RootedError> {
     let publish_status = runtime.root(if !connect { Value::TRUE } else { Value::FALSE });
     let prepare = runtime
-        .host_function(crate::host::shared_vm::operation!(
-            "nativeStreamPrepareCompletion",
-        ))
+        .host_function(operation!("nativeStreamPrepareCompletion",))
         .expect("registered native stream completion preparation");
     let prepared = runtime.call_rooted(prepare, request, &[status_root, publish_status]);
     runtime.release_root(prepare);

@@ -5,6 +5,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::js::{Context, Outcome, arg, get, memo, node_state, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 pub(crate) mod api;
 pub(crate) mod args;
@@ -317,7 +318,7 @@ fn module_member(
         }
         "promises" => {
             let getter = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("fsPromisesGet"),
+                operation!("fsPromisesGet"),
                 "get promises",
                 promises,
             )?;
@@ -341,12 +342,12 @@ fn stream_accessor(
 ) -> Result<(), RootedError> {
     let data = c.number(index as f64);
     let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsStreamClassGet"),
+        operation!("fsStreamClassGet"),
         "get",
         data,
     )?;
     let setter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsStreamClassSet"),
+        operation!("fsStreamClassSet"),
         "set",
         data,
     )?;
@@ -360,7 +361,7 @@ fn builtin_member(c: &mut Context<'_>, name: &str) -> Outcome {
             let (_, index) = STREAM_ACCESSORS[usize::from(name == "createWriteStream")];
             let index = c.number(index as f64);
             c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("fsCreateStream"),
+                operation!("fsCreateStream"),
                 name,
                 index,
             )
@@ -372,7 +373,7 @@ fn builtin_member(c: &mut Context<'_>, name: &str) -> Outcome {
         "Stats" => classes::root(c, classes::Root::DeprecatedStats),
         "Dir" => classes::root(c, classes::Root::Dir),
         "_toUnixTimestamp" => c.host_function_named(
-            crate::host::shared_vm::operation!("fsToUnixTimestamp"),
+            operation!("fsToUnixTimestamp"),
             "toUnixTimestamp",
         ),
         _ => Err(RootedError::host(format!(
@@ -388,7 +389,7 @@ fn promises_module(c: &mut Context<'_>) -> Outcome {
             "watch" => super::fs_watch_shared_vm::promise_watch_function(c)?,
             "glob" => {
                 let glob = c.host_function_named(
-                    crate::host::shared_vm::operation!("fsPromisesGlob"),
+                    operation!("fsPromisesGlob"),
                     "glob",
                 )?;
                 let key = c.string_rooted("length");

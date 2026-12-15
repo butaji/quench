@@ -9,6 +9,7 @@ use super::ops::Op;
 use crate::modules::js::{arg, Context, Outcome};
 use crate::modules::stream_shared_vm::attempt;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The captures an `abort_guard` delivery closes over: its delivery, signal and settlement.
 const GUARD_CAPTURES: usize = 3;
@@ -113,9 +114,9 @@ pub(crate) fn function(
     length: usize,
 ) -> Outcome {
     let operation = if flavor == Flavor::Handle {
-        crate::host::shared_vm::operation!("fsHandleCall")
+        operation!("fsHandleCall")
     } else {
-        crate::host::shared_vm::operation!("fsCall")
+        operation!("fsCall")
     };
     let data = c.number(encode(op, flavor));
     let function = c.host_function_named_with_data(operation, name, data)?;
@@ -207,7 +208,7 @@ fn settle_guarded(
     signal: Option<RootId>,
 ) -> Result<(), RootedError> {
     let settle =
-        c.host_function_with_data(crate::host::shared_vm::operation!("fsSettle"), promise)?;
+        c.host_function_with_data(operation!("fsSettle"), promise)?;
     let settle = guarded(c, settle, signal, true)?;
     let (rejected, value) = match outcome {
         Ok(value) => (false, value),
@@ -226,7 +227,7 @@ fn guarded(c: &mut Context<'_>, deliver: RootId, signal: Option<RootId>, settles
     let settles = c.boolean(settles);
     crate::modules::js::closure(
         c,
-        crate::host::shared_vm::operation!("fsAbortGuard"),
+        operation!("fsAbortGuard"),
         "",
         &[deliver, signal, settles],
     )

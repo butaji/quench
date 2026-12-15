@@ -6,6 +6,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::dgram_shared_vm::checked_port;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{is_undefined, methods};
+use crate::host::shared_vm::operation;
 
 /// A SocketAddress record: family, address, port, flow label.
 const SOCKET_FAMILY: usize = 0;
@@ -75,7 +76,7 @@ pub(super) fn build_class(
     inspect: RootId,
 ) -> Result<(), RootedError> {
     let socket_address = c.host_constructor_named(
-        crate::host::shared_vm::operation!("netSocketAddressConstruct"),
+        operation!("netSocketAddressConstruct"),
         "SocketAddress",
     )?;
     let prototype = get(c, socket_address, "prototype")?;

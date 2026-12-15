@@ -4,6 +4,7 @@
 use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
+use crate::host::shared_vm::{marked_operation, operation};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{self, define_data};
 use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
@@ -25,10 +26,7 @@ enum Member {
 }
 
 const PROTOTYPE: [Member; 20] = [
-    Member::Method(
-        "getAsyncId",
-        crate::host::shared_vm::marked_operation!("fsHandleAsyncId"),
-    ),
+    Member::Method("getAsyncId", marked_operation!("fsHandleAsyncId")),
     Member::Fd,
     Member::Promise("appendFile", 2, Op::AppendFile, "writeFileHandle"),
     Member::Promise("chmod", 1, Op::Fchmod, "fchmod"),
@@ -38,10 +36,7 @@ const PROTOTYPE: [Member; 20] = [
     Member::Promise("read", 4, Op::Read, "read"),
     Member::Promise("readv", 2, Op::Readv, "readv"),
     Member::Promise("readFile", 1, Op::ReadFile, "readFileHandle"),
-    Member::Method(
-        "readLines",
-        crate::host::shared_vm::marked_operation!("fsHandleReadLines"),
-    ),
+    Member::Method("readLines", marked_operation!("fsHandleReadLines")),
     Member::Promise("stat", 1, Op::Fstat, "fstat"),
     Member::Promise("truncate", 0, Op::Ftruncate, "ftruncate"),
     Member::Promise("utimes", 2, Op::Futimes, "futimes"),
@@ -50,15 +45,15 @@ const PROTOTYPE: [Member; 20] = [
     Member::Promise("writeFile", 2, Op::WriteFile, "writeFileHandle"),
     Member::Method(
         "createReadStream",
-        crate::host::shared_vm::marked_operation!("fsHandleCreateReadStream"),
+        marked_operation!("fsHandleCreateReadStream"),
     ),
     Member::Method(
         "createWriteStream",
-        crate::host::shared_vm::marked_operation!("fsHandleCreateWriteStream"),
+        marked_operation!("fsHandleCreateWriteStream"),
     ),
     Member::Method(
         "[nodejs.asyncDispose]",
-        crate::host::shared_vm::marked_operation!("fsHandleDispose"),
+        marked_operation!("fsHandleDispose"),
     ),
 ];
 
@@ -79,10 +74,7 @@ pub(crate) fn define_prototype(c: &mut Context<'_>, prototype: RootId) -> Result
                 host_members::method(c, prototype, key, name, operation, None, Attrs::HIDDEN)?;
             }
             Member::Fd => {
-                let getter = c.host_function_named(
-                    crate::host::shared_vm::operation!("fsHandleFd"),
-                    "get fd",
-                )?;
+                let getter = c.host_function_named(operation!("fsHandleFd"), "get fd")?;
                 classes::hidden_accessor(c, prototype, "fd", getter, None)?;
             }
         }
@@ -97,11 +89,7 @@ pub(crate) fn create(c: &mut Context<'_>, fd: i32) -> Outcome {
     let emitter = get(c, global, "__nodeEventEmitter")?;
     c.call_rooted(emitter, handle, &[])?;
     // `close = () => ...`: a class field, bound to its handle.
-    let close = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsHandleClose"),
-        "close",
-        handle,
-    )?;
+    let close = c.host_function_named_with_data(operation!("fsHandleClose"), "close", handle)?;
     put(c, handle, "close", close)?;
     let key = classes::root(c, Root::HandleFd)?;
     let fd = c.number(f64::from(fd));
@@ -212,12 +200,8 @@ fn close_handle(c: &mut Context<'_>, this: RootId) -> Outcome {
     c.set_property_rooted(this, key, closed, this)?;
     let outcome = crate::modules::stream_shared_vm::attempt(super::ops::close_descriptor(c, fd))?;
     let undefined = c.undefined();
-    let closer = crate::modules::js::closure(
-        c,
-        crate::host::shared_vm::operation!("fsHandleClosed"),
-        "",
-        &[this, promise],
-    )?;
+    let closer =
+        crate::modules::js::closure(c, operation!("fsHandleClosed"), "", &[this, promise])?;
     let rejected = c.boolean(outcome.is_err());
     let value = outcome.err().unwrap_or(undefined);
     super::streams::complete(c, closer, &[rejected, value])?;
@@ -290,12 +274,8 @@ pub(crate) fn stream_operations(c: &mut Context<'_>, handle: RootId) -> Outcome 
         let operation = get(c, fs, name)?;
         put(c, operations, name, operation)?;
     }
-    let close = crate::modules::js::closure(
-        c,
-        crate::host::shared_vm::operation!("fsHandleStreamClose"),
-        "close",
-        &[handle],
-    )?;
+    let close =
+        crate::modules::js::closure(c, operation!("fsHandleStreamClose"), "close", &[handle])?;
     put(c, operations, "close", close)?;
     Ok(operations)
 }
@@ -305,18 +285,9 @@ pub(crate) fn stream_close(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
     let [handle] = crate::modules::js::captures::<1>(c)?;
     let callback = arg(c, args, 1);
     let closing = close_handle(c, handle)?;
-    let done = crate::modules::js::closure(
-        c,
-        crate::host::shared_vm::operation!("fsHandleStreamClosed"),
-        "",
-        &[callback],
-    )?;
-    let failed = crate::modules::js::closure(
-        c,
-        crate::host::shared_vm::operation!("fsHandleStreamClosed"),
-        "",
-        &[callback],
-    )?;
+    let done = crate::modules::js::closure(c, operation!("fsHandleStreamClosed"), "", &[callback])?;
+    let failed =
+        crate::modules::js::closure(c, operation!("fsHandleStreamClosed"), "", &[callback])?;
     call_method(c, closing, "then", &[done, failed])?;
     Ok(c.undefined())
 }

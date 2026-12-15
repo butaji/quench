@@ -3,6 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
+use crate::host::shared_vm::operation;
 
 #[path = "module_shared_vm/builtins.rs"]
 mod builtins;
@@ -44,7 +45,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     let weak_map = get(context, global, "WeakMap")?;
     let parents = context.construct_rooted(weak_map, weak_map, &[])?;
     let module = context.host_constructor_with_data(
-        crate::host::shared_vm::operation!("moduleConstruct"),
+        operation!("moduleConstruct"),
         parents,
     )?;
     name_function(context, module, "Module")?;
@@ -67,7 +68,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     install_compile_cache_functions(context, module)?;
     install_path_hooks(context, module)?;
     let resolve_filename =
-        context.host_function(crate::host::shared_vm::operation!("_resolveFilename"))?;
+        context.host_function(operation!("_resolveFilename"))?;
     set_checked(
         context,
         module,
@@ -76,7 +77,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         "install module.",
     )?;
     let find_package_json =
-        context.host_function(crate::host::shared_vm::operation!("findPackageJSON"))?;
+        context.host_function(operation!("findPackageJSON"))?;
     set_checked(
         context,
         module,

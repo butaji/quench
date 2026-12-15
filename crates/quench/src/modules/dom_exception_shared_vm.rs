@@ -5,6 +5,7 @@ use super::event_target_shared_vm::{
 };
 use crate::modules::js::{arg, get, put, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 pub(super) const SLOT: &str = "domExceptionSlot";
 pub(crate) use crate::modules::keys::MESSAGE;
@@ -67,19 +68,19 @@ impl View {
 const MEMBERS: [Member; 3] = [
     Member::accessor(
         NAME,
-        crate::host::shared_vm::marked_operation!("domExceptionGet"),
+        marked_operation!("domExceptionGet"),
         None,
         View::Name as u8 as f64,
     ),
     Member::accessor(
         MESSAGE,
-        crate::host::shared_vm::marked_operation!("domExceptionGet"),
+        marked_operation!("domExceptionGet"),
         None,
         View::Message as u8 as f64,
     ),
     Member::accessor(
         "code",
-        crate::host::shared_vm::marked_operation!("domExceptionGet"),
+        marked_operation!("domExceptionGet"),
         None,
         View::Code as u8 as f64,
     ),
@@ -93,7 +94,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         return Ok(cached);
     }
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("domExceptionConstructor"),
+        operation!("domExceptionConstructor"),
         "DOMException",
     )?;
     let prototype = get(c, constructor, "prototype")?;

@@ -4,6 +4,7 @@ use super::net_shared_vm;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 mod delivery;
 pub(crate) use delivery::result;
@@ -166,7 +167,7 @@ pub(super) fn start(
     let lookup = lookup_function(context, options, has_options, undefined)?;
     let owner = lookup_owner(context, socket, host, port, options, id, all)?;
     let callback = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netLookupResult"),
+        operation!("netLookupResult"),
         "emitLookup",
         owner,
     )?;
@@ -209,7 +210,7 @@ fn fail(
     socket: RootId,
     error: RootId,
 ) -> Result<RootId, RootedError> {
-    let callback = context.host_function(crate::host::shared_vm::operation!("netLookupError"))?;
+    let callback = context.host_function(operation!("netLookupError"))?;
     let undefined = context.undefined();
     super::shared_event_loop::queue_next_tick(context, callback, undefined, &[socket, error])?;
     Ok(undefined)

@@ -10,6 +10,7 @@ use crate::modules::js::{
 use crate::modules::weak_entries;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
+use crate::host::shared_vm::operation;
 const FLUSH: u32 = 1;
 const FATAL: u32 = 2;
 const IGNORE_BOM: u32 = 4;
@@ -49,23 +50,11 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;
     for (name, op) in [
-        (
-            "getConverter",
-            crate::host::shared_vm::operation!("icuGetConverter"),
-        ),
-        ("decode", crate::host::shared_vm::operation!("icuDecode")),
-        (
-            "getStringWidth",
-            crate::host::shared_vm::operation!("icuStringWidth"),
-        ),
-        (
-            "transcode",
-            crate::host::shared_vm::operation!("icuTranscode"),
-        ),
-        (
-            "icuErrName",
-            crate::host::shared_vm::operation!("icuErrorName"),
-        ),
+        ("getConverter", operation!("icuGetConverter")),
+        ("decode", operation!("icuDecode")),
+        ("getStringWidth", operation!("icuStringWidth")),
+        ("transcode", operation!("icuTranscode")),
+        ("icuErrName", operation!("icuErrorName")),
     ] {
         define_host_function(c, result, name, op)?;
     }

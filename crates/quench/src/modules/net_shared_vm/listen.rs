@@ -3,6 +3,7 @@ use super::*;
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
+use crate::host::shared_vm::operation;
 
 mod bind;
 use crate::modules::node_errors_shared_vm::ErrorClass;
@@ -397,7 +398,7 @@ pub(super) fn queue_listen_error(
         &format!("listen {code}: {reason} {path}"),
     )?;
     define_pipe_error_fields(context, error, errno, path)?;
-    let callback = context.host_function(crate::host::shared_vm::operation!("netListenError"))?;
+    let callback = context.host_function(operation!("netListenError"))?;
     let receiver = context.undefined();
     crate::modules::shared_event_loop::queue_next_tick(
         context,

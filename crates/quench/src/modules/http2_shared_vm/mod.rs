@@ -26,6 +26,7 @@ pub(crate) use compat::member as compat_member;
 pub(crate) use server::member as server_member;
 pub(crate) use session::member as session_member;
 pub(crate) use stream::member as stream_member;
+use crate::host::shared_vm::operation;
 
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
@@ -452,7 +453,7 @@ pub(crate) fn module_member(c: &mut Context<'_>, _this: RootId, args: &[RootId])
 fn url(c: &mut Context<'_>, text: RootId) -> Outcome {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("utilLazyPropertyInitialize");
+    let _ = operation!("utilLazyPropertyInitialize");
     let class = get(c, global, "URL")?;
     c.construct_rooted(class, class, &[text])
 }

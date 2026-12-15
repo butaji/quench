@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, inst
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
 use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
@@ -82,7 +83,7 @@ pub(super) fn create(
     reject_if_aborted(context, signal)?;
     let data = watch_data(context, saved, matcher)?;
     let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsPromiseWatchEvent"),
+        operation!("fsPromiseWatchEvent"),
         data,
     )?;
     let persistent = get(context, saved, "persistent")?;
@@ -215,7 +216,7 @@ fn cancel_on_abort(
     data: RootId,
 ) -> Result<(), RootedError> {
     let cancel = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsPromiseWatchCancel"),
+        operation!("fsPromiseWatchCancel"),
         data,
     )?;
     define_data(context, data, &[(Key::Name("cancel"), cancel)], Attrs::ENUMERABLE)?;
@@ -325,7 +326,7 @@ pub(crate) fn next(
 ) -> Result<RootId, RootedError> {
     let data = args.first().copied().unwrap_or_else(|| context.undefined());
     let executor = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsPromiseWatchExecutor"),
+        operation!("fsPromiseWatchExecutor"),
         data,
     )?;
     let api = api(context)?;

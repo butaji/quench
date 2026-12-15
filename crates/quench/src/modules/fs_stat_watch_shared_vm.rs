@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_POLL_INTERVAL_MS: u32 = 5007; // Node retains libev's historical interval.
 const MIN_POLL_INTERVAL_MS: u32 = 1; // uv_fs_poll_start normalizes zero to one.
@@ -60,7 +61,7 @@ pub(crate) fn function(context: &mut NativeContext<'_>, name: &str) -> Result<Ro
             let api = super::fs_watch_shared_vm::facade::stat_watch_api(context)?;
             let api = context.retain(api)?;
             let dispatcher =
-                context.host_function(crate::host::shared_vm::operation!("fsStatWatchDispatch"))?;
+                context.host_function(operation!("fsStatWatchDispatch"))?;
             let dispatcher = context.retain(dispatcher)?;
             let mut state = shared.borrow_mut();
             state.modules.fs_stat_watch.api = Some(api);

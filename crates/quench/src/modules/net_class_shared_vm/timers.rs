@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::is_nullish;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
     let timer = get(c, socket, TIMEOUT_TIMER)?;
@@ -25,7 +26,7 @@ pub(crate) fn socket_reset_timeout(c: &mut Context<'_>, this: RootId, _: &[RootI
         .is_some_and(|ms| ms > 0.0);
     if active && !truthy(c, this, "destroyed")? && !truthy(c, this, "connecting")? {
         let fire = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("netSocketTimeoutFire"),
+            operation!("netSocketTimeoutFire"),
             "",
             this,
         )?;

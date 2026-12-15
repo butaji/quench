@@ -11,6 +11,7 @@ use crate::modules::js::{arg, get, is_undefined, put, Context, Outcome, THIRD_AR
 use quench_runtime::{RootId, RootedError};
 use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// The `UV_DIRENT_*` type of a file type.
 pub(crate) fn entry_type(kind: std::fs::FileType) -> i32 {
@@ -85,7 +86,7 @@ pub(crate) fn dirent_is(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outc
 
 pub(crate) fn dirent_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("fsDirentConstruct"),
+        operation!("fsDirentConstruct"),
         "Dirent",
     )?;
     let prototype = get(c, constructor, "prototype")?;
@@ -97,7 +98,7 @@ pub(crate) fn dirent_class(c: &mut Context<'_>) -> Result<(RootId, RootId), Root
             prototype,
             key,
             name,
-            crate::host::shared_vm::marked_operation!("fsDirentIs"),
+            marked_operation!("fsDirentIs"),
             Some(data),
             Attrs::HIDDEN,
         )?;
@@ -107,57 +108,32 @@ pub(crate) fn dirent_class(c: &mut Context<'_>) -> Result<(RootId, RootId), Root
 
 /// The members of `Dir.prototype`: key, operation and function name.
 const DIR_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
-    (
-        "read",
-        crate::host::shared_vm::marked_operation!("fsDirRead"),
-    ),
-    (
-        "readSync",
-        crate::host::shared_vm::marked_operation!("fsDirReadSync"),
-    ),
-    (
-        "close",
-        crate::host::shared_vm::marked_operation!("fsDirClose"),
-    ),
-    (
-        "closeSync",
-        crate::host::shared_vm::marked_operation!("fsDirCloseSync"),
-    ),
-    (
-        "entries",
-        crate::host::shared_vm::marked_operation!("fsDirEntries"),
-    ),
+    ("read", marked_operation!("fsDirRead")),
+    ("readSync", marked_operation!("fsDirReadSync")),
+    ("close", marked_operation!("fsDirClose")),
+    ("closeSync", marked_operation!("fsDirCloseSync")),
+    ("entries", marked_operation!("fsDirEntries")),
 ];
 
 /// The symbol-keyed members of `Dir.prototype`: the symbol's name and description, then the
 /// operation and function name.
 const DIR_SYMBOL_METHODS: [(&str, &str, crate::host::shared_vm::MarkedOperation, &str); 3] = [
-    (
-        "dispose",
-        "nodejs.dispose",
-        crate::host::shared_vm::marked_operation!("fsDirDispose"),
-        "[nodejs.dispose]",
-    ),
+    ("dispose", "nodejs.dispose", marked_operation!("fsDirDispose"), "[nodejs.dispose]"),
     (
         "asyncDispose",
         "nodejs.asyncDispose",
-        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
+        marked_operation!("fsDirAsyncDispose"),
         "[nodejs.asyncDispose]",
     ),
-    (
-        "asyncIterator",
-        "Symbol.asyncIterator",
-        crate::host::shared_vm::marked_operation!("fsDirEntries"),
-        "entries",
-    ),
+    ("asyncIterator", "Symbol.asyncIterator", marked_operation!("fsDirEntries"), "entries"),
 ];
 
 pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let constructor =
-        c.host_constructor_named(crate::host::shared_vm::operation!("fsDirConstruct"), "Dir")?;
+        c.host_constructor_named(operation!("fsDirConstruct"), "Dir")?;
     let prototype = get(c, constructor, "prototype")?;
     let getter =
-        c.host_function_named(crate::host::shared_vm::operation!("fsDirPath"), "get path")?;
+        c.host_function_named(operation!("fsDirPath"), "get path")?;
     classes::hidden_accessor(c, prototype, "path", getter, None)?;
     for (name, operation) in DIR_METHODS {
         let key = c.string_rooted(name);
@@ -326,17 +302,14 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     // A settlement reads `(rejected, value)` and a callback `(error, entry)`: both take `null` first.
     let (deliver, result) = if args.is_empty() || is_undefined(c, args[0]) {
         let promise = c.pending_promise_rooted()?;
-        (
-            c.host_function_with_data(crate::host::shared_vm::operation!("fsSettle"), promise)?,
-            promise,
-        )
+        (c.host_function_with_data(operation!("fsSettle"), promise)?, promise)
     } else {
         (args::function(c, args[0], "callback")?, c.undefined())
     };
     adjust_in_flight(c, state, 1.0)?;
     let delivery = crate::modules::js::closure(
         c,
-        crate::host::shared_vm::operation!("fsDirDeliverRead"),
+        operation!("fsDirDeliverRead"),
         "",
         &[state, deliver],
     )?;
@@ -445,21 +418,15 @@ pub(crate) fn iterate(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcom
 pub(crate) fn iterate_state(c: &mut Context<'_>, state: RootId) -> Outcome {
     let iterator = c.object_rooted()?;
     for (name, operation) in [
-        (
-            "next",
-            crate::host::shared_vm::operation!("fsDirIteratorNext"),
-        ),
-        (
-            "return",
-            crate::host::shared_vm::operation!("fsDirIteratorReturn"),
-        ),
+        ("next", operation!("fsDirIteratorNext")),
+        ("return", operation!("fsDirIteratorReturn")),
     ] {
         let function = c.host_function_named_with_data(operation, name, state)?;
         put(c, iterator, name, function)?;
     }
     let key = classes::well_known_symbol(c, "asyncIterator", "Symbol.asyncIterator")?;
     let identity = c.host_function_named(
-        crate::host::shared_vm::operation!("fsDirIteratorSelf"),
+        operation!("fsDirIteratorSelf"),
         "[Symbol.asyncIterator]",
     )?;
     c.set_property_rooted(iterator, key, identity, iterator)?;

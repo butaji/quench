@@ -2,7 +2,7 @@
 //! `CustomEvent` and `EventTarget` constructors (`install`), and the custom inspection they share.
 use super::event::EventView;
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::host_members;
 
 /// The argument position of a custom inspection's `inspect` function.
@@ -767,7 +767,7 @@ fn install_event(
     data: RootId,
 ) -> Result<(RootId, RootId, RootId), RootedError> {
     let event = c.host_constructor_named(
-        crate::host::shared_vm::operation!("eventConstructor"),
+        operation!("eventConstructor"),
         "Event",
     )?;
     let length = c.number(1.0);
@@ -787,7 +787,7 @@ fn install_event(
         c,
         prototype,
         "Event",
-        Some(crate::host::shared_vm::marked_operation!("eventInspect")),
+        Some(marked_operation!("eventInspect")),
     )?;
     put(c, data, "eventCtor", event)?;
     Ok((event, prototype, length))
@@ -796,7 +796,7 @@ fn install_event(
 /// `Event.prototype.isTrusted`: a read-only accessor.
 fn install_is_trusted(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let trusted = c.host_function_named(
-        crate::host::shared_vm::operation!("eventIsTrusted"),
+        operation!("eventIsTrusted"),
         "isTrusted",
     )?;
     install_members(
@@ -821,7 +821,7 @@ fn install_custom_event(
     length: RootId,
 ) -> Result<(), RootedError> {
     let custom = c.host_constructor_named(
-        crate::host::shared_vm::operation!("customEventConstructor"),
+        operation!("customEventConstructor"),
         "CustomEvent",
     )?;
     install_members(
@@ -839,7 +839,7 @@ fn install_custom_event(
         custom_prototype,
         &[Member::accessor(
             "detail",
-            crate::host::shared_vm::marked_operation!("customEventDetail"),
+            marked_operation!("customEventDetail"),
             None,
             0.0,
         )],
@@ -854,7 +854,7 @@ fn install_custom_event(
 /// `isEventTarget` reads.
 fn install_event_target(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let target = c.host_constructor_named(
-        crate::host::shared_vm::operation!("eventTargetConstructor"),
+        operation!("eventTargetConstructor"),
         "EventTarget",
     )?;
     let target_prototype = get(c, target, "prototype")?;
@@ -863,7 +863,7 @@ fn install_event_target(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
         c,
         target_prototype,
         "EventTarget",
-        Some(crate::host::shared_vm::marked_operation!(
+        Some(marked_operation!(
             "eventTargetInspect"
         )),
     )?;

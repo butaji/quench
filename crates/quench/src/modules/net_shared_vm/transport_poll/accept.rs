@@ -8,6 +8,7 @@ use crate::modules::shared_event_loop::{CallbackExecution, CallbackLifetime, Sha
 use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
+use crate::host::shared_vm::operation;
 
 /// Hands an accepted socket to its listener, reporting whether a callback was queued. A socket
 /// whose listener has neither a `net` server nor a native handle is closed.
@@ -90,7 +91,7 @@ fn accepted_client_handle(
     server_handle: RootId,
 ) -> Result<RootId, String> {
     let create = runtime
-        .host_function(crate::host::shared_vm::operation!("netSocketCreateHandle"))
+        .host_function(operation!("netSocketCreateHandle"))
         .map_err(|error| error.to_string())?;
     let undefined = runtime.root(Value::UNDEFINED);
     let id = runtime.root(Value::number(socket as f64));

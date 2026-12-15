@@ -10,6 +10,7 @@ use crate::modules::js::{
 use crate::modules::shared_event_loop::{SharedCallback, SharedImmediateOwner};
 use crate::modules::stream_shared_vm::{attempt, truthy_member};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// Run `callback(...args)` from the immediate queue.
 pub(crate) fn complete(
@@ -21,7 +22,7 @@ pub(crate) fn complete(
     values.extend_from_slice(args);
     let invoke = closure(
         c,
-        crate::host::shared_vm::operation!("fsStreamComplete"),
+        operation!("fsStreamComplete"),
         "",
         &values,
     )?;
@@ -146,7 +147,7 @@ fn close_stream(
     if truthy_member(c, stream, "flush")? {
         let after = closure(
             c,
-            crate::host::shared_vm::operation!("fsStreamFlushed"),
+            operation!("fsStreamFlushed"),
             "",
             &[stream, error, callback],
         )?;
@@ -165,7 +166,7 @@ fn finish_close(
     let fd = get(c, stream, "fd")?;
     let after = closure(
         c,
-        crate::host::shared_vm::operation!("fsStreamClosed"),
+        operation!("fsStreamClosed"),
         "",
         &[error, callback],
     )?;
@@ -206,7 +207,7 @@ pub(crate) fn destroy(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
     if c.truthy_rooted(busy)? {
         let after = closure(
             c,
-            crate::host::shared_vm::operation!("fsStreamIoDone"),
+            operation!("fsStreamIoDone"),
             "",
             &[this, error, callback],
         )?;

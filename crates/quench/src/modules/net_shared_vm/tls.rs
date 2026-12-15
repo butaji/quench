@@ -1,5 +1,6 @@
 //! Encrypted sessions of shared TCP sockets: encrypt, authorize and TLS state.
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) enum EncryptError {
     OpenSsl(openssl::error::ErrorStack),
@@ -28,7 +29,7 @@ pub(crate) fn encrypt(
     match encrypted::EncryptedStream::new(ssl, raw, role, start) {
         Ok(tls) => {
             // Its transport errors reach the TLS socket (`transport_poll`).
-            let _ = crate::host::shared_vm::operation!("tlsSocketTransportError");
+            let _ = operation!("tlsSocketTransportError");
             socket.stream = SocketStream::Encrypted(Box::new(tls));
             transport.sockets.insert(id, socket);
             Ok(())

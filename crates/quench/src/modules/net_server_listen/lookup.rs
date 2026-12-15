@@ -4,6 +4,7 @@ use super::bind::{queue_tcp_listen_error, record_connection_key};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use crate::host::shared_vm::operation;
 
 /// Starts Node's `dns.lookup(host, { all: true })`; its completion binds the server.
 pub(super) fn start_host_lookup(
@@ -28,7 +29,7 @@ pub(super) fn start_host_lookup(
         define_data(context, data, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     let callback = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netServerLookupCompleted"),
+        operation!("netServerLookupCompleted"),
         "",
         data,
     )?;

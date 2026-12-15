@@ -15,6 +15,7 @@ use crate::modules::js::{
 };
 use crate::modules::stream_shared_vm::{attempt, eos, number, put_bool, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The default `highWaterMark` of a read stream: 64 KiB.
 const READ_HIGH_WATER_MARK: f64 = 64.0 * 1024.0;
@@ -110,7 +111,7 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     performing_io(c, this, true)?;
     let done = closure(
         c,
-        crate::host::shared_vm::operation!("fsStreamsReadChunk"),
+        operation!("fsStreamsReadChunk"),
         "",
         &[this],
     )?;
