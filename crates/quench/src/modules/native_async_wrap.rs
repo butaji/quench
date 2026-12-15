@@ -5,7 +5,8 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{functions, get, node_state, Context};
 use quench_runtime::{RootId, RootedError, Runtime};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use quench_runtime::dense_map::FlatMap;
+use std::{cell::RefCell, rc::Rc};
 const UNINITIALIZED_ASYNC_ID: i64 = -1; // AsyncWrap::kInvalidAsyncId.
                                         // Node src/async_wrap.h NODE_ASYNC_PROVIDER_TYPES, before crypto providers.
 pub(crate) const PROVIDER_TYPES: &[&str] = &[
@@ -108,7 +109,7 @@ pub(crate) enum View {
 }
 #[derive(Default)]
 pub(crate) struct State {
-    tcp: HashMap<u64, HandleResource>,
+    tcp: FlatMap<u64, HandleResource>,
 }
 struct HandleResource {
     resource: Resource,

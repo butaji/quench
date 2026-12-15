@@ -21,10 +21,7 @@ pub(super) fn deliver_chunk(
 ) -> Result<(), String> {
     let token = {
         let mut state = shared.borrow_mut();
-        let token = state.native.pipe.next_read;
-        state.native.pipe.next_read += 1;
-        state.native.pipe.reads.insert(token, chunk);
-        token
+        state.native.pipe.reads.insert(chunk)
     };
     let token = runtime.root(Value::number(token as f64));
     deliver_read_runtime(runtime, program, handle, token)?;
@@ -103,7 +100,7 @@ fn forget_read(
             .native
             .pipe
             .reads
-            .remove(&(token as u64));
+            .remove(token as u64);
     }
 }
 
@@ -171,7 +168,7 @@ fn take_received(
         .native
         .pipe
         .reads
-        .get_mut(&(token as u64))
+        .get_mut(token as u64)
         .and_then(|chunk| chunk.descriptor.take())
 }
 
@@ -209,7 +206,7 @@ fn take_read(
         .native
         .pipe
         .reads
-        .remove(&(token as u64))
+        .remove(token as u64)
 }
 
 pub(crate) fn read_complete(

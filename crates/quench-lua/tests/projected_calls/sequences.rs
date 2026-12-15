@@ -14,6 +14,19 @@ fn backing(source: &str) -> Option<(u32, u32)> {
 }
 
 #[test]
+fn dense_keys_include_the_last_slot_and_exclude_zero() {
+    for (key, expected) in [(0, false), (1, true), (17, true), (18, false)] {
+        let source = format!("local a={{}} for i=1,17 do a[i]=true end return a[{key}]");
+        let bodies = project(&source);
+        let read = bodies.iter().flatten().flat_map(effects).find_map(|effect| match effect {
+            Effect::Element { bounded, write: None, .. } => Some(bounded),
+            _ => None,
+        });
+        assert_eq!(read, Some(expected), "key {key}");
+    }
+}
+
+#[test]
 fn uniform_sequences_use_one_bit_per_element() {
     for initial in [true, false] {
         let source = format!(

@@ -268,16 +268,27 @@ impl Abstract {
         read
     }
 
-    /// Whether `key` is an int32 below the fewest elements every record of `base` holds with no hole below them
-    /// (`dense_at`).
-    pub(super) fn within_elements(&self, base: Slot, key: Slot) -> bool {
-        let range = key.integer_range();
-        let sites = match records(self, base) && !self.escaped() {
-            true => self.sites(base.value),
-            false => &[],
+    /// A key is present only if every possible receiver covers its entire range.
+    /// Receivers can have different origins even when their lengths agree.
+    pub(super) fn within_elements(&mut self, base: Slot, key: Slot) -> bool {
+        let Some(range) = key.integer_range() else {
+            return false;
         };
-        let fewest = sites.iter().map(|&site| self.dense_at(site)).min().flatten();
-        matches!((range, fewest), (Some(range), Some(fewest)) if range.min >= 0 && range.max < i64::from(fewest))
+        if !records(self, base) || self.escaped() {
+            return false;
+        }
+        (0..self.sites(base.value).len()).all(|index| {
+            let site = self.sites(base.value)[index];
+            // Stores also consume the bounds proof without reading a cell.
+            self.watch(Location::Structure(site));
+            let first = match self.allocation(site) {
+                Allocation::Array { one_based, .. } | Allocation::ArrayOf { one_based, .. } => i64::from(one_based),
+                _ => 0,
+            };
+            self.dense_at(site).is_some_and(|length| {
+                range.min >= first && range.max < first + i64::from(length)
+            })
+        })
     }
 
     /// The fewest elements every record of `site` holds, all present: `None` where code may have left a hole in or
@@ -302,7 +313,7 @@ impl Abstract {
             let site = self.sites(base.value)[index];
             if self.objects.lengths.contains_key(&site) && !self.objects.holey.contains(&site) {
                 self.objects.holey.push(site);
-                self.mark_grown();
+                self.changed(Location::Object(site));
             }
         }
     }

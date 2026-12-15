@@ -69,8 +69,11 @@ fn a_hole_retires_only_readers_of_the_affected_sequence() {
         stage.element_at(array, key(1, 2));
         array
     });
+    stage.readers.current = Some(3);
+    assert!(stage.within_elements(arrays[1], key(1, 3)));
     stage.readers.current = Some(2);
     stage.holed(arrays[1]);
+    assert!(stage.readers.pending.contains(3));
     assert!(!stage.within_elements(arrays[1], key(1, 2)));
     assert!(stage.readers.pending.contains(1));
     assert!(!stage.readers.pending.contains(0));

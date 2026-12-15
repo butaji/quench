@@ -10,8 +10,10 @@ use super::{
 use crate::host::NodeHost;
 use crate::modules::handle_state::{Liveness, RefState};
 use crate::modules::js::{functions, get, node_state, Context};
+use crate::handle_table::HandleTable;
+use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
-use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
+use std::{os::unix::net::UnixListener, path::PathBuf};
 
 #[path = "pipe_binding/event_loop.rs"]
 mod event_loop;
@@ -35,9 +37,8 @@ pub(crate) use writes::{write_buffer, write_complete, write_utf8};
 #[derive(Default)]
 pub(crate) struct State {
     identities: Vec<(HostWeakRoot, u64)>,
-    entries: HashMap<u64, Entry>,
-    reads: HashMap<u64, super::ipc_pipe::Chunk>,
-    next_read: u64,
+    entries: FlatMap<u64, Entry>,
+    reads: HandleTable<super::ipc_pipe::Chunk>,
 }
 struct Entry {
     owner: RootId,
@@ -215,30 +216,4 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     // state.reads drops every not-yet-materialized received OwnedFd.
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            identities,
-            entries,
-            reads,
-            next_read,
-        } = self;
-        require_quiescent(
-            identities.is_empty() && entries.is_empty() && reads.is_empty(),
-            "a pipe",
-        )?;
-        next_read.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_read = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_empty!(State { identities, entries, reads } "a pipe");

@@ -76,6 +76,10 @@ impl<K: Ord, V> FlatMap<K, V> {
         Some(self.entries.remove(index).1)
     }
 
+    pub fn keys(&self) -> impl Iterator<Item = &K> + '_ {
+        self.entries.iter().map(|(k, _)| k)
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> + '_ {
         self.entries.iter().map(|(k, v)| (k, v))
     }

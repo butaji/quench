@@ -8,9 +8,10 @@ use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, functions, get, node_state,
 };
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime, Value};
+use quench_runtime::dense_map::FlatMap;
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     net::SocketAddr,
     rc::Rc,
 };
@@ -49,8 +50,8 @@ pub(crate) use wrap::{construct, identity, send_wrap};
 pub(crate) struct State {
     identities: Vec<(HostWeakRoot, u64)>,
     send_brands: Vec<SendBrand>,
-    endpoints: HashMap<u64, Socket>,
-    closed: HashMap<u64, Closed>,
+    endpoints: FlatMap<u64, Socket>,
+    closed: FlatMap<u64, Closed>,
 }
 struct Socket {
     owner: RootId,
@@ -355,7 +356,7 @@ pub(crate) fn poll(
     let mut reads = Vec::new();
     {
         let mut state = shared.borrow_mut();
-        for (&id, socket) in &mut state.modules.udp.endpoints {
+        for (&id, socket) in state.modules.udp.endpoints.iter_mut() {
             if let Some((token, size, result)) = socket.io.poll_send() {
                 sends.push((token, size, result));
             }

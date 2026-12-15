@@ -396,6 +396,7 @@ fn flat_map_values_and_get_or_default() {
     for value in map.values_mut() {
         *value += 1;
     }
+    assert_eq!(map.keys().copied().collect::<Vec<_>>(), vec![KEY_A, KEY_B]);
     assert_eq!(
         map.into_values().collect::<Vec<_>>(),
         vec![2, INITIAL_B + 2],
