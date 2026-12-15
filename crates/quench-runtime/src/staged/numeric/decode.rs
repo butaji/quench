@@ -57,7 +57,7 @@ pub fn binary_operation(
             destination,
             [left, right],
             Domain::Float64,
-            false,
+            None,
         ));
     }
     if operator == binary_operator::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {

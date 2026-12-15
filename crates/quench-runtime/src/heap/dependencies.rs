@@ -22,7 +22,6 @@
 use crate::code_dependencies::{self as deps, space};
 use std::cell::UnsafeCell;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 mod subject_readers;
 use subject_readers::{SubjectReaders, push_reader};

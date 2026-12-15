@@ -59,7 +59,7 @@ impl ProgramStore {
         wasm_tiers: &mut (usize, usize),
         wasm_baselines: &mut (usize, usize),
     ) {
-        tiers += entry.jit_tiers.js_values().filter(|memo| !memo.is_refused()).count();
+        *tiers += entry.jit_tiers.js_values().filter(|memo| !memo.is_refused()).count();
         wasm_tiers.1 += entry
             .jit_tiers
             .wasm_values()

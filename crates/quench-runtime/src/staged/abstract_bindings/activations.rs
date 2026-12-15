@@ -90,6 +90,16 @@ impl Abstract {
         ((pc as usize) < bindings.bodies[owner as usize].prefix?).then_some((owner, pc))
     }
 
+    /// Whether the instruction at `pc` runs at most once per activation of `owner`: it lies before the first backward
+    /// target of a body the solve enters once or from one edge. Read after the solve, so it watches nothing.
+    pub(in crate::staged) fn at_most_once(&self, owner: u32, pc: u32) -> bool {
+        let Some(body) = self.bindings().bodies.get(owner as usize) else {
+            return false;
+        };
+        let once_per_activation = !self.closed() || matches!(body.activation, Activation::Entry | Activation::Direct(_));
+        once_per_activation && body.prefix.is_some_and(|end| (pc as usize) < end)
+    }
+
     pub(in crate::staged) fn allocated_once(&mut self, owner: u32, pc: u32) -> bool {
         let body = &self.bindings().bodies[owner as usize];
         if !body.prefix.is_some_and(|end| (pc as usize) < end) {

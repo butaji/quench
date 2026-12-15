@@ -58,7 +58,7 @@ fn admit_store<S: NumericStage, F: ElementFrame<S>>(
 fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    (base, key, tagged_key): (Register, Operand, S::Word),
+    (base, tagged_key): (Register, S::Word),
     (object, word): (S::Word, S::Word),
     general: S::Miss,
 ) -> Option<()> {
@@ -145,7 +145,7 @@ pub(super) fn write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     // both paths dominate.
     let tagged_key = frame.key_word(stage, key)?;
     admit_store(stage, frame, fact, object, word, miss)?;
-    let access = (base, key, tagged_key);
+    let access = (base, tagged_key);
     frame.stored(
         stage,
         Owner::Register(base),

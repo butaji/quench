@@ -107,14 +107,14 @@ impl Vm {
             let Some(holder) = self.heap.object_record(cache.holder) else {
                 continue;
             };
-            let Some((slot, value)) = self.inherited_load_answer(cache, holder) else {
+            let Some((slot, value)) = self.inherited_load_answer(&cache, holder) else {
                 continue;
             };
             let Some(specialization) = self.field_shape_specialization(site, cache.receiver) else {
                 continue;
             };
             loads.push(Self::inherited_native_load(
-                cache,
+                &cache,
                 holder,
                 slot,
                 value,

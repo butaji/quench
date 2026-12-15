@@ -196,11 +196,11 @@ pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(u32, super::Value), PlainA
 
 /// A direct-mapped memo whose entries rest on facts: each holds its value in a `HeldCache`, which a retirement of
 /// the fact empties at the write, so a hit reads the entry and tests no fact.
-pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy> {
+pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy + 'static> {
     entries: std::cell::RefCell<Vec<Option<(u32, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
 }
 
-impl<K: Copy + Eq + Hash, V: Copy> Default for HeldShapeMemo<K, V> {
+impl<K: Copy + Eq + Hash, V: Copy + 'static> Default for HeldShapeMemo<K, V> {
     fn default() -> Self {
         Self {
             entries: Default::default(),
@@ -208,7 +208,7 @@ impl<K: Copy + Eq + Hash, V: Copy> Default for HeldShapeMemo<K, V> {
     }
 }
 
-impl<K: Copy + Eq + Hash, V: Copy> HeldShapeMemo<K, V> {
+impl<K: Copy + Eq + Hash, V: Copy + 'static> HeldShapeMemo<K, V> {
     /// The memoized answer for `key` in `shape`, while its entry stands.
     #[inline(always)]
     pub(super) fn get(&self, shape: u32, key: K) -> Option<V> {

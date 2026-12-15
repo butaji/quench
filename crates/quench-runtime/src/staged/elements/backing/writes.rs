@@ -43,7 +43,7 @@ fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> O
 /// The extras record of the object at `record`, which holds its element run: the object has extras,
 /// else it leaves at `miss`.
 #[inline(always)]
-fn extras_of_record<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+fn extras_of_record<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
     let payload = stage.load_u64(
         Region::Payload.mutable(),

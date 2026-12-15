@@ -1,7 +1,7 @@
 //! Elide views when every observer has a proven result. Reject escaping sites independently, including uses
 //! through joins that no longer retain a unique receiver.
 use super::{Abstract, BitSet, Effect, Slot, Solved, Type};
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{Op, ResidualProgram, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::Operation;
 use crate::staged::abstract_frame::{Access, Snapshot};
@@ -193,7 +193,7 @@ fn check_body(
         let Some(row) = &body.before[pc] else {
             continue;
         };
-        let allowed = candidate(stage, program, body, (pc, instruction), row, demand).map(
+        let allowed = candidate(stage, set, body, (pc, instruction), row, demand).map(
             |(site, effect)| {
                 edit(pc, site, effect);
                 site
@@ -213,7 +213,7 @@ fn candidate(
     demand: &mut Demand,
 ) -> Option<(Site, (Effect, Effect))> {
     if let Some(operation) = Operation::decode_element(instruction) {
-        return element(stage, program, operation, row, demand);
+        return element(stage, set, operation, row, demand);
     }
     if let Some(Effect::FreshView(site)) = row.effect {
         demand.contents.fresh(stage, site);
@@ -297,7 +297,7 @@ impl Demand {
 
 fn element(
     stage: &Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     operation: Operation<(), ()>,
     row: &Snapshot,
     demand: &mut Demand,
@@ -324,7 +324,7 @@ fn element(
     } else {
         demand
             .contents
-            .read(stage, program, site, range)
+            .read(stage, set, site, range)
             .map(|(_, number)| Effect::Constant(number))
     };
     demand.choose(stage.backing(site)?, folded, local)

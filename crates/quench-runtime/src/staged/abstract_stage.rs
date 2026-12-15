@@ -11,7 +11,6 @@
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
-use super::abstract_frame::Slot;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{ArenaStage, Resolve, Stage, Table};

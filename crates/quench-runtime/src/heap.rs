@@ -174,7 +174,7 @@ mod cell;
 mod dependencies;
 #[quench_macros::test_visible]
 pub(crate) use dependencies::{
-    Dependencies, FactStore, InternedChains, NO_INHERITED_LAYOUT, ProofKind,
+    FactStore, InternedChains, NO_INHERITED_LAYOUT, ProofKind,
 };
 pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,

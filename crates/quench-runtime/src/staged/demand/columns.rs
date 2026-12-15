@@ -8,7 +8,7 @@ use smallvec::SmallVec;
 /// Rank in the initial set is stable as counterexamples remove candidates.
 /// Keep direct indices if compression would save no matrix words.
 #[derive(Clone, Debug, Default)]
-struct Columns {
+pub(super) struct Columns {
     pub(super) width: usize,
     groups: SmallVec<[(u64, usize); INLINE_WORDS]>,
 }

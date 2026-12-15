@@ -80,7 +80,7 @@ fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideIns
 /// literal and a proved name read under the abstract stage's proof, which holds nothing; any other
 /// under `context`; an instruction no row decodes, the allocation it makes of the instructions
 /// `following` it, where it makes one.
-fn decoded(
+pub(super) fn decoded(
     (instruction, following): (WideInstruction, &[WideInstruction]),
     context: DecodeContext<'_>,
     discard: bool,
