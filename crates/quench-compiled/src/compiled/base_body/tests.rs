@@ -1,4 +1,4 @@
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use crate::compiled::base_region::callees::{Callees, InlineBody};
 use crate::compiled::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use crate::compiled::base_region::{Known, RealmProof, SymbolSite};

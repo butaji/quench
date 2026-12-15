@@ -1,7 +1,6 @@
 //! In-place fast paths for `Array.prototype.fill`, `Array.from`, `Array.of` and
 //! `Array.prototype.join`: each completes the call with no guest code and no raised error, or
 //! answers `None` so the general native runs.
-use super::super::array_dense::DenseReceiver;
 use super::super::*;
 use crate::vm::array_dense::DenseReceiver;
 use super::ascii_text::{ascii_bytes, owned_flat_ascii};

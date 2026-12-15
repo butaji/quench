@@ -9,13 +9,19 @@
 //! record, its shape, its layout) is read back through the frame, so a guard the frame holds
 //! the proof of is not emitted twice.
 
+#[path = "property/callout.rs"]
 mod callout;
+#[path = "property/frame.rs"]
 mod frame;
+#[path = "property/owned.rs"]
 mod owned;
+#[path = "property/plan.rs"]
 mod plan;
+#[path = "property/read.rs"]
 mod read;
 #[path = "property_slots.rs"]
 mod slots;
+#[path = "property/step.rs"]
 mod step;
 
 use crate::staged::ArenaStage;

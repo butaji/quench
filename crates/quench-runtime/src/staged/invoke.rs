@@ -28,7 +28,9 @@ use super::{
     RegisterList, Stage, Step,
 };
 
+#[path = "invoke/call_form.rs"]
 mod call_form;
+#[path = "invoke/callee.rs"]
 mod callee;
 #[path = "invoke/arguments.rs"]
 mod arguments;
@@ -467,6 +469,7 @@ fn enter_cell<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     Some(value)
 }
 
+#[path = "invoke/rows.rs"]
 mod rows;
 
 

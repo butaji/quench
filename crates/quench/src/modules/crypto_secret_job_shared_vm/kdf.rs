@@ -258,7 +258,7 @@ fn argon2_request(c: &mut Context<'_>, args: &[RootId]) -> Result<Argon2Request,
         data_arg,
         algorithm_arg,
     ]: [RootId; 10] = first_args(c, args);
-    let mode = job_mode(c, mode_arg)?;
+    job_mode(c, mode_arg)?;
     Ok(Argon2Request {
         message: argon2_message(c, message_arg)?,
         nonce: argon2_bytes(c, nonce_arg, "Argon2 salt must be a BufferSource")?,

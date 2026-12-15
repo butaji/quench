@@ -83,18 +83,26 @@ fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             scan.bind([name], in_child);
             walk_child_fn(func, None, scan);
         }
-        Stmt::FuncDecl { path, method, func } => {
-            if let Some(root) = path.first() {
-                scan.reference(root, in_child);
-            }
-            walk_child_fn(func, method.as_ref(), scan);
-        }
+        // A jump outside a nested function makes the enclosing function's control flow irregular.
         Stmt::Goto { .. } | Stmt::Label { .. } => {
             if !in_child {
                 scan.has_gotos = true;
             }
         }
         Stmt::Break(_) => {}
+        _ => walk_compound_stmt(stmt, scan, in_child),
+    }
+}
+
+/// The statements that nest blocks or name a function: a conditional, a loop, a function declaration.
+fn walk_compound_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
+    match stmt {
+        Stmt::FuncDecl { path, method, func } => {
+            if let Some(root) = path.first() {
+                scan.reference(root, in_child);
+            }
+            walk_child_fn(func, method.as_ref(), scan);
+        }
         Stmt::If { branches, else_block } => {
             for (cond, body) in branches {
                 walk_expr(cond, scan, in_child);
@@ -122,6 +130,7 @@ fn walk_stmt(stmt: &Stmt, scan: &mut FnScan, in_child: bool) {
             walk_exprs(iters, scan, in_child);
             walk_loop_body(vars, body, scan, in_child);
         }
+        _ => unreachable!("`walk_stmt` walks the simple statements itself"),
     }
 }
 

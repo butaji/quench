@@ -370,7 +370,7 @@ impl Inspector {
 /// `array.length` as a count.
 pub(super) fn array_length(c: &mut Context<'_>, value: RootId) -> Result<usize, RootedError> {
     let length = get(c, value, "length")?;
-    Ok(number_of(c, length).unwrap_or_default().max(0.0) as usize)
+    Ok(number_option(c, length).unwrap_or_default().max(0.0) as usize)
 }
 
 /// Whether the first `count` elements are numbers or bigints (`groupArrayElements`' order).

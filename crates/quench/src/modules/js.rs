@@ -238,11 +238,19 @@ pub(crate) fn memo(
     key: &str,
     build: impl FnOnce(&mut Context<'_>) -> Outcome,
 ) -> Outcome {
-    let state = node_state(c);
-    if let Some(value) = state.borrow().apis.builtin_cache.get(key).copied() {
+    if let Some(value) = cached(c, key) {
         return Ok(value);
     }
     let value = build(c)?;
+    cache(c, key, value)
+}
+
+pub(crate) fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
+    node_state(c).borrow().apis.builtin_cache.get(key).copied()
+}
+
+pub(crate) fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Outcome {
+    let state = node_state(c);
     let value = c.retain(value)?;
     state.borrow_mut().apis.builtin_cache.insert(key.into(), value);
     Ok(value)

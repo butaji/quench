@@ -2,8 +2,8 @@
 //! options symbol, and `assert.strict`.
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::error_object::error_class;
-use super::{Assertion, DEFAULT_DIFF, cache, cached};
-use crate::modules::js::{Context, arg, get, is_undefined, put};
+use super::{Assertion, DEFAULT_DIFF};
+use crate::modules::js::{Context, arg, get, is_undefined, memo, put};
 use quench_runtime::{RootId, RootedError};
 
 const MODULE_KEY: &str = "\0builtin:assert/module";
@@ -71,9 +71,10 @@ fn set_length(c: &mut Context<'_>, function: RootId, length: f64) -> Result<(), 
 
 /// The `assert` module, built once.
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(module) = cached(c, MODULE_KEY) {
-        return Ok(module);
-    }
+    memo(c, MODULE_KEY, build_module)
+}
+
+fn build_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error_class = error_class(c)?;
     // The module's members are every assertion but `strict`, in Node's order.
     let members = Assertion::ALL
@@ -92,7 +93,6 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let strict = strict_object(c, &functions, error_class, class)?;
     put(c, module, "strict", strict)?;
     put(c, module, ASSERT_CLASS, class)?;
-    cache(c, MODULE_KEY, module)?;
     Ok(module)
 }
 
@@ -150,12 +150,7 @@ fn assert_class(
 }
 
 fn options_symbol(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(symbol) = cached(c, OPTIONS_KEY) {
-        return Ok(symbol);
-    }
-    let symbol = c.symbol_rooted(Some(OPTIONS_DESCRIPTION));
-    cache(c, OPTIONS_KEY, symbol)?;
-    Ok(symbol)
+    memo(c, OPTIONS_KEY, |c| Ok(c.symbol_rooted(Some(OPTIONS_DESCRIPTION))))
 }
 
 /// `Class constructor Assert cannot be invoked without `new``, the `TypeError` thrown.

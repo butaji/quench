@@ -3,8 +3,8 @@
 use super::exports::function_of;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::message::generated_message;
-use super::{cache, cached, Invocation, DEFAULT_DIFF};
-use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
+use super::{Invocation, DEFAULT_DIFF};
+use crate::modules::js::{arg, get, is_nullish, is_undefined, memo, put, Context};
 use quench_runtime::{RootId, RootedError};
 
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";
@@ -34,9 +34,10 @@ struct Failure {
 /// The `AssertionError` class, built once: a constructor over `Error` whose instances are
 /// genuine errors.
 pub(super) fn error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    if let Some(class) = cached(c, ERROR_CLASS_KEY) {
-        return Ok(class);
-    }
+    memo(c, ERROR_CLASS_KEY, build_error_class)
+}
+
+fn build_error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
         crate::host::shared_vm::operation!("assertAssertionError"),
         ERROR_NAME,
@@ -55,7 +56,6 @@ pub(super) fn error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     install_members(c, prototype, &[to_string_member], Attrs::HIDDEN, &[to_string])?;
     let prototype_member = Member::Data(Key::Name("prototype"), DataValue::Capture(0));
     install_members(c, class, &[prototype_member], Attrs::of(&[]), &[prototype])?;
-    cache(c, ERROR_CLASS_KEY, class)?;
     Ok(class)
 }
 

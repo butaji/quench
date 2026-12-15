@@ -39,7 +39,7 @@ pub(crate) fn spawn_failed(
 /// Clears a spawn's timeout, which the constructor installed on the child.
 fn clear_spawn_timeout(context: &mut NativeContext<'_>, child: RootId) -> Result<(), RootedError> {
     let timeout = property(context, child, "__quenchTimeout")?;
-    if !is_undefined_root(context, timeout) {
+    if !is_undefined(context, timeout) {
         let global = context.global_root()?;
         let clear_timeout = property(context, global, "clearTimeout")?;
         let undefined = context.undefined();

@@ -8,6 +8,9 @@ pub use super::region::Region;
 pub use quench_rows::Effects;
 use quench_rows::effects::CallEffects;
 
+/// An effect holds one read and one write bit per region, so the regions fit its region bits.
+const _: () = assert!(Region::ALL.len() <= quench_rows::effects::REGION_SLOTS as usize);
+
 /// The mask of a region: its bit in a region set.
 const fn bit(region: Region) -> u16 {
     1 << region as u16

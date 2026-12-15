@@ -5,7 +5,9 @@ use super::*;
 use crate::staged::op_kind::KindGroup;
 use op_kind::{split_admitted, admitted, kind_types::*};
 
+#[path = "heap/arrays.rs"]
 mod arrays;
+#[path = "heap/sites.rs"]
 mod sites;
 
 use arrays::array_step_of;

@@ -27,6 +27,8 @@ pub(super) fn peel_parens(mut expr: &Expr) -> &Expr {
     expr
 }
 
+mod conditions;
+
 impl Compiler {
     pub(super) fn compile_expr_single(&mut self, expr: &Expr, dst: Register) {
         if self.try_compile_literal(expr, dst) {
@@ -38,26 +40,14 @@ impl Compiler {
             Expr::Name(name, _) => self.compile_load_var(name, dst),
             Expr::Unary { op, expr, .. } => self.compile_unary(*op, expr, dst),
             Expr::Binary {
-                op: BinOp::And,
-                left,
-                right,
-                ..
-            } => {
-                self.compile_short_circuit(false, left, right, dst);
-            }
-            Expr::Binary {
-                op: BinOp::Or,
-                left,
-                right,
-                ..
-            } => {
-                self.compile_short_circuit(true, left, right, dst);
-            }
-            Expr::Binary {
                 op, left, right, ..
-            } => {
-                self.compile_binary(*op, left, right, dst);
-            }
+            } => match binary_form(*op) {
+                BinaryForm::And => self.compile_short_circuit(false, left, right, dst),
+                BinaryForm::Or => self.compile_short_circuit(true, left, right, dst),
+                BinaryForm::Apply(eager) => {
+                    self.compile_binary(eager, left, right, dst);
+                }
+            },
             other => self.compile_expr_compound(other, dst),
         }
     }
@@ -311,10 +301,10 @@ impl Compiler {
         if let Expr::Binary {
             op, left, right, ..
         } = expr
-            && !matches!(op, BinOp::And | BinOp::Or)
+            && let BinaryForm::Apply(eager) = binary_form(*op)
         {
             let dst = self.fn_mut().alloc_reg();
-            let range = self.compile_binary(*op, left, right, dst);
+            let range = self.compile_binary(eager, left, right, dst);
             return (Operand::register(dst), range);
         }
         let operand = self.compile_operand(expr);
@@ -336,7 +326,7 @@ impl Compiler {
 
     fn compile_binary(
         &mut self,
-        op: BinOp,
+        op: Eager,
         left: &Expr,
         right: &Expr,
         dst: Register,
@@ -344,7 +334,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let (l_op, a) = self.bounded_operand(left);
         let (r_op, b) = self.bounded_operand(right);
-        let (code, result) = bounded_operator(binary_op_code(op), a, b);
+        let (code, result) = bounded_operator(op.0, a, b);
         self.fn_mut().code.emit_binary(dst, l_op, r_op, code);
         self.fn_mut().next_reg = saved;
         result
@@ -368,85 +358,40 @@ impl Compiler {
     }
 }
 
-impl ConditionCompiler<Expr> for Compiler {
-    fn test_form(value: &Expr) -> Test<'_, Expr> {
-        match value {
-            Expr::Paren(inner, _) => Test::Inner(inner),
-            Expr::Unary {
-                op: UnOp::Not,
-                expr,
-                ..
-            } => Test::Not(expr),
-            Expr::Binary {
-                op: BinOp::And,
-                left,
-                right,
-                ..
-            } => Test::And(left, right),
-            Expr::Binary {
-                op: BinOp::Or,
-                left,
-                right,
-                ..
-            } => Test::Or(left, right),
-            Expr::Nil(..)
-            | Expr::Bool(..)
-            | Expr::Int(..)
-            | Expr::Float(..)
-            | Expr::Str(..)
-            | Expr::Vararg(..)
-            | Expr::Name(..)
-            | Expr::Unary { .. }
-            | Expr::Binary { .. }
-            | Expr::Table { .. }
-            | Expr::Function(..)
-            | Expr::Call(..)
-            | Expr::Field { .. }
-            | Expr::Index { .. } => Test::Leaf,
-        }
-    }
+/// Only eager operators can consume two precomputed operands.
+struct Eager(u32);
 
-        fn comparison(op: BinOp) -> Option<Eager> {
-            match op {
-                $(BinOp::$cmp => Some(Eager($test)),)*
-                _ => None,
-            }
-        }
-    };
+enum BinaryForm {
+    And,
+    Or,
+    Apply(Eager),
 }
 
-binary_forms! {
-    values {
-        Add => BINARY_OP_EXACT_ADD,
-        Sub => BINARY_OP_EXACT_SUB,
-        Mul => BINARY_OP_EXACT_MUL,
-        Div => BINARY_OP_FLOAT_DIV,
-        IDiv => BINARY_OP_FLOOR_DIVIDE,
-        Mod => BINARY_OP_FLOOR_REMAINDER,
-        Pow => BINARY_OP_FLOAT_POW,
-        Concat => BINARY_OP_CONCAT,
-        Band => BINARY_OP_INT64_AND,
-        Bor => BINARY_OP_INT64_OR,
-        Bxor => BINARY_OP_INT64_XOR,
-        Shl => BINARY_OP_INT64_SHL,
-        Shr => BINARY_OP_INT64_SHR,
-    }
-    comparisons {
-        Eq => BINARY_OP_VALUE_EQUAL,
-        Ne => BINARY_OP_VALUE_NOT_EQUAL,
-        Lt => binary_operator::LessThan,
-        Le => binary_operator::LessEqualThan,
-        Gt => binary_operator::GreaterThan,
-        Ge => binary_operator::GreaterEqualThan,
-    }
-}
-
-fn comparison_op_code(op: BinOp) -> Option<u32> {
-    matches!(
-        op,
-        BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
-    )
-    .then(|| binary_op_code(op))
+// Comparison fusion belongs to the code buffer when the jump consumes a temporary.
+fn binary_form(op: BinOp) -> BinaryForm {
+    BinaryForm::Apply(Eager(match op {
+        BinOp::And => return BinaryForm::And,
+        BinOp::Or => return BinaryForm::Or,
+        BinOp::Add => BINARY_OP_EXACT_ADD,
+        BinOp::Sub => BINARY_OP_EXACT_SUB,
+        BinOp::Mul => BINARY_OP_EXACT_MUL,
+        BinOp::Div => BINARY_OP_FLOAT_DIV,
+        BinOp::IDiv => BINARY_OP_FLOOR_DIVIDE,
+        BinOp::Mod => BINARY_OP_FLOOR_REMAINDER,
+        BinOp::Pow => BINARY_OP_FLOAT_POW,
+        BinOp::Concat => BINARY_OP_CONCAT,
+        BinOp::Band => BINARY_OP_INT64_AND,
+        BinOp::Bor => BINARY_OP_INT64_OR,
+        BinOp::Bxor => BINARY_OP_INT64_XOR,
+        BinOp::Shl => BINARY_OP_INT64_SHL,
+        BinOp::Shr => BINARY_OP_INT64_SHR,
+        BinOp::Eq => BINARY_OP_VALUE_EQUAL,
+        BinOp::Ne => BINARY_OP_VALUE_NOT_EQUAL,
+        BinOp::Lt => binary_operator::LessThan,
+        BinOp::Le => binary_operator::LessEqualThan,
+        BinOp::Gt => binary_operator::GreaterThan,
+        BinOp::Ge => binary_operator::GreaterEqualThan,
+    }))
 }
 
 /// Canonical and exact arithmetic agree on int32 inputs with an int32

@@ -1,7 +1,7 @@
 //! An ahead lane body (`ahead_images`) published in a VM and run as the interpreter would.
 
 
-use crate::compiled::prelude::*;
+use crate::compiled_unit_tests::prelude::*;
 use crate::compiled::lane_method::{LaneMethodFacts, finish_lane_method};
 use crate::compiled::lane_compile::dependencies::LaneDependencies;
 use quench_runtime::staged::Stage as _;

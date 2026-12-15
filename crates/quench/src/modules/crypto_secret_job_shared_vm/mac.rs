@@ -9,7 +9,7 @@ pub(crate) fn create_hmac(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
-    let mode = job_mode(c, mode_arg)?;
+    job_mode(c, mode_arg)?;
     let verify = operation_is_verify(c, operation_arg, "Invalid HMAC operation")?;
     let request = hmac_job(c, verify, args)?;
     register(
@@ -51,7 +51,7 @@ pub(crate) fn create_kmac(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
-    let mode = job_mode(c, mode_arg)?;
+    job_mode(c, mode_arg)?;
     let verify = operation_is_verify(c, operation_arg, "Invalid KMAC operation")?;
     let request = kmac_job(c, verify, args)?;
     register(

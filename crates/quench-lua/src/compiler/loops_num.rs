@@ -24,7 +24,10 @@ impl Compiler {
         self.compile_expr_single(start, window.counter());
         self.compile_expr_single(stop, window.limit());
         self.compile_loop_step(step, window.step());
-        let prep = self.fn_mut().code.emit_counted_loop_prep(window.counter(), 0);
+        let prep = self
+            .fn_mut()
+            .code
+            .emit_counted_loop_prep(window.counter(), 0);
         let visible = self.fn_mut().alloc_reg();
         self.fn_mut().code.emit_move(visible, window.counter());
         self.push_loop();

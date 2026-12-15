@@ -14,7 +14,9 @@ use crate::staged::wasm_float::{Float, opaque};
 use crate::wasm::conversion::ScalarConversionOperator as Conversion;
 use crate::wasm::float::{F64BinaryOperator as FloatBinary, F64UnaryOperator as FloatUnary};
 
+#[path = "wasm_simd_lanes/float_ops.rs"]
 mod float_ops;
+#[path = "wasm_simd_lanes/widen.rs"]
 mod widen;
 use float_ops::{float_compare, float_lanes, float_pseudo, float_unary};
 use widen::{dot, extend, extend_multiply, narrow, pairwise_add, relaxed_dot};

@@ -69,7 +69,17 @@ pub enum LuaErrorKind {
 
 impl fmt::Display for LuaErrorKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
+        self.fmt_lexical(f)
+            .or_else(|| self.fmt_unicode_and_keywords(f))
+            .or_else(|| self.fmt_statement(f))
+            .unwrap_or_else(|| self.fmt_program(f))
+    }
+}
+
+impl LuaErrorKind {
+    /// The text of a lexical error, or `None` for another kind.
+    fn fmt_lexical(&self, f: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
+        Some(match self {
             Self::UnexpectedSymbol(b) => write!(f, "unexpected symbol '{}'", char::from(*b)),
             Self::MalformedNumber => f.write_str("malformed number"),
             Self::UnfinishedString => f.write_str("unfinished string"),
@@ -78,6 +88,13 @@ impl fmt::Display for LuaErrorKind {
             Self::InvalidEscape(b) => write!(f, "invalid escape '\\{}'", char::from(*b)),
             Self::InvalidHexEscape => f.write_str("invalid \\x escape"),
             Self::DecimalEscapeTooLarge => f.write_str("decimal escape too large"),
+            _ => return None,
+        })
+    }
+
+    /// The text of a unicode escape or a keyword or punctuation expectation, or `None` for another kind.
+    fn fmt_unicode_and_keywords(&self, f: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
+        Some(match self {
             Self::MissingUnicodeBrace => f.write_str("missing '{' in \\u"),
             Self::UnicodeTooLarge => f.write_str("UTF-8 value too large"),
             Self::InvalidUnicodeEscape => f.write_str("invalid \\u escape"),
@@ -86,6 +103,13 @@ impl fmt::Display for LuaErrorKind {
             Self::ExpectedIdentifier => f.write_str("expected identifier"),
             Self::UnexpectedAfterChunk => f.write_str("unexpected token near end of chunk"),
             Self::UnexpectedKeyword => f.write_str("unexpected keyword in statement"),
+            _ => return None,
+        })
+    }
+
+    /// The text of a statement or expression error, or `None` for another kind.
+    fn fmt_statement(&self, f: &mut fmt::Formatter<'_>) -> Option<fmt::Result> {
+        Some(match self {
             Self::UnknownAttribute(attr) => write!(f, "unknown attribute '{attr}'"),
             Self::UnexpectedExpression => f.write_str("syntax error: unexpected expression"),
             Self::InvalidAssignTarget => f.write_str("syntax error: invalid assignment target"),
@@ -98,8 +122,16 @@ impl fmt::Display for LuaErrorKind {
             Self::GotoIntoLocalScope(name) => {
                 write!(f, "<goto {name}> jumps into scope of local")
             }
+            _ => return None,
+        })
+    }
+
+    /// The text of a program-level error: a `break` outside a loop, or an invalid program.
+    fn fmt_program(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
             Self::BreakOutsideLoop => f.write_str("break outside loop"),
             Self::InvalidProgram(message) => f.write_str(message),
+            _ => unreachable!("the other kinds are formatted by their groups"),
         }
     }
 }

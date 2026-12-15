@@ -1,13 +1,19 @@
 //! A dense array backing's element read as a staged operation: the interpreter reads it on
 //! `Concrete`, a specializer emits it.
 
+#[path = "elements/backing.rs"]
 mod backing;
 #[cfg(not(stencil_build))]
+#[path = "elements/concrete.rs"]
 mod concrete;
+#[path = "elements/inline_backing.rs"]
 mod inline_backing;
+#[path = "elements/run.rs"]
 mod run;
 pub(crate) use run::{ElementRuns, element_run, extras_run, first_value, from_values};
+#[path = "elements/view.rs"]
 mod view;
+#[path = "elements/write.rs"]
 mod write;
 
 use super::Stage;
@@ -172,4 +178,5 @@ fn bounded<S: Stage>(
 }
 
 #[cfg(test)]
+#[path = "elements/tests.rs"]
 mod tests;

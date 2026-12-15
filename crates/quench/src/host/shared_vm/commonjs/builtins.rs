@@ -106,7 +106,6 @@ impl BuiltinModule {
 }
 
 builtin_table! {
-    rows {
     Process = "process" => Neither;
     Assert = "assert" => Uncached("assert");
     AssertStrict = "assert/strict" => Uncached("assert/strict");

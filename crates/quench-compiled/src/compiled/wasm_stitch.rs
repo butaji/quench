@@ -98,7 +98,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         &mut self,
         _pc: usize,
         instruction: WideInstruction,
-        operation: WasmOperation,
+        operation: quench_runtime::staged::wasm_operation::WasmOperation,
     ) -> Self::Out {
         Some(numeric(self, instruction, operation))
     }

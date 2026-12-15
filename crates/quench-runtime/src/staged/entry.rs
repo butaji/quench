@@ -12,9 +12,11 @@ use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::vm::NATIVE_FIELD_CACHE_LAYOUT as ENTRY;
 
+#[path = "entry/bound.rs"]
 mod bound;
 use bound::BoundSites;
 
+#[path = "entry/store.rs"]
 mod store;
 #[cfg(stencil_build)]
 pub(crate) use store::entry_backing;

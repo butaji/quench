@@ -85,7 +85,7 @@ pub(super) fn number_text(
     value: RootId,
     numeric_separator: bool,
 ) -> Result<String, RootedError> {
-    let number = number_of(c, value).unwrap_or(f64::NAN);
+    let number = number_option(c, value).unwrap_or(f64::NAN);
     if !numeric_separator {
         return quench_runtime::inspect_number(number, |text| Ok(text.to_owned()), || c.to_string(value));
     }

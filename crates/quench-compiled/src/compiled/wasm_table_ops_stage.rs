@@ -22,9 +22,6 @@ const REQUEST_OPERAND_MASK: u64 = 0xffff;
 /// The mask of a table request's tag, its low byte.
 const TABLE_TAG_MASK: u64 = 0xff;
 
-/// The bytes of one word of the callout's result.
-const WORD: u32 = size_of::<u64>() as u32;
-
 /// The environment slot of a binding word `slot` names, or the undefined value when the
 /// environment holds no binding there (which the analysis never admits).
 fn bound(vm: &Vm, environment: super::Value, slot: u64) -> super::Value {
@@ -144,32 +141,9 @@ impl Emitter<'_, '_> {
         }
     }
 
-    /// The stack word a callout writes its result to, and its address.
-    fn result_slot(&mut self) -> ir::Value {
-        let slot = self
-            .body
-            .core
-            .builder
-            .create_sized_stack_slot(ir::StackSlotData::new(
-                ir::StackSlotKind::ExplicitSlot,
-                WORD,
-                WORD.trailing_zeros() as u8,
-            ));
-        wasm_table_rules::slot_address(self.machine(), slot, 0)
-    }
     /// Lowers a table or segment step as the VM callout `table_op_callout`, whose status
     /// propagates. `first` is the request's first binding, its environment slot. Returns the
     /// callout's result word, read back from its out word.
-    /// The address of a one-word stack slot, where a table callout writes its result.
-    fn result_slot(&mut self) -> ir::Value {
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            WORD,
-            WORD.trailing_zeros() as u8,
-        ));
-        wasm_table_rules::slot_address(self.machine(), slot, 0)
-    }
-
     fn table_callout(
         &mut self,
         pc: usize,
@@ -187,7 +161,8 @@ impl Emitter<'_, '_> {
             None => self.constant(Width::I64, 0),
         };
         let context = self.body.core.context;
-        let out = self.result_slot();
+        let out = self.words_slot(1);
+        let out = wasm_table_rules::slot_address(self.machine(), out, 0);
         let request = self.constant(Width::I64, request as i64);
         let target = crate::compiled::slow_paths::EngineSlowPath::TableOp;
         // The callout runs the table's operation, which may run JS (a grow's or fill's

@@ -61,7 +61,8 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, node_state, put};
+use crate::modules::js::{Context, Outcome, get, get_slot, node_state, put};
+use crate::modules::js::first_args as arguments;
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError, ValueType};
 

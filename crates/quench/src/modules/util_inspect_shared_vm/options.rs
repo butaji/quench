@@ -102,7 +102,7 @@ impl Options {
         name: &str,
         value: RootId,
     ) -> Result<(), RootedError> {
-        let number = number_of(c, value);
+        let number = number_option(c, value);
         let truthy = c.truthy_rooted(value)?;
         match name {
             "depth" | "maxArrayLength" | "maxStringLength" | "breakLength" | "compact" => {

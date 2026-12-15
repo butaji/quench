@@ -34,6 +34,7 @@ pub use super::native_frame::{
     set_body_top, set_values,
 };
 
+#[path = "protocol/plain_frames.rs"]
 mod plain_frames;
 #[cfg(test)]
 pub(crate) use plain_frames::plain_packed;
