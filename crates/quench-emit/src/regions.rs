@@ -34,7 +34,7 @@ pub fn flags_at(function: &mut ir::Function, access: Access, offset: i32) -> Mem
     }
     declare_regions(function);
     let (user_id, description) = match access.property {
-        Some(atom) => (PROPERTY_REGIONS + atom, format!("Property{atom}")),
+        Some(atom) => (PROPERTY_REGIONS + atom.raw(), format!("Property{}", atom.raw())),
         None => (FIELD_REGIONS + offset as u32, format!("Field{offset}")),
     };
     let region = function.dfg.alias_regions.insert(AliasRegionData {
