@@ -466,7 +466,7 @@ const RECORD_HOLE: u8 = 0;
 /// carries (`aot_image::CallSite`), its address no hole of the code.
 pub fn name_records(
     parts: &mut [super::call_plan::CallPart],
-    records: &[Pinned<quench_bjit::call_record::CallRecord>],
+    records: &[Pinned<quench_facts::call_record::CallRecord>],
     symbol: crate::aot_image::Symbol,
 ) {
     let addresses: Vec<u64> = records

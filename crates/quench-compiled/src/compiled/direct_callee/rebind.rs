@@ -162,7 +162,7 @@ fn rebindable_record<'a>(
     calls: &'a quench_runtime::vm::engine_types::CallCode,
     site: u64,
     target: &ScriptCallTarget,
-) -> Option<&'a quench_bjit::call_record::CallRecord> {
+) -> Option<&'a quench_facts::call_record::CallRecord> {
     let record = calls
         .records
         .iter()
@@ -203,7 +203,7 @@ fn fresh_region_callee(
 /// `record` is the running region's, read in place by its code on this thread, none of which runs while this helper
 /// does; `direct` is boxed in the region's `rebound`, which keeps its descriptor for the code's life.
 unsafe fn point_record_at(
-    record: &quench_bjit::call_record::CallRecord,
+    record: &quench_facts::call_record::CallRecord,
     direct: &crate::compiled::DirectCallee,
 ) {
     let (env, capture) = crate::compiled::lane_interface::target_context_words(&direct.target);

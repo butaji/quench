@@ -264,7 +264,7 @@ pub struct ImageBody {
     /// The PCs that take the generic row (`Body::generic`).
     pub generic: Box<[u32]>,
     /// Each direct call's site PC, proven callee and the record its row reads as planned (`Body::records`).
-    pub calls: Box<[(u32, u32, quench_bjit::call_record::CallRecord)]>,
+    pub calls: Box<[(u32, u32, quench_facts::call_record::CallRecord)]>,
     /// The registers past the function's own its rows reach (`Body::scratch`), which a publication sizes its frame for.
     pub scratch: usize,
 }
@@ -365,7 +365,7 @@ fn image_spec<'a>(
 /// the records in row order (`Body::records`; an image body has no builtin row, whose record names none).
 fn image_calls(
     built: &Body,
-) -> Result<Box<[(u32, u32, quench_bjit::call_record::CallRecord)]>, Refusal> {
+) -> Result<Box<[(u32, u32, quench_facts::call_record::CallRecord)]>, Refusal> {
     if !built.records.is_empty() {
         // A base body planned a direct row, which an image body does not wire.
         return Err(Refusal::Unlowered(None));

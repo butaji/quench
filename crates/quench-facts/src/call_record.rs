@@ -1,8 +1,8 @@
 //! The call protocol's shared facts: the status words a call returns, the per-site record the
 //! direct-call rows read. One home:
-//! `stencils/call_rows.rs` (compiled by rustc, no_std) includes this file by path, and the
+//! `quench-bjit/stencils/layout.rs` (compiled by rustc, no_std) includes this file by path, and the
 //! runtime's planner (`quench-runtime/src/vm/compiled/base_region/call_plan.rs`) reads it as
-//! `quench_bjit::call_record`; the runtime's own constants for these words are checked equal
+//! `quench_facts::call_record`; the runtime's own constants for these words are checked equal
 //! there (`call_protocol_matches_the_runtime`). The body and entry outcome (`CallOutcome`, its
 //! status table `LaneStatus`) is `quench-runtime/src/staged/helpers/call_outcome.rs`, and the helper
 //! routing is `lane_protocol.rs`; both are mounted here by path, and re-exported.

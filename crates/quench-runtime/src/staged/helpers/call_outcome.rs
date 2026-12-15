@@ -9,7 +9,7 @@
 //! outcome's discriminant (`LaneStatus`, the one table of the status numbers).
 //!
 //! Core only: the stencil build mounts this file (`quench-bjit/stencils/staged.rs`), the host mounts
-//! it through `quench-bjit/src/call_record.rs`, and the runtime through `staged/helpers/mod.rs`.
+//! it through `quench-facts/src/call_record.rs`, and the runtime through `staged/helpers/mod.rs`.
 
 /// The payload types of a tier's call outcome.
 pub trait CallProtocol {

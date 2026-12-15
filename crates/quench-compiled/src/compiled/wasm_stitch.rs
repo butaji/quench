@@ -55,7 +55,7 @@ const VECTOR_WORDS_PER_REGISTER: u64 = 2;
 
 /// The frame word a register is, past the header words.
 const fn slot(register: Register) -> u64 {
-    quench_bjit::call_record::REGISTER_BYTES as u64 * (WASM_HEADER_WORDS as u64 + register.raw() as u64)
+    quench_facts::call_record::REGISTER_BYTES as u64 * (WASM_HEADER_WORDS as u64 + register.raw() as u64)
 }
 
 /// The word an integer constant is at `width`: an i32 zero-extended.

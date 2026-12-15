@@ -15,7 +15,7 @@
 use super::{AotImage, unbound_callee};
 use crate::compiled::{DirectCallee, tier_policy::POLYMORPHISM};
 use crate::compiled_ext_traits::*;
-use quench_bjit::call_record::CallRecord;
+use quench_facts::call_record::CallRecord;
 use quench_runtime::folded_roots::RootedCode;
 use quench_runtime::vm::pinned::Pinned;
 use std::cell::{Cell, RefCell, UnsafeCell};

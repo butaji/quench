@@ -270,13 +270,13 @@ pub use osr_loop::{
 pub use wasm_views::*;
 
 /// The most records a native function body covers.
-const MAX_NATIVE_RECORDS: usize = quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS as usize;
+const MAX_NATIVE_RECORDS: usize = quench_facts::call_record::GENERAL_DISPATCH_BLOCKS as usize;
 /// Return statuses encode the returning record's PC without colliding with the shared
 /// entry's small stop, resume, or trap statuses.
 #[quench_macros::test_visible]
-const RETURN_STATUS_BASE: u32 = quench_bjit::call_record::GENERAL_RETURN_STATUS_BASE;
+const RETURN_STATUS_BASE: u32 = quench_facts::call_record::GENERAL_RETURN_STATUS_BASE;
 const _: () =
-    assert!(MAX_NATIVE_RECORDS as u32 == quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS);
+    assert!(MAX_NATIVE_RECORDS as u32 == quench_facts::call_record::GENERAL_DISPATCH_BLOCKS);
 
 const _: () = assert!(RETURN_STATUS_BASE > TERMINATED_STATUS as u32);
 pub mod field_emit_arrays;
@@ -448,7 +448,7 @@ use quench_runtime::vm::engine_types::StaticJsOperation;
 
 pub use quench_runtime::vm::engine_types::NativeJsOperationEntry;
 
-pub use quench_bjit::call_record::NATIVE_JS_STOPPED;
+pub use quench_facts::call_record::NATIVE_JS_STOPPED;
 #[cfg(feature = "native-execution")]
 const JS_NO_STOP_PC: usize = usize::MAX;
 

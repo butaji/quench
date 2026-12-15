@@ -2205,13 +2205,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "quench-fuzz"
-version = "0.1.0"
-dependencies = [
- "quench-tier-corpus",
-]
-
-[[package]]
 name = "quench-gate"
 version = "0.1.0"
 dependencies = [
