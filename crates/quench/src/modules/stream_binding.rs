@@ -69,7 +69,7 @@ fn field(c: &mut Context<'_>, index: usize, value: i32) -> Result<(), RootedErro
     set(c, a, &index.to_string(), v)
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:stream_wrap", |c| {
+    crate::modules::js::memo(c, "\0binding:stream_wrap", |c| {
         let (array, buffer_getter) = startup_array_and_getter(c)?;
         let a = c.retain(array)?;
         let getter = c.retain(buffer_getter)?;

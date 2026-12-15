@@ -126,7 +126,7 @@ fn define_read_raw_bytes(c: &mut Context<'_>, deserializer: RootId) -> Result<()
 
 /// The `classes` binding: the default serializer and deserializer, built on the stock ones.
 pub(super) fn classes(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:v8-classes", |c| {
+    crate::modules::js::memo(c, "\0builtin:v8-classes", |c| {
         let classes = c.null_object_rooted()?;
         let serializer = serdes_class(c, "Serializer")?;
         mark_data_clone_error(c, serializer)?;

@@ -83,7 +83,7 @@ fn error_status(error: &std::io::Error) -> i32 {
 
 /// `PipeWrap`'s binding, built once per runtime.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:pipe_wrap", build_binding)
+    crate::modules::js::memo(c, "\0binding:pipe_wrap", build_binding)
 }
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -93,7 +93,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("nativePipeConstruct"),
         "Pipe",
     )?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0native:PipeConstructor", |_| {
+    crate::modules::js::memo(c, "\0native:PipeConstructor", |_| {
         Ok(ctor)
     })?;
     let p = get(c, ctor, "prototype")?;

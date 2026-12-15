@@ -6,7 +6,7 @@ use super::install::base_interface;
 use super::legacy::legacy_interface;
 use super::{MODULE_CACHE, PROMISES_CACHE, text};
 use crate::modules::event_target_shared_vm::{Attrs, Member, Method, MethodData, install_members};
-use crate::modules::js::{Context, Outcome, get, node_state};
+use crate::modules::js::{Context, Outcome, get, memo};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 
@@ -89,16 +89,10 @@ const PROMISES_QUESTION: [Member; 1] = [Member::method(
 
 /// `readline`.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    let shared = node_state(c);
-    if let Some(module) = shared
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(MODULE_CACHE)
-        .copied()
-    {
-        return Ok(module);
-    }
+    memo(c, MODULE_CACHE, build_module)
+}
+
+fn build_module(c: &mut Context<'_>) -> Outcome {
     let base = base_interface(c)?;
     let interface = legacy_interface(c, base)?;
     let module = c.object_rooted()?;
@@ -108,12 +102,6 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let promises = promises_module(c)?;
     let key = text(c, "promises");
     define_data(c, module, &[(Key::Rooted(key), promises)], Attrs::ENUMERABLE)?;
-    let retained = c.retain(module)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(MODULE_CACHE.to_owned(), retained);
     Ok(module)
 }
 
@@ -148,16 +136,10 @@ fn promises_interface(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// `readline/promises`.
 pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
-    let shared = node_state(c);
-    if let Some(module) = shared
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(PROMISES_CACHE)
-        .copied()
-    {
-        return Ok(module);
-    }
+    memo(c, PROMISES_CACHE, build_promises_module)
+}
+
+fn build_promises_module(c: &mut Context<'_>) -> Outcome {
     let interface = promises_interface(c)?;
     let readline = promises_readline_class(c)?;
     let module = c.object_rooted()?;
@@ -171,11 +153,5 @@ pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
         MethodData::Capture(0),
     ))];
     install_members(c, module, &create, Attrs::ENUMERABLE, &[interface])?;
-    let retained = c.retain(module)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(PROMISES_CACHE.to_owned(), retained);
     Ok(module)
 }

@@ -6,7 +6,7 @@ use super::{
     is_function, text, thrown, units_of,
 };
 use crate::modules::js::{
-    Context, Outcome, arg, call_method, closure, get, is_undefined, node_state,
+    Context, Outcome, arg, call_method, closure, get, is_undefined, memo,
 };
 use crate::modules::stream_shared_vm::truthy_member;
 use quench_runtime::{RootId, RootedError};
@@ -40,19 +40,7 @@ pub(crate) fn readline_constructor(c: &mut Context<'_>, this: RootId, args: &[Ro
 }
 
 fn private_key(c: &mut Context<'_>, name: &'static str) -> Outcome {
-    let cache = format!("\0readline:{name}");
-    let shared = node_state(c);
-    if let Some(key) = shared.borrow().apis.builtin_cache.get(&cache).copied() {
-        return Ok(key);
-    }
-    let key = c.private_symbol_rooted(Some(name));
-    let retained = c.retain(key)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(cache, retained);
-    Ok(key)
+    memo(c, &format!("\0readline:{name}"), |c| Ok(c.private_symbol_rooted(Some(name))))
 }
 
 fn put_slot_named(

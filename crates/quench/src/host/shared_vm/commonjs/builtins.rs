@@ -404,26 +404,6 @@ pub(crate) fn keyed_builtin(
     Ok(module)
 }
 
-/// One lifetime owner for native binding objects shared by configured libraries.
-pub(crate) fn cached_native_binding(
-    context: &mut Context<'_>,
-    key: &'static str,
-    build: impl FnOnce(&mut Context<'_>) -> Result<RootId, RootedError>,
-) -> Result<RootId, RootedError> {
-    let shared = node_state(context);
-    if let Some(value) = shared.borrow().apis.builtin_cache.get(key).copied() {
-        return Ok(value);
-    }
-    let value = build(context)?;
-    let retained = context.retain(value)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(key.to_owned(), retained);
-    Ok(value)
-}
-
 /// Node's internal `require(id)` of a builtin, or `ERR_UNKNOWN_BUILTIN_MODULE`.
 pub(crate) fn builtin_require(context: &mut Context<'_>, id: &str) -> Result<RootId, RootedError> {
     if let Some(builtin) = BuiltinModule::from_specifier(id) {

@@ -338,24 +338,16 @@ pub(crate) fn navigator_get(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     const CACHE: &str = "\0builtin:navigator";
-    let shared = node_state(context);
-    if let Some(navigator) = shared.borrow().apis.builtin_cache.get(CACHE).copied() {
-        return Ok(navigator);
-    }
-    let major = crate::modules::process_state::NODE_VERSION
-        .split('.')
-        .next()
-        .unwrap_or_default();
-    let navigator = context.object_rooted()?;
-    let agent = context.string_rooted(&format!("Node.js/{major}"));
-    set(context, navigator, "userAgent", agent)?;
-    let navigator = context.retain(navigator)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CACHE.to_owned(), navigator);
-    Ok(navigator)
+    crate::modules::js::memo(context, CACHE, |context| {
+        let major = crate::modules::process_state::NODE_VERSION
+            .split('.')
+            .next()
+            .unwrap_or_default();
+        let navigator = context.object_rooted()?;
+        let agent = context.string_rooted(&format!("Node.js/{major}"));
+        set(context, navigator, "userAgent", agent)?;
+        Ok(navigator)
+    })
 }
 
 /// A replaceable global whose getter loads `module` on first access and reads its `export`;

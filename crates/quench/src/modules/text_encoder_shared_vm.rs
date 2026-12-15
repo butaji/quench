@@ -10,7 +10,7 @@ use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
 
 /// The constructor and its methods carry the same unforgeable instance key.
 pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0encoding:TextEncoder", |c| {
+    crate::modules::js::memo(c, "\0encoding:TextEncoder", |c| {
         c.with_startup_intrinsics(|c| {
             let brand = c.private_symbol_rooted(Some("TextEncoder"));
             let constructor = c.host_constructor_named_with_data(

@@ -258,7 +258,7 @@ fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
 }
 
 pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:report",
         create_binding,

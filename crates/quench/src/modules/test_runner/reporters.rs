@@ -8,7 +8,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 mod event;
 #[path = "reporters_failure.rs"]
 mod failure_text;
-use crate::host::shared_vm::commonjs::{cached_native_binding, stream_module};
+use crate::host::shared_vm::commonjs::stream_module;
 use crate::modules::host_members::{
     captured, constructor, current, function, leading, members, methods,
 };
@@ -62,7 +62,7 @@ members!(
 
 /// The `node:test/reporters` builtin, its exports built once.
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
-    cached_native_binding(c, "\0node:test/reporters", |c| {
+    crate::modules::js::memo(c, "\0node:test/reporters", |c| {
         let stream = stream_module(c)?;
         let transform = get(c, stream, "Transform")?;
         let spec = spec_class(c, transform)?;

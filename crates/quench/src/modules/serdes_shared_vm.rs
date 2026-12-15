@@ -195,7 +195,7 @@ fn class(
 
 /// `internalBinding('serdes')`: `{ Serializer, Deserializer }`.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:serdes", |c| {
+    crate::modules::js::memo(c, "\0binding:serdes", |c| {
         let binding = c.object_rooted()?;
         let serializer = class(
             c,
@@ -217,7 +217,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// The private symbol a serializer or deserializer keeps its handle id under.
 fn handle_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:serdes-handle", |c| {
+    crate::modules::js::memo(c, "\0binding:serdes-handle", |c| {
         Ok(c.private_symbol_rooted(Some("serdes handle")))
     })
 }

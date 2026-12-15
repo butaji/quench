@@ -110,13 +110,13 @@ fn text(c: &mut Context<'_>, args: &[RootId], index: usize) -> Result<String, Ro
 
 /// The private slot a ChannelWrap keeps its channel id in, and the registry releasing it.
 fn channel_slot(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dns:channel-slot", |c| {
+    crate::modules::js::memo(c, "\0dns:channel-slot", |c| {
         Ok(c.private_symbol_rooted(Some("kChannel")))
     })
 }
 
 fn channel_registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dns:channel-registry", |c| {
+    crate::modules::js::memo(c, "\0dns:channel-registry", |c| {
         let release = c.host_function(crate::host::shared_vm::operation!("caresChannelRelease"))?;
         let global = c.global_root()?;
         let key = c.string_rooted("FinalizationRegistry");

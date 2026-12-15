@@ -82,11 +82,11 @@ impl State {
 }
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:udp_wrap", |c| {
+    crate::modules::js::memo(c, "\0binding:udp_wrap", |c| {
         let b = c.object_rooted()?;
         let constructor =
             c.host_constructor_named(crate::host::shared_vm::operation!("udpConstruct"), "UDP")?;
-        crate::host::shared_vm::commonjs::cached_native_binding(
+        crate::modules::js::memo(
             c,
             "\0native:UDPConstructor",
             |_| Ok(constructor),

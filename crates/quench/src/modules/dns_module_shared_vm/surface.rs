@@ -121,7 +121,7 @@ fn default_resolver_members(
 }
 
 pub(crate) fn promises(c: &mut Context<'_>) -> Outcome {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dns:promises", |c| {
+    crate::modules::js::memo(c, "\0dns:promises", |c| {
         let module = c.object_rooted()?;
         surface(c, module, Delivery::Promise)?;
         Ok(module)

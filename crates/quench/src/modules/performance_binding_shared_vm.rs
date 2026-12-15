@@ -43,7 +43,7 @@ fn typed_array(c: &mut Context<'_>, name: &str, length: usize) -> Result<RootId,
     })
 }
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:performance", build)
+    crate::modules::js::memo(c, "\0binding:performance", build)
 }
 /// The libuv metrics field of the events still waiting.
 const UV_EVENTS_WAITING_FIELD: usize = 2;

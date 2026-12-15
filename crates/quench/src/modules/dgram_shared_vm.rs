@@ -213,7 +213,7 @@ struct Intrinsics {
 
 fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
     let holder =
-        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dgram:intrinsics", build)?;
+        crate::modules::js::memo(c, "\0dgram:intrinsics", build)?;
     Ok(Intrinsics {
         state_slot: get(c, holder, "stateSlot")?,
         owner: get(c, holder, "owner")?,

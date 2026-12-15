@@ -8,7 +8,7 @@ use quench_runtime::BuiltinBrand;
 
 /// Cache the genuine internal key binding in Core-owned private formatter data.
 pub(crate) fn key_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:util",
         build_key_binding,
@@ -221,7 +221,7 @@ fn define_key_constants(
 
 /// Messaging hooks use realm-owned unique symbols, never registry aliases.
 pub(crate) fn symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:symbols",
         build_symbols_binding,
@@ -250,7 +250,7 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
 }
 
 pub(crate) fn types_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:types",
         build_types_binding,

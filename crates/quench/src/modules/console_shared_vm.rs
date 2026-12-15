@@ -353,20 +353,15 @@ pub(super) fn write_stream(
     stream: Stream,
     text: &str,
 ) -> Result<RootId, RootedError> {
-    let stream = match cached(context, stream.cache_key()) {
-        Some(cached_stream) => cached_stream,
-        None => {
-            let process = node_state(context)
-                .borrow()
-                .process
-                .module
-                .ok_or_else(|| RootedError::host("process is not initialized"))?;
-            let key = context.string_rooted(stream.property());
-            let value = context.get_property_rooted(process, key)?;
-            cache(context, stream.cache_key(), value)?;
-            value
-        }
-    };
+    let stream = memo(context, stream.cache_key(), |context| {
+        let process = node_state(context)
+            .borrow()
+            .process
+            .module
+            .ok_or_else(|| RootedError::host("process is not initialized"))?;
+        let key = context.string_rooted(stream.property());
+        context.get_property_rooted(process, key)
+    })?;
     let key = context.string_rooted("write");
     let write = context.get_property_rooted(stream, key)?;
     let text = context.string_rooted(text);

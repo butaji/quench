@@ -15,7 +15,7 @@ const SYMBOLS: [(&str, &str); 6] = [
 ];
 
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0net:internal/net.js", |c| {
+    crate::modules::js::memo(c, "\0net:internal/net.js", |c| {
         let module = c.object_rooted()?;
         for (name, operation) in [
             ("isIP", crate::host::shared_vm::operation!("netIsIP")),
