@@ -110,7 +110,7 @@ impl CodeReaders {
     pub(crate) fn change(&mut self, dependency: Dep) -> (AffectedFrames, Vec<Rc<dyn DependentCode>>) {
         let (affected, evicted) = self.readers.retire(&mut self.registry, &Change { dependency });
         report_retire(&affected);
-        (affected, evicted.into_iter().filter_map(|code| code.upgrade()).collect())
+        (affected, evicted.into_iter().filter_map(|(_, code)| code.upgrade()).collect())
     }
 }
 

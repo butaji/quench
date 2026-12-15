@@ -105,7 +105,7 @@ impl FieldStubs {
         if affected.dependency.space() != Space::SHAPE {
             return self.flush(registry);
         }
-        for resident in self.residents.follow(affected) {
+        for (_, resident) in self.residents.follow(affected) {
             self.clear_slot(resident.slot);
         }
     }
