@@ -143,7 +143,7 @@ impl Vm {
     }
 
     fn write_field_cache(&mut self, site: usize, cache: FieldCache) {
-        if !self.field_cache_records(site) {
+        if !self.field_cache_records(site) || !proves_holder(cache) {
             return;
         }
         self.note_field_cache_write(site);
@@ -212,4 +212,12 @@ impl Vm {
                 .lookup(receiver, holder)
         }
     }
+}
+
+/// Whether `cache` is a proof its hit may trust. A holder entry keys the receiver by shape alone and
+/// reads the holder through the receiver's live link, so the receiver shape must fix that link. The
+/// empty shape does not: every object without properties starts there, whatever its prototype (an
+/// array, a fresh `Object.create(p)`), so a holder entry on it would answer for any of them.
+fn proves_holder(cache: FieldCache) -> bool {
+    cache.holder == NO_FIELD_HOLDER || cache.receiver != EMPTY_SHAPE.word()
 }
