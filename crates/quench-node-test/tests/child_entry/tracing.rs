@@ -186,11 +186,8 @@ const ENVIRONMENT_TRACE_SOURCE: &str = "setImmediate(()=>{});setTimeout(()=>{},1
 /// reads what the run wrote, and asserts a clean exit with no stderr.
 fn observe_traced_run(executable: &str, args: &[&str]) -> (tempfile::TempDir, CaseObservation) {
     let directory = tempfile::tempdir().unwrap();
-    let mut command = Command::new(executable);
+    let mut command = runner_command(executable);
     command.current_dir(directory.path()).args(args);
-    if executable != "node" {
-        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-    }
     let observation =
         quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap();
     assert!(!observation.timed_out);
@@ -208,15 +205,12 @@ fn observe_traced_run(executable: &str, args: &[&str]) -> (tempfile::TempDir, Ca
 /// non-metadata trace events, after checking the environment lifetime and timing fields.
 fn environment_trace_projection(executable: &str) -> std::collections::BTreeSet<(String, String)> {
     let directory = tempfile::tempdir().unwrap();
-    let mut command = Command::new(executable);
+    let mut command = runner_command(executable);
     command.current_dir(directory.path()).args([
         "--trace-event-categories=node.environment",
         "-e",
         ENVIRONMENT_TRACE_SOURCE,
     ]);
-    if executable != "node" {
-        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-    }
     let observation =
         quench_node_test::case_process::observe_command(command, Duration::from_secs(5)).unwrap();
     assert!(!observation.timed_out);

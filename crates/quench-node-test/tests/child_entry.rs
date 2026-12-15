@@ -131,13 +131,19 @@ fn compare_node_command(configure: impl Fn(&mut Command), timeout: Duration) -> 
     observations
 }
 
+/// The command that runs `executable`: Node itself, or the shared worker with its runner env set.
+fn runner_command(executable: &str) -> Command {
+    let mut command = Command::new(executable);
+    if executable != "node" {
+        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
+    }
+    command
+}
+
 fn observe_node_pair(configure: impl Fn(&mut Command), timeout: Duration) -> NodePair {
     ["node", env!("CARGO_BIN_EXE_run-parallel")].map(|executable| {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         configure(&mut command);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         quench_node_test::case_process::observe_command(command, timeout).unwrap()
     })
 }

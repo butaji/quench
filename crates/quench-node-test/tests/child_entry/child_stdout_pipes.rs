@@ -124,11 +124,8 @@ fn child_stdio_stream_forwarding_matches_node_pipe_ownership() {
     ];
     for source in SOURCES {
         for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
+            let mut command = runner_command(executable);
             command.args(["-e", source]);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
             let observation =
                 quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                     .unwrap();
