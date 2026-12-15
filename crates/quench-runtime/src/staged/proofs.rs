@@ -22,9 +22,11 @@ pub use super::abstract_stage::Site;
 
 mod answers;
 mod call_target;
+mod facts;
 mod rep;
 mod row;
 pub use call_target::Target;
+pub use facts::RegisterFacts;
 pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, join_reps, rep_of_slot};
 pub use row::{EnvironmentCell, Fit, RowFacts};
 use rep::held_class_of;

@@ -11,9 +11,10 @@ use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::edge_checks::EdgeTest;
+use quench_runtime::staged::closed_numbers::Absent;
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
-use quench_runtime::staged::lifetime::{Passable, Placement};
+use quench_runtime::staged::lifetime::{Passable, Placement, Proven};
 use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::proofs::{Exit, RepProof, Site, Target};
 use quench_runtime::staged::thrown::Thrown;
@@ -28,6 +29,24 @@ struct Declared {
 
 /// An argument register with the proof its value may be passed to the callee.
 type Passed = (Register, Passable);
+
+/// A word a call passes its callee. An argument or a constructed or register receiver carries the `Passable` its value
+/// may leave the activation under. The function's own `this` and an absent receiver carry none: the solve has no
+/// lifetime for `this`, and an absent word names no record, so they pass raw.
+enum Passing {
+    Proven(Proven<ir::Value, Passable>),
+    Raw(ir::Value),
+}
+
+impl Passing {
+    /// The word the backend's call takes: the proof is spent here, at the emitter.
+    fn into_word(self) -> ir::Value {
+        match self {
+            Self::Proven(proven) => proven.into_word(),
+            Self::Raw(word) => word,
+        }
+    }
+}
 
 impl Definer<'_, '_, '_> {
     /// The call a row decoded, realized: a host edge the build knows, or a direct call of the
@@ -190,12 +209,13 @@ impl Definer<'_, '_, '_> {
             _ => None,
         };
         let passed = self.pass(&signature, (site.receiver, constructed.map(Emitted::record)), arguments, before)?;
+        let words: Vec<ir::Value> = passed.into_iter().map(Passing::into_word).collect();
         let abi = self.module.image.abi(&signature);
         let reference = super::super::module::import(self.builder, number, abi);
         // Under the row's handler where it lies in a try: the callee may throw out of itself, which resumes there.
         let results = match self.catching {
-            Some(handler) => code::call_protected(self.builder, reference, &passed, handler),
-            None => code::call(self.builder, reference, &passed),
+            Some(handler) => code::call_protected(self.builder, reference, &words, handler),
+            None => code::call(self.builder, reference, &words),
         };
         if exit == Exit::NoReturn {
             // The callee never returns normally, so nothing after the call runs.
@@ -312,22 +332,22 @@ impl Definer<'_, '_, '_> {
         (receiver, constructed): (Receiver, Option<AllocatedRecord>),
         arguments: &[Passed],
         before: &RowFacts,
-    ) -> Result<Vec<ir::Value>, Missing> {
+    ) -> Result<Vec<Passing>, Missing> {
         let mut passed = Vec::with_capacity(signature.params.len());
         if signature.this {
             let this = match (receiver, constructed) {
                 (_, Some(record)) => {
                     let held = record.held();
                     let passable = held.passable().ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
-                    passing(passable, record.word())
+                    Passing::Proven(passable.carry(record.word()))
                 }
                 (Receiver::Register(register), _) => {
                     let passable = self.passable_at(0, register)?;
                     let word = self.operand(Operand::register(register), Rep::Word, before)?;
-                    passing(passable, word)
+                    Passing::Proven(passable.carry(word))
                 }
-                (Receiver::This { path: None }, _) => self.this.ok_or(Missing::NoThis)?,
-                _ => code::absent(self.builder, quench_runtime::staged::closed_numbers::Absent::Undefined),
+                (Receiver::This { path: None }, _) => Passing::Raw(self.this.ok_or(Missing::NoThis)?),
+                _ => Passing::Raw(code::absent(self.builder, Absent::Undefined)),
             };
             passed.push(this);
         }
@@ -339,15 +359,9 @@ impl Definer<'_, '_, '_> {
                 .get(usize::from(parameter))
                 .ok_or(Missing::UnpassedParameter)?;
             let word = self.operand(Operand::register(argument), rep, before)?;
-            let value = passing(passable, word);
-            debug_assert_eq!(self.builder.func().dfg.value_type(value), ty);
-            passed.push(value);
+            debug_assert_eq!(self.builder.func().dfg.value_type(word), ty);
+            passed.push(Passing::Proven(passable.carry(word)));
         }
         Ok(passed)
     }
-}
-
-/// The word a call passes, under the proof that its value may leave the activation.
-fn passing(_passable: Passable, word: ir::Value) -> ir::Value {
-    word
 }

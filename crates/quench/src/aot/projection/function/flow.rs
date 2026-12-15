@@ -7,7 +7,6 @@ use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::{Flow, Rep};
 use quench_layers::engine::closed_code as code;
-use quench_layers::engine::closed_code::ir;
 use quench_layers::engine::closed_code::ir::types;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::lifetime::Returnable;
@@ -86,12 +85,8 @@ impl Definer<'_, '_, '_> {
             return Ok(());
         };
         let word = self.operand(Operand::register(register), rep, before)?;
-        code::ret(self.builder, &[returning(returnable, word)]);
+        let returned = returnable.carry(word);
+        code::ret(self.builder, &[returned.into_word()]);
         Ok(())
     }
-}
-
-/// The word a return leaves the activation with, under the proof that its record may leave it.
-fn returning(_returnable: Returnable, word: ir::Value) -> ir::Value {
-    word
 }
