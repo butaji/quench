@@ -426,7 +426,7 @@ impl<'f> Definer<'_, '_, 'f> {
         };
         let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));
         Ok(ClosedPlans {
-            allocated: made.map(Emitted::record),
+            allocated: made.as_ref().map(Emitted::record),
             named,
             slot: self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)))?,
             environment: true,

@@ -46,7 +46,7 @@ impl Definer<'_, '_, '_> {
             Thrown::Mixed => return Err(Missing::ThrowOf(thrown)),
             // An Error record leaves the activation with the throw, so its lifetime must allow it, as a return's does.
             Thrown::ErrorRecord => {
-                self.returnable_at(register)?;
+                self.returnable_at(register)?.spend();
                 self.operand(Operand::register(register), Rep::Word, before)?
             }
         };

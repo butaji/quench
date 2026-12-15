@@ -32,7 +32,8 @@ pub struct Confined {
 
 /// Proof that every callee a call may enter confines the parameter the call binds a value to. Only `Confined::evidence`
 /// makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Evidence {
     _sealed: (),
 }

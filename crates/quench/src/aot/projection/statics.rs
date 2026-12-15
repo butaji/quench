@@ -58,7 +58,7 @@ impl Data {
 
     /// The static record of `bytes` for the site `proof` proves `Static`: a writable object pinned as a root, never swept.
     /// Its only maker's argument is the site's `StaticProof`, so no other lifetime's record is pinned here.
-    pub(super) fn pinned(&mut self, proof: StaticProof, bytes: Vec<u8>) -> u32 {
+    pub(super) fn pinned(&mut self, proof: &StaticProof, bytes: Vec<u8>) -> u32 {
         self.rooted(format!("quench_site_{}", proof.site()), bytes).index()
     }
 
