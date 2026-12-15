@@ -75,6 +75,7 @@ impl SharedEventLoop {
             .collect()
     }
 
+    /// Follows a handle's ref change. A timer that is neither queued nor firing has no state.
     pub fn set_shared_timer_ref(&mut self, id: u64, refed: bool) {
         let next = RefState::from(refed);
         match self.shared.timer_states.get_mut(&id) {
@@ -122,8 +123,8 @@ impl SharedEventLoop {
         self.unqueue_timer(id).map(|(timer, _)| timer.callback)
     }
 
-    /// Completes a firing timer. Its state is the loop's only record of its ref state, so a
-    /// timer without one is released, not requeued.
+    /// Completes a firing timer. A timer without a firing state was cancelled, so it is
+    /// released, not requeued.
     pub fn complete_shared_timer(
         &mut self,
         mut timer: SharedTimer,

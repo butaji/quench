@@ -69,8 +69,6 @@ pub(crate) fn refresh(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let api = timer_handle_api(context)?;
-    let refed = context.get_property_rooted(receiver, api.refed_key)?;
-    let refed = context.truthy_rooted(refed)?;
     let Some(delay) = refresh_delay(context, receiver)? else {
         return Ok(receiver);
     };
@@ -82,7 +80,6 @@ pub(crate) fn refresh(
         .scheduler
         .refresh_shared_timer(id, delay);
     let execution_id = refreshed_async_id(context, api, receiver)?;
-    set_refreshed_ref(context, api, receiver, id, refed)?;
     requeue_if_new(context, api, receiver, id, delay, existing, execution_id)?;
     Ok(receiver)
 }
@@ -148,22 +145,6 @@ fn initialize_refreshed_timer(
     Ok(async_id)
 }
 
-fn set_refreshed_ref(
-    context: &mut NativeContext<'_>,
-    api: TimerHandleApi,
-    receiver: RootId,
-    id: u64,
-    refed: bool,
-) -> Result<(), RootedError> {
-    let value = context.boolean(refed);
-    context.set_property_rooted(receiver, api.refed_key, value, receiver)?;
-    node_state(context)
-        .borrow_mut()
-        .scheduler
-        .set_shared_timer_ref(id, refed);
-    Ok(())
-}
-
 /// A timer that was not queued (it fired or was cancelled) is queued again with its new delay.
 fn requeue_if_new(
     context: &mut NativeContext<'_>,
@@ -191,9 +172,14 @@ fn requeue_if_new(
         receiver: context.retain(receiver)?,
         args: Vec::new(),
     };
+    // Read after the init hook, as the timer's state stands when it is queued again.
+    let refed = node_state(context)
+        .borrow()
+        .timer_handles
+        .has_ref(HandleKind::Timeout, id);
     node_state(context)
         .borrow_mut()
         .scheduler
-        .queue_shared_timer(id, delay, None, true, callback);
+        .queue_shared_timer(id, delay, None, refed, callback);
     Ok(())
 }
