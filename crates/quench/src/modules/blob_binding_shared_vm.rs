@@ -66,6 +66,14 @@ const NATIVES: &[(&'static str, MarkedOperation)] = &[
 /// The `builtin_cache` key of the binding's private data.
 const DATA: &str = "\0binding:blob:data";
 
+/// The members of `methods`: each a native method over the binding data in its capture.
+fn method_members(methods: &[(&'static str, MarkedOperation)]) -> Vec<Member> {
+    methods
+        .iter()
+        .map(|&(name, operation)| Member::method(name, operation, MethodData::Capture(0)))
+        .collect()
+}
+
 /// A handle or reader prototype with `methods`.
 fn native_prototype(
     c: &mut Context<'_>,
@@ -73,11 +81,7 @@ fn native_prototype(
     data: RootId,
 ) -> Result<RootId, RootedError> {
     let prototype = c.object_rooted()?;
-    let members: Vec<Member> = methods
-        .iter()
-        .map(|&(method, operation)| Member::method(method, operation, MethodData::Capture(0)))
-        .collect();
-    install_members(c, prototype, &members, Attrs::HIDDEN, &[data])?;
+    install_members(c, prototype, &method_members(methods), Attrs::HIDDEN, &[data])?;
     Ok(prototype)
 }
 
@@ -93,11 +97,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 .builtin_cache
                 .insert(DATA.to_owned(), retained);
             let binding = c.object_rooted()?;
-            let members: Vec<Member> = NATIVES
-                .iter()
-                .map(|&(name, operation)| Member::method(name, operation, MethodData::Capture(0)))
-                .collect();
-            install_members(c, binding, &members, Attrs::ENUMERABLE, &[data])?;
+            install_members(c, binding, &method_members(NATIVES), Attrs::ENUMERABLE, &[data])?;
             Ok(binding)
         })
     })

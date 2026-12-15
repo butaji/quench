@@ -319,14 +319,12 @@ fn check_chunk(c: &mut Context<'_>, chunk: RootId) -> Result<(), RootedError> {
     }
     if !is_string(c, chunk) && !c.has_builtin_brand_rooted(chunk, BuiltinBrand::Uint8Array)? {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error_with_expected(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 chunk,
                 "chunk",
                 "of type string or an instance of Buffer or Uint8Array",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     }
     Ok(())

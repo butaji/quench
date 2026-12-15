@@ -11,7 +11,7 @@ use super::transport_error::deliver_error;
 use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::net_connect_error::TcpConnectFailure;
 use crate::modules::net_shared_vm::{self, TransportEvent};
-use crate::modules::shared_event_loop::{CallbackExecution, CallbackLifetime, SharedCallback};
+use crate::modules::shared_event_loop::{CallbackExecution, SharedCallback};
 use quench_runtime::{RootId, Runtime, Value};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -311,12 +311,7 @@ fn native_close_execution(
             .rooted_value(symbol)
             .ok_or("native TCP close symbol expired")?,
     );
-    Ok(Some(CallbackExecution {
-        id: resource.id,
-        resource: owner,
-        lifetime: CallbackLifetime::Operation,
-        optional_callback: Some(key),
-    }))
+    Ok(Some(CallbackExecution::operation(Some(key), resource.id, owner)))
 }
 
 /// Schedules the socket's close callback, which receives the socket root it transfers.

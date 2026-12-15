@@ -110,12 +110,12 @@ fn header_read_member(
     match member {
         Member::GetHeader => {
             let name = arg(c, args, 0);
-            let key = lower_name(c, name, true)?;
+            let key = lower_name(c, name)?;
             get_header(c, this, &key)
         }
         Member::HasHeader => {
             let name = arg(c, args, 0);
-            let key = lower_name(c, name, true)?;
+            let key = lower_name(c, name)?;
             let value = get_header(c, this, &key)?;
             Ok(c.boolean(!is_undefined(c, value)))
         }
@@ -267,12 +267,10 @@ fn headers_sent_error(c: &mut Context<'_>, action: &str) -> RootedError {
 }
 
 /// `validateString(name, 'name')`, then the name lowercased.
-fn lower_name(c: &mut Context<'_>, name: RootId, validate: bool) -> Result<String, RootedError> {
-    if validate && !is_string(c, name) {
+fn lower_name(c: &mut Context<'_>, name: RootId) -> Result<String, RootedError> {
+    if !is_string(c, name) {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error(c, name, "name", "string") {
-                Ok(error) | Err(error) => error,
-            },
+            crate::modules::util_shared_vm::argument_type_error(c, name, "name", "string").unwrap_or_else(|error| error),
         );
     }
     Ok(c.to_string(name)?.to_lowercase())
@@ -349,14 +347,12 @@ fn is_header_map(c: &mut Context<'_>, headers: RootId) -> Result<bool, RootedErr
 }
 
 fn headers_argument_error(c: &mut Context<'_>, headers: RootId) -> RootedError {
-    match crate::modules::util_shared_vm::argument_type_error_with_expected(
+    crate::modules::util_shared_vm::argument_type_error_with_expected(
         c,
         headers,
         "headers",
         "an instance of Headers or Map",
-    ) {
-        Ok(error) | Err(error) => error,
-    }
+    ).unwrap_or_else(|error| error)
 }
 
 fn set_headers(c: &mut Context<'_>, this: RootId, headers: RootId) -> Outcome {
@@ -426,7 +422,7 @@ fn append_header(c: &mut Context<'_>, this: RootId, name: RootId, value: RootId)
 }
 
 fn remove_header(c: &mut Context<'_>, this: RootId, name: RootId) -> Result<(), RootedError> {
-    let key = lower_name(c, name, true)?;
+    let key = lower_name(c, name)?;
     if truthy_member(c, this, "_header")? {
         return Err(headers_sent_error(c, "remove"));
     }

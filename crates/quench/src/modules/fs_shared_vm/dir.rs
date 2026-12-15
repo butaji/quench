@@ -126,6 +126,29 @@ const DIR_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 5] = [
     ),
 ];
 
+/// The symbol-keyed members of `Dir.prototype`: the symbol's name and description, then the
+/// operation and function name.
+const DIR_SYMBOL_METHODS: [(&str, &str, crate::host::shared_vm::MarkedOperation, &str); 3] = [
+    (
+        "dispose",
+        "nodejs.dispose",
+        crate::host::shared_vm::marked_operation!("fsDirDispose"),
+        "[nodejs.dispose]",
+    ),
+    (
+        "asyncDispose",
+        "nodejs.asyncDispose",
+        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
+        "[nodejs.asyncDispose]",
+    ),
+    (
+        "asyncIterator",
+        "Symbol.asyncIterator",
+        crate::host::shared_vm::marked_operation!("fsDirEntries"),
+        "entries",
+    ),
+];
+
 pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
     let constructor =
         c.host_constructor_named(crate::host::shared_vm::operation!("fsDirConstruct"), "Dir")?;
@@ -137,33 +160,10 @@ pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedE
         let key = c.string_rooted(name);
         classes::method(c, prototype, key, operation, name, None)?;
     }
-    let dispose = classes::well_known_symbol(c, "dispose", "nodejs.dispose")?;
-    classes::method(
-        c,
-        prototype,
-        dispose,
-        crate::host::shared_vm::marked_operation!("fsDirDispose"),
-        "[nodejs.dispose]",
-        None,
-    )?;
-    let async_dispose = classes::well_known_symbol(c, "asyncDispose", "nodejs.asyncDispose")?;
-    classes::method(
-        c,
-        prototype,
-        async_dispose,
-        crate::host::shared_vm::marked_operation!("fsDirAsyncDispose"),
-        "[nodejs.asyncDispose]",
-        None,
-    )?;
-    let iterator = classes::well_known_symbol(c, "asyncIterator", "Symbol.asyncIterator")?;
-    classes::method(
-        c,
-        prototype,
-        iterator,
-        crate::host::shared_vm::marked_operation!("fsDirEntries"),
-        "entries",
-        None,
-    )?;
+    for (symbol, description, operation, name) in DIR_SYMBOL_METHODS {
+        let key = classes::well_known_symbol(c, symbol, description)?;
+        classes::method(c, prototype, key, operation, name, None)?;
+    }
     Ok((constructor, prototype))
 }
 
@@ -232,9 +232,7 @@ fn reword_opendir(c: &mut Context<'_>, exception: RootId) -> RootedError {
             Syscall::bare("opendir"),
         ))
     })();
-    match rebuilt {
-        Ok(error) | Err(error) => error,
-    }
+    rebuilt.unwrap_or_else(|error| error)
 }
 
 fn entries(c: &mut Context<'_>, io: &Path, shown: &str, encoding: Encoding) -> Outcome {

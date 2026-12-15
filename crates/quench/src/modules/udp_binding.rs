@@ -325,12 +325,7 @@ fn queued_send(
     let args = send_args(runtime, status, size);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
         super::shared_event_loop::SharedCallback {
-            execution: Some(super::shared_event_loop::CallbackExecution {
-                id,
-                resource,
-                lifetime: super::shared_event_loop::CallbackLifetime::Operation,
-                optional_callback: None,
-            }),
+            execution: Some(super::shared_event_loop::CallbackExecution::operation(None, id, resource)),
             callback,
             receiver: token.request,
             args,
@@ -425,12 +420,7 @@ fn queue_handle_close(
     let callback = runtime.root(Value::UNDEFINED);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
         super::shared_event_loop::SharedCallback {
-            execution: Some(super::shared_event_loop::CallbackExecution {
-                id,
-                resource,
-                lifetime: super::shared_event_loop::CallbackLifetime::Operation,
-                optional_callback,
-            }),
+            execution: Some(super::shared_event_loop::CallbackExecution::operation(optional_callback, id, resource)),
             callback,
             receiver,
             args: vec![],

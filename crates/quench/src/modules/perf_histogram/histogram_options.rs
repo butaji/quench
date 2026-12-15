@@ -41,14 +41,12 @@ fn highest_bound(c: &mut Context<'_>, value: RootId, lowest: i64) -> Result<i64,
     }
     let highest = bigint_i64(c, value)?.0;
     if i128::from(highest) < i128::from(HIGHEST_LOWEST_RATIO) * i128::from(lowest) {
-        let error = match crate::modules::util_shared_vm::argument_value_error(
+        let error = crate::modules::util_shared_vm::argument_value_error(
             c,
             value,
             "options.highest",
             "is invalid",
-        ) {
-            Ok(error) | Err(error) => error,
-        };
+        ).unwrap_or_else(|error| error);
         return Err(as_range_error(c, error));
     }
     Ok(highest)

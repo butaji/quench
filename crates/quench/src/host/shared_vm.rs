@@ -186,14 +186,6 @@ pub(crate) fn builtin_export_names(name: &str) -> &'static [String] {
 impl NodeHost {
     /// The module `require(esm)` loads for `url`, a file the require resolved: an unknown
     /// extension loads as `.js` here, where an import would refuse it.
-    pub(crate) fn resolve_required_module(
-        &mut self,
-        referrer: &str,
-        specifier: &str,
-    ) -> Result<Option<quench_runtime::ModuleSource>, quench_runtime::ModuleLoadError> {
-        self.resolve_module_request(referrer, specifier, true)
-    }
-
     fn resolve_module_request(
         &mut self,
         referrer: &str,

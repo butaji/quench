@@ -190,14 +190,12 @@ fn store_header_array(
     }
     if items.len() % HEADER_PAIR_LEN != 0 {
         return Err(
-            match crate::modules::util_shared_vm::argument_value_error(
+            crate::modules::util_shared_vm::argument_value_error(
                 c,
                 headers,
                 "headers",
                 "is invalid",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            ).unwrap_or_else(|error| error),
         );
     }
     for pair in items.chunks(HEADER_PAIR_LEN) {

@@ -90,14 +90,12 @@ fn check_agent_like(c: &mut Context<'_>, agent: RootId) -> Result<(), RootedErro
         return Ok(());
     }
     Err(
-        match crate::modules::util_shared_vm::argument_type_error_with_expected(
+        crate::modules::util_shared_vm::argument_type_error_with_expected(
             c,
             agent,
             "options.agent",
             "one of Agent-like Object, undefined, or false",
-        ) {
-            Ok(error) | Err(error) => error,
-        },
+        ).unwrap_or_else(|error| error),
     )
 }
 
