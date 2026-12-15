@@ -166,16 +166,15 @@ pub(crate) use array_elements::NARROW_LEN;
 mod array_proofs;
 pub use array_proofs::{
     ArrayStorageProofs, LaneProofScope, NO_INDEX_FREE_CHAIN_LINK,
-    armed_proofs_address, held_ordinary_push_array, index_free_chain_link,
+    armed_proofs_address, index_free_chain_link,
     index_free_chain_link_address, retire_array_storage_proofs, set_index_free_chain_link,
-    set_ordinary_push_array,
 };
 mod cell;
 mod dependencies;
 #[quench_macros::test_visible]
 pub(crate) use dependencies::ChainCell;
 pub(crate) use dependencies::{
-    Dependencies, FactStore, IndexFreeChainProof, InternedChains, NO_PROVED_LAYOUT, ProofKind,
+    Dependencies, FactStore, InternedChains, NO_PROVED_LAYOUT, ProofKind,
 };
 pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,

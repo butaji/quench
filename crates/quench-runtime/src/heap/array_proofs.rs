@@ -410,44 +410,17 @@ pub fn index_free_chain_link_address() -> usize {
 }
 
 /// Sets the index-free chain link word to `link`, an encoded prototype link, or to
-/// `NO_INDEX_FREE_CHAIN_LINK`. Any such change also clears the ordinary push proof, which
-/// relies on the chain proof: recording a proof or retiring one both come here.
+/// `NO_INDEX_FREE_CHAIN_LINK`. The word mirrors the held proof of `Array.prototype`'s chain
+/// only: `Dependencies` writes it with that proof and clears it with every chain proof.
 pub fn set_index_free_chain_link(link: u64) {
     INDEX_FREE_CHAIN_LINK.set(link);
-    ORDINARY_PUSH_ARRAY.set(NO_ORDINARY_PUSH_ARRAY);
 }
 
-/// The record ID of no direct array: the word an ordinary push proof is absent under.
-pub const NO_ORDINARY_PUSH_ARRAY: u32 = u32::MAX;
-
-/// The record ID of the one direct array whose `push` of a value is a plain append, or
-/// `NO_ORDINARY_PUSH_ARRAY`. Held while that array keeps ordinary dense elements
-/// (`Object::holds_ordinary_elements`) and its prototype chain holds no index: every change
-/// to either retires it, `retire_array_storage_proofs` for the array's own facts and
-/// `set_index_free_chain_link` for the chain's. A `#[thread_local]` static like `ARMED_PROOFS`.
-#[thread_local]
-static ORDINARY_PUSH_ARRAY: std::cell::Cell<u32> =
-    std::cell::Cell::new(NO_ORDINARY_PUSH_ARRAY);
-
-/// The record ID the ordinary push proof covers, `NO_ORDINARY_PUSH_ARRAY` when none.
-#[inline(always)]
-pub fn held_ordinary_push_array() -> u32 {
-    ORDINARY_PUSH_ARRAY.get()
-}
-
-/// Holds the ordinary push proof for the direct array of record `id`. Its facts must be
-/// proved first: a proof recorded after this word is set would clear it.
-#[inline(always)]
-pub fn set_ordinary_push_array(id: u32) {
-    ORDINARY_PUSH_ARRAY.set(id);
-}
-
-/// Retires the armed proofs (`ARMED_PROOFS`) and the ordinary push proof: a change that may
-/// falsify one is about to happen, or the lane run that made them enters a nested run or ends.
-/// Where no proof is held this only reads the thread's pointer and stores one word.
+/// Retires the armed proofs (`ARMED_PROOFS`): a change that may falsify one is about to
+/// happen, or the lane run that made them enters a nested run or ends. Where no proof is
+/// held this only reads the thread's pointer.
 #[inline(always)]
 pub fn retire_array_storage_proofs() {
-    ORDINARY_PUSH_ARRAY.set(NO_ORDINARY_PUSH_ARRAY);
     let proofs = ARMED_PROOFS.get();
     if !proofs.is_null() {
         retire_armed(proofs);

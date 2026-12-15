@@ -378,7 +378,6 @@ impl Object {
         self.rare_mut(extras, elements).arguments_map = Some(BitSet::from_fn(count, |_| true));
     }
     pub(crate) fn set_arguments_object(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena,) {
-        super::array_proofs::retire_array_storage_proofs();
         self.rare_mut(extras, elements).brand = ObjectBrand::Arguments;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
@@ -414,7 +413,6 @@ impl Object {
             .has(ElementFacts::SPARSE_ELEMENTS)
     }
     pub(crate) fn mark_sparse_elements(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
-        super::array_proofs::retire_array_storage_proofs();
         self.mark_element_fact(extras, elements, ElementFacts::SPARSE_ELEMENTS);
     }
     pub(crate) fn has_length_descriptor(&self, extras: &impl ExtrasRead) -> bool {
@@ -422,7 +420,6 @@ impl Object {
             .has(ElementFacts::LENGTH_DESCRIPTOR)
     }
     pub(crate) fn mark_length_descriptor(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
-        super::array_proofs::retire_array_storage_proofs();
         self.mark_element_fact(extras, elements, ElementFacts::LENGTH_DESCRIPTOR);
     }
     /// Whether the VM's descriptor table may hold an entry for this object: lookups of an
@@ -469,7 +466,6 @@ impl Object {
     }
     #[quench_macros::test_visible]
     pub(crate) fn set_module_namespace(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena,) {
-        super::array_proofs::retire_array_storage_proofs();
         self.rare_mut(extras, elements).brand = ObjectBrand::ModuleNamespace;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
