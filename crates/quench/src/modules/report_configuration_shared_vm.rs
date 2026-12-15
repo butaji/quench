@@ -8,7 +8,7 @@
 use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, node_state,
+    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, memo, node_state,
 };
 use quench_runtime::{RootId, RootedError, Value};
 
@@ -237,32 +237,13 @@ fn accessor(
 /// The `builtin_cache` key of the report object.
 const REPORT: &str = "\0node/process/report";
 
-fn cached(
-    context: &mut Context<'_>,
-    key: &str,
-    build: fn(&mut Context<'_>) -> Result<RootId, RootedError>,
-) -> Result<RootId, RootedError> {
-    let state = node_state(context);
-    if let Some(value) = state.borrow().apis.builtin_cache.get(key).copied() {
-        return Ok(value);
-    }
-    let value = build(context)?;
-    let value = context.retain(value)?;
-    state
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(key.into(), value);
-    Ok(value)
-}
-
 /// The `process.report` getter.
 pub(crate) fn report(
     context: &mut Context<'_>,
     _: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    cached(context, REPORT, build_report)
+    memo(context, REPORT, build_report)
 }
 
 fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {

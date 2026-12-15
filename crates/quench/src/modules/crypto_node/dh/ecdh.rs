@@ -1,5 +1,6 @@
 //! `ECDH`: an elliptic-curve key agreement party, its key setters and its prototype.
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::crypto_node::{
@@ -85,7 +86,7 @@ pub(crate) fn ecdh_generate_keys(c: &mut Context<'_>, this: RootId, args: &[Root
     let generated = ecdh(c, this, |state| {
         EcKey::generate(&state.group).map(|key| state.key = Some(key))
     })?;
-    generated.map_err(|stack| errors::openssl(c, stack))?;
+    generated.ossl(c)?;
     ecdh_get_public_key(c, this, args)
 }
 

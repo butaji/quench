@@ -29,18 +29,7 @@ const STDERR_ARGUMENT: usize = 1;
 const IGNORE_ERRORS_ARGUMENT: usize = 2;
 
 fn slot_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(c);
-    if let Some(key) = shared.borrow().apis.builtin_cache.get(SLOT_KEY).copied() {
-        return Ok(key);
-    }
-    let key = c.private_symbol_rooted(Some("kConsoleState"));
-    let retained = c.retain(key)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(SLOT_KEY.into(), retained);
-    Ok(key)
+    memo(c, SLOT_KEY, |c| Ok(c.private_symbol_rooted(Some("kConsoleState"))))
 }
 
 /// Gives `console` a fresh state.
@@ -490,11 +479,10 @@ pub(crate) fn task_run(
 
 /// The `Console` class, built once.
 pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    const CLASS_KEY: &str = "\0node/console/class";
-    let shared = node_state(c);
-    if let Some(class) = shared.borrow().apis.builtin_cache.get(CLASS_KEY).copied() {
-        return Ok(class);
-    }
+    memo(c, "\0node/console/class", build_class)
+}
+
+fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
         crate::host::shared_vm::operation!("consoleConstructor"),
         "Console",
@@ -505,12 +493,6 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         captures.push(method_data(c, method, None)?);
     }
     install_members(c, prototype, &prototype_members(), Attrs::ENUMERABLE, &captures)?;
-    let retained = c.retain(class)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(CLASS_KEY.into(), retained);
     Ok(class)
 }
 

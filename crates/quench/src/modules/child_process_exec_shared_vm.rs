@@ -3,7 +3,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
 };
-use crate::modules::js::{THIRD_ARGUMENT, call_method};
+use crate::modules::js::{THIRD_ARGUMENT, call_method, is_nullish, number_option};
 
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -132,7 +132,7 @@ pub(crate) fn exec(
         source_options = undefined;
     }
     let options = context.null_object_rooted()?;
-    if !nullish(context, source_options) {
+    if !is_nullish(context, source_options) {
         for key in context.enumerable_own_keys_rooted(source_options, true, true)? {
             let value = context.get_property_rooted(source_options, key)?;
             context.set_property_rooted(options, key, value, options)?;
@@ -210,18 +210,18 @@ fn settle(
     let done = context.boolean(true);
     set(context, state, "done", done)?;
     let timer = get(context, state, "timer")?;
-    if !nullish(context, timer) {
+    if !is_nullish(context, timer) {
         let global = context.global_root()?;
         call_method(context, global, "clearTimeout", &[timer])?;
     }
     let callback = get(context, state, "callback")?;
-    if nullish(context, callback) {
+    if is_nullish(context, callback) {
         return Ok(());
     }
     let output = collected_output(context, state)?;
     let command = command_line(context, state)?;
     let error = completion_error(context, state, kind, value, signal, &command, &output)?;
-    if !nullish(context, error) {
+    if !is_nullish(context, error) {
         let command = context.string_rooted(&command);
         set(context, error, "cmd", command)?;
     }
@@ -236,7 +236,7 @@ fn command_line(context: &mut NativeContext<'_>, state: RootId) -> Result<String
     let mut command = context.to_string(file)?;
     let arguments = get(context, state, "arguments")?;
     let length = get(context, arguments, "length")?;
-    if number(context, length).unwrap_or(0.0) > 0.0 {
+    if number_option(context, length).unwrap_or(0.0) > 0.0 {
         let separator = context.string_rooted(" ");
         let joined = call_method(context, arguments, "join", &[separator])?;
         command.push(' ');
@@ -259,9 +259,9 @@ fn completion_error(
     let pending_error = get(context, state, "error")?;
     if kind == "error" {
         Ok(value)
-    } else if !nullish(context, pending_error) {
+    } else if !is_nullish(context, pending_error) {
         Ok(pending_error)
-    } else if number(context, value) == Some(0.0)
+    } else if number_option(context, value) == Some(0.0)
         && context
             .rooted_value(signal)
             .is_some_and(|value| value.is_null())
@@ -286,7 +286,7 @@ fn failed_command_error(
     let error = context.error_rooted(&format!("Command failed: {command}\n{stderr}"))?;
     let child = get(context, state, "child")?;
     let killed = get(context, child, "killed")?;
-    let code = if let Some(number) = number(context, value).filter(|number| *number < 0.0) {
+    let code = if let Some(number) = number_option(context, value).filter(|number| *number < 0.0) {
         context.string_rooted(&super::util_system_error_shared_vm::system_error_name(
             number,
         ))
@@ -305,10 +305,10 @@ pub(crate) fn validate_limit(
     name: &str,
     integer: bool,
 ) -> Result<(), RootedError> {
-    if nullish(context, value) {
+    if is_nullish(context, value) {
         return Ok(());
     }
-    let Some(number) = number(context, value) else {
+    let Some(number) = number_option(context, value) else {
         return Err(super::util_shared_vm::argument_type_error(
             context, value, name, "number",
         )?);
@@ -343,18 +343,6 @@ fn limit_range(number: f64, integer: bool) -> &'static str {
     } else {
         ">= 0"
     }
-}
-
-fn nullish(context: &NativeContext<'_>, value: RootId) -> bool {
-    context
-        .rooted_value(value)
-        .is_some_and(|value| value.is_null() || value.is_undefined())
-}
-
-fn number(context: &NativeContext<'_>, value: RootId) -> Option<f64> {
-    context
-        .rooted_value(value)
-        .and_then(|value| value.as_number())
 }
 
 use crate::modules::js::get;

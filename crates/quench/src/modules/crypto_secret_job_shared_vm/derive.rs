@@ -70,7 +70,7 @@ pub(crate) fn derived_done(
 ) -> Result<RootId, RootedError> {
     let callback = c.host_function_data()?;
     let missing = c.undefined();
-    let [error, bytes]: [RootId; 2] = arguments(args, missing);
+    let [error, bytes]: [RootId; 2] = first_args(c, args);
     if crate::modules::js::is_undefined(c, error) {
         let null = c.null();
         c.call_rooted(callback, job, &[null, bytes])?;

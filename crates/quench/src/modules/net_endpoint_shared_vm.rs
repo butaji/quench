@@ -1,6 +1,6 @@
 //! Net endpoint overloads select TCP ports or local paths before OS effects.
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get};
+use crate::modules::js::{FOURTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, is_undefined};
 use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -100,18 +100,6 @@ struct Selection {
     options: RootId,
     explicit_path: bool,
     explicit_port: bool,
-}
-
-fn is_undefined(context: &NativeContext<'_>, root: RootId) -> bool {
-    context
-        .rooted_value(root)
-        .is_some_and(|value| value.is_undefined())
-}
-
-fn is_nullish(context: &NativeContext<'_>, root: RootId) -> bool {
-    context
-        .rooted_value(root)
-        .is_some_and(|value| value.is_undefined() || value.is_null())
 }
 
 fn select_from_options(

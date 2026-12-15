@@ -567,6 +567,11 @@ pub(crate) fn throw_plain_coded(
     throw_plain_text_coded(context, class, code.as_str(), message)
 }
 
+/// A plain `RangeError` carrying `ERR_OUT_OF_RANGE`, thrown.
+pub(crate) fn throw_out_of_range(context: &mut NativeContext<'_>, message: &str) -> RootedError {
+    throw_plain_coded(context, Plain::RangeError, crate::modules::codes::OUT_OF_RANGE, message)
+}
+
 /// `plain_text_coded`, thrown.
 pub(crate) fn throw_plain_text_coded(
     context: &mut NativeContext<'_>,

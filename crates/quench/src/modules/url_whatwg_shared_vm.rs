@@ -74,20 +74,6 @@ type Pairs = Vec<(String, String)>;
 /// The elements of one query pair: its name, then its value.
 const NAME_VALUE: usize = 2;
 
-fn cached(c: &mut Context<'_>, key: &str) -> Option<RootId> {
-    node_state(c).borrow().apis.builtin_cache.get(key).copied()
-}
-
-fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Result<RootId, RootedError> {
-    let value = c.retain(value)?;
-    node_state(c)
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(key.to_owned(), value);
-    Ok(value)
-}
-
 use crate::modules::util_shared_vm::type_of_value as type_of;
 
 /// `StringPrototypeToWellFormed(`${value}`)`.

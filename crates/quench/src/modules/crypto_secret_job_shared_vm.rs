@@ -2,7 +2,7 @@
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{Context, first_args, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::sync::mpsc::Receiver;
 
@@ -82,7 +82,7 @@ pub(crate) use mac::{create_hmac, create_kmac};
 pub(crate) use sign::create_sign;
 
 #[cfg(quench_openssl_provider)]
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::throw_out_of_range;
 #[cfg(quench_openssl_provider)]
 use requests::{NativeRequest, PlainRequest, RecordedRequest};
 
@@ -200,15 +200,6 @@ fn fail(c: &mut Context<'_>, text: &str) -> RootedError {
         Err(e) => e,
     }
 }
-#[cfg(quench_openssl_provider)]
-fn out_of_range(c: &mut Context<'_>, message: &str) -> RootedError {
-    throw_plain_coded(
-        c,
-        Plain::RangeError,
-        crate::modules::codes::OUT_OF_RANGE,
-        message,
-    )
-}
 /// A cipher job's direction: encryption when its cipher mode is zero. Its family names the
 /// messages of the job's failures.
 #[cfg(quench_openssl_provider)]
@@ -226,6 +217,14 @@ fn cipher_direction(
         return Err(fail(c, &format!("Invalid {family} cipher mode")));
     }
     Ok(cipher_mode == 0)
+}
+/// A job's mode argument: an integer no larger than `WEBCRYPTO`, the last of the modes.
+fn job_mode(c: &mut Context<'_>, arg: RootId) -> Result<u32, RootedError> {
+    let mode = uint(c, arg)?;
+    if mode > WEBCRYPTO {
+        return Err(fail(c, "Invalid crypto job mode"));
+    }
+    Ok(mode)
 }
 fn uint(c: &mut Context<'_>, arg: RootId) -> Result<u32, RootedError> {
     let n = c.rooted_value(arg).and_then(|v| v.as_number());
@@ -245,17 +244,12 @@ fn api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .copied();
     cached.map_or_else(|| install::install_api(c), Ok)
 }
-/// The first `N` of a job's JavaScript arguments, `undefined` where the call omitted one.
-fn arguments<const N: usize>(args: &[RootId], missing: RootId) -> [RootId; N] {
-    std::array::from_fn(|index| args.get(index).copied().unwrap_or(missing))
-}
 pub(crate) fn executor(
     c: &mut Context<'_>,
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [resolve, reject]: [RootId; 2] = arguments(args, missing);
+    let [resolve, reject]: [RootId; 2] = first_args(c, args);
     let record = c.host_function_data()?;
     install_members(
         c,

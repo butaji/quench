@@ -11,8 +11,7 @@ pub(crate) fn create_rsa_cipher(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg]: [RootId; 1] = arguments(args, missing);
+    let [mode_arg]: [RootId; 1] = first_args(c, args);
     let request = rsa_cipher_request(c, args)?;
     register(
         c,
@@ -28,7 +27,6 @@ fn rsa_cipher_request(
     c: &mut Context<'_>,
     args: &[RootId],
 ) -> Result<RsaCipherRequest, RootedError> {
-    let missing = c.undefined();
     let [
         mode_arg,
         cipher_arg,
@@ -37,7 +35,7 @@ fn rsa_cipher_request(
         variant_arg,
         digest_arg,
         label_arg,
-    ]: [RootId; 7] = arguments(args, missing);
+    ]: [RootId; 7] = first_args(c, args);
     let encrypt = cipher_direction(c, mode_arg, cipher_arg, "RSA")?;
     let key = rsa_key(c, handle_arg, encrypt)?;
     let data = c
@@ -85,8 +83,7 @@ pub(crate) fn create_dh_bits(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg]: [RootId; 1] = arguments(args, missing);
+    let [mode_arg]: [RootId; 1] = first_args(c, args);
     let mode = uint(c, mode_arg)?;
     if mode != WEBCRYPTO {
         return Err(fail(c, "Invalid Diffie-Hellman crypto job mode"));
@@ -115,8 +112,7 @@ fn dh_keys(
     ),
     RootedError,
 > {
-    let missing = c.undefined();
-    let [_, p1, p2, p3, p4, p5, q1, q2, q3, q4, q5]: [RootId; 11] = arguments(args, missing);
+    let [_, p1, p2, p3, p4, p5, q1, q2, q3, q4, q5]: [RootId; 11] = first_args(c, args);
     let public_kind = c.number(NODE_KEY_TYPE_PUBLIC);
     let private_kind = c.number(NODE_KEY_TYPE_PRIVATE);
     let public_args = [public_kind, p1, p2, p3, p4, p5];
@@ -145,8 +141,7 @@ pub(crate) fn create_kem_encapsulate(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg]: [RootId; 1] = arguments(args, missing);
+    let [mode_arg]: [RootId; 1] = first_args(c, args);
     check_kem_mode(c, mode_arg)?;
     let key = super::super::crypto_asymmetric_shared_vm::import_input(
         c,
@@ -168,8 +163,7 @@ pub(crate) fn create_kem_decapsulate(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg, _, _, _, _, _, ciphertext_arg]: [RootId; 7] = arguments(args, missing);
+    let [mode_arg, _, _, _, _, _, ciphertext_arg]: [RootId; 7] = first_args(c, args);
     check_kem_mode(c, mode_arg)?;
     let key = super::super::crypto_asymmetric_shared_vm::import_input(
         c,
