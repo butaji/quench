@@ -87,6 +87,9 @@ pub mod lifetime;
 #[cfg(not(stencil_build))]
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
+#[macro_use]
+mod forward;
+#[cfg(not(stencil_build))]
 pub mod guided;
 pub mod sem_cost;
 pub mod sem_effects;

@@ -9,7 +9,7 @@ use crate::staged::abstract_frame::{Slot, constant_word};
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::{Constant, Edge, Frame, Stage};
 use crate::typed_ir::Type;
-use words::{inner_cond, top, top_cond};
+use words::{inner, inner_cond, top, top_cond};
 
 #[path = "frame_arith.rs"]
 mod arith;
@@ -113,15 +113,154 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
     type Fact = <F as Frame<S>>::Fact;
     type Control = <F as Frame<S>>::Control;
 
-    fn fact(&self, register: Register) -> Self::Fact {
-        self.inner.fact(register)
+    forward_stage! {
+        to self.inner;
+        via Guided::<S>::inner;
+        lower inner::<S>, inner_cond::<S>;
+        lift top::<S>, top_cond::<S>;
+        mut {
+            fn refine(&mut self, register: Register, ty: Type, edge: Edge) => pass;
+            fn this(&mut self, @stage stage: &mut Guided<S>) -> GuidedWord<S> => word;
+            fn index_write(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word index: GuidedWord<S>,
+                @word value: GuidedWord<S>,
+                proof: S::Proof,
+            ) -> Option<()> => pass;
+            fn object_like(&mut self, @stage stage: &mut Guided<S>, @word word: GuidedWord<S>) -> Option<()> => pass;
+            fn object_coercion_failed(&mut self, @stage stage: &mut Guided<S>, @word word: GuidedWord<S>) => pass;
+            fn raise(&mut self, @stage stage: &mut Guided<S>, source: Register) -> Option<Self::Control> => pass;
+            fn case_index(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                source: Register,
+                start: u32,
+                count: u16,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn iterator_push(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                iterator: Register,
+                done: Register,
+            ) -> Option<()> => pass;
+            fn iterator_pop(&mut self, @stage stage: &mut Guided<S>) -> Option<()> => pass;
+            fn safepoint(&mut self, @stage stage: &mut Guided<S>, proof: S::Proof) -> Option<()> => pass;
+            fn realm_globals(&mut self, @stage stage: &mut Guided<S>) -> Option<GuidedWord<S>> => opt_word;
+            fn count_edge(&mut self, @stage stage: &mut Guided<S>) -> Option<()> => pass;
+            fn for_in_valid_flags(&mut self, @stage stage: &mut Guided<S>) -> Option<GuidedWord<S>> => opt_word;
+            fn index_set_helper(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word base: GuidedWord<S>,
+                @word key: GuidedWord<S>,
+                @word value: GuidedWord<S>,
+                proof: S::Proof,
+            ) -> Option<()> => pass;
+            fn field_store_miss(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word object: GuidedWord<S>,
+                atom: Atom,
+                site: u16,
+                @word value: GuidedWord<S>,
+                proof: S::Proof,
+            ) -> Option<()> => pass;
+            fn ret(&mut self, @stage stage: &mut Guided<S>, register: Register) -> Option<Self::Control> => pass;
+            fn return_raw(&mut self, @stage stage: &mut Guided<S>, register: Register) -> Option<Self::Control> => pass;
+            fn this_value(&mut self, @stage stage: &mut Guided<S>) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn callee_value(&mut self, @stage stage: &mut Guided<S>) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn rest_view(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                get: bool,
+                fixed: usize,
+                key: Option<Register>,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn type_of(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word word: GuidedWord<S>,
+            ) -> Option<crate::staged::value::TypeofKind> => pass;
+            fn typeof_string(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word name: GuidedWord<S>,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn set_function_name(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word function: GuidedWord<S>,
+                name: Atom,
+                site: u16,
+            ) -> Option<()> => pass;
+            fn capture_slot(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                depth: u16,
+                slot: u16,
+                root: bool,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn store_capture(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                depth: u16,
+                slot: u16,
+                @word value: GuidedWord<S>,
+                fact: Self::Fact,
+            ) -> Option<()> => pass;
+            fn instance_of(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word value: GuidedWord<S>,
+                @word constructor: GuidedWord<S>,
+            ) -> Option<GuidedCond<S>> => opt_cond;
+            fn direct_array(&mut self, @stage stage: &mut Guided<S>, source: Register) -> Option<()> => pass;
+            fn array_length(&mut self, @stage stage: &mut Guided<S>, source: Register) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn typed_length(&mut self, @stage stage: &mut Guided<S>, source: Register) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn array_append(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                array: Register,
+                @word value: GuidedWord<S>,
+            ) -> Option<()> => pass;
+            fn truthiness(&mut self, @stage stage: &mut Guided<S>, register: Register) -> Option<GuidedCond<S>> => opt_cond;
+            fn truthiness_under(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                register: Register,
+                rule: crate::staged::TruthRule,
+            ) -> Option<GuidedCond<S>> => opt_cond;
+            fn branch(&mut self, @stage stage: &mut Guided<S>, @cond condition: GuidedCond<S>) -> Self::Control => pass;
+            fn jump(&mut self, @stage stage: &mut Guided<S>) -> Self::Control => pass;
+            fn branch_table(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                @word index: GuidedWord<S>,
+                entries: u32,
+            ) -> Option<Self::Control> => pass;
+            fn load_local(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+                miss: Option<S::Miss>,
+            ) -> Option<(GuidedWord<S>, Self::Fact)> => opt_pair;
+            fn store_local(
+                &mut self,
+                @stage stage: &mut Guided<S>,
+                slot: u16,
+                @word value: GuidedWord<S>,
+                miss: Option<S::Miss>,
+            ) -> bool => pass;
+        }
+        shared {
+            fn fact(&self, register: Register) -> Self::Fact => pass;
+            fn register_type(&self, register: Register) -> Option<Type> => pass;
+            fn tagged_fact(&self, register: Register) -> Self::Fact => pass;
+            fn returns_raw(&self) -> bool => pass;
+        }
     }
-    fn register_type(&self, register: Register) -> Option<Type> {
-        self.inner.register_type(register)
-    }
-    fn refine(&mut self, register: Register, ty: Type, edge: Edge) {
-        self.inner.refine(register, ty, edge)
-    }
+
     fn read(&mut self, stage: &mut Guided<S>, register: Register) -> GuidedWord<S> {
         let word = self.inner.read(stage.inner(), register);
         (word, self.slot_value(register))
@@ -140,9 +279,6 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         self.inner.write(stage.inner(), register, value.0, fact);
         self.write_slot(register, value.1);
     }
-    fn tagged_fact(&self, register: Register) -> Self::Fact {
-        self.inner.tagged_fact(register)
-    }
     fn move_register(
         &mut self,
         stage: &mut Guided<S>,
@@ -151,9 +287,6 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
     ) -> GuidedWord<S> {
         let word = self.inner.move_register(stage.inner(), destination, source);
         (word, self.copy_slot(destination, source))
-    }
-    fn this(&mut self, stage: &mut Guided<S>) -> GuidedWord<S> {
-        top::<S>(self.inner.this(stage.inner()))
     }
     fn define_this(&mut self, stage: &mut Guided<S>, destination: Register, this: GuidedWord<S>) {
         self.inner.define_this(stage.inner(), destination, this.0);
@@ -167,218 +300,6 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
         let (word, fact) = self.inner.constant(stage.inner(), constant);
         ((word, constant_word(constant).0), fact)
     }
-    fn index_write(
-        &mut self,
-        stage: &mut Guided<S>,
-        index: GuidedWord<S>,
-        value: GuidedWord<S>,
-        proof: S::Proof,
-    ) -> Option<()> {
-        self.inner
-            .index_write(stage.inner(), index.0, value.0, proof)
-    }
-    fn object_like(&mut self, stage: &mut Guided<S>, word: GuidedWord<S>) -> Option<()> {
-        self.inner.object_like(stage.inner(), word.0)
-    }
-    fn object_coercion_failed(&mut self, stage: &mut Guided<S>, word: GuidedWord<S>) {
-        self.inner.object_coercion_failed(stage.inner(), word.0)
-    }
-    fn raise(&mut self, stage: &mut Guided<S>, source: Register) -> Option<Self::Control> {
-        self.inner.raise(stage.inner(), source)
-    }
-    fn case_index(
-        &mut self,
-        stage: &mut Guided<S>,
-        source: Register,
-        start: u32,
-        count: u16,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.case_index(stage.inner(), source, start, count)?;
-        Some((top::<S>(word), fact))
-    }
-    fn iterator_push(
-        &mut self,
-        stage: &mut Guided<S>,
-        iterator: Register,
-        done: Register,
-    ) -> Option<()> {
-        self.inner.iterator_push(stage.inner(), iterator, done)
-    }
-    fn iterator_pop(&mut self, stage: &mut Guided<S>) -> Option<()> {
-        self.inner.iterator_pop(stage.inner())
-    }
-    fn safepoint(&mut self, stage: &mut Guided<S>, proof: S::Proof) -> Option<()> {
-        self.inner.safepoint(stage.inner(), proof)
-    }
-    fn realm_globals(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.realm_globals(stage.inner()).map(top::<S>)
-    }
-    fn count_edge(&mut self, stage: &mut Guided<S>) -> Option<()> {
-        self.inner.count_edge(stage.inner())
-    }
-    fn for_in_valid_flags(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.for_in_valid_flags(stage.inner()).map(top::<S>)
-    }
-    fn index_set_helper(
-        &mut self,
-        stage: &mut Guided<S>,
-        base: GuidedWord<S>,
-        key: GuidedWord<S>,
-        value: GuidedWord<S>,
-        proof: S::Proof,
-    ) -> Option<()> {
-        self.inner
-            .index_set_helper(stage.inner(), base.0, key.0, value.0, proof)
-    }
-    fn field_store_miss(
-        &mut self,
-        stage: &mut Guided<S>,
-        object: GuidedWord<S>,
-        atom: Atom,
-        site: u16,
-        value: GuidedWord<S>,
-        proof: S::Proof,
-    ) -> Option<()> {
-        self.inner
-            .field_store_miss(stage.inner(), object.0, atom, site, value.0, proof)
-    }
-    fn ret(&mut self, stage: &mut Guided<S>, register: Register) -> Option<Self::Control> {
-        self.inner.ret(stage.inner(), register)
-    }
-    fn returns_raw(&self) -> bool {
-        self.inner.returns_raw()
-    }
-    fn return_raw(&mut self, stage: &mut Guided<S>, register: Register) -> Option<Self::Control> {
-        self.inner.return_raw(stage.inner(), register)
-    }
-    fn this_value(&mut self, stage: &mut Guided<S>) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.this_value(stage.inner())?;
-        Some((top::<S>(word), fact))
-    }
-    fn callee_value(&mut self, stage: &mut Guided<S>) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.callee_value(stage.inner())?;
-        Some((top::<S>(word), fact))
-    }
-    fn rest_view(
-        &mut self,
-        stage: &mut Guided<S>,
-        get: bool,
-        fixed: usize,
-        key: Option<Register>,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.rest_view(stage.inner(), get, fixed, key)?;
-        Some((top::<S>(word), fact))
-    }
-    fn type_of(
-        &mut self,
-        stage: &mut Guided<S>,
-        word: GuidedWord<S>,
-    ) -> Option<crate::staged::value::TypeofKind> {
-        self.inner.type_of(stage.inner(), word.0)
-    }
-    fn typeof_string(
-        &mut self,
-        stage: &mut Guided<S>,
-        name: GuidedWord<S>,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.typeof_string(stage.inner(), name.0)?;
-        Some((top::<S>(word), fact))
-    }
-    fn set_function_name(
-        &mut self,
-        stage: &mut Guided<S>,
-        function: GuidedWord<S>,
-        name: Atom,
-        site: u16,
-    ) -> Option<()> {
-        self.inner
-            .set_function_name(stage.inner(), function.0, name, site)
-    }
-    fn capture_slot(
-        &mut self,
-        stage: &mut Guided<S>,
-        depth: u16,
-        slot: u16,
-        root: bool,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.capture_slot(stage.inner(), depth, slot, root)?;
-        Some((top::<S>(word), fact))
-    }
-    fn store_capture(
-        &mut self,
-        stage: &mut Guided<S>,
-        depth: u16,
-        slot: u16,
-        value: GuidedWord<S>,
-        fact: Self::Fact,
-    ) -> Option<()> {
-        self.inner
-            .store_capture(stage.inner(), depth, slot, value.0, fact)
-    }
-    fn instance_of(
-        &mut self,
-        stage: &mut Guided<S>,
-        value: GuidedWord<S>,
-        constructor: GuidedWord<S>,
-    ) -> Option<GuidedCond<S>> {
-        self.inner
-            .instance_of(stage.inner(), value.0, constructor.0)
-            .map(top_cond::<S>)
-    }
-    fn direct_array(&mut self, stage: &mut Guided<S>, source: Register) -> Option<()> {
-        self.inner.direct_array(stage.inner(), source)
-    }
-    fn array_length(
-        &mut self,
-        stage: &mut Guided<S>,
-        source: Register,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.array_length(stage.inner(), source)?;
-        Some((top::<S>(word), fact))
-    }
-    fn typed_length(
-        &mut self,
-        stage: &mut Guided<S>,
-        source: Register,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.typed_length(stage.inner(), source)?;
-        Some((top::<S>(word), fact))
-    }
-    fn array_append(
-        &mut self,
-        stage: &mut Guided<S>,
-        array: Register,
-        value: GuidedWord<S>,
-    ) -> Option<()> {
-        self.inner.array_append(stage.inner(), array, value.0)
-    }
-    fn truthiness(&mut self, stage: &mut Guided<S>, register: Register) -> Option<GuidedCond<S>> {
-        self.inner
-            .truthiness(stage.inner(), register)
-            .map(top_cond::<S>)
-    }
-    fn truthiness_under(
-        &mut self,
-        stage: &mut Guided<S>,
-        register: Register,
-        rule: crate::staged::TruthRule,
-    ) -> Option<GuidedCond<S>> {
-        self.inner.truthiness_under(stage.inner(), register, rule).map(top_cond::<S>)
-    }
-    fn branch(&mut self, stage: &mut Guided<S>, condition: GuidedCond<S>) -> Self::Control {
-        self.inner.branch(stage.inner(), inner_cond::<S>(condition))
-    }
-    fn jump(&mut self, stage: &mut Guided<S>) -> Self::Control {
-        self.inner.jump(stage.inner())
-    }
-    fn branch_table(
-        &mut self,
-        stage: &mut Guided<S>,
-        index: GuidedWord<S>,
-        entries: u32,
-    ) -> Option<Self::Control> {
-        self.inner.branch_table(stage.inner(), index.0, entries)
-    }
     fn boolean(
         &mut self,
         stage: &mut Guided<S>,
@@ -388,24 +309,6 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
             .inner
             .boolean(stage.inner(), inner_cond::<S>(condition));
         (top::<S>(word), fact)
-    }
-    fn load_local(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-        miss: Option<S::Miss>,
-    ) -> Option<(GuidedWord<S>, Self::Fact)> {
-        let (word, fact) = self.inner.load_local(stage.inner(), slot, miss)?;
-        Some((top::<S>(word), fact))
-    }
-    fn store_local(
-        &mut self,
-        stage: &mut Guided<S>,
-        slot: u16,
-        value: GuidedWord<S>,
-        miss: Option<S::Miss>,
-    ) -> bool {
-        self.inner.store_local(stage.inner(), slot, value.0, miss)
     }
     fn copy_to_local(
         &mut self,
