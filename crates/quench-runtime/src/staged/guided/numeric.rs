@@ -1,7 +1,7 @@
 //! `NumericStage` of the product: each Number primitive runs on both halves, and a guard the abstract
 //! half decides takes the same shape as the product's `guard`.
 
-use super::Guided;
+use super::{Guided, GuidedCond, GuidedWord};
 use crate::staged::abstract_word::AbstractCond;
 use crate::staged::math::FloatUnary;
 use crate::staged::{Domain, NumericStage};
@@ -9,6 +9,32 @@ use crate::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
 impl<S: NumericStage> NumericStage for Guided<S> {
     const ORDERED_FIRST: bool = S::ORDERED_FIRST;
+
+    /// The inner stage's absent-capable rule on the inner halves of the words (`PairFact::Absent`); the product's
+    /// condition pairs the inner one with the unknown abstract condition.
+    fn absent_equal_words(
+        &mut self,
+        words: [GuidedWord<S>; 2],
+        maybe: bool,
+        strict: bool,
+    ) -> Option<GuidedCond<S>> {
+        let words = words.map(|(word, _)| word);
+        let cond = self.inner().absent_equal_words(words, maybe, strict)?;
+        Some((cond, AbstractCond::Unknown))
+    }
+
+    /// The inner stage's absent-sentinel rule on the inner halves of the words.
+    fn absent_sentinel_words(
+        &mut self,
+        number: GuidedWord<S>,
+        maybe: bool,
+        missing: GuidedWord<S>,
+        strict: bool,
+    ) -> Option<GuidedCond<S>> {
+        let (number, missing) = (number.0, missing.0);
+        let cond = self.inner().absent_sentinel_words(number, maybe, missing, strict)?;
+        Some((cond, AbstractCond::Unknown))
+    }
 
     fn relation(
         &mut self,

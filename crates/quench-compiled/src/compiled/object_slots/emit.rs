@@ -183,6 +183,23 @@ impl Emit<'_, '_> {
 
 impl NumericStage for Emit<'_, '_> {
     const ORDERED_FIRST: bool = true;
+    fn absent_equal_words(
+        &mut self,
+        words: [ir::Value; 2],
+        maybe: bool,
+        strict: bool,
+    ) -> Option<ir::Value> {
+        Some(quench_runtime::staged::closed_words::absent_equal(self, words, maybe, strict))
+    }
+    fn absent_sentinel_words(
+        &mut self,
+        number: ir::Value,
+        maybe: bool,
+        missing: ir::Value,
+        strict: bool,
+    ) -> Option<ir::Value> {
+        Some(quench_runtime::staged::closed_words::number_is_absent(self, (number, maybe), missing, strict))
+    }
     fn relation(
         &mut self,
         relation: NumberRelation,

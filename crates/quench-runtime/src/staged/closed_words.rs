@@ -66,6 +66,28 @@ pub trait AbsentNumbers: Stage {
     fn maybe_of_absent(&mut self, word: Self::Word) -> Self::Word;
     /// The IEEE bits of a binary64 (`closed_numbers::number_bits`).
     fn number_bits(&mut self, number: Self::Word) -> Self::Word;
+    /// The equality of two Number-or-absent binary64s, each as the binary64 that keeps `null` apart, strictly or
+    /// loosely (`closed_code::absent_equal`).
+    fn absent_equal(&mut self, numbers: [Self::Word; 2], strict: bool) -> Self::Cond;
+    /// The equality of two binary64s where either is a Number-or-undefined, whose Numbers may be NaN
+    /// (`closed_code::maybe_equal`).
+    fn maybe_equal(&mut self, numbers: [Self::Word; 2], strict: bool) -> Self::Cond;
+}
+
+/// The equality of two absent-capable Numbers, each read by the caller as a binary64: where either is a
+/// Number-or-undefined (`maybe`), the `maybe` rule, else the absent-capable rule. Every stage whose words hold binary64
+/// Numbers answers its absent-capable equalities by this one rule.
+pub fn absent_equal<S: AbsentNumbers>(
+    stage: &mut S,
+    numbers: [S::Word; 2],
+    maybe: bool,
+    strict: bool,
+) -> S::Cond {
+    if maybe {
+        stage.maybe_equal(numbers, strict)
+    } else {
+        stage.absent_equal(numbers, strict)
+    }
 }
 
 /// Whether a Number that may be absent is the absent value whose word is `missing`: `maybe` names a

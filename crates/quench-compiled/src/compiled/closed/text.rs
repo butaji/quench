@@ -8,7 +8,7 @@ use super::*;
 pub use staged::proofs::text_word;
 
 impl<H: Homes> ClosedFrame<'_, '_, H> {
-    fn word_type(&self, operand: Operand) -> Option<Type> {
+    pub(super) fn word_type(&self, operand: Operand) -> Option<Type> {
         if let Some(register) = operand.register_index() {
             return self.homes.proven_type(register);
         }
@@ -29,29 +29,6 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         }
     }
 
-    pub(super) fn compare_pointer(
-        &mut self,
-        stage: &mut Emit<'_, '_>,
-        operands: [Operand; 2],
-        strict: bool,
-    ) -> Option<ir::Value> {
-        let [left, right] = operands;
-        let pair = [self.operand(stage, left)?, self.operand(stage, right)?];
-        // The pointer-pair proof allows a numeric word only opposite a
-        // nullish operand. Its sentinel is encoded in the numeric domain.
-        if let [(number, rep @ (Rep::Optional | Rep::MaybeNumber)), (missing, Rep::Word)]
-            | [(missing, Rep::Word), (number, rep @ (Rep::Optional | Rep::MaybeNumber))] = pair
-        {
-            let maybe = rep == Rep::MaybeNumber;
-            return Some(staged::closed_words::number_is_absent(stage, (number, maybe), missing, strict));
-        }
-        let words = pair.map(|(word, _)| word);
-        let nullish = operands.iter().any(|&op| self.word_type(op).is_some_and(|ty| ty.is_subtype(Type::NULLISH)));
-        let homes = &self.homes;
-        staged::closed_words::pointer_equal(stage, words, (nullish, strict), |s, words| {
-            homes.text_contents_equal(s.builder, words)
-        })
-    }
 }
 
 /// The absent-capable Number words of a specializer: the builder's `closed_code` primitives over its words.
@@ -74,5 +51,13 @@ impl staged::closed_words::AbsentNumbers for Emit<'_, '_> {
 
     fn number_bits(&mut self, number: ir::Value) -> ir::Value {
         closed_code::number_bits(self.builder, number)
+    }
+
+    fn absent_equal(&mut self, numbers: [ir::Value; 2], strict: bool) -> ir::Value {
+        closed_code::absent_equal(self.builder, numbers, strict)
+    }
+
+    fn maybe_equal(&mut self, numbers: [ir::Value; 2], strict: bool) -> ir::Value {
+        closed_code::maybe_equal(self.builder, numbers, strict)
     }
 }

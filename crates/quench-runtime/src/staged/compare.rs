@@ -9,6 +9,12 @@ mod equality;
 mod instanceof;
 #[path = "compare/nullish.rs"]
 mod nullish;
+#[path = "compare/absent.rs"]
+mod absent;
+
+pub use absent::PointerWords;
+#[cfg(not(stencil_build))]
+use absent::{absent_equal_of, pointer_equal_of};
 
 #[cfg(not(stencil_build))]
 pub(in crate::staged) use equality::{equality, stored_equality};
@@ -434,8 +440,8 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>>(
             let b = frame.operand_word(stage, right)?;
             stage.eq(a, b)
         }
-        PairFact::Pointer => frame.pointer_equal(stage, [left, right], strict)?,
-        PairFact::Absent => frame.absent_equal(stage, [left, right], strict)?,
+        PairFact::Pointer => pointer_equal_of(stage, frame, [left, right], strict)?,
+        PairFact::Absent => absent_equal_of(stage, frame, [left, right], strict)?,
     };
     Some(if negated { stage.not(equal) } else { equal })
 }
