@@ -1,4 +1,4 @@
-// form: modes
+// forms: Modes
       function count() { return arguments.length; }
       function forward() { return count.apply(null, arguments) + arguments.length; }
       let total = 0;

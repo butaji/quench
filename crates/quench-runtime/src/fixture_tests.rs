@@ -1,11 +1,7 @@
-//! Checks every `fixtures/output/*` file: its source must print the lines its trailing
-//! `// expect:` lines name, as the engine's `output_fixtures_print_their_expected_lines` does.
-//! A `.ts` file is a TypeScript script and a `.mts` file a TypeScript module; any other file is
-//! JavaScript. A `// prelude: <name>` line prepends `fixtures/output/preludes/<name>.js` to the
-//! source. A first line of `// form: modes` runs the source in both execution modes, which must
-//! agree; `// form: unspecialized` also compiles it unspecialized, on a host with `$262`, and all
-//! four runs must agree.
-use crate::test_host::{TestHost, on_worker_stack, printed_program};
+//! Checks every `fixtures/output` file (parsed by `test_host::fixtures`) in the forms its
+//! `// forms:` line names, default `Plain`. `Modes` runs the source in both execution modes;
+//! `Unspecialized` also compiles it unspecialized, on a host with `$262`, and all four runs agree.
+use crate::test_host::{TestHost, fixtures, on_worker_stack, printed_program};
 use std::{cell::RefCell, rc::Rc};
 
 /// The program `source` compiles to, specialized or not (only JavaScript has an unspecialized form).
@@ -71,68 +67,38 @@ fn printed_fixture(name: &str, source: &str, form: Form) -> Vec<String> {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 enum Form {
     Plain,
     Modes,
     Unspecialized,
 }
 
-/// Splits a fixture into its JS source (the text before the `// expect:` and `// repeat: N`
-/// lines) and the lines they expect, a repeat line standing for N copies of its value.
-fn split_output_fixture(text: &str) -> (String, Vec<&str>) {
-    const PREFIX: &str = "// expect:";
-    const REPEAT: &str = "// repeat: ";
-    let is_expectation = |line: &str| line.starts_with(PREFIX) || line.starts_with(REPEAT);
-    let body = text.strip_suffix('\n').unwrap_or(text);
-    let lines: Vec<&str> = body.split('\n').collect();
-    let start = lines
-        .iter()
-        .rposition(|&line| !is_expectation(line))
-        .map_or(0, |i| i + 1);
-    let source = lines[..start].join("\n");
-    let mut expected = Vec::new();
-    for &line in &lines[start..] {
-        if let Some(repeat) = line.strip_prefix(REPEAT) {
-            let (count, value) = repeat.split_once(' ').unwrap();
-            expected.extend(std::iter::repeat_n(value, count.parse().unwrap()));
-        } else {
-            let value = &line[PREFIX.len()..];
-            expected.push(value.strip_prefix(' ').unwrap_or(value));
-        }
+impl Form {
+    fn named(name: &str) -> Option<Self> {
+        [Self::Plain, Self::Modes, Self::Unspecialized]
+            .into_iter()
+            .find(|form| format!("{form:?}") == name)
     }
-    (source, expected)
 }
 
 #[test]
 fn output_fixtures_print_their_expected_lines() {
     let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
-    let mut paths: Vec<_> = std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_file())
-        .collect();
-    paths.sort();
     let mut failures = Vec::new();
-    for path in paths {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let text = std::fs::read_to_string(&path).unwrap();
-        let (body, expected) = split_output_fixture(&text);
-        let source = match text.lines().find_map(|line| line.strip_prefix("// prelude: ")) {
-            Some(prelude) => {
-                let file = dir.join("preludes").join(format!("{prelude}.js"));
-                std::fs::read_to_string(file).unwrap() + &body
+    for fixture in fixtures(dir) {
+        let forms: Vec<Form> = match fixture.forms() {
+            Some(names) => names
+                .into_iter()
+                .map(|name| Form::named(name).unwrap())
+                .collect(),
+            None => vec![Form::Plain],
+        };
+        for form in forms {
+            let lines = on_worker_stack(|| printed_fixture(&fixture.name, &fixture.source, form));
+            if lines != fixture.expected {
+                failures.push(format!("{}: printed {lines:?}", fixture.name));
             }
-            None => body,
-        };
-        let form = match text.lines().next() {
-            Some("// form: modes") => Form::Modes,
-            Some("// form: unspecialized") => Form::Unspecialized,
-            _ => Form::Plain,
-        };
-        let lines = on_worker_stack(|| printed_fixture(&name, &source, form));
-        if lines != expected {
-            failures.push(format!("{name}: printed {lines:?}"));
         }
     }
     assert!(failures.is_empty(), "fixtures printing other lines: {failures:#?}");

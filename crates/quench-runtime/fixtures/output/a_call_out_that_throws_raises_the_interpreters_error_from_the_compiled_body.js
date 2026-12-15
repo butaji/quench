@@ -1,4 +1,4 @@
-// form: modes
+// forms: Modes
       function bump(target, key) { target[key] += 1; return 0; }
       const poisoned = { toString() { throw new RangeError("no key"); } };
       let seen = "";

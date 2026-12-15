@@ -1,4 +1,4 @@
-// form: unspecialized
+// forms: Unspecialized
 var getterCalls = 0;
 var prototype = { value: 1 };
 var receiver = Object.create(prototype);

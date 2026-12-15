@@ -1,4 +1,4 @@
-// form: modes
+// forms: Modes
       function* count(n) { try { for (let i = 0; i < n; i++) yield i; } finally { closed += 1; } }
       let closed = 0;
       function total(n) { let t = 0; for (const v of count(n)) t += v; return t; }

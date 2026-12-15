@@ -54,81 +54,30 @@ fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
     assert_output(source, "regression.js", expected, BOTH_FORMS);
 }
 
-/// Checks every `fixtures/output/*.js` file: its JS source must print its expected lines. A
-/// `// forms: <names>` line (`Form` variant names, comma separated) checks those forms; without
-/// one, both compile forms are interpreted. A `// prelude: <name>` line prepends
-/// `fixtures/output/preludes/<name>.js` to the source.
+/// Checks every `fixtures/output` file prints its expected lines, in the `Form`s its `// forms:`
+/// line names (default: both compile forms).
 #[test]
 fn output_fixtures_print_their_expected_lines() {
     // The subset fixtures are sized for the runtime's worker stack, not the test thread's.
     quench_runtime::test_host::on_worker_stack(|| {
         let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
-        let mut paths: Vec<_> = std::fs::read_dir(dir)
-            .unwrap()
-            .map(|entry| entry.unwrap().path())
-            .filter(|path| path.is_file())
-            .collect();
-        paths.sort();
         let mut failures = Vec::new();
-        for path in paths {
-            let name = path.file_name().unwrap().to_string_lossy().into_owned();
-            let text = std::fs::read_to_string(&path).unwrap();
-            let (body, expected) = split_output_fixture(&text);
-            let prelude = text
-                .lines()
-                .find_map(|line| line.strip_prefix("// prelude: "));
-            let source = match prelude {
-                Some(prelude) => {
-                    let file = dir.join("preludes").join(format!("{prelude}.js"));
-                    std::fs::read_to_string(file).unwrap() + &body
-                }
-                None => body,
-            };
-            let forms_line = text
-                .lines()
-                .find_map(|line| line.strip_prefix("// forms: "));
-            let forms: Vec<Form> = match forms_line {
+        for fixture in quench_runtime::test_host::fixtures(dir) {
+            let forms: Vec<Form> = match fixture.forms() {
                 Some(names) => names
-                    .split(", ")
-                    .map(|form_name| Form::named(form_name).unwrap())
+                    .into_iter()
+                    .map(|name| Form::named(name).unwrap())
                     .collect(),
                 None => BOTH_FORMS.to_vec(),
             };
-            let passed =
-                std::panic::catch_unwind(|| assert_output(&source, &name, &expected, &forms))
-                    .is_ok();
-            if !passed {
-                failures.push(name);
+            let expected: Vec<&str> = fixture.expected.iter().map(String::as_str).collect();
+            let check = || assert_output(&fixture.source, &fixture.name, &expected, &forms);
+            if std::panic::catch_unwind(check).is_err() {
+                failures.push(fixture.name);
             }
         }
         assert!(failures.is_empty(), "failing fixtures: {failures:?}");
     });
-}
-
-/// Splits a fixture into its JS source (the text before the `// expect:` and `// repeat: N`
-/// lines) and the lines they expect, a repeat line standing for N copies of its value.
-fn split_output_fixture(text: &str) -> (String, Vec<&str>) {
-    const PREFIX: &str = "// expect:";
-    const REPEAT: &str = "// repeat: ";
-    let is_expectation = |line: &str| line.starts_with(PREFIX) || line.starts_with(REPEAT);
-    let body = text.strip_suffix('\n').unwrap_or(text);
-    let lines: Vec<&str> = body.split('\n').collect();
-    let start = lines
-        .iter()
-        .rposition(|&line| !is_expectation(line))
-        .map_or(0, |i| i + 1);
-    let source = lines[..start].join("\n");
-    let mut expected = Vec::new();
-    for &line in &lines[start..] {
-        if let Some(repeat) = line.strip_prefix(REPEAT) {
-            let (count, value) = repeat.split_once(' ').unwrap();
-            expected.extend(std::iter::repeat_n(value, count.parse().unwrap()));
-        } else {
-            let value = &line[PREFIX.len()..];
-            expected.push(value.strip_prefix(' ').unwrap_or(value));
-        }
-    }
-    (source, expected)
 }
 
 /// Runs `program` in a fresh runtime and checks the lines it printed.

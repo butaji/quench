@@ -1,4 +1,4 @@
-// form: modes
+// forms: Modes
       function names(first, second) {
         written = (typeof missing === "undefined" ? 1 : 0) + arguments.length;
         const held = first + second;

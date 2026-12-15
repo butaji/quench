@@ -1,4 +1,4 @@
-// form: modes
+// forms: Modes
       globalThis.target = 0;
       var hits = 0;
       function writer(n) { for (var i = 0; i < n; i++) target = i; return target; }

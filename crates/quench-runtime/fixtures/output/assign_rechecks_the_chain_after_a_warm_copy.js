@@ -1,4 +1,4 @@
-// form: unspecialized
+// forms: Unspecialized
 var src = { assignKey: 7 }, seen = 0;
 function copy() { return Object.assign({}, src); }
 for (var i = 0; i < 64; ++i) copy();

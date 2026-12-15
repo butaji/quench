@@ -1,4 +1,4 @@
-// form: unspecialized
+// forms: Unspecialized
 var first = { value: 1 };
 var second = { value: 2 };
 var receiver = Object.create(first);

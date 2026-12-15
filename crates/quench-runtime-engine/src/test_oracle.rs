@@ -176,12 +176,6 @@ pub(crate) enum Form {
 
 /// Both compile forms, each interpreted.
 pub(crate) const BOTH_FORMS: &[Form] = &[Form::Specialized, Form::Unspecialized];
-/// Both compile forms, each run as built and again after a binary round trip.
-pub(crate) const PROGRAM_FORMS: &[Form] = &[
-    Form::Specialized,
-    Form::Unspecialized,
-    Form::BinaryRoundTrip,
-];
 
 /// Writes `program` to a temp file named after `name`, reads it back, and removes the file.
 pub(crate) fn binary_round_trip(program: &ResidualProgram, name: &str) -> ResidualProgram {
