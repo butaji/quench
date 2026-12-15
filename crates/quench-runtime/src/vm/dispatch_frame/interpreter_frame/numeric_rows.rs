@@ -93,9 +93,14 @@ impl ArithFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-impl ArithFrame<Concrete> for InterpreterFrame<'_> {
-    type Number = quench_edge::Value<quench_edge::Number>;
-
+    fn prove_number(
+        &mut self,
+        stage: &mut Concrete<Arenas>,
+        register: Register,
+        _miss: (),
+    ) -> Option<quench_edge::Value<quench_edge::Number>> {
+        let word = self.read(stage, register);
+        quench_edge::Value::<quench_edge::Number>::prove(Value::from_bits(word).edge())
     }
 
     #[inline(always)]

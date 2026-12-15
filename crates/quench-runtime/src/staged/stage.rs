@@ -495,30 +495,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
 
 }
 
-/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
-pub trait ArenaStage: Stage {
-
-    /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
-    /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
-    /// first are followed, and a link naming no object
-    /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
-    /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
-    /// specializer emits it; a stage that knows its words loops.
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: Self::Word,
-        object: Self::Word,
-        target: Self::Word,
-        max_depth: u32,
-    ) -> (Self::Cond, Self::Cond)
-    where
-        Self: Sized,
-    {
-        super::object::walk_prototypes(self, records, object, target, max_depth)
-    }
-}
-
 /// The tagless-final algebra of the staged rows, under the name the analyses use: one `Sem` per
 /// interpretation. A row written over `Sem` runs as the interpreter (`Concrete`), a stencil
 /// (`StencilStage`), Cranelift (`Emit`), the fact solver (`Abstract`), a recorder (`Trace`), or the

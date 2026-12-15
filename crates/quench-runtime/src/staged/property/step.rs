@@ -10,7 +10,6 @@ use super::Owner;
 use super::read::get_field;
 use crate::bytecode::Register;
 use super::ArenaStage;
-use crate::staged::CallKind;
 use op_kind::{admitted, kind_types::*};
 
 /// The property operations of `step`: the word each produces, or `Unresolved` where the
@@ -73,7 +72,6 @@ fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
             stage.call(CallKind::Guest);
             let answer = frame.field_load(stage, lookup, destination);
             callout::defining(stage, frame, answer, Some(destination))
-        }
         }
         None => Step::Unresolved,
     }

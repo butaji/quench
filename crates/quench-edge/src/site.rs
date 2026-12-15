@@ -74,8 +74,6 @@ pub enum SiteFact {
     Args(ArgFactBits),
     /// The site's program text is decoded: the one fact a structural row (no operand or receiver seen) rests on.
     Decoded,
-    /// The arguments of a call: the kinds its arguments were seen to hold (`ArgFactBits`).
-    Args(ArgFactBits),
 }
 
 /// What an edge observed at a site, for a fact to be checked against.
@@ -89,7 +87,6 @@ pub enum Observed {
     IntKinds(u16),
     Args(ArgFactBits),
     Decoded,
-    Args(ArgFactBits),
 }
 
 impl Sealed for SiteFact {}
@@ -161,7 +158,6 @@ impl SiteFact {
             SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
             SiteFact::Args(bits) => (ARGS, args_payload(bits)),
             SiteFact::Decoded => (DECODED, 0),
-            SiteFact::Args(bits) => (ARGS, args_payload(bits)),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
     }
@@ -181,22 +177,8 @@ impl SiteFact {
             INT_KINDS => SiteFact::IntKinds(u16::try_from(payload).ok()?),
             ARGS if payload != u32::MAX => SiteFact::Args(args_from_payload(payload)),
             DECODED if payload == 0 => SiteFact::Decoded,
-            ARGS => SiteFact::Args(ArgFactBits {
-                numbers: payload & ((1 << ARG_SLOTS) - 1),
-                int32s: payload >> ARG_SLOTS,
-            }),
             _ => return None,
         })
-    }
-}
-
-/// The payload of an argument fact: its Number bits, then its int32 bits above them. A bit past `ARG_SLOTS` has no id.
-const fn args_payload(bits: ArgFactBits) -> u32 {
-    let slots = ARG_SLOTS as u32;
-    if (bits.numbers | bits.int32s) >> slots != 0 {
-        u32::MAX
-    } else {
-        bits.numbers | bits.int32s << slots
     }
 }
 

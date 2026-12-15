@@ -1,7 +1,6 @@
 //! Accessor field cache: recording getters and setters for a site and answering them.
 
 use quench_rows::SlotIndex;
-use quench_edge::ShapeId;
 
 use super::*;
 

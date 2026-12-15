@@ -28,7 +28,6 @@ use crate::staged::ArenaStage;
 #[cfg(not(stencil_build))]
 use crate::vm::engine_types::FieldSiteTier;
 use callout::callout_read;
-use crate::staged::ArenaStage;
 use read::{arms_at, hold_arms, nested_read, proven_arm, record_read};
 
 pub use frame::PropertyFrame;

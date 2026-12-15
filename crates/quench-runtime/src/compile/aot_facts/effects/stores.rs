@@ -187,17 +187,14 @@ fn operation_member_stores(
     match op {
         Operation::SetField {
             value, base, atom, ..
-        }) => set_field_store(ctx, value, base, atom, state, events),
-        Some(
-            Operation::StoreField { atom, .. }
+        } => set_field_store(ctx, value, base, atom, state, events),
+        Operation::StoreField { atom, .. }
             | Operation::FieldStoreMiss { atom, .. }
-            | Operation::FieldAdd { atom, .. },
-        ) => events.writes.push((Key::Member(atom), AotSlot::UNKNOWN)),
-        Some(Operation::ElementWrite { key, .. }) if !state[usize::from(key)].is_number() => {
+            | Operation::FieldAdd { atom, .. } => events.writes.push((Key::Member(atom), AotSlot::UNKNOWN)),
+        Operation::ElementWrite { key, .. } if !state[usize::from(key)].is_number() => {
             events.wild_member = true
         }
-        Some(
-            Operation::IndexWrite { .. }
+        Operation::IndexWrite { .. }
             | Operation::IndexSetHelper { .. }
             | Operation::Delete { .. } => events.wild_member = true,
         _ if instruction.op().is_field_store()

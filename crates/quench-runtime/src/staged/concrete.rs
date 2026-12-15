@@ -9,7 +9,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
+use super::{AllocKind, CallKind, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 

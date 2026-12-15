@@ -1,6 +1,5 @@
 //! The host frame of staged rows: the VM answers a row's call-out in place, with no suspension.
 
-use crate::staged::Arenas;
 use super::*;
 use crate::staged::{Arenas, Slots, Sloppy, Strict, Strictness};
 

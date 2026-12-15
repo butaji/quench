@@ -207,6 +207,8 @@ impl Heap {
             record.elements_mut(extras, arena).make_mut(arena).set(arena, index, value);
         }
         Some(())
+    }
+
     /// Takes the backing of the direct array `value`, leaving it the shared empty run; `None`
     /// where `value` is no direct array. The taken backing keeps its owner.
     pub(crate) fn take_array_elements(&mut self, value: Value) -> Option<super::super::ArrayElements> {
@@ -228,7 +230,6 @@ impl Heap {
         self.array_mutation(value)?.materialize_inline();
         Some(())
     }
-
 
     /// Appends the Number `value` to the direct array `array` where its backing is or becomes
     /// double (`ArrayElements::push_double`); `false` changes nothing. A Number is no heap
