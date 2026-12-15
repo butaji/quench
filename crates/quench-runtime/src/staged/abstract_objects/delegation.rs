@@ -74,6 +74,23 @@ impl Abstract {
             )
     }
 
+    /// An unreleased typed table has either no descriptor or a pure index
+    /// redirect. Every other descriptor install releases its receiver.
+    /// A later escape must revisit comparisons even if no field was read.
+    pub(in crate::staged) fn hook_free_table(&mut self, slot: Slot) -> bool {
+        if self.escaped() || !records(self, slot) {
+            return false;
+        }
+        for i in 0..self.sites(slot.value).len() {
+            let site = self.sites(slot.value)[i];
+            self.watch(Location::Structure(site));
+            if !self.typed_table(site) || self.objects.released.contains(site as usize) {
+                return false;
+            }
+        }
+        true
+    }
+
     pub(in crate::staged) fn local_record(&mut self, slot: Slot) -> Option<Site> {
         if self.escaped() || slot.ty != Type::language(ValueType::Object) {
             return None;

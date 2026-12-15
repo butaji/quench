@@ -147,7 +147,9 @@ impl AbstractFrame {
         ) {
             // The VM's equality hook takes two objects. A nil check cannot
             // invoke the hook or expose either operand to guest code.
-            if operands.iter().all(|slot| !primitive(slot.ty)) {
+            if operands.iter().all(|slot| !primitive(slot.ty))
+                && !operands.iter().all(|&slot| stage.hook_free_table(slot))
+            {
                 stage.release(operands);
             }
             return (AbstractValue::TOP, Type::language(ValueType::Boolean));
