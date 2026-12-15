@@ -39,7 +39,7 @@ mod typescript;
 mod unicode;
 mod whitespace;
 
-#[cfg_attr(not(feature = "benchmarking"), expect(clippy::redundant_pub_crate))]
+#[expect(clippy::redundant_pub_crate)]
 pub(crate) use byte_handlers::{ByteHandler, ByteHandlers, byte_handler_tables};
 pub use kind::Kind;
 pub use number::{parse_big_int, parse_float, parse_int};
@@ -175,26 +175,6 @@ impl<'a, C: Config> Lexer<'a, C> {
         }
     }
 
-    /// Backdoor to create a `Lexer` without holding a `UniquePromise`, for benchmarks.
-    /// This function must NOT be exposed in public API as it breaks safety invariants.
-    #[cfg(feature = "benchmarking")]
-    pub fn new_for_benchmarks(
-        allocator: &'a Allocator,
-        source_text: &'a str,
-        source_type: SourceType,
-        config: C,
-    ) -> Self {
-        let unique = UniquePromise::new_for_tests_and_benchmarks();
-        Self::new(allocator, source_text, source_type, config, unique)
-    }
-
-    /// Get errors.
-    /// Only used in benchmarks.
-    #[cfg(feature = "benchmarking")]
-    pub fn errors(&self) -> &[ParserDiagnostic<'a>] {
-        &self.errors
-    }
-
     /// Remaining string from `Source`
     pub fn remaining(&self) -> &'a str {
         self.source.remaining()
@@ -310,16 +290,6 @@ impl<'a, C: Config> Lexer<'a, C> {
     /// Read the next token after `=` in a JSX attribute.
     pub(crate) fn next_jsx_attribute_value(&mut self) -> Token {
         let kind = self.read_next_jsx_attribute_value();
-        self.finish_next(kind)
-    }
-
-    // This is a workaround for a problem where `next_token` is not inlined in lexer benchmark.
-    // Must be kept in sync with `next_token` above, and contain exactly the same code.
-    #[cfg(feature = "benchmarking")]
-    #[expect(clippy::inline_always)]
-    #[inline(always)]
-    pub fn next_token_for_benchmarks(&mut self) -> Token {
-        let kind = self.read_next_token();
         self.finish_next(kind)
     }
 
