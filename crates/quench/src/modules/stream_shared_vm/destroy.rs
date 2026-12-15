@@ -1,6 +1,7 @@
 //! `internal/streams/destroy`: destruction and the error-or-destroy policy a stream's readable
 //! and writable halves share.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::errors;
 use super::state::{self, bits, change, raw_bits};
 use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};
@@ -418,7 +419,7 @@ pub(crate) fn destroyer(
     }
     let mut error = error;
     if !c.truthy_rooted(error)? && utils::is_finished(c, stream, None)? != Some(true) {
-        error = errors::abort_error(c, None)?;
+        error = abort_error(c, ABORTED, AbortLayout::CodeName, None, None)?;
     }
     destroy_by_kind(c, stream, error)?;
     let destroyed = get(c, stream, "destroyed")?;

@@ -37,8 +37,6 @@ pub(super) use install::build;
 pub(super) use teardown::maybe_destroy_closure;
 pub(super) use timers::{set_timeout, update_timer};
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::connection::{Category, Connection, Event, Refusal, Role};
 use super::faults::{Fault, NghttpCode};
 use super::frame::{self, flags, ErrorCode};
@@ -217,18 +215,6 @@ fn session_type_value(c: &mut Context<'_>, value: RootId) -> Result<SessionType,
     } else {
         SessionType::Client
     })
-}
-
-/// Node's `AbortError` with `cause`.
-fn abort_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
-    let error = c.error_rooted("The operation was aborted")?;
-    let name = c.string_rooted("AbortError");
-    put(c, error, "name", name)?;
-    let code = c.string_rooted("ABORT_ERR");
-    put(c, error, "code", code)?;
-    let key = c.string_rooted("cause");
-    define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
-    Ok(error)
 }
 
 pub(super) fn closed(c: &mut Context<'_>, session: RootId) -> Result<bool, RootedError> {

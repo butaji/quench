@@ -1,8 +1,5 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
-use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, Key as MemberKey, Member, install_members,
-};
 use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
@@ -170,30 +167,6 @@ pub(crate) fn caught(error: RootedError) -> Outcome {
 /// The expected-type list for chunks Node accepts.
 pub(crate) const CHUNK_TYPES: &str =
     "of type string or an instance of Buffer, TypedArray, or DataView";
-
-/// `new AbortError(undefined, { cause })`: `The operation was aborted`, named `AbortError`,
-/// coded `ABORT_ERR`; `cause` only when one is given.
-pub(crate) fn abort_error(c: &mut Context<'_>, cause: Option<RootId>) -> Outcome {
-    let error = c.error_rooted("The operation was aborted")?;
-    if let Some(cause) = cause {
-        let members = [Member::Data(
-            MemberKey::Name("cause"),
-            DataValue::Capture(0),
-        )];
-        install_members(c, error, &members, Attrs::HIDDEN, &[cause])?;
-    }
-    let code = c.string_rooted("ABORT_ERR");
-    put(c, error, "code", code)?;
-    let name = c.string_rooted("AbortError");
-    put(c, error, "name", name)?;
-    Ok(error)
-}
-
-/// `new AbortError(undefined, { cause: signal.reason })`.
-pub(crate) fn abort_error_for(c: &mut Context<'_>, signal: RootId) -> Outcome {
-    let reason = get(c, signal, "reason")?;
-    abort_error(c, Some(reason))
-}
 
 /// `aggregateTwoErrors(inner, outer)`.
 pub(crate) fn aggregate_two(c: &mut Context<'_>, inner: RootId, outer: RootId) -> Outcome {

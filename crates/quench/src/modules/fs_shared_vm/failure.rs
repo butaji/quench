@@ -1,11 +1,9 @@
 //! The errors fs operations report: libuv's `uvException` for a failed system call, and
 //! Node's coded errors for the conditions its library detects.
 
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.
@@ -209,23 +207,10 @@ pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool)
     }
 }
 
-/// `new AbortError(undefined, { cause: signal.reason })`.
+/// `new AbortError(undefined, { cause: signal.reason })`, thrown.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
-    let built = (|| -> Result<RootedError, RootedError> {
-        let error = plain_text_coded(
-            c,
-            ErrorClass::Error,
-            "ABORT_ERR",
-            "The operation was aborted",
-        )?;
-        let name = c.string_rooted("AbortError");
-        put(c, error, "name", name)?;
-        let cause = c.get_named_property_rooted(signal, "reason")?;
-        let key = c.string_rooted("cause");
-        define_data(c, error, &[(Key::Rooted(key), cause)], Attrs::HIDDEN)?;
-        Ok(c.throw(error))
-    })();
-    match built {
-        Ok(error) | Err(error) => error,
+    match abort_error(c, ABORTED, AbortLayout::CodeName, Some(Cause::Reason(signal)), None) {
+        Ok(error) => c.throw(error),
+        Err(failure) => failure,
     }
 }

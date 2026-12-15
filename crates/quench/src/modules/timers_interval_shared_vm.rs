@@ -6,6 +6,7 @@
 //! waiting `next()` or is counted; counted ticks are yielded before an abort is observed. An
 //! abort clears the interval and rejects the waiting `next()` with an `AbortError`; `return`
 //! and `throw` finish the generator.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::event_target_shared_vm::{
     install_members, Attrs, FunctionName, Key, Member, Method, MethodData,
 };
@@ -146,7 +147,7 @@ fn start(c: &mut Context<'_>, state: RootId) -> Result<Option<RootId>, RootedErr
     };
     put(c, state, SIGNAL, signal)?;
     if !is_undefined(c, signal) && aborted(c, signal)? {
-        return super::timers_shared_vm::abort_error(c, signal).map(Some);
+        return abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None).map(Some);
     }
     arm_interval(c, state, signal, referenced)?;
     Ok(None)
@@ -302,7 +303,7 @@ pub(crate) fn next(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let signal = get(c, state, SIGNAL)?;
     if !is_undefined(c, signal) && aborted(c, signal)? {
         finish(c, state)?;
-        let error = super::timers_shared_vm::abort_error(c, signal)?;
+        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         c.reject_promise_rooted(promise, error)?;
         return Ok(promise);
     }
@@ -342,7 +343,7 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Root
     if let Some((&first, rest)) = waiters.split_first() {
         finish(c, state)?;
         let signal = get(c, state, SIGNAL)?;
-        let error = super::timers_shared_vm::abort_error(c, signal)?;
+        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         c.reject_promise_rooted(first, error)?;
         for &waiter in rest {
             settle(c, waiter, undefined, true)?;

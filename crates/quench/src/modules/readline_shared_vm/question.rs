@@ -1,5 +1,6 @@
 //! The `question` methods: the callback form and the promise form.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::slot::Slot;
 use super::{arguments, call_slot, is_function, text};
 use crate::modules::js::{arg, call_method, captures, closure, get, put_slot, Context, Outcome};
@@ -106,7 +107,7 @@ pub(crate) fn question_promise(c: &mut Context<'_>, this: RootId, args: &[RootId
     if c.truthy_rooted(signal)? {
         crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")?;
         if truthy_member(c, signal, "aborted")? {
-            let error = crate::modules::stream_shared_vm::errors::abort_error_for(c, signal)?;
+            let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
             c.reject_promise_rooted(promise, error)?;
             return Ok(promise);
         }
@@ -174,7 +175,7 @@ pub(crate) fn question_reject(c: &mut Context<'_>, _: RootId, args: &[RootId]) -
 pub(crate) fn question_abort_reject(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let [interface, promise, signal] = captures(c)?;
     call_slot(c, interface, Slot::QuestionCancel, &[])?;
-    let error = crate::modules::stream_shared_vm::errors::abort_error_for(c, signal)?;
+    let error = abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Reason(signal)), None)?;
     c.reject_promise_rooted(promise, error)?;
     Ok(c.undefined())
 }

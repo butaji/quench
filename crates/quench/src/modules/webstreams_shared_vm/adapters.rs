@@ -2,6 +2,7 @@
 //! `Readable.toWeb`/`fromWeb`, `Writable.toWeb`/`fromWeb`, `Duplex.toWeb`/`fromWeb` and the
 //! readable/writable pair a compression stream wraps around a zlib stream.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::host_members::define_data;
 use super::readable::field::{CLOSED, CONTROLLER, PROMISE};
 use super::readable::{self, new_request, ReadSteps};
@@ -153,7 +154,7 @@ fn known_internal_error(c: &mut Context<'_>, cause: RootId) -> Outcome {
         return Ok(cause);
     };
     if code == crate::modules::codes::STREAM_PREMATURE_CLOSE.as_str() {
-        return crate::modules::stream_shared_vm::errors::abort_error(c, Some(cause));
+        return abort_error(c, ABORTED, AbortLayout::CauseFirst, Some(Cause::Value(cause)), None);
     }
     if ZLIB_FAILURES.contains(&code.as_str())
         || code == ZLIB_VERSION_ERROR

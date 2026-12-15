@@ -1,6 +1,7 @@
 //! Client requests: a request opens a stream that waits for its session to connect, then the
 //! stream's head is submitted; the requests a session holds before it connects run in turn.
 
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::delivery::drive_object;
 use super::*;
@@ -270,7 +271,7 @@ pub(super) fn abort_request(
     signal: RootId,
 ) -> Result<(), RootedError> {
     let reason = get(c, signal, "reason")?;
-    let error = abort_error(c, reason)?;
+    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::Value(reason)), None)?;
     call_method(c, stream, "destroy", &[error])?;
     Ok(())
 }
