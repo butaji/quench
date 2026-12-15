@@ -155,43 +155,11 @@ regression!(primitive_number_reads_follow_the_running_realm);
 // `then` performs stays observable (getter order and throws), as in Node.
 regression!(promise_resolution_with_promises_keeps_job_order_and_species_reads);
 
-const PROMISE_JOBS_ISOLATE_ASYNC_LOCAL_STORAGE_AND_KEEP_ORDER_LIKE_NODE_SOURCE: &str = r#"
-const { AsyncLocalStorage, executionAsyncId, triggerAsyncId } = require('async_hooks');
-const out = [];
-const ids = () => executionAsyncId() + '/' + triggerAsyncId();
-process.on('unhandledRejection', (reason) => out.push('unhandled ' + (reason && reason.message)));
-const p = Promise.resolve(1);
-p.then(() => out.push('t1 ' + ids()));
-queueMicrotask(() => out.push('q1'));
-(async () => { out.push('a0'); await null; out.push('a1 ' + ids()); await p; out.push('a2'); })();
-p.then(() => { out.push('t2'); throw new Error('thrown'); }).catch((e) => out.push('caught ' + e.message));
-p.then(() => { throw new Error('nobody'); });
-Promise.reject(new Error('rejected')).then(() => out.push('never'));
-let als;
-p.then(() => {
-  als = new AsyncLocalStorage();
-  out.push('e0 ' + als.getStore());
-  als.enterWith('E');
-  out.push('e1 ' + als.getStore());
-  Promise.resolve().then(() => out.push('e-inner ' + als.getStore()));
-});
-p.then(() => out.push('after-e ' + als.getStore()));
-queueMicrotask(() => { out.push('q2 ' + als.getStore()); als.enterWith('Q'); });
-p.then(() => out.push('after-q ' + als.getStore()));
-p.then(() => als.run('R', () => p.then(() => { out.push('run ' + als.getStore()); als.enterWith('R2'); }).then(() => out.push('run2 ' + als.getStore()))));
-p.then(() => out.push('last ' + als.getStore()));
-setTimeout(() => { out.push('timer ' + als.getStore()); console.log(out.join('\n')); }, 10);
-"#;
-
-/// Promise jobs that capture no store and no resource run in a fresh, empty context: job order
-/// across `then`, `await` and `queueMicrotask`, execution ids, thrown handlers, unhandled
-/// rejections, and an `enterWith` inside a job, which reaches the job's own continuations and
-/// no later job, as Node's do.
-#[test]
-fn promise_jobs_isolate_async_local_storage_and_keep_order_like_node() {
-    let source = PROMISE_JOBS_ISOLATE_ASYNC_LOCAL_STORAGE_AND_KEEP_ORDER_LIKE_NODE_SOURCE;
-    run_regression(source);
-}
+// Promise jobs that capture no store and no resource run in a fresh, empty context: job order
+// across `then`, `await` and `queueMicrotask`, execution ids, thrown handlers, unhandled
+// rejections, and an `enterWith` inside a job, which reaches the job's own continuations and
+// no later job, as Node's do.
+regression!(promise_jobs_isolate_async_local_storage_and_keep_order_like_node);
 // ToBigInt and the BigInt constructor name the value they reject as V8 does, and a call
 // of a Wasm export converts its arguments in order, once each, through the same
 // conversions (i64 arguments are BigInts).
