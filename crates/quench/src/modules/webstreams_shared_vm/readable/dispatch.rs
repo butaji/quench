@@ -188,7 +188,7 @@ fn iterator_member(
             let [state] = captured(c)?;
             put_flag(c, state, iteration::STARTED, true)?;
             let value = arg(c, args, 0);
-            chain_step(c, state, Member::IteratorReturnSteps, value)
+            chain_step(c, state, ChainStep::Return, value)
         }
         IteratorMember::IteratorSelf => Ok(this),
         IteratorMember::IteratorNextSteps => {
@@ -221,7 +221,7 @@ fn iterator_next_method(c: &mut Context<'_>, state: RootId) -> Outcome {
         put_flag(c, state, iteration::STARTED, true)?;
     }
     let undefined = c.undefined();
-    chain_step(c, state, Member::IteratorNextSteps, undefined)
+    chain_step(c, state, ChainStep::Next, undefined)
 }
 
 fn tee_member(c: &mut Context<'_>, args: &[RootId], member: TeeMember) -> Outcome {
