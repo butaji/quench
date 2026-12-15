@@ -25,7 +25,8 @@ RUNNER = ('var r=[];BenchmarkSuite.RunSuites({NotifyResult:function(n,s){r.push(
           'NotifyError:function(n,e){r.push("ERR "+n+" "+e)},NotifyScore:function(s){r.push("Score "+s)}});'
           'console.log(r.join("\\n"))')
 CLEAN_ENV = {k: v for k, v in os.environ.items() if k not in ("BUN_OPTIONS", "NODE_OPTIONS", "QUENCH_TRACE")}
-V8_V7 = ["richards", "deltablue", "crypto", "raytrace", "earley-boyer", "regexp", "splay", "navier-stokes"]
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+from benches import V8_V7
 REASON_CHARS = 120  # longest refusal reason printed in a note row
 WORK = None  # the run's work dir, set by main; fresh caches and image copies are made under it
 
