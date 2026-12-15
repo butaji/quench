@@ -1,6 +1,8 @@
 //! The stitch plans: the planned rows of one wasm instruction (their stencil code and holes), the table and compare shapes a control row takes, and the planners for numeric, memory and call instructions.
 
 use super::*;
+use crate::compiled::base_region::call_plan::{Choice, choose_direct};
+use crate::compiled::wasm_call_stage::KnownCallee;
 use quench_runtime::bytecode::Register;
 use quench_runtime::staged::wasm_float::Float;
 use quench_runtime::staged::wasm_operation::Form;
@@ -371,11 +373,13 @@ pub(super) fn memory(instruction: WideInstruction, memory: Memory) -> Option<Vec
 pub(super) fn known_call(
     destination: Register,
     window: Register,
-    callee: usize,
+    (callee, argc): (usize, u16),
     world: &World<'_>,
 ) -> Option<Planned> {
     let length = u64::try_from(CONTEXT_MEMORY_LENGTH).ok()?;
-    if let Some(cell) = (world.callee)(callee) {
+    let cell = (world.callee)(callee);
+    let direct = choose_direct(argc, cell.map(|_| &KnownCallee));
+    if let (Choice::Direct, Some(cell)) = (direct, cell) {
         return Some(direct_call_row(
             destination,
             window,

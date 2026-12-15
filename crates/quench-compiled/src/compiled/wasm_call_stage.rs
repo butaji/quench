@@ -11,6 +11,7 @@
 //! call that writes the result, followed by the return of that result (`return_if_tail`), as
 //! before. The b-jit's stitched tail calls still grow the native stack (`wasm_stitch_tail`).
 
+use super::base_region::call_plan::{CallSource, Choice, Declined, choose_direct};
 use super::object_slots::Emit;
 use super::wasm_instance_stage::value_kind;
 use super::{
@@ -38,6 +39,17 @@ use quench_runtime::staged::{
 pub fn is_tail_call(instruction: WideInstruction) -> bool {
     instruction.returns_from_frame()
         && Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_call)
+}
+
+/// The callee of a Wasm known call, as the fact source of its row class (`choose_direct`): a function the program
+/// defines and compiles, whose body the direct row calls. A callee that did not compile has no source, and the call
+/// takes the callout; no argument count declines a compiled callee.
+pub struct KnownCallee;
+
+impl CallSource for KnownCallee {
+    fn declined(&self, _argc: u16) -> Option<Declined> {
+        None
+    }
 }
 
 impl Emitter<'_, '_> {
@@ -75,7 +87,10 @@ impl Emitter<'_, '_> {
     fn call_known(&mut self, instruction: WideInstruction) {
         let function = instruction.known_function_index();
         let callee = usize::from(function);
-        let Some(plan) = self.plans[callee].as_ref() else {
+        let compiled = self.plans[callee].as_ref();
+        let argc = instruction.call_window().count;
+        let direct = choose_direct(argc, compiled.map(|_| &KnownCallee));
+        let Some(plan) = compiled.filter(|_| direct == Choice::Direct) else {
             self.callout_known_fallback(callee as u32, instruction);
             self.return_if_tail(instruction);
             return;

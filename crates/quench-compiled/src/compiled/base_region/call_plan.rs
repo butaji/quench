@@ -165,7 +165,8 @@ pub enum Choice {
 
 /// The facts a call's row class is chosen from: the callee a site reached and what the target says of the call. The
 /// b-jit reads them from the callee's entry cell (`DirectFacts`); the closed projection reads them from the solve's
-/// call target (`closed::calls::SolvedTarget`). `choose_direct` is the one decision over either.
+/// call target (`closed::calls::SolvedTarget`), and a Wasm known call from its compiled callee (`wasm_call_stage::KnownCallee`).
+/// `choose_direct` is the one decision over all of them.
 pub trait CallSource {
     /// Why a call of `argc` arguments cannot be direct under these facts; `None` where it can.
     fn declined(&self, argc: u16) -> Option<Declined>;

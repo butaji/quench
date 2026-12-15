@@ -61,7 +61,10 @@ pub fn tail(
     let call = known_call(
         instruction.result_register(),
         window,
-        usize::from(instruction.known_function_index()),
+        (
+            usize::from(instruction.known_function_index()),
+            instruction.call_window().count,
+        ),
         world,
     )?;
     Some(vec![call, leave(instruction, returns)])
