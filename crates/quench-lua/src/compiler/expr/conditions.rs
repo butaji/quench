@@ -63,7 +63,9 @@ impl ConditionCompiler<Expr> for Compiler {
         else {
             return None;
         };
-        let operator = comparison_op_code(*op)?;
+        let Continue(Eager::Comparison(operator)) = binary_form(*op) else {
+            return None;
+        };
         let saved = self.fn_mut().next_reg;
         let left = self.compile_operand(left);
         let right = self.compile_operand(right);
@@ -71,25 +73,3 @@ impl ConditionCompiler<Expr> for Compiler {
         Some(self.fn_mut().code.jump_unless(operator, left, right, Pc::UNPATCHED))
     }
 }
-
-const BINARY_OP_LAYOUTS: &[(BinOp, u32)] = &[
-    (BinOp::Add, BINARY_OP_EXACT_ADD),
-    (BinOp::Sub, BINARY_OP_EXACT_SUB),
-    (BinOp::Mul, BINARY_OP_EXACT_MUL),
-    (BinOp::Div, BINARY_OP_FLOAT_DIV),
-    (BinOp::IDiv, BINARY_OP_FLOOR_DIVIDE),
-    (BinOp::Mod, BINARY_OP_FLOOR_REMAINDER),
-    (BinOp::Pow, BINARY_OP_FLOAT_POW),
-    (BinOp::Concat, BINARY_OP_CONCAT),
-    (BinOp::Band, BINARY_OP_INT64_AND),
-    (BinOp::Bor, BINARY_OP_INT64_OR),
-    (BinOp::Bxor, BINARY_OP_INT64_XOR),
-    (BinOp::Shl, BINARY_OP_INT64_SHL),
-    (BinOp::Shr, BINARY_OP_INT64_SHR),
-    (BinOp::Eq, BINARY_OP_VALUE_EQUAL),
-    (BinOp::Ne, BINARY_OP_VALUE_NOT_EQUAL),
-    (BinOp::Lt, binary_operator::LessThan),
-    (BinOp::Le, binary_operator::LessEqualThan),
-    (BinOp::Gt, binary_operator::GreaterThan),
-    (BinOp::Ge, binary_operator::GreaterEqualThan),
-];
