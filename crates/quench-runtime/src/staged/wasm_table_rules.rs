@@ -170,7 +170,7 @@ pub fn present_body<M: MachineAccess + MachineFlow + MachineStage>(
     let body = entry_target(machine, source, flags, base, offset);
     let none = machine.constant(Width::I64, 0);
     let compiled = machine.operate(Binary::NotEqual, Width::I64, body.word(), none);
-    branch(machine, compiled, (enter, &[]), (slow, &[]));
+    branch_if(machine, compiled, (enter, &[]), (slow, &[]));
     body
 }
 
@@ -187,7 +187,7 @@ pub fn select_instance<M: MachineAccess + MachineFlow + MachineStage>(
     let instance = load_word(machine, Width::I64, flags, address, TableTarget::INSTANCE);
     let running = load_word(machine, Width::I64, flags, context, running_offset);
     let mine = machine.operate(Binary::Equal, Width::I64, instance, running);
-    branch(machine, mine, (local, &[]), (foreign, &[]));
+    branch_if(machine, mine, (local, &[]), (foreign, &[]));
     instance
 }
 

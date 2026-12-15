@@ -5,7 +5,6 @@
 use super::{Primitive, Summarized, Summary};
 use crate::staged::abstract_stage::AbstractValue;
 use crate::staged::abstract_word::AbstractCond;
-use crate::staged::forward::identity;
 use crate::staged::region::{Access, Region};
 use crate::staged::stage::{LoadCell, StoreCell};
 use crate::staged::{AllocKind, ArenaStage, CallKind, Float64, Resolve, Stage, StagedRecordSpace, Table};

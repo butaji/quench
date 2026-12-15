@@ -430,14 +430,16 @@ mod trips;
 pub use trips::Trips;
 
 /// The window registers a `Prep` row reads (`inputs`).
+#[cfg(not(stencil_build))]
 const PREP_INPUTS: usize = 3;
 /// The window registers a `Step` row reads (`inputs`).
+#[cfg(not(stencil_build))]
 const STEP_INPUTS: usize = 5;
 
 #[cfg(not(stencil_build))]
 pub(crate) fn inputs(instruction: WideInstruction) -> Option<impl Iterator<Item = Register>> {
     let edge = CountedLoop::decode(instruction)?;
-    let count = if matches!(edge.phase, LoopPhase::Prep) { 3 } else { 5 };
+    let count = if matches!(edge.phase, LoopPhase::Prep) { PREP_INPUTS } else { STEP_INPUTS };
     Some(edge.window.registers().into_iter().take(count))
 }
 

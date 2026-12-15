@@ -386,7 +386,6 @@ macro_rules! scalar_operators {
             }
     };
 }
-pub(crate) use scalar_operators;
 
 /// The operators of a `MachineStage` whose `Exit` is a `JsError`: `scalar_operators`, with the trap
 /// raised as a JavaScript error of `WasmTrap`.

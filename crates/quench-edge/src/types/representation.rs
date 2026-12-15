@@ -6,12 +6,6 @@
 use super::{IntRange, Type};
 use crate::lattice::TryJoin;
 
-/// The numeric ranks of `Rep::numeric_rank`, narrowest first.
-const RANK_INT32: u8 = 0;
-const RANK_INT64: u8 = 1;
-const RANK_FLOAT64: u8 = 2;
-const RANK_TAGGED: u8 = 3;
-
 /// How a value is held in machine form. It is also how the word of an arena slot encodes its value: a static
 /// projection of the slot owner's type (`SlotType::rep`), not a fact stored apart from it. A specializer that proved
 /// the owner's type under a dependency reads and writes the word in this representation with no tag test.
