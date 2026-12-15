@@ -11,27 +11,21 @@ fn optional_method_call_field_cache_observes_callable_replacement() {
       receiver.method = function() { return 2; };
       print(callMethod(receiver));
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "optional-method-cache-write.js").unwrap();
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["1", "2"], "{mode}");
-
-        if vm.specialized {
+    assert_output_in_both_modes(
+        source,
+        "optional-method-cache-write.js",
+        released,
+        &["1", "2"],
+        |vm, program| {
             let method = vm.intern_atom("method");
             assert!(
-                field_cache_entries(&vm, &program, method)
+                field_cache_entries(vm, program, method)
                     .iter()
                     .any(|entry| entry.receiver != NO_FIELD_RECEIVER),
                 "optional method lookup should populate its field cache"
             );
-        }
-    }
+        },
+    );
 }
 
 /// The specialized-VM checks of `optional_method_cache_observes_callable_replacement_without_shape_change`.
@@ -53,27 +47,13 @@ fn optional_method_cache_observes_callable_replacement_without_shape_change() {
       receiver.method = function() { return this.value + 1; };
       print(callMethod(receiver));
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = method_cache_program(
-            compile(source, "optional-method-cache-callable-replacement.js").unwrap(),
-        );
-        program.compile_released();
-        assert!(
-            !program.method_sites.is_empty(),
-            "test must exercise CallMethod"
-        );
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["1", "1", "2"], "{mode}");
-
-        if vm.specialized {
-            assert_method_cache_populated(&mut vm);
-        }
-    }
+    assert_output_in_both_modes(
+        source,
+        "optional-method-cache-callable-replacement.js",
+        method_call_program,
+        &["1", "1", "2"],
+        |vm, _| assert_method_cache_populated(vm),
+    );
 }
 
 #[test]
@@ -88,23 +68,13 @@ fn optional_method_cache_invalidates_when_inherited_callable_changes() {
       prototype.method = function() { return this.value + 1; };
       print(callMethod(receiver));
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = method_cache_program(
-            compile(source, "optional-method-cache-inherited-replacement.js").unwrap(),
-        );
-        program.compile_released();
-        assert!(
-            !program.method_sites.is_empty(),
-            "test must exercise CallMethod"
-        );
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["1", "1", "2"], "{mode}");
-    }
+    assert_output_in_both_modes(
+        source,
+        "optional-method-cache-inherited-replacement.js",
+        method_call_program,
+        &["1", "1", "2"],
+        |_, _| {},
+    );
 }
 
 const MEGAMORPHIC_RECEIVER_SOURCE: &str = r#"
@@ -151,26 +121,15 @@ fn assert_megamorphic_refill(vm: &mut Vm) {
 
 #[test]
 fn optional_method_cache_executes_megamorphic_receiver_shapes() {
-    let source = MEGAMORPHIC_RECEIVER_SOURCE;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program =
-            method_cache_program(compile(source, "optional-method-cache-megamorphic.js").unwrap());
-        assert_eq!(program.method_sites.len(), 1, "test needs one method site");
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(
-            output.borrow().as_slice(),
-            ["1", "2", "3", "4", "1", "2", "3", "4", "13"],
-            "{mode}"
-        );
-
-        if vm.specialized {
-            assert_megamorphic_refill(&mut vm);
-        }
-    }
+    assert_output_in_both_modes(
+        MEGAMORPHIC_RECEIVER_SOURCE,
+        "optional-method-cache-megamorphic.js",
+        |program| {
+            let program = method_cache_program(program);
+            assert_eq!(program.method_sites.len(), 1, "test needs one method site");
+            released(program)
+        },
+        &["1", "2", "3", "4", "1", "2", "3", "4", "13"],
+        |vm, _| assert_megamorphic_refill(vm),
+    );
 }

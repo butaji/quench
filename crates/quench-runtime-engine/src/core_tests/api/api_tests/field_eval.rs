@@ -49,30 +49,11 @@ const STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_OUTPUT: &[
 
 #[test]
 fn regression_static_field_initializers_keep_eval_context_and_caller_boundary() {
-    let source = STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_PROGRAM;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, "static-field-context.js").unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-static-field-context-{}",
-            std::process::id()
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(
-                output.lines().as_slice(),
-                STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_OUTPUT
-            );
-        }
-    }
+    assert_output_in_program_forms(
+        STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_PROGRAM,
+        "static-field-context.js",
+        STATIC_FIELD_INITIALIZERS_KEEP_EVAL_CONTEXT_AND_CALLER_BOUNDARY_OUTPUT,
+    );
 }
 
 #[test]

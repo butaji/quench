@@ -85,15 +85,10 @@ fn regression_super_constructor_resolution_survives_residual_round_trip() {
             print(new Direct().value); print(new Implicit(9).value);
         "#;
     let program = Engine::specialize(source, "super-order-binary.js").unwrap();
-    let path = std::env::temp_dir().join(format!("quench-super-order-{}", std::process::id()));
-    program.write_binary(&path).unwrap();
-    let decoded = ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    let host = TestHost::default().with_test262();
-    let view = host.clone();
-    let mut runtime = Runtime::new(host);
-    runtime.execute(&decoded).unwrap();
-    assert_eq!(view.lines().as_slice(), ["5", "9"]);
+    assert_prints(
+        &binary_round_trip(&program, "super-order-binary.js"),
+        &["5", "9"],
+    );
 }
 
 #[test]
@@ -194,24 +189,11 @@ print(Symbol.prototype!==foreign.Symbol.prototype && Symbol!==foreign.Symbol);
 
 #[test]
 fn regression_symbol_constructor_prototype_is_constant_in_each_realm() {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(SYMBOL_CONSTRUCTOR_PROTOTYPE_SOURCE, "symbol-descriptor.js").unwrap();
-        let path =
-            std::env::temp_dir().join(format!("quench-symbol-descriptor-{}", std::process::id()));
-        program.write_binary(&path).unwrap();
-        let decoded = ResidualProgram::read_binary(&path).unwrap();
-        std::fs::remove_file(path).unwrap();
-        for program in [program, decoded] {
-            let host = TestHost::default().with_test262();
-            let output = host.clone();
-            let mut runtime = Runtime::new(host);
-            runtime.execute(&program).unwrap();
-            assert_eq!(output.lines().as_slice(), &["true"; 47]);
-        }
-    }
+    assert_output_in_program_forms(
+        SYMBOL_CONSTRUCTOR_PROTOTYPE_SOURCE,
+        "symbol-descriptor.js",
+        &["true"; 47],
+    );
 }
 
 #[test]
