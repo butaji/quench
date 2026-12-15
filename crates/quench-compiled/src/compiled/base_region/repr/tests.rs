@@ -159,3 +159,25 @@ fn typed_dependency_pair() -> (
     };
     (number, object)
 }
+
+#[test]
+fn a_receiver_guard_requires_the_original_word_after_the_read() {
+    use crate::compiled::base_region::proofs::surviving_receiver;
+
+    let mut read = site_read_row(4, 0, 5);
+    assert_eq!(surviving_receiver(&read), None);
+    read.ic = Some(7);
+    assert_eq!(surviving_receiver(&read), Some(4));
+    read.also = Some(4);
+    assert_eq!(surviving_receiver(&read), None);
+    read.also = None;
+    read.completes = true;
+    assert_eq!(surviving_receiver(&read), None);
+    read.completes = false;
+    read.dst = Some(4);
+    assert_eq!(surviving_receiver(&read), None);
+
+    let mut store = site_store_row(4, 0, 0, 5);
+    store.ic = Some(7);
+    assert_eq!(surviving_receiver(&store), Some(4));
+}
