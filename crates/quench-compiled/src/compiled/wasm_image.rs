@@ -8,6 +8,7 @@
 
 use super::*;
 use crate::aot_image::Symbol;
+use crate::compiled::wasm_callable::settle_set;
 use quench_runtime::bitset::BitSet;
 /// The bytes an absolute relocation writes: one 64-bit word.
 const RELOC_WORD_BYTES: usize = 8;
@@ -50,15 +51,11 @@ pub fn rows(
         .iter()
         .map(|plan| plan.as_ref().map(Plan::interface))
         .collect();
-    let mut callable = BitSet::from_fn(plans.len(), |index| plans[index].is_some());
-    loop {
-        let stitched = stitch_callable(&analysis, &full_plans, (&plans, &callable), memory_slot);
-        let kept = BitSet::from_fn(stitched.len(), |index| stitched[index].is_some());
-        if kept == callable {
-            break (memory_slot, stitched);
-        }
-        callable = kept;
-    }
+    let callable = BitSet::from_fn(plans.len(), |index| plans[index].is_some());
+    let stitched = settle_set(callable, |callable| {
+        stitch_callable(&analysis, &full_plans, (&plans, callable), memory_slot)
+    });
+    (memory_slot, stitched)
 }
 
 /// The rows of every callable function, stitched over the callable set `(plans, callable)`.
