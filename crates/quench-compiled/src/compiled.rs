@@ -39,7 +39,6 @@ use quench_runtime::staged::frame::{CONTEXT_BODY, CONTEXT_THIS};
 use quench_runtime::staged::js_step_head::JsStepHead;
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::{Width, integer_binary};
-use quench_runtime::staged::wasm_call::Call as WasmCall;
 use quench_runtime::staged::wasm_flow::Flow;
 use quench_runtime::staged::wasm_operation::{Form, Operand as Right, WasmOperation};
 use quench_runtime::staged::wasm_step::Step;

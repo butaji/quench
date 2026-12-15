@@ -110,7 +110,9 @@ trait JoinUnit: Copy {
 impl JoinUnit for u8 {
     fn write_run(target: &mut [MaybeUninit<u8>], units: Units<'_>) {
         match units {
-            Units::Ascii(run) | Units::Latin1(run) => target.write_copy_of_slice(run),
+            Units::Ascii(run) | Units::Latin1(run) => {
+                target.write_copy_of_slice(run);
+            }
             Units::Wide(_) => unreachable!("a narrow join takes no wide part"),
         }
     }
@@ -124,7 +126,9 @@ impl JoinUnit for u16 {
                     unit.write(u16::from(*byte));
                 }
             }
-            Units::Wide(run) => target.write_copy_of_slice(run),
+            Units::Wide(run) => {
+                target.write_copy_of_slice(run);
+            }
         }
     }
 }

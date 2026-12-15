@@ -2,7 +2,15 @@
 //! effects, answered once per family by `WasmTier`.
 
 use super::*;
+use quench_runtime::staged::wasm_atomic::Atomic;
+use quench_runtime::staged::wasm_call::Call;
+use quench_runtime::staged::wasm_exception::Exception;
+use quench_runtime::staged::wasm_gc::GcOp;
+use quench_runtime::staged::wasm_instance::Instance;
+use quench_runtime::staged::wasm_memory::Memory;
+use quench_runtime::staged::wasm_simd::Simd;
 use quench_runtime::staged::wasm_step::WasmTier;
+use quench_runtime::staged::wasm_table_ops::TableOp;
 
 /// One instruction's transfer: the analysis that checks it, the function and state it applies to,
 /// the callable functions, the function's memory register and slot, and the result type a flow

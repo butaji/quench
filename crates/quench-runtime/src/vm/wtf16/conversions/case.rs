@@ -4,7 +4,6 @@
 use super::super::{FlatUnits, JsString, Units};
 use crate::staged::string_text;
 use std::borrow::Cow;
-use std::rc::Rc;
 
 /// The one letter whose default lowercase depends on its context (SpecialCasing's
 /// Final_Sigma): its strings take the run-wise host mapping (`vm::string::map_case`).

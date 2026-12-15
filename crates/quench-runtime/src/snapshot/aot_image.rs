@@ -4,7 +4,6 @@
 //! writes its position in its variants, and an `Option` writes a flag byte.
 
 use super::*;
-use super::{snap_struct, snapshot_enum};
 use crate::vm::engine_types::{
     AotFunction, AotRegexp, BaseImage, CallSite, ExitSig, ExitSite, ExitTable, FrameFacts,
     FrameMap, HeapValueRecipe, Home, LaneImage, ShapeRecipe, WasmRows,

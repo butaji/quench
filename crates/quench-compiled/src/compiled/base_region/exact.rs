@@ -71,7 +71,6 @@ fn exact_pcs(function: &Function, constants: &[Constant]) -> Option<Box<[u32]>> 
             .map(|pc| pc as u32)
             .collect(),
     )
-    .map(|exact| exact.iter().map(|pc| pc as u32).collect())
 }
 
 /// Plans the no-overflow kind on each caller row (a body's or a region's) whose instruction the analysis proved

@@ -82,7 +82,7 @@ pub(super) fn replay_facts(
     instructions: &[WideInstruction],
     constants: &[Constant],
     initial: &[Type],
-    mut visit: impl FnMut(usize, &Point),
+    visit: impl FnMut(usize, &Point),
 ) {
     let blocks = leaders(instructions);
     let text = Text {
