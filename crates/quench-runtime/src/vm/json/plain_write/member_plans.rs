@@ -14,10 +14,10 @@ impl Vm {
     pub(super) fn json_plain_members(
         &mut self,
         value: Value,
-        key: (u32, Value),
+        key: (ShapeId, Value),
         w: &mut JsonWriter,
     ) -> Option<std::rc::Rc<[JsonMember]>> {
-        let shape = key.0 as usize;
+        let shape = key.0.index();
         if let Some(Some((prototype, held))) = w.plans.get(shape)
             && *prototype == key.1
             && let Some(plan) = held.with(|plan| plan.clone())

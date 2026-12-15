@@ -36,6 +36,10 @@ families! {
     Shape,
     /// A layout: a shape with its prototype link, flags and storage form.
     Layout,
+    /// A layout in the JSON parser's key transition table.
+    JsonPath,
+    /// An edge leaving a JSON key path.
+    JsonEdge,
     /// A function: its index in a program's regions.
     Function,
     /// A site: a pc, or an operand feedback site, of a function.
