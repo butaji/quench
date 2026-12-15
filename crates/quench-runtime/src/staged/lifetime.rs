@@ -275,22 +275,22 @@ fn prove(
         Position::Allocation(owner, pc) => Some((owner, pc)),
         _ => None,
     };
-    let heap = Placed::Heap(Proof::new(site, origin));
+    let heap = Placed::Heap(HeapProof::new(site, origin));
     let Some(at) = origin else {
         return heap;
     };
     if !makes_record(allocation) || stage.objects.released.contains(site as usize) {
         heap
     } else if is_static(stage, at) {
-        Placed::Static(Proof::new(site, origin))
+        Placed::Static(StaticProof::new(site, origin))
     } else if !region.contains(site as usize) {
         heap
     } else if is_object(allocation)
         && set.is_some_and(|set| fields_immediate(stage, site) && fields_only(set, stage, solved, site, placed))
     {
-        Placed::Register(Proof::new(site, origin))
+        Placed::Register(RegisterProof::new(site, origin))
     } else {
-        Placed::Region(Proof::new(site, origin))
+        Placed::Region(RegionProof::new(site, origin))
     }
 }
 
@@ -357,7 +357,7 @@ impl PlacementColumns {
             if fields_immediate(stage, site) {
                 proof.mint()
             } else {
-                Placed::Heap(Proof::new(site, proof.origin()))
+                Placed::Heap(HeapProof::new(site, proof.origin()))
             }
         }).collect();
         Self::from_plans(stage, &proofs)

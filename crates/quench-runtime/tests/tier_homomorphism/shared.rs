@@ -9,9 +9,10 @@ use quench_runtime::bytecode::{BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATIO
 use quench_runtime::staged::numeric::{
     ArithmeticOperation, BitwiseOperation, IncDecOperation, RelationOperation, RemainderOperation,
 };
+use quench_edge::{Held, Pinned};
 use quench_runtime::staged::{
-    ArithFrame, CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame,
-    Float64, Frame, GlobalFrame, Held, Int32, NegativeZero, Pinned, NoPlans, NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
+    ArithFrame, Concrete, Constant, Domain, Edge, Float64, Frame, Int32, NegativeZero,
+    NumberOperation, Overflow, Step, numeric,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -61,9 +62,9 @@ fn arithmetic(
     zero: NegativeZero,
 ) -> NumberOperation {
     NumberOperation::Arithmetic(ArithmeticOperation {
-        destination: 2,
-        left: Operand::register(0),
-        right: Operand::register(1),
+        destination: Register::from_raw(2),
+        left: Operand::register(Register::from_raw(0)),
+        right: Operand::register(Register::from_raw(1)),
         operation,
         domain,
         overflow,
@@ -122,8 +123,8 @@ fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Ro
                 label: format!("{relation:?} {domain:?}"),
                 states: states_of(rng, cases, domain),
                 operation: NumberOperation::Relation(RelationOperation {
-                    left: Operand::register(0),
-                    right: Operand::register(1),
+                    left: Operand::register(Register::from_raw(0)),
+                    right: Operand::register(Register::from_raw(1)),
                     relation,
                     domain,
                 }),
@@ -135,9 +136,9 @@ fn push_relation_and_bitwise_rows(rng: &mut Rng, cases: usize, rows: &mut Vec<Ro
             label: format!("{operation:?}"),
             states: int_states(rng, cases),
             operation: NumberOperation::Bitwise(BitwiseOperation {
-                destination: 2,
-                left: Operand::register(0),
-                right: Operand::register(1),
+                destination: Register::from_raw(2),
+                left: Operand::register(Register::from_raw(0)),
+                right: Operand::register(Register::from_raw(1)),
                 operation,
                 mode: quench_runtime::staged::numeric::ArithmeticMode::Canonical,
             }),
@@ -151,9 +152,9 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
             label: format!("Remainder {domain:?}"),
             states: states_of(rng, cases, domain),
             operation: NumberOperation::Remainder(RemainderOperation {
-                destination: 2,
-                left: Operand::register(0),
-                right: Operand::register(1),
+                destination: Register::from_raw(2),
+                left: Operand::register(Register::from_raw(0)),
+                right: Operand::register(Register::from_raw(1)),
                 domain,
                 zero: NegativeZero::Exit,
                 divisor_nonzero: false,
@@ -171,8 +172,8 @@ fn push_remainder_and_increment_rows(rng: &mut Rng, cases: usize, rows: &mut Vec
                 label: format!("IncDec decrement {decrement} overflow {overflow:?}"),
                 states,
                 operation: NumberOperation::IncDec(IncDecOperation {
-                    destination: 2,
-                    source: 0,
+                    destination: Register::from_raw(2),
+                    source: Register::from_raw(0),
                     decrement,
                     overflow,
                 }),
@@ -232,7 +233,7 @@ impl NumberWord {
 /// converted (`i32 as f64` exactly, or the binary64 of an int). The synthetic frame's int32 read of a
 /// binary64 truncates with `as`, not ToInt32, so int32 operands are generated as int32s only.
 struct NumberFrame {
-    values: Vec<NumberWord>,
+    values: [NumberWord; 3],
 }
 
 impl Frame<Concrete> for NumberFrame {
@@ -243,10 +244,10 @@ impl Frame<Concrete> for NumberFrame {
         Domain::Int32
     }
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.values[usize::from(register)].bits()
+        self.values[register.index()].bits()
     }
     fn write(&mut self, _stage: &mut Concrete, register: Register, word: u64, fact: Domain) {
-        self.values[usize::from(register)] = match fact {
+        self.values[register.index()] = match fact {
             Domain::Int32 => NumberWord::Int(word as u32 as i32),
             Domain::Float64 => NumberWord::Float(f64::from_bits(word)),
         };
@@ -281,25 +282,10 @@ impl Frame<Concrete> for NumberFrame {
     }
 }
 
-impl GlobalFrame<Concrete> for NumberFrame {}
-
-impl EnvironmentFrame<Concrete> for NumberFrame {}
-impl quench_runtime::staged::HostStepFrame<Concrete> for NumberFrame {}
-impl CallFrame<Concrete> for NumberFrame {}
-impl PropertyFrame<Concrete> for NumberFrame {
-    type Plans = NoPlans;
-    fn plans(&self) -> NoPlans {
-        NoPlans
-    }
-}
-impl ElementFrame<Concrete> for NumberFrame {}
-
-impl quench_runtime::staged::AllocationFrame<Concrete> for NumberFrame {}
-
 impl NumberFrame {
     /// The binary64 word of the Number register `register`.
     fn number_bits(&self, register: Register) -> u64 {
-        match self.values[usize::from(register)] {
+        match self.values[register.index()] {
             NumberWord::Int(value) => f64::from(value).to_bits(),
             NumberWord::Float(value) => value.to_bits(),
         }
@@ -315,7 +301,7 @@ impl ArithFrame<Concrete> for NumberFrame {
         _miss: (),
     ) -> Option<Int32<u64>> {
         let word =
-            match self.values[usize::from(operand.register_index().expect("a register operand"))] {
+            match self.values[operand.register_index().expect("a register operand").index()] {
                 NumberWord::Int(value) => int_word(value),
                 NumberWord::Float(value) => int_word(value as i32),
             };
@@ -353,8 +339,8 @@ impl ArithFrame<Concrete> for NumberFrame {
 pub(crate) type Outcome = Option<NumberWord>;
 
 /// Runs `operation` on Concrete over a frame holding `left` and `right` in registers 0 and 1; the
-/// result is register 2, or the predicate word a relation returns. The Number arm of the staged
-/// step (`op_kind::kind_types::Number_`), the arm `step` takes for an `Operation::Number`.
+/// result is register 2, or the predicate word a relation returns. Use the same numeric step as the
+/// `Operation::Number` arm, with no assumptions about the variant.
 pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperation) -> Outcome {
     let is_relation = matches!(
         operation,
@@ -362,10 +348,9 @@ pub(crate) fn run(left: NumberWord, right: NumberWord, operation: NumberOperatio
     );
     let mut stage = Concrete::new();
     let mut frame = NumberFrame {
-        values: vec![left, right, NumberWord::Int(0)],
+        values: [left, right, NumberWord::Int(0)],
     };
-    match step_of::<op_kind::kind_types::Number_, _, _>(&mut stage, &mut frame, Operation::Number(operation))
-    {
+    match numeric::step_of::<numeric::kind::Any_, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(predicate) if is_relation => Some(NumberWord::Int(i32::from(predicate != 0))),
         Step::Value(_) => Some(frame.values[2]),
         Step::Unresolved => None,

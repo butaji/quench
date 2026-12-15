@@ -13,6 +13,7 @@ use prepared::Solution;
 mod closed;
 mod limits;
 mod scalarize;
+mod forward;
 mod payload;
 mod sequences;
 mod views;

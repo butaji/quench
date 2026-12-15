@@ -492,3 +492,6 @@ fn one_integer_cell_requires_a_reaching_store_and_a_unique_key() {
         assert_eq!(entry.returned.ty == boolean, present, "{writes} -> {read}");
     }
 }
+
+#[path = "projected_calls/forwarding.rs"]
+mod forwarding;
