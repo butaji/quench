@@ -53,6 +53,13 @@ impl Refusal {
             Self::Operand(_) => "operand",
             Self::Type(_) => "type",
             Self::NoPlan(_) => "no-plan",
+            Self::Rejected(why) => why.reason(),
+            _ => self.unit_name(),
+        }
+    }
+
+    const fn unit_name(self) -> &'static str {
+        match self {
             Self::Control => "control",
             Self::NoHelper => "no-helper",
             Self::Link => "link",
@@ -60,7 +67,7 @@ impl Refusal {
             Self::NoUnit => "no-unit",
             Self::NoJit => "no-jit",
             Self::NoTier => "no-tier",
-            Self::Rejected(why) => why.reason(),
+            _ => unreachable!(),
         }
     }
 

@@ -6,7 +6,8 @@ use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{ArenaStage, Float64, ImageWord, NumberFact, Passed, Resolve, Stage, StagedRecordSpace, Table};
+use crate::staged::{ArenaStage, Float64, ImageWord, LoadCell, NumberFact, Passed, Resolve};
+use crate::staged::{Stage, StagedRecordSpace, StoreCell, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -59,32 +60,8 @@ impl<S: Stage> Stage for Guided<S> {
         paired!(self, imm_word, (imm.inner), (imm.bits))
     }
 
-    fn load_u32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u32, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_u64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u64, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_u8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u8, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_u16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_u16, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_i8(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_i8, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_i16(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_i16, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_i32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_i32, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_f32(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_f32, (at, base.0, offset), (at, base.1, offset))
-    }
-    fn load_f64(&mut self, at: Access, base: Self::Word, offset: i32) -> Self::Word {
-        paired!(self, load_f64, (at, base.0, offset), (at, base.1, offset))
+    fn load_cell(&mut self, cell: LoadCell, at: Access, base: Self::Word, offset: i32) -> Self::Word {
+        paired!(self, load_cell, (cell, at, base.0, offset), (cell, at, base.1, offset))
     }
     fn load_site(&mut self, at: Access, base: Self::Word, offset: Self::Imm) -> Self::Word {
         paired!(
@@ -98,52 +75,12 @@ impl<S: Stage> Stage for Guided<S> {
         paired!(self, load_table, (at, address.0), (at, address.1))
     }
 
-    fn store_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
+    fn store_cell(&mut self, cell: StoreCell, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
         paired!(
             self,
-            store_u32,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_u64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_u64,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_u8(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_u8,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_u16(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_u16,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_f32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_f32,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
-        );
-    }
-    fn store_f64(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {
-        paired!(
-            self,
-            store_f64,
-            (at, base.0, offset, value.0),
-            (at, base.1, offset, value.1)
+            store_cell,
+            (cell, at, base.0, offset, value.0),
+            (cell, at, base.1, offset, value.1)
         );
     }
     fn store_private_u32(&mut self, at: Access, base: Self::Word, offset: i32, value: Self::Word) {

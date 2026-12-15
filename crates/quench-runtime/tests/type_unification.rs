@@ -5,9 +5,11 @@ use std::collections::BTreeSet;
 use std::mem::size_of;
 
 use quench_rows::Effects as RowEffects;
+use quench_runtime::staged::region::Region;
 use quench_runtime::staged::{
-    Effects, FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies, Int32, IntFact,
-    Linked, NumberFact, ProofTag, Proved, Region, ShapeFact, Shaped, Viewed, tag,
+    Concrete, Effects, FactToken, Float64, Held, HeldLayouts, HeldShapes, HeldViews, Implies,
+    Int32, IntFact, Linked, LoadCell, NumberFact, ProofTag, Proved, Region as EffectRegion,
+    ShapeFact, Shaped, Stage, StoreCell, Viewed, tag,
 };
 use quench_runtime::typed_ir::{
     BindingTime, Division, Proof, Provenance, Representation, SiteProof, Type, VerifiedFact,
@@ -18,6 +20,8 @@ const OTHER_WORD: u64 = 99;
 const SAMPLE_SHAPE: u32 = 9;
 const EXPECTED_FACT_SIZE: usize = 0;
 const LEGAL_PROVENANCE_COUNT: usize = 7;
+const SAMPLE_MEMORY_PATTERN: u64 = 0xfedc_ba98_7654_32f6;
+const ZERO_OFFSET: i32 = 0;
 
 fn _weaken_to_shaped<W: Copy, T: Implies<tag::Shaped>>(proved: Proved<W, T>) -> Shaped<W> {
     proved.weaken()
@@ -96,7 +100,7 @@ fn held_dependency_stores_mint_facts_and_drain_cleanly() {
 
 #[test]
 fn bit_packed_effects_algebra_and_row_projection() {
-    let frame_rw = Effects::reads(Region::Frame).union(Effects::writes(Region::Frame));
+    let frame_rw = Effects::reads(EffectRegion::Frame).union(Effects::writes(EffectRegion::Frame));
     assert!(!frame_rw.reads_heap());
     assert!(!frame_rw.writes_heap());
     assert_eq!(frame_rw.row_effects(), RowEffects::PURE);
@@ -187,4 +191,53 @@ fn verified_fact_smart_constructors_enforce_invariants() {
     assert_eq!(guarded.provenance(), Provenance::Site(SiteProof::EntryGuard));
     let stable = VerifiedFact::stable(Type::INT32, Representation::Int32).unwrap();
     assert_eq!(stable.provenance(), Provenance::Stable);
+}
+
+#[test]
+fn load_cells_match_per_width_stage_methods() {
+    let access = Region::Elements.mutable();
+    let mut stage = Concrete::new();
+    let mut buffer = [SAMPLE_MEMORY_PATTERN; 2];
+    let base = buffer.as_mut_ptr() as u64;
+    for (cell, expected) in [
+        (LoadCell::U8, stage.load_u8(access, base, ZERO_OFFSET)),
+        (LoadCell::U16, stage.load_u16(access, base, ZERO_OFFSET)),
+        (LoadCell::U32, stage.load_u32(access, base, ZERO_OFFSET)),
+        (LoadCell::U64, stage.load_u64(access, base, ZERO_OFFSET)),
+        (LoadCell::I8, stage.load_i8(access, base, ZERO_OFFSET)),
+        (LoadCell::I16, stage.load_i16(access, base, ZERO_OFFSET)),
+        (LoadCell::I32, stage.load_i32(access, base, ZERO_OFFSET)),
+        (LoadCell::F32, stage.load_f32(access, base, ZERO_OFFSET)),
+        (LoadCell::F64, stage.load_f64(access, base, ZERO_OFFSET)),
+    ] {
+        assert_eq!(stage.load_cell(cell, access, base, ZERO_OFFSET), expected);
+    }
+}
+
+#[test]
+fn store_cells_match_per_width_stage_methods() {
+    let access = Region::Elements.mutable();
+    let mut stage = Concrete::new();
+    for cell in [
+        StoreCell::U8,
+        StoreCell::U16,
+        StoreCell::U32,
+        StoreCell::U64,
+        StoreCell::F32,
+        StoreCell::F64,
+    ] {
+        let mut by_cell = [0_u64; 2];
+        stage.store_cell(cell, access, by_cell.as_mut_ptr() as u64, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN);
+        let mut by_name = [0_u64; 2];
+        let base = by_name.as_mut_ptr() as u64;
+        match cell {
+            StoreCell::U8 => stage.store_u8(access, base, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN),
+            StoreCell::U16 => stage.store_u16(access, base, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN),
+            StoreCell::U32 => stage.store_u32(access, base, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN),
+            StoreCell::U64 => stage.store_u64(access, base, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN),
+            StoreCell::F32 => stage.store_f32(access, base, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN),
+            StoreCell::F64 => stage.store_f64(access, base, ZERO_OFFSET, SAMPLE_MEMORY_PATTERN),
+        }
+        assert_eq!(by_cell, by_name);
+    }
 }

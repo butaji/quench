@@ -13,7 +13,7 @@ mod operate;
 
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{ArenaStage, Resolve, Stage, Table};
+use super::{ArenaStage, LoadCell, Resolve, Stage, StoreCell, Table};
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -248,32 +248,16 @@ impl Stage for Abstract {
     fn imm_word(&mut self, imm: u64) -> AbstractValue {
         AbstractValue::constant(imm)
     }
-    fn load_u32(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u32>())
-    }
-    fn load_u64(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u64>())
-    }
-    fn load_u8(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u8>())
-    }
-    fn load_u16(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u16>())
-    }
-    fn load_i8(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u32>())
-    }
-    fn load_i16(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u32>())
-    }
-    fn load_i32(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u32>())
-    }
-    fn load_f32(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u32>())
-    }
-    fn load_f64(&mut self, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.load(at, base, offset, width_of::<u64>())
+    fn load_cell(&mut self, cell: LoadCell, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
+        let width = match cell {
+            LoadCell::U8 => width_of::<u8>(),
+            LoadCell::U16 => width_of::<u16>(),
+            LoadCell::U32 | LoadCell::I8 | LoadCell::I16 | LoadCell::I32 | LoadCell::F32 => {
+                width_of::<u32>()
+            }
+            LoadCell::U64 | LoadCell::F64 => width_of::<u64>(),
+        };
+        self.load(at, base, offset, width)
     }
     fn load_site(&mut self, at: Access, base: AbstractValue, offset: u64) -> AbstractValue {
         self.load(at, base, offset as i32, width_of::<u64>())
@@ -281,25 +265,13 @@ impl Stage for Abstract {
     fn load_table(&mut self, _at: Access, _address: AbstractValue) -> AbstractValue {
         AbstractValue::TOP
     }
-    fn store_u32(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        let value = AbstractValue::plain(value.word.low32());
-        self.store(at, base, offset, value);
-    }
-    fn store_u64(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.store(at, base, offset, value);
-    }
-    fn store_u8(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        let value = AbstractValue::plain(value.word.and(width_of::<u8>()));
-        self.store(at, base, offset, value);
-    }
-    fn store_u16(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        let value = AbstractValue::plain(value.word.and(width_of::<u16>()));
-        self.store(at, base, offset, value);
-    }
-    fn store_f32(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.store_u32(at, base, offset, value);
-    }
-    fn store_f64(&mut self, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
+    fn store_cell(&mut self, cell: StoreCell, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
+        let value = match cell {
+            StoreCell::U8 => AbstractValue::plain(value.word.and(width_of::<u8>())),
+            StoreCell::U16 => AbstractValue::plain(value.word.and(width_of::<u16>())),
+            StoreCell::U32 | StoreCell::F32 => AbstractValue::plain(value.word.low32()),
+            StoreCell::U64 | StoreCell::F64 => value,
+        };
         self.store(at, base, offset, value);
     }
     fn mul_imm(&mut self, a: AbstractValue, imm: impl Into<u64>) -> AbstractValue {

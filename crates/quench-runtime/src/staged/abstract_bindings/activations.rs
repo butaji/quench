@@ -29,6 +29,10 @@ impl Activation {
         }
         false
     }
+
+    pub(super) const fn is_once_per_activation(self, open: bool) -> bool {
+        open || matches!(self, Self::Entry | Self::Direct(_))
+    }
 }
 
 #[derive(Default)]
@@ -71,7 +75,7 @@ impl Abstract {
         let Some(body) = bindings.bodies.get_mut(index as usize) else {
             return;
         };
-        if !(open || matches!(body.activation, Activation::Entry | Activation::Direct(_))) {
+        if !body.activation.is_once_per_activation(open) {
             return;
         }
         body.prefix.get_or_insert_with(|| {
@@ -119,7 +123,7 @@ impl Abstract {
         let Some(body) = self.bindings().bodies.get(owner as usize) else {
             return false;
         };
-        let once_per_activation = !self.closed() || matches!(body.activation, Activation::Entry | Activation::Direct(_));
-        once_per_activation && body.prefix.is_some_and(|end| (pc as usize) < end)
+        body.activation.is_once_per_activation(!self.closed())
+            && body.prefix.is_some_and(|end| (pc as usize) < end)
     }
 }
