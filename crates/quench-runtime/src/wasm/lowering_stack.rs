@@ -22,29 +22,23 @@ impl Lowering<'_> {
         c: Register,
         imm: u32,
     ) -> Result<(), Diagnostic> {
-        let instruction = match Instr::try_new(op, a.raw(), b.raw(), c.raw(), imm) {
+        self.emit_emission(wasm_emit::three_registers(op, a, b, c, imm))
+    }
+
+    /// Pack the row when it fits, otherwise keep the same instruction in the wide table.
+    #[inline]
+    pub(super) fn emit_emission(&mut self, row: WideInstruction) -> Result<(), Diagnostic> {
+        let instruction = match Instr::try_new(row.op(), row.a(), row.b(), row.c(), row.imm()) {
             Some(instruction) => instruction,
             None => {
                 let marker = Instr::wide(self.wide.len())
                     .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm residual too large"))?;
-                self.wide.push(WideInstruction::new(op, a.raw(), b.raw(), c.raw(), imm));
+                self.wide.push(row);
                 marker
             }
         };
         self.code.push(instruction);
         Ok(())
-    }
-
-    /// Emits `instruction` through the lowering's one instruction buffer (`Lowering::emit`).
-    #[inline]
-    pub(super) fn emit_emission(&mut self, instruction: Emission) -> Result<(), Diagnostic> {
-        self.emit(
-            instruction.op,
-            instruction.a,
-            instruction.b,
-            instruction.c,
-            instruction.imm,
-        )
     }
 
     pub(super) fn push(&mut self) -> Result<Register, Diagnostic> {
@@ -260,13 +254,7 @@ impl Lowering<'_> {
             let mut instruction = self.instruction(pc);
             instruction.set_result_register(local);
             self.code.pop();
-            return self.emit(
-                instruction.op(),
-                Register::from_raw(instruction.a()),
-                Register::from_raw(instruction.b()),
-                Register::from_raw(instruction.c()),
-                instruction.imm(),
-            );
+            return self.emit_emission(instruction);
         }
         self.emit_emission(wasm_emit::move_register(local, value))
     }
@@ -307,19 +295,19 @@ impl Lowering<'_> {
     }
 
     pub(super) fn i32_binary(&mut self, operator: I32BinaryOperator) -> Result<(), Diagnostic> {
-        let constant = self.top_i32_constant();
-        let right = match constant {
-            Some(_) => {
+        use crate::staged::wasm_jump::WasmRight;
+        let right = match self.top_i32_constant() {
+            Some(value) => {
                 let position = self.pop_position()?;
                 self.take_alias(position);
-                0
+                WasmRight::Constant(value)
             }
-            None => self.pop()?,
+            None => WasmRight::Register(self.pop()?),
         };
         let left = self.pop()?;
         let result = self.push()?;
-        let emission = match constant {
-            Some(value) => {
+        let emission = match right {
+            WasmRight::Constant(value) => {
                 // A logical shift under a constant mask fuses into one bit-field extract.
                 let bit_field = (operator == I32BinaryOperator::And)
                     .then(|| self.take_bit_field_shift(left))
@@ -331,7 +319,7 @@ impl Lowering<'_> {
                     None => wasm_emit::i32_binary_immediate(operator, result, left, value as u32),
                 }
             }
-            None => wasm_emit::i32_binary(operator, result, left, right),
+            WasmRight::Register(right) => wasm_emit::i32_binary(operator, result, left, right),
         };
         self.emit_emission(emission)?;
         self.produced(result);

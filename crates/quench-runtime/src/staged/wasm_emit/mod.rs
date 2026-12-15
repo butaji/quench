@@ -1,6 +1,6 @@
 //! The emission vocabulary of the Wasm lowering: each residual instruction the
 //! lowering writes is named here by its meaning. Every emit function returns an
-//! `Emission` (opcode, operands and immediate), and the lowering writes it through
+//! `WideInstruction`, and the lowering writes it through
 //! `Lowering::emit_emission`. The lowering names no opcode itself, and every function
 //! returns exactly the operands the lowering wrote before, so the encoding is unchanged.
 //!
@@ -22,19 +22,24 @@ use crate::bytecode::{Op, Register, WideInstruction};
 use crate::bytecode::{WasmCompareRoute, WasmJumpRoute};
 use crate::wasm::integer::{I32BinaryOperator, I64BinaryOperator};
 
-/// One instruction a lowering emits: its opcode, its three register operands and its immediate.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Emission {
-    pub(crate) op: Op,
-    pub(crate) a: Register,
-    pub(crate) b: Register,
-    pub(crate) c: Register,
-    pub(crate) imm: u32,
+/// Register-only encodings. Unused fields are zero in the bytecode, never fictitious registers.
+const fn one_register(op: Op, a: Register, imm: u32) -> WideInstruction {
+    WideInstruction::new(op, a.raw(), 0, 0, imm)
 }
 
-impl Emission {
-    const fn new(op: Op, a: Register, b: Register, c: Register, imm: u32) -> Self {
-        Self { op, a, b, c, imm }
+pub(crate) const fn two_registers(op: Op, a: Register, b: Register, imm: u32) -> WideInstruction {
+    WideInstruction::new(op, a.raw(), b.raw(), 0, imm)
+}
+
+pub(crate) const fn three_registers(op: Op, a: Register, b: Register, c: Register, imm: u32) -> WideInstruction {
+    WideInstruction::new(op, a.raw(), b.raw(), c.raw(), imm)
+}
+
+/// Selector rows share the same encoding for an absent right operand.
+fn with_right(op: Op, result: Register, left: Register, right: Option<Register>, selector: u32) -> WideInstruction {
+    match right {
+        Some(right) => three_registers(op, result, left, right, selector),
+        None => two_registers(op, result, left, selector),
     }
 }
 
