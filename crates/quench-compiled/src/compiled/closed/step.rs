@@ -3,6 +3,7 @@
 use super::calls::Called;
 use super::frame::ClosedFrame;
 use super::*;
+use crate::compiled::plan_facts::admitted;
 use quench_runtime::bytecode::{ControlFlowLayout, Decoder};
 use quench_runtime::staged::closed_world::Facts;
 use quench_runtime::staged::proofs::RowFacts;
@@ -145,50 +146,6 @@ fn word_step<W, T, C>(step: staged::Step<(W, T), C>) -> staged::Step<W, C> {
         staged::Step::Value((word, _)) => staged::Step::Value(word),
         staged::Step::Control(flow) => staged::Step::Control(flow),
         staged::Step::Unresolved => staged::Step::Unresolved,
-    }
-}
-
-/// Whether the plans admit an instruction of row family `decoder` (`None`: no staged row, so none).
-fn admitted(plans: &ClosedPlans, decoder: Option<Decoder>) -> bool {
-    match decoder {
-        Some(Decoder::Flow | Decoder::CountedLoop) => true,
-        Some(Decoder::Value) => value_admitted(plans),
-        Some(Decoder::Names | Decoder::Local) => environment_admitted(plans),
-        Some(Decoder::Literal) => plans.allocated.is_some() || plans.element_write.is_some(),
-        Some(Decoder::Element) => element_admitted(plans),
-        Some(other) => access_admitted(plans, other),
-        None => false,
-    }
-}
-
-fn element_admitted(plans: &ClosedPlans) -> bool {
-    plans.local_element.is_some() || plans.element_read.is_some()
-        || plans.element_store.is_some() || plans.named.is_some()
-}
-
-/// Whether the plans admit the value rows: a number, `this`, an environment slot, an edge's value or a generic comparison.
-fn value_admitted(plans: &ClosedPlans) -> bool {
-    plans.this
-        || plans.slot.is_some()
-        || plans.host.is_some()
-        || plans.text.is_some()
-        || plans.generic
-}
-
-/// Whether the plans admit the environment and frame-local rows: the caller's frame slots, a store, a slot or a cleanup.
-fn environment_admitted(plans: &ClosedPlans) -> bool {
-    plans.environment || plans.store.is_some() || plans.slot.is_some() || plans.cleanup
-}
-
-/// Whether the plans admit the access rows: properties, calls, generic operators, proved names and branch tables.
-fn access_admitted(plans: &ClosedPlans, decoder: Decoder) -> bool {
-    match decoder {
-        Decoder::Property => plans.field.is_some() || plans.store.is_some(),
-        Decoder::Call => plans.call,
-        Decoder::Generic => plans.generic,
-        Decoder::Proved => plans.unbound.is_some(),
-        Decoder::WasmJump => plans.table,
-        _ => false,
     }
 }
 
