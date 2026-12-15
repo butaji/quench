@@ -80,80 +80,6 @@ impl Vm {
         self.temporal_plain_year_month_from(p, constructor, args)
     }
 
-    pub(super) fn plain_year_month_calendar_id(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (_, _, calendar, _) = self.plain_year_month_receiver(p, this)?;
-        Ok(self.allocate_string(calendar.name().into()))
-    }
-
-    pub(super) fn plain_year_month_year(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(Value::number(f64::from(
-            fields.as_ref().map_or(year, |fields| fields.year),
-        )))
-    }
-
-    pub(super) fn plain_year_month_month(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(Value::number(f64::from(
-            fields.as_ref().map_or(month, |fields| fields.month),
-        )))
-    }
-
-    pub(super) fn plain_year_month_month_code(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(self.allocate_string(
-            fields
-                .map_or_else(
-                    || format!("M{month:0width$}", width = ISO_MONTH_CODE_DIGITS),
-                    |fields| fields.month_code,
-                )
-                .into(),
-        ))
-    }
-
-    pub(super) fn plain_year_month_era(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(fields
-            .and_then(|fields| fields.era)
-            .map_or(Value::UNDEFINED, |era| self.allocate_string(era.into())))
-    }
-
-    pub(super) fn plain_year_month_era_year(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(fields
-            .and_then(|fields| fields.era_year)
-            .map_or(Value::UNDEFINED, |year| Value::number(f64::from(year))))
-    }
-
     pub(super) fn plain_year_month_reference_iso_day(
         &mut self,
         p: &ResidualProgram,
@@ -161,62 +87,6 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (_, _, _, reference_day) = self.plain_year_month_receiver(p, this)?;
         Ok(Value::number(f64::from(reference_day)))
-    }
-
-    pub(super) fn plain_year_month_days_in_month(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(Value::number(f64::from(fields.as_ref().map_or_else(
-            || iso_days_in_month(year, month as i32).unwrap_or(LONGEST_ISO_MONTH_DAYS) as u32,
-            |fields| fields.days_in_month,
-        ))))
-    }
-
-    pub(super) fn plain_year_month_days_in_year(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(Value::number(f64::from(
-            fields
-                .as_ref()
-                .map_or_else(|| iso_days_in_year(year), |fields| fields.days_in_year),
-        )))
-    }
-
-    pub(super) fn plain_year_month_months_in_year(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(Value::number(f64::from(fields.as_ref().map_or(
-            crate::temporal_date::ISO_MONTHS_PER_YEAR as u32,
-            |fields| fields.months_in_year,
-        ))))
-    }
-
-    pub(super) fn plain_year_month_in_leap_year(
-        &mut self,
-        p: &ResidualProgram,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
-        let fields = quench_intl::calendar_fields_from_iso(year, month, reference_day, calendar);
-        Ok(
-            if fields.map_or_else(|| quench_temporal::is_leap_year(year), |fields| fields.is_leap_year) {
-                Value::TRUE
-            } else {
-                Value::FALSE
-            },
-        )
     }
 
     pub(super) fn plain_year_month_equals(
@@ -298,6 +168,24 @@ impl Vm {
             reference_day,
             calendar,
         )
+    }
+
+    /// The calendar view of a PlainYearMonth: its reference day in its year and month, its calendar
+    /// and that day's calendar fields.
+    pub(crate) fn plain_year_month_calendar_view(
+        &mut self,
+        p: &ResidualProgram,
+        this: Value,
+    ) -> Result<CalendarView, JsError> {
+        let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
+        Ok(CalendarView::new(
+            crate::temporal_date::IsoDate {
+                year,
+                month,
+                day: reference_day,
+            },
+            calendar,
+        ))
     }
 
     /// The receiver as a PlainYearMonth: its year, month, calendar and reference day.

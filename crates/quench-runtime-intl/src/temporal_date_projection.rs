@@ -1,7 +1,5 @@
 use crate::intl_prelude::*;
-use crate::temporal_date::{
-    ISO_MONTH_CODE_DIGITS, checked_iso_date, iso_days_in_month, iso_days_in_year,
-};
+use crate::temporal_date::{ISO_MONTH_CODE_DIGITS, checked_iso_date, iso_days_in_month};
 
 use crate::temporal_date_parse::DEFAULT_REFERENCE_ISO_YEAR;
 

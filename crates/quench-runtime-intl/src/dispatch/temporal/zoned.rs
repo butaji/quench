@@ -121,13 +121,13 @@ impl Vm {
                 self.temporal_zoned_date_time_time_zone_id_getter(p, this)
             }
             ZonedDateTimeFieldNative::TemporalZonedDateTimeCalendarIdGetter => {
-                self.temporal_zoned_date_time_calendar_id_getter(p, this)
+                self.calendar_getter(p, this, CalendarGetter::CalendarId, Self::temporal_zoned_date_time_view)
             }
             ZonedDateTimeFieldNative::TemporalZonedDateTimeYearGetter => {
-                self.temporal_zoned_date_time_year_getter(p, this)
+                self.calendar_getter(p, this, CalendarGetter::Year, Self::temporal_zoned_date_time_view)
             }
             ZonedDateTimeFieldNative::TemporalZonedDateTimeMonthGetter => {
-                self.temporal_zoned_date_time_month_getter(p, this)
+                self.calendar_getter(p, this, CalendarGetter::Month, Self::temporal_zoned_date_time_view)
             }
         }
     }
@@ -139,84 +139,23 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         match call {
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthCodeGetter => {
-                self.temporal_zoned_date_time_month_code_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayGetter => {
-                self.temporal_zoned_date_time_day_getter(p, this)
-            }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeHourGetter => {
-                self.temporal_zoned_date_time_hour_getter(p, this)
+                self.zoned_clock_field(p, this, 0)
             }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeMinuteGetter => {
-                self.temporal_zoned_date_time_minute_getter(p, this)
+                self.zoned_clock_field(p, this, 1)
             }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeSecondGetter => {
-                self.temporal_zoned_date_time_second_getter(p, this)
+                self.zoned_clock_field(p, this, 2)
             }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeMillisecondGetter => {
-                self.temporal_zoned_date_time_millisecond_getter(p, this)
+                self.zoned_clock_field(p, this, 3)
             }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeMicrosecondGetter => {
-                self.temporal_zoned_date_time_microsecond_getter(p, this)
+                self.zoned_clock_field(p, this, 4)
             }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeNanosecondGetter => {
-                self.temporal_zoned_date_time_nanosecond_getter(p, this)
-            }
-            _ => self.temporal_zoned_date_time_more_route_getters_2(p, call, this),
-        }
-    }
-
-    fn temporal_zoned_date_time_more_route_getters_2(
-        &mut self,
-        p: &ResidualProgram,
-        call: ZonedDateTimeMoreNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        match call {
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraGetter => {
-                self.temporal_zoned_date_time_era_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraYearGetter => {
-                self.temporal_zoned_date_time_era_year_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfWeekGetter => {
-                self.temporal_zoned_date_time_day_of_week_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfYearGetter => {
-                self.temporal_zoned_date_time_day_of_year_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeWeekOfYearGetter => {
-                self.temporal_zoned_date_time_week_of_year_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeYearOfWeekGetter => {
-                self.temporal_zoned_date_time_year_of_week_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInWeekGetter => {
-                self.temporal_zoned_date_time_days_in_week_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInMonthGetter => {
-                self.temporal_zoned_date_time_days_in_month_getter(p, this)
-            }
-            _ => self.temporal_zoned_date_time_more_route_getters_3(p, call, this),
-        }
-    }
-
-    fn temporal_zoned_date_time_more_route_getters_3(
-        &mut self,
-        p: &ResidualProgram,
-        call: ZonedDateTimeMoreNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        match call {
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInYearGetter => {
-                self.temporal_zoned_date_time_days_in_year_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthsInYearGetter => {
-                self.temporal_zoned_date_time_months_in_year_getter(p, this)
-            }
-            ZonedDateTimeMoreNative::TemporalZonedDateTimeInLeapYearGetter => {
-                self.temporal_zoned_date_time_in_leap_year_getter(p, this)
+                self.zoned_clock_field(p, this, 5)
             }
             ZonedDateTimeMoreNative::TemporalZonedDateTimeEpochMillisecondsGetter => {
                 self.temporal_zoned_date_time_epoch_milliseconds_getter(p, this)
@@ -230,7 +169,32 @@ impl Vm {
             ZonedDateTimeMoreNative::TemporalZonedDateTimeOffsetNanosecondsGetter => {
                 self.temporal_zoned_date_time_offset_nanoseconds_getter(p, this)
             }
-            _ => unreachable!("the route families before this one route their natives"),
+            _ => self.temporal_zoned_date_time_calendar_route(p, call, this),
         }
+    }
+
+    fn temporal_zoned_date_time_calendar_route(
+        &mut self,
+        p: &ResidualProgram,
+        call: ZonedDateTimeMoreNative,
+        this: Value,
+    ) -> Result<Value, JsError> {
+        let getter = match call {
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthCodeGetter => CalendarGetter::MonthCode,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayGetter => CalendarGetter::Day,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraGetter => CalendarGetter::Era,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeEraYearGetter => CalendarGetter::EraYear,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeWeekOfYearGetter => CalendarGetter::WeekOfYear,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeYearOfWeekGetter => CalendarGetter::YearOfWeek,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInWeekGetter => CalendarGetter::DaysInWeek,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInMonthGetter => CalendarGetter::DaysInMonth,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeDaysInYearGetter => CalendarGetter::DaysInYear,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeMonthsInYearGetter => CalendarGetter::MonthsInYear,
+            ZonedDateTimeMoreNative::TemporalZonedDateTimeInLeapYearGetter => CalendarGetter::InLeapYear,
+            _ => unreachable!("the route families before this one route their natives"),
+        };
+        self.calendar_getter(p, this, getter, Self::temporal_zoned_date_time_view)
     }
 }

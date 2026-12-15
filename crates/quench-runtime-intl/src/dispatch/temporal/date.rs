@@ -30,68 +30,26 @@ impl Vm {
         call: PlainDateNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        match call {
-            PlainDateNative::TemporalPlainDateCalendarIdGetter => {
-                self.temporal_plain_date_calendar_id_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateYearGetter => {
-                self.temporal_plain_date_year_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateMonthGetter => {
-                self.temporal_plain_date_month_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateMonthCodeGetter => {
-                self.temporal_plain_date_month_code_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateDayGetter => {
-                self.temporal_plain_date_day_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateEraGetter => {
-                self.temporal_plain_date_era_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateEraYearGetter => {
-                self.temporal_plain_date_era_year_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateDayOfWeekGetter => {
-                self.temporal_plain_date_day_of_week_getter(p, this)
-            }
-            _ => self.temporal_plain_date_route_getters_2(p, call, this),
-        }
-    }
-
-    fn temporal_plain_date_route_getters_2(
-        &mut self,
-        p: &ResidualProgram,
-        call: PlainDateNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        match call {
-            PlainDateNative::TemporalPlainDateDayOfYearGetter => {
-                self.temporal_plain_date_day_of_year_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateWeekOfYearGetter => {
-                self.temporal_plain_date_week_of_year_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateYearOfWeekGetter => {
-                self.temporal_plain_date_year_of_week_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateDaysInWeekGetter => {
-                self.temporal_plain_date_days_in_week_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateDaysInMonthGetter => {
-                self.temporal_plain_date_days_in_month_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateDaysInYearGetter => {
-                self.temporal_plain_date_days_in_year_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateMonthsInYearGetter => {
-                self.temporal_plain_date_months_in_year_getter(p, this)
-            }
-            PlainDateNative::TemporalPlainDateInLeapYearGetter => {
-                self.temporal_plain_date_in_leap_year_getter(p, this)
-            }
+        let getter = match call {
+            PlainDateNative::TemporalPlainDateCalendarIdGetter => CalendarGetter::CalendarId,
+            PlainDateNative::TemporalPlainDateYearGetter => CalendarGetter::Year,
+            PlainDateNative::TemporalPlainDateMonthGetter => CalendarGetter::Month,
+            PlainDateNative::TemporalPlainDateMonthCodeGetter => CalendarGetter::MonthCode,
+            PlainDateNative::TemporalPlainDateDayGetter => CalendarGetter::Day,
+            PlainDateNative::TemporalPlainDateEraGetter => CalendarGetter::Era,
+            PlainDateNative::TemporalPlainDateEraYearGetter => CalendarGetter::EraYear,
+            PlainDateNative::TemporalPlainDateDayOfWeekGetter => CalendarGetter::DayOfWeek,
+            PlainDateNative::TemporalPlainDateDayOfYearGetter => CalendarGetter::DayOfYear,
+            PlainDateNative::TemporalPlainDateWeekOfYearGetter => CalendarGetter::WeekOfYear,
+            PlainDateNative::TemporalPlainDateYearOfWeekGetter => CalendarGetter::YearOfWeek,
+            PlainDateNative::TemporalPlainDateDaysInWeekGetter => CalendarGetter::DaysInWeek,
+            PlainDateNative::TemporalPlainDateDaysInMonthGetter => CalendarGetter::DaysInMonth,
+            PlainDateNative::TemporalPlainDateDaysInYearGetter => CalendarGetter::DaysInYear,
+            PlainDateNative::TemporalPlainDateMonthsInYearGetter => CalendarGetter::MonthsInYear,
+            PlainDateNative::TemporalPlainDateInLeapYearGetter => CalendarGetter::InLeapYear,
             _ => unreachable!("the route families before this one route their natives"),
-        }
+        };
+        self.calendar_getter(p, this, getter, Self::temporal_plain_date_view)
     }
 
     fn temporal_plain_date_conversion_route(
