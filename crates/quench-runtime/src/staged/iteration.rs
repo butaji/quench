@@ -6,7 +6,7 @@
 //! helper step that is its slow arm.
 
 use super::region::Region;
-use super::{Concrete, Frame, Stage, Step, elements, entry, value};
+use super::{Frame, Stage, Step, elements, entry, value};
 use crate::bytecode::Register;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 
@@ -252,12 +252,13 @@ fn for_in_own_read<S: Stage>(
 /// Bind the records and their element runs to the same heap. A miss leaves
 /// the cursor untouched for the general walk.
 #[inline(always)]
+#[cfg(not(stencil_build))]
 pub(crate) fn concrete_for_in_next(
     heap: &crate::heap::Heap,
     state: crate::Value,
     epoch: u64,
 ) -> Option<crate::Value> {
-    let mut stage = Concrete::for_elements(heap.element_arena());
+    let mut stage = super::Concrete::for_elements(heap.element_arena());
     let records = (heap.array_record_base()? as u64, heap.object_record_base()? as u64);
     for_in_next(
         &mut stage,
