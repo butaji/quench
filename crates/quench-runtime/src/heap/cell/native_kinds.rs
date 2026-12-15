@@ -250,8 +250,6 @@ impl Native {
                 | Self::ArrayReverse
                 | Self::MathRandom
                 | Self::ArraySlice
-                | Self::ArrayMap
-                | Self::ArrayForEach
         )
     }
 

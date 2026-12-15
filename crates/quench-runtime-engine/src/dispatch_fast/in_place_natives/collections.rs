@@ -29,7 +29,7 @@ pub(super) fn collection_value(
 }
 
 // The arms of `collection_value`, one code each, in `COLLECTION_ARMS`.
-const NO_COLLECTION_ARM: u8 = 0;
+pub(super) const NO_COLLECTION_ARM: u8 = 0;
 /// `Map.prototype.set`: its dense step first, then the general mutation.
 const MAP_SET_ARM: u8 = 1;
 /// The Map and Set mutators other than `set` (`plain_collection_mutation`).
@@ -43,7 +43,7 @@ const TYPED_INCLUDES_ARM: u8 = 8;
 const TYPED_FILL_ARM: u8 = 9;
 
 /// The `collection_value` arm of `native`, or `NO_COLLECTION_ARM`.
-const fn collection_arm(native: Native) -> u8 {
+pub(super) const fn collection_arm(native: Native) -> u8 {
     if matches!(native, Native::MapSet) {
         MAP_SET_ARM
     } else if matches!(

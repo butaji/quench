@@ -58,21 +58,9 @@ fn value_constructor_native(native: Native) -> bool {
         )
 }
 
-/// The Intl natives that are constructors.
+/// The Intl natives that are constructors: those with an Intl prototype (`Vm::intl_constructor_prototype`).
 fn intl_constructor_native(native: Native) -> bool {
-    matches!(
-        native,
-        Native::IntlNumberFormat
-            | Native::IntlCollator
-            | Native::IntlPluralRules
-            | Native::IntlDateTimeFormat
-            | Native::IntlDisplayNames
-            | Native::IntlDurationFormat
-            | Native::IntlListFormat
-            | Native::IntlLocale
-            | Native::IntlRelativeTimeFormat
-            | Native::IntlSegmenter
-    )
+    Vm::intl_constructor_prototype(native).is_some()
 }
 
 /// The promise, symbol and Temporal natives that are constructors.

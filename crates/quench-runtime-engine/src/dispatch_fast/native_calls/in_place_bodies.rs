@@ -16,15 +16,19 @@ pub(crate) fn in_place_row_value(
     // A new attempt clears any flag a previous attempt left for its general native.
     vm.call.declined_fast = None;
     match native {
-        Native::StringSplit
-        | Native::StringTrim
+        // Each string row's body, folded to it by `pure_string_method_call`'s inlining.
+        Native::StringSplit => {
+            let parts = vm.pure_string_method_call(code, native, receiver, args);
+            vm.fast_declined(native, parts)
+        }
+        Native::StringTrim
         | Native::StringIndexOf
         | Native::StringSlice
         | Native::StringToUpperCase
         | Native::StringToLowerCase
         | Native::StringPadStart
         | Native::StringStartsWith
-        | Native::StringIncludes => string_row_value(vm, code, native, receiver, args),
+        | Native::StringIncludes => vm.pure_string_method_call(code, native, receiver, args),
         _ => collection_row_value(vm, native, receiver, args),
     }
 }
@@ -71,33 +75,6 @@ fn collection_row_value(
             let copied = vm.plain_object_assign(args);
             vm.fast_declined(native, copied)
         }
-        _ => None,
-    }
-}
-
-/// The in-place bodies of the string rows (`in_place_row_value`).
-#[inline(always)]
-fn string_row_value(
-    vm: &mut Vm,
-    code: &ResidualProgram,
-    native: Native,
-    receiver: Value,
-    args: &[Value],
-) -> Option<Value> {
-    match native {
-        // Each string row's body, folded to it by `pure_string_method_call`'s inlining.
-        Native::StringSplit => {
-            let parts = vm.pure_string_method_call(code, native, receiver, args);
-            vm.fast_declined(native, parts)
-        }
-        Native::StringTrim
-        | Native::StringIndexOf
-        | Native::StringSlice
-        | Native::StringToUpperCase
-        | Native::StringToLowerCase
-        | Native::StringPadStart
-        | Native::StringStartsWith
-        | Native::StringIncludes => vm.pure_string_method_call(code, native, receiver, args),
         _ => None,
     }
 }

@@ -102,24 +102,9 @@ const fn element_families(native: Native) -> u16 {
         | leaf_family(native)
 }
 
-/// The COLLECTION family: Map and Set mutators, typed-array elements, DataView and Date reads.
+/// The COLLECTION family: the natives `collection_value` has an arm for (`collections::collection_arm`).
 const fn collection_family(native: Native) -> u16 {
-    if matches!(
-        native,
-        Native::MapSet
-            | Native::MapDelete
-            | Native::MapClear
-            | Native::SetAdd
-            | Native::SetDelete
-            | Native::SetClear
-            | Native::ArrayBufferIsView
-            | Native::TypedArrayAt
-            | Native::Uint8ArrayIndexOf
-            | Native::Uint8ArrayIncludes
-            | Native::Uint8ArrayFill
-    ) || quench_runtime::vm::data_view::data_view_element(native)
-        || quench_runtime::vm::date::date_reads(native)
-    {
+    if super::collections::collection_arm(native) != super::collections::NO_COLLECTION_ARM {
         COLLECTION
     } else {
         0

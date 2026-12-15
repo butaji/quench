@@ -142,16 +142,6 @@ impl Native {
             .any(|&(_, method)| method == self)
     }
 
-    pub(crate) fn is_bigint_native(self) -> bool {
-        matches!(
-            self,
-            Self::BigIntValueOf
-                | Self::BigIntToString
-                | Self::BigIntToLocaleString
-                | Self::BigIntAsIntN
-                | Self::BigIntAsUintN
-        )
-    }
     pub(crate) fn is_data_view_native(self) -> bool {
         crate::vm::data_view::data_view_element(self)
             || matches!(
