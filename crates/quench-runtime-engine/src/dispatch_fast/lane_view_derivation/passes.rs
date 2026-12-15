@@ -395,6 +395,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             tier_direct: std::cell::Cell::new(None),
             record_hints: Default::default(),
             baked_hints: Default::default(),
+            baked_arms: Default::default(),
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),

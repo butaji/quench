@@ -87,6 +87,10 @@ pub struct LaneView {
     /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
     /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
     pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
+    /// The arms of the polymorphic records (`bake_arm`): each a receiver layout and the prototype's answer for it. A
+    /// record's mode names its span. A bump table: a record's arms are appended when it bakes them, and the table is
+    /// cleared once no record is baked, so the spans a reset record abandons are reclaimed then.
+    pub baked_arms: std::cell::RefCell<Vec<(u32, u64)>>,
 }
 
 /// A record's hint, as a dependent of the fact its row rests on: the registry retires it when that fact breaks. A
@@ -208,7 +212,11 @@ impl LaneView {
         if self.field_records.contains(&pc) || self.name_records.contains(&pc) {
             self.clear_hints(&[pc]);
         }
-        if let Some(unheld) = self.baked_hints.borrow_mut().remove(&pc) {
+        let unheld = self.baked_hints.borrow_mut().remove(&pc);
+        if let Some(unheld) = unheld {
+            if self.baked_hints.borrow().is_empty() {
+                self.baked_arms.borrow_mut().clear();
+            }
             crate::vm::rewrite::region(&self.records, pc as usize, unheld, crate::vm::rewrite::Rule::Retire);
         }
     }

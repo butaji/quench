@@ -184,59 +184,105 @@ pub(super) fn polymorphic_read(
     Some((value, matches!(hit, PolymorphicHit::Holder(_))))
 }
 
+/// Most arms a polymorphic record bakes: one per receiver layout it has met, as the hint table's arms were.
+const BAKED_ARMS: usize = 4;
+
+/// The bits of a record's `mode` that hold the arm span's count; the bits below hold its start index.
+const ARM_COUNT_SHIFT: u32 = u32::BITS;
+
 /// The polymorphic read of `object` by the `GetField` record at `ip` (`FieldPlan::Hinted`,
-/// `POLYMORPHIC_SITE`), past the record's own hint: the site's inline entries, own or of the
-/// immediate prototype (`hinted_polymorphic_field_hit`). An own hit becomes the record's hint; a
-/// prototype's hit holds the prototype hint (`hold_holder_hint`), kept while its watch is live, and
-/// a record whose hint is a prototype's first tests that hint (`holder_hint_hit`).
+/// `POLYMORPHIC_SITE`): a baked arm of the record whose layout is the receiver's (`baked_arm_hit`), else the
+/// site's inline entries, own or of the immediate prototype (`hinted_polymorphic_field_hit`). An own hit becomes
+/// the record's hint; a prototype's hit is baked as an arm (`bake_arm`).
 #[inline]
 pub(super) fn polymorphic_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Option<Value> {
     use quench_runtime::vm::object::PolymorphicHit;
     // SAFETY: the context's program outlives the lane run; `ip` is a live `GetField` record.
     let code = unsafe { &*(*cx).code };
     let vm = unsafe { vm(cx) };
-    let i = unsafe { &*ip };
-    let holds_holder = unsafe { i.operand.field.shape } == HOLDER_HINT;
-    let primary = holds_holder.then(|| i.call_link.get());
-    if let Some(value) = vm.holder_hint_hit(primary, i.mode, i.imm(), object) {
+    if let Some(value) = baked_arm_hit(cx, vm, ip, object) {
         return Some(value);
     }
+    let i = unsafe { &*ip };
     let (value, hit) = vm.hinted_polymorphic_field_hit(code, object, i.c, i.field_hint())?;
     match hit {
         PolymorphicHit::Own { .. } => {
-            if !holds_holder && let Some(hint) = hit.hint() {
+            if !holds_arms(i) && let Some(hint) = hit.hint() {
                 set_field_hint(cx, ip, hint);
             }
         }
-        PolymorphicHit::Holder(_) => {
-            hold_prototype_answer(cx, vm, ip, i, primary, (object, value));
-        }
+        PolymorphicHit::Holder(_) => bake_arm(cx, vm, ip, object, value),
         PolymorphicHit::Hint => {}
     }
     Some(value)
 }
 
-/// Holds the prototype's answer `value` of `object`, which the polymorphic record at `ip` read past its own entries:
-/// the record's prototype hint, unless a live hint another receiver of this site answers stays.
+/// Whether the record holds baked arms (`ARMS_HINT`), which its mode's span names.
+#[inline(always)]
+fn holds_arms(i: &LaneInstruction) -> bool {
+    // SAFETY: the view writes `field` for every `GetField` record, the only records whose handlers read it.
+    unsafe { i.operand.field.shape } == ARMS_HINT
+}
+
+/// The span of `LaneView::baked_arms` the record's mode names, while it holds arms.
+#[inline(always)]
+fn arms_span(i: &LaneInstruction) -> Option<std::ops::Range<usize>> {
+    if !holds_arms(i) {
+        return None;
+    }
+    let start = i.mode as u32 as usize;
+    let count = (i.mode >> ARM_COUNT_SHIFT) as u32 as usize;
+    Some(start..start + count)
+}
+
+/// The arm of the polymorphic record at `ip` for the receiver of `object`'s layout: its baked answer, compared with
+/// each arm of the record's span. No hint table is read.
+#[inline(always)]
+fn baked_arm_hit(cx: *mut LaneContext, vm: &Vm, ip: Ip, object: Value) -> Option<Value> {
+    // SAFETY: `ip` is a live `GetField` record.
+    let span = arms_span(unsafe { &*ip })?;
+    let layout = vm.receiver_layout_hint(object)?;
+    let arms = field_site_at(cx, ip).view()?.baked_arms.borrow();
+    arms.get(span)?.iter().find(|arm| arm.0 == layout).map(|arm| Value::from_bits(arm.1))
+}
+
+/// The arms the polymorphic record at `ip` holds, copied out, so a new arm can join them in the table.
+fn held_arms(view: &quench_runtime::vm::engine_types::LaneView, ip: Ip) -> Vec<(u32, u64)> {
+    // SAFETY: `ip` is a live `GetField` record of `view`.
+    let span = arms_span(unsafe { &*ip });
+    span.and_then(|span| view.baked_arms.borrow().get(span).map(<[_]>::to_vec)).unwrap_or_default()
+}
+
+/// Bakes the prototype's answer `value` of `object` as an arm of the polymorphic record at `ip` (`baked_arm_hit`): the
+/// arm is the receiver's layout with the answer, and the prototype's shape its dependency (`Dep::prototype`), whose
+/// retirement resets the record to its polymorphic row. The record keeps its other arms; past `BAKED_ARMS` it keeps none.
 #[cold]
 #[inline(never)]
-fn hold_prototype_answer(
-    cx: *mut LaneContext,
-    vm: &mut Vm,
-    ip: Ip,
-    i: &LaneInstruction,
-    primary: Option<u16>,
-    (object, value): (Value, Value),
-) {
-    if primary.is_some_and(|index| vm.holder_hint_live(index)) {
-        if let Some(mode) = vm.hold_holder_arm(i.mode, i.imm(), object, value) {
-            // SAFETY: the primary holder excludes a loop header. Only this row uses mode.
-            unsafe { (*ip.cast_mut()).mode = mode };
-        }
-    } else {
-        set_prototype_hint(cx, ip, |owned| {
-            vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)
-        });
+fn bake_arm(cx: *mut LaneContext, vm: &mut Vm, ip: Ip, object: Value, value: Value) {
+    let Some((layout, shape)) = vm.arm_holder(object) else { return };
+    let site = field_site_at(cx, ip);
+    let Some(view) = site.view() else { return };
+    let mut arms: Vec<(u32, u64)> = held_arms(view, ip).into_iter().filter(|arm| arm.0 != layout).collect();
+    arms.push((layout, value.to_bits()));
+    if arms.len() > BAKED_ARMS {
+        return;
+    }
+    let dependency = quench_rows::Dep::prototype(shape);
+    if !(site.publish_target(view.baked_arms.borrow().len() as u32, dependency)
+        && site.subscribe_hint(dependency)
+        && site.bake_hint(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE, false)))
+    {
+        return;
+    }
+    let mut table = view.baked_arms.borrow_mut();
+    let Ok(start) = u32::try_from(table.len()) else { return };
+    let count = arms.len() as u64;
+    table.extend(arms);
+    drop(table);
+    // SAFETY: as `requicken`; the span is written before the shape that names it.
+    unsafe {
+        (*ip.cast_mut()).mode = u64::from(start) | (count << ARM_COUNT_SHIFT);
+        (*ip.cast_mut()).operand.field.shape = ARMS_HINT;
     }
 }
 

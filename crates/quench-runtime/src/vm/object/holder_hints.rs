@@ -2,17 +2,7 @@
 
 use super::*;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
-use crate::vm::holder_hints::{HolderHint, read_hint};
-
-/// Each field of the record's mode holds a one-based hint index. Empty arms
-/// remain available for insertion, and a retired arm can reuse its allocation.
-#[inline]
-fn holder_arms(mode: u64) -> impl Iterator<Item = (u32, Option<u16>)> {
-    (0..u64::BITS / u16::BITS).map(move |slot| {
-        let shift = slot * u16::BITS;
-        (shift, ((mode >> shift) as u16).checked_sub(1))
-    })
-}
+use crate::vm::holder_hints::HolderHint;
 
 impl Vm {
     /// The data field of a direct object, or of its immediate prototype held in an object
@@ -29,65 +19,14 @@ impl Vm {
             .map(|(value, _)| value)
     }
 
-    /// Resolve the receiver once for the primary hint and all alternative prototypes.
-    /// Each candidate still requires the staged layout proof and a live watch.
-    #[inline]
-    pub fn holder_hint_hit(
-        &self,
-        primary: Option<u16>,
-        mode: u64,
-        atom: Atom,
-        object: Value,
-    ) -> Option<Value> {
-        if primary.is_none() && mode == 0 {
-            return None;
-        }
+    /// The receiver layout (`receiver_layout_hint`) and the exact shape of the immediate prototype of `object`, which a
+    /// baked polymorphic arm rests on: the prototype is marked first, so a change to its values retires the arm's record.
+    pub fn arm_holder(&mut self, object: Value) -> Option<(u32, u32)> {
         let receiver = self.hinted_receiver(object)?;
-        let read = |index| self.holder_hint_hit_in(index, atom, receiver);
-        primary
-            .and_then(read)
-            .or_else(|| holder_arms(mode).find_map(|(_, arm)| arm.and_then(read)))
-    }
-
-    /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
-    #[inline(always)]
-    fn holder_hint_hit_in(
-        &self,
-        index: u16,
-        atom: Atom,
-        receiver: &crate::heap::Object,
-    ) -> Option<Value> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.atom == atom).then(|| {
-                crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value)
-            })?
-        })
-    }
-
-    /// Keep the primary hint while it is live. Update only the first free or
-    /// invalidated arm, leaving the record unchanged on exhaustion.
-    pub fn hold_holder_arm(
-        &mut self,
-        mode: u64,
-        atom: Atom,
-        object: Value,
-        value: Value,
-    ) -> Option<u64> {
-        let (shift, owned) = holder_arms(mode)
-            .find(|(_, arm)| arm.is_none_or(|index| !self.holder_hint_live(index)))?;
-        let index = self.hold_holder_hint(owned, atom, object, value, u16::MAX - 1)?;
-        let mask = u64::from(u16::MAX) << shift;
-        Some((mode & !mask) | (u64::from(index + 1) << shift))
-    }
-
-    /// Whether the holder hint `index` is held and its watch still published.
-    #[inline]
-    pub fn holder_hint_live(&self, index: u16) -> bool {
-        self.field
-            .holder_hints
-            .holder
-            .get(usize::from(index))
-            .is_some_and(HeldCache::is_held)
+        let (layout, prototype) = (receiver.hint_shape(), receiver.proto());
+        self.heap.mark_prototype(prototype);
+        let shape = self.heap.object(prototype)?.exact_shape();
+        Some((layout, shape))
     }
 
     /// The object part of a direct object, array, function or ordinary builtin, whose own
