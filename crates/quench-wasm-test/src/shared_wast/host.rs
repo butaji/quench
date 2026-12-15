@@ -57,18 +57,14 @@ const SPECTEST_TABLE_MAX: u32 = 20;
 /// its per-file workers.
 pub const EXECUTION_MODE_VARIABLE: &str = "QUENCH_EXECUTION_MODE";
 
-/// The execution mode `name` selects, as `execution_mode_name` spells it: `no-jit`, a JIT tier alone
-/// (`b-jit`, `u-jit`, `q-jit`), `jit` (every tier) or `aot`; the tier choice becomes the process's.
+/// The execution mode `name` selects: a mode of `quench_runtime::jit_mode::MODES`, or `aot`. The tier
+/// choice becomes the process's.
 pub fn mode_named(name: &str) -> Option<quench_runtime::ExecutionMode> {
-    use quench_runtime::{DepthCap, jit_mode};
+    use quench_runtime::jit_mode;
     if name == "aot" {
         return Some(quench_runtime::ExecutionMode::NativeOnly);
     }
-    let jit = jit_mode::FLAGGED
-        .iter()
-        .map(|(mode, _)| *mode)
-        .chain([DepthCap::default()])
-        .find(|mode| jit_mode::name(*mode) == name)?;
+    let jit = jit_mode::mode_named(name)?;
     jit_mode::set_process(jit);
     Some(jit_mode::execution_mode(jit))
 }

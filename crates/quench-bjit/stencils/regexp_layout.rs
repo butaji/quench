@@ -4,6 +4,11 @@
 //! tables (sets, lists, guards, dispatch intervals, the code of each pc and resume) is read
 //! through the `RegexpProgram` record whose address is every row's hole 0.
 
+/// The assertion and repeat-shape codes, defined once in `quench-regexp` (`backtrack/codes.rs`).
+#[path = "../../quench-regexp/src/backtrack/codes.rs"]
+mod codes;
+pub use codes::*;
+
 /// Hole 0 of every row: the program record's address. Hole 1: the row's pc.
 pub const HOLE_PROGRAM: u8 = 0;
 pub const HOLE_PC: u8 = 1;
@@ -100,8 +105,6 @@ pub const ASSERTIONS: u8 = 7;
 /// A row as codes: kind and two const operands.
 pub type RegexpCode = (u8, u8, u8);
 
-/// A repeat's shape with both bits: greedy (bit 0) and atomic (bit 1).
-const REPEAT_SHAPE_GREEDY_ATOMIC: u8 = 3;
 /// The four combinations of a row's two flag bits.
 const FLAG_COMBINATIONS: u8 = 4;
 
@@ -145,7 +148,11 @@ fn push_unit_rows(rows: &mut Vec<RegexpCode>, test: u8) {
     rows.push((UNIT, test, 0));
     rows.push((UNIT_BACK, test, 0));
     // Greedy in bit 0, atomic in bit 1 (an atomic repeat is greedy).
-    for shape in [0, 1, REPEAT_SHAPE_GREEDY_ATOMIC] {
+    for shape in [
+        REPEAT_SHAPE_LAZY,
+        REPEAT_SHAPE_GREEDY,
+        REPEAT_SHAPE_GREEDY_ATOMIC,
+    ] {
         rows.push((UNIT_REPEAT, test, shape));
     }
     for greedy in [0, 1] {

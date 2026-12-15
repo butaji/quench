@@ -33,12 +33,9 @@ use library::*;
 pub use library::{Code, HeapCode};
 use std::collections::BTreeSet;
 
-/// The runtime's Number operator families (`vm/operations/number_rows.rs`): each operation's enum names the operator
-/// symbols that denote it, which `operator_kinds` reads, so the symbols and the kinds have one definition.
-#[allow(unused_imports, dead_code)] // The build reads the operator tables alone.
-#[path = "../../quench-runtime/src/vm/operations/number_rows.rs"]
-mod number_rows;
-use number_rows::{NumberArithmetic, NumberBitwise, NumberRelation, number_row_kinds};
+/// The runtime's Number operator families, mounted by `library` (`vm/operations/number_rows.rs`): each operation's enum
+/// names the operator symbols that denote it, which `operator_kinds` reads, so the symbols and the kinds have one definition.
+use library::number_rows::{NumberArithmetic, NumberBitwise, NumberRelation, number_row_kinds};
 
 /// Rows a supernode fuses (a chain: each row feeds the next).
 pub const NODES: usize = 2;

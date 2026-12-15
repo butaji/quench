@@ -135,7 +135,7 @@ fn parse_arguments(
 ) -> Result<(RunSettings, Vec<PathBuf>), String> {
     let mut report_path = PathBuf::from("target/iteration/wasm-shared-report.json");
     let mut paths = Vec::new();
-    let mut mode = String::from("jit");
+    let mut mode = String::from("default");
     while let Some(arg) = args.next() {
         if let Some(name) = arg
             .to_str()
@@ -156,7 +156,12 @@ fn parse_arguments(
         }
     }
     if paths.is_empty() {
-        return Err("usage: run [--no-jit|--b-jit|--u-jit|--aot] [--report FILE] WAST_FILE_OR_DIRECTORY ...".into());
+        let jit_flags = quench_runtime::jit_mode::flags()
+            .collect::<Vec<_>>()
+            .join("|");
+        return Err(format!(
+            "usage: run [{jit_flags}|--aot] [--report FILE] WAST_FILE_OR_DIRECTORY ..."
+        ));
     }
     let settings = RunSettings {
         report_path,

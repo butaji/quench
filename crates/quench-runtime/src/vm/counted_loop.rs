@@ -32,6 +32,62 @@ fn count_of(vm: &Vm, value: Value) -> u64 {
     }
 }
 
+/// The numbers a counted loop runs over: `i64` for an exact integer loop, `f64` for a float loop. `prepare_loop`
+/// writes the window of either through this trait, so the two loops share one body.
+trait LoopNumber: Copy + PartialOrd {
+    /// Zero, which the sign of a loop's step is read against.
+    const ZERO: Self;
+
+    /// The window word of this number: an exact integer, or a binary64 float.
+    fn word(self, vm: &mut Vm) -> Value;
+
+    /// The mode of a loop from `init` to `bound` by `step`: `MODE_REM` for an integer loop, and for a float loop
+    /// `MODE_REM` where an operand is NaN, else the loop's direction.
+    fn mode(init: Self, bound: Self, step: Self) -> f64;
+
+    /// The count the window holds for a loop from `init` to `bound` by `step`: the iterations after the first of
+    /// an integer loop, and 0 for a float loop.
+    fn remaining(init: Self, bound: Self, step: Self) -> i64;
+}
+
+impl LoopNumber for i64 {
+    const ZERO: Self = 0;
+
+    fn word(self, vm: &mut Vm) -> Value {
+        vm.exact_int64(self)
+    }
+
+    fn mode(_: Self, _: Self, _: Self) -> f64 {
+        MODE_REM
+    }
+
+    fn remaining(init: Self, bound: Self, step: Self) -> i64 {
+        integer_count(init, bound, step) as i64
+    }
+}
+
+impl LoopNumber for f64 {
+    const ZERO: Self = 0.0;
+
+    fn word(self, _vm: &mut Vm) -> Value {
+        Value::from_float_bits64(self.to_bits())
+    }
+
+    fn mode(init: Self, bound: Self, step: Self) -> f64 {
+        if init.is_nan() || bound.is_nan() || step.is_nan() {
+            MODE_REM
+        } else if step > 0.0 {
+            MODE_ASC
+        } else {
+            MODE_DESC
+        }
+    }
+
+    fn remaining(_: Self, _: Self, _: Self) -> i64 {
+        0
+    }
+}
+
 impl Vm {
     /// The loop operand `value` as a Number, or the error Lua raises for it (`'for' <what> must be a number`).
     fn loop_number(
@@ -66,7 +122,8 @@ impl Vm {
         }
     }
 
-    /// `forprep`'s integer loop: the window's integer counter, bound, step and count, and the `MODE_REM` mode.
+    /// `forprep`'s integer loop: a zero step is an error, then the limit is clamped to the loop's bound (`for_limit`),
+    /// and the window is prepared by `prepare_loop`.
     fn prepare_integer(
         &mut self,
         p: &ResidualProgram,
@@ -82,23 +139,39 @@ impl Vm {
         let Some(bound) = self.for_limit(p, limit, step)? else {
             return Ok(true);
         };
-        let skip = if step > 0 { init > bound } else { init < bound };
+        Ok(self.prepare_loop(f, window, init, bound, step))
+    }
+
+    /// The window of a loop from `init` to `bound` by `step` (nonzero, checked by the caller): the counter, limit,
+    /// step, remaining count and mode, as `forprep` leaves them. Returns whether the loop runs no iteration, where
+    /// the row's edge is the skip, and then writes nothing.
+    fn prepare_loop<N: LoopNumber>(
+        &mut self,
+        f: usize,
+        window: LoopWindow,
+        init: N,
+        bound: N,
+        step: N,
+    ) -> bool {
+        let skip = if step > N::ZERO {
+            init > bound
+        } else {
+            init < bound
+        };
         if skip {
-            return Ok(true);
+            return true;
         }
-        let count = integer_count(init, bound, step) as i64;
-        for (register, word) in [
-            (window.counter(), init),
-            (window.limit(), bound),
-            (window.step(), step),
-            (window.remaining(), count),
-        ] {
-            let value = self.exact_int64(word);
-            self.write(f, register, value);
-        }
-        let mode = Value::number(MODE_REM);
+        let counter = init.word(self);
+        self.write(f, window.counter(), counter);
+        let limit = bound.word(self);
+        self.write(f, window.limit(), limit);
+        let step_word = step.word(self);
+        self.write(f, window.step(), step_word);
+        let remaining = self.exact_int64(N::remaining(init, bound, step));
+        self.write(f, window.remaining(), remaining);
+        let mode = Value::number(N::mode(init, bound, step));
         self.write(f, window.mode(), mode);
-        Ok(false)
+        false
     }
 
     /// `forlimit`: the integer bound of an integer loop with `limit` and `step`, the limit rounded toward the loop's
@@ -127,8 +200,8 @@ impl Vm {
         })
     }
 
-    /// `forprep`'s float loop: the window's binary64 counter, limit and step, and the mode of the loop's direction
-    /// (`MODE_REM` where an operand is NaN, which runs the body once).
+    /// `forprep`'s float loop: the operands convert in Lua's order (limit, step, initial value), then a zero step is
+    /// an error, and the window is prepared by `prepare_loop` (a NaN operand runs the body once).
     fn prepare_float(
         &mut self,
         p: &ResidualProgram,
@@ -144,32 +217,7 @@ impl Vm {
         if step == 0.0 {
             return Err(self.expected_error(p, Expected::ForStepIsZero));
         }
-        let skip = if step > 0.0 { limit < init } else { init < limit };
-        if skip {
-            return Ok(true);
-        }
-        let mode = if init.is_nan() || limit.is_nan() || step.is_nan() {
-            MODE_REM
-        } else if step > 0.0 {
-            MODE_ASC
-        } else {
-            MODE_DESC
-        };
-        self.write_float(f, window, [init, limit, step]);
-        let remaining = self.exact_int64(0);
-        self.write(f, window.remaining(), remaining);
-        let mode = Value::number(mode);
-        self.write(f, window.mode(), mode);
-        Ok(false)
-    }
-
-    /// Writes binary64 `words` to the window's counter, limit and step, each as a float (`from_float_bits64`).
-    fn write_float(&mut self, f: usize, window: LoopWindow, words: [f64; 3]) {
-        let inputs = [window.counter(), window.limit(), window.step()];
-        for (register, word) in inputs.into_iter().zip(words) {
-            let value = Value::from_float_bits64(word.to_bits());
-            self.write(f, register, value);
-        }
+        Ok(self.prepare_loop(f, window, init, limit, step))
     }
 
     /// `CountedLoopStep` on frame `f`: advances the window at `window` by one iteration (`OP_FORLOOP`), defines the

@@ -8,7 +8,7 @@
 # Usage: tools/residual-fixtures.sh QUENCH_BINARY
 Q=$1; ROOT=$(cd "$(dirname "$0")/.." && pwd); D=$ROOT/quench-bench/residual-fixtures; W=$(mktemp -d) || exit 1
 trap 'rm -rf "$W"' EXIT
-TIERS=$(python3 "$ROOT/tools/lib/tiers.py" names)
+TIERS=$(QUENCH=$Q python3 "$ROOT/tools/lib/tiers.py" names)
 fail=0; compiled=
 while IFS='|' read -r run status line kind; do
   file=${run%% *}; case $run in *' '*) args=${run#* };; *) args=;; esac; modes=$TIERS

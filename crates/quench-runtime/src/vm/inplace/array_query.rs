@@ -17,11 +17,11 @@ impl Vm {
     /// `undefined`.
     pub fn plain_array_at(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
         let index = args.first()?.as_int()?;
-        let length = self.array_search_elements(receiver)?.len(&self.heap.element_arena);
-        let Some(position) = at_position(index, length) else {
+        let elements = self.array_search_elements(receiver)?;
+        let Some(position) = at_position(index, elements.len(&self.heap.element_arena)) else {
             return self.undefined_past_end(receiver);
         };
-        let value = self.array_search_elements(receiver)?.get(&self.heap.element_arena, position)?;
+        let value = elements.get(&self.heap.element_arena, position)?;
         (!value.is_deleted()).then_some(value)
     }
 

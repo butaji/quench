@@ -15,6 +15,9 @@
 mod build_mode;
 #[path = "build/bytes.rs"]
 mod bytes;
+#[allow(dead_code)]
+#[path = "../quench-runtime/src/fnv.rs"]
+mod fnv;
 #[path = "build/cache.rs"]
 mod cache;
 use cache::EnvFile;

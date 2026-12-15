@@ -63,11 +63,11 @@ pub fn take_dynamic_source<T: PartialEq<str>>(args: &mut Vec<T>) -> bool {
 pub fn take_execution_mode<T: PartialEq<str>>(args: &mut Vec<T>) -> ExecutionMode {
     let native = args.iter().any(|arg| arg == AOT_FLAG);
     args.retain(|arg| arg != AOT_FLAG);
-    let jit = jit_mode::FLAGGED
-        .iter()
-        .find(|(_, flag)| args.iter().any(|arg| arg == *flag))
-        .map_or_else(DepthCap::default, |(mode, _)| *mode);
-    args.retain(|arg| !jit_mode::FLAGGED.iter().any(|(_, flag)| arg == *flag));
+    let jit = jit_mode::flags()
+        .find(|flag| args.iter().any(|arg| arg == *flag))
+        .and_then(jit_mode::from_flag)
+        .unwrap_or_default();
+    args.retain(|arg| !jit_mode::flags().any(|flag| arg == flag));
     jit_mode::set_process(jit);
     if native {
         ExecutionMode::NativeOnly

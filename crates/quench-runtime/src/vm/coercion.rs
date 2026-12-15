@@ -323,7 +323,9 @@ impl Vm {
         if !self.is_object_like(value) {
             return Ok(value);
         }
-        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive) {
+        if let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToPrimitive)
+            && !self.to_primitive_absent(value)
+        {
             let method = self.get_index(program, value, symbol)?;
             if !method.is_undefined() && !method.is_null() {
                 if !self.is_function(method) {

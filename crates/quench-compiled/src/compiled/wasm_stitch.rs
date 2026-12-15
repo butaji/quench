@@ -192,7 +192,10 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
                 Some(vec![known_call(
                     a,
                     window,
-                    usize::from(instruction.known_function_index()),
+                    (
+                        usize::from(instruction.known_function_index()),
+                        instruction.call_window().count,
+                    ),
                     world,
                 )?])
             }

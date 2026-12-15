@@ -9,7 +9,28 @@ mod codes;
 pub use super::row_names::*;
 pub use codes::*;
 
+/// The runtime's Number operator families, mounted once for the library and the rules beside it
+/// (`supernode_rules.rs`): the families' kinds are the kinds the products are built from.
+#[allow(unused_imports, dead_code)] // The lib and the build read the operator tables alone.
+#[path = "../../quench-runtime/src/vm/operations/number_rows.rs"]
+pub(crate) mod number_rows;
+use number_rows::{NumberArithmetic, NumberBitwise, NumberRelation, number_row_kinds};
+
 use std::collections::BTreeSet;
+
+/// The kinds of one Number operation family, in the table's order.
+trait FamilyKinds {
+    const KINDS: &'static [u8];
+}
+
+macro_rules! family_kinds {
+    ($($operation:ident { $($variant:ident $code:ident),+ })+) => {
+        $(impl FamilyKinds for $operation {
+            const KINDS: &'static [u8] = &[$($code),+];
+        })+
+    };
+}
+number_row_kinds!(family_kinds);
 
 /// A row as codes: kind, destination, operands, speculate.
 pub type Code = (u8, u8, u8, u8, bool);
@@ -100,7 +121,7 @@ impl Places {
 
 /// A bitwise row reads a pinned double as its ToInt32 (`x | 0`): either operand may be one.
 fn bitwise_over_doubles(places: &Places, rows: &mut BTreeSet<Code>) {
-    for kind in AND..=USHR {
+    for &kind in NumberBitwise::KINDS {
         for &dst in &places.ints_dst {
             let sources = || places.ints_src.iter().chain(&places.floats_pins);
             for (a, b) in sources().flat_map(|&a| sources().map(move |&b| (a, b))) {
@@ -125,13 +146,25 @@ fn product(rows: &mut BTreeSet<Code>, kinds: &[u8], dsts: &[u8], srcs: &[u8], sp
     }
 }
 
-/// The arithmetic, bitwise, compare and copy rows over ints and over doubles.
+/// The arithmetic, bitwise, compare and copy rows over ints and over doubles. The arithmetic, bitwise and
+/// compare kinds are the runtime's `number_row_kinds!` families; an int32 row never divides (`Divide`
+/// has a double result), so the int arithmetic is the family but `DIV`.
 fn products(places: &Places, rows: &mut BTreeSet<Code>) {
-    let arith: Vec<u8> = (ADD..=MUL).collect();
-    let bitwise: Vec<u8> = (AND..=USHR).collect();
-    let compare: Vec<u8> = (LT..=NE).collect();
+    let int_arith: Vec<u8> = NumberArithmetic::KINDS
+        .iter()
+        .copied()
+        .filter(|&kind| kind != DIV)
+        .collect();
     let copy: Vec<u8> = (MOVE..=COPY).collect();
-    for kinds in [&arith, &bitwise, &compare, &copy, &vec![REM], &vec![IMUL]] {
+    let int_kinds: [&[u8]; 6] = [
+        &int_arith,
+        NumberBitwise::KINDS,
+        NumberRelation::KINDS,
+        &copy,
+        &[REM],
+        &[IMUL],
+    ];
+    for kinds in int_kinds {
         product(
             rows,
             kinds,
@@ -140,8 +173,13 @@ fn products(places: &Places, rows: &mut BTreeSet<Code>) {
             &[true, false],
         );
     }
-    let double_arith: Vec<u8> = (ADD..=DIV).collect();
-    for kinds in [&double_arith, &compare, &copy, &vec![MIN, MAX]] {
+    let double_kinds: [&[u8]; 4] = [
+        NumberArithmetic::KINDS,
+        NumberRelation::KINDS,
+        &copy,
+        &[MIN, MAX],
+    ];
+    for kinds in double_kinds {
         product(
             rows,
             kinds,

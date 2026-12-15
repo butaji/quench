@@ -39,7 +39,7 @@ use crate::wasm_layout::{
 };
 
 // The offsets and sizes the row reads are defined once, in `wasm_layout.rs`; the runtime asserts
-// each equal to its own layout (`quench-runtime/src/vm/compiled/wasm_codes_check.rs`).
+// each equal to its own layout (`quench-compiled/src/compiled/wasm_stitch_indirect.rs`).
 // The row does not test `NO_ENTRY`: a row's body is 0 unless it names a compiled function of its
 // instance (`InstanceContext::published_body` publishes 0 for `NO_ENTRY`), so `body != 0` covers it.
 

@@ -5,32 +5,61 @@
 use crate::ExecutionMode;
 pub use quench_rows::{Depth, DepthCap};
 
-/// The flags and the cap each one sets: the one table `from_flag`, `flag_of` and `select` read.
-pub const FLAGGED: [(DepthCap, &str); 3] = [
-    (DepthCap::NO_JIT, "--no-jit"),
-    (DepthCap::B_JIT, "--b-jit"),
-    (DepthCap::U_JIT, "--u-jit"),
+/// The modes a command line names, in tier order: the cap each runs under, the name that selects it
+/// and reports give it, and its flag (none for the default). The default shares `U_JIT`'s cap, so a
+/// cap alone does not name it: `mode_named` and `from_flag` are the lookups that tell them apart.
+pub const MODES: [(DepthCap, &str, Option<&str>); 4] = [
+    (DepthCap::NO_JIT, "no-jit", Some("--no-jit")),
+    (DepthCap::B_JIT, "b-jit", Some("--b-jit")),
+    (DepthCap::U_JIT, "u-jit", Some("--u-jit")),
+    (DepthCap::DEFAULT, "default", None),
 ];
+
+/// The cap a mode name selects (`no-jit`, `b-jit`, `u-jit`, `default`), or `None` for any other name.
+pub fn mode_named(name: &str) -> Option<DepthCap> {
+    MODES
+        .iter()
+        .find(|(_, own, _)| *own == name)
+        .map(|(cap, _, _)| *cap)
+}
 
 /// The cap a command line flag sets, or `None` if the flag is not a JIT flag.
 pub fn from_flag(flag: &str) -> Option<DepthCap> {
-    FLAGGED
+    MODES
         .iter()
-        .find(|(_, own)| *own == flag)
-        .map(|(cap, _)| *cap)
+        .find(|(_, _, own)| *own == Some(flag))
+        .map(|(cap, _, _)| *cap)
 }
 
-/// The flag that selects `cap`; none for the default cap.
+/// Every JIT flag, in tier order: the list usage lines and `select` name.
+pub fn flags() -> impl Iterator<Item = &'static str> {
+    MODES.iter().filter_map(|(_, _, flag)| *flag)
+}
+
+/// The flag of the first mode that runs under `cap`; none if that mode has no flag.
 pub fn flag_of(cap: DepthCap) -> Option<&'static str> {
-    FLAGGED
+    MODES
         .iter()
-        .find(|(own, _)| *own == cap)
-        .map(|(_, flag)| *flag)
+        .find(|(own, _, _)| *own == cap)
+        .and_then(|(_, _, flag)| *flag)
 }
 
-/// The name reports give `cap`: its flag without the dashes, `jit` for the default.
+/// The name reports give `cap`: the first mode that runs under it (`u-jit` for the default cap).
 pub fn name(cap: DepthCap) -> &'static str {
-    flag_of(cap).map_or("jit", |flag| flag.trim_start_matches("--"))
+    MODES
+        .iter()
+        .find(|(own, _, _)| *own == cap)
+        .map_or("default", |(_, name, _)| name)
+}
+
+/// What `quench --print-modes` prints: one line per mode, its name then its flag (none for the default).
+pub fn print_modes() {
+    for (_, name, flag) in MODES {
+        match flag {
+            Some(flag) => println!("{name} {flag}"),
+            None => println!("{name}"),
+        }
+    }
 }
 
 /// Whether `arg` has the shape of a JIT flag (`--no-jit`, `--b-jit`, the removed `--jit`, or an unknown `--x-jit`).
@@ -167,6 +196,8 @@ mod tests {
         assert_eq!(base("--u-jit"), Some(!cfg!(target_arch = "aarch64")));
         assert_eq!(base("--q-jit"), None);
         assert_eq!(base("--jit"), None);
+        assert_eq!(mode_named("default"), Some(DepthCap::DEFAULT));
+        assert_eq!(mode_named("jit"), None);
         let mut chosen = None;
         let error = select(&mut chosen, "--zz-jit").unwrap_err();
         assert!(error.starts_with("unknown JIT flag --zz-jit") && chosen.is_none());
