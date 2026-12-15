@@ -43,10 +43,21 @@ fn body_on_jit_routes(
         })
     };
     let published = own.entry_published();
-    let active = own.specialize_lane_body(unsafe { code_memo(cx) }, body_entry_row(), trigger, specialize);
-    let warming = match trigger {
-        BodyTrigger::Prologue(_) | BodyTrigger::Constructor => active,
-        BodyTrigger::Respecialize | BodyTrigger::Backedge => own.body_view_in_lane().is_some(),
+    let warming = if now {
+        own.specialize_lane_body_now(
+            body_entry_row(),
+            looped.is_some(),
+            specialize,
+            unsafe { vm(cx) }.specializations(),
+        );
+        own.body_view_in_lane().is_some()
+    } else {
+        own.specialize_lane_body(
+            body_entry_row(),
+            false,
+            specialize,
+            unsafe { vm(cx) }.specializations(),
+        )
     };
     // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.

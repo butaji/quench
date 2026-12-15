@@ -20,7 +20,7 @@ impl Object {
         self.rare_mut(extras, elements).structured_serialization = policy;
     }
 
-    pub(crate) fn structured_serialization(&self, extras: &ExtrasArena) -> StructuredSerialization {
+    pub(crate) fn structured_serialization(&self, extras: &impl ExtrasRead) -> StructuredSerialization {
         self.rare(extras)
             .map_or(StructuredSerialization::Ordinary, |rare| {
                 rare.structured_serialization
@@ -31,18 +31,18 @@ impl Object {
         self.rare_mut(extras, elements).structured_transfer_forbidden = true;
     }
 
-    pub(crate) fn is_structured_transfer_forbidden(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn is_structured_transfer_forbidden(&self, extras: &impl ExtrasRead) -> bool {
         self.rare(extras)
             .is_some_and(|rare| rare.structured_transfer_forbidden)
     }
 
-    pub(crate) fn has_error_data(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn has_error_data(&self, extras: &impl ExtrasRead) -> bool {
         self.brand(extras) == ObjectBrand::Error
     }
 
     /// Genuine primitive-wrapper data; guest properties cannot supply this slot.
     #[inline]
-    pub(crate) fn boxed_primitive(&self, extras: &ExtrasArena) -> Option<Value> {
+    pub(crate) fn boxed_primitive(&self, extras: &impl ExtrasRead) -> Option<Value> {
         self.rare(extras)?.boxed_primitive
     }
 
@@ -51,7 +51,7 @@ impl Object {
     }
 
     /// A function's creation realm when it is not the main realm (`FunctionRecord::realm_override`).
-    pub(crate) fn function_realm_override(&self, extras: &ExtrasArena) -> Option<Value> {
+    pub(crate) fn function_realm_override(&self, extras: &impl ExtrasRead) -> Option<Value> {
         self.rare(extras)?.function_realm
     }
 
@@ -59,16 +59,17 @@ impl Object {
         self.rare_mut(extras, elements).function_realm = Some(realm);
     }
 
-    pub(crate) fn stack_data<'a>(&'a self, extras: &'a ExtrasArena) -> Option<&'a StackData> {
+    pub(crate) fn stack_data<'a>(&'a self, extras: &'a impl ExtrasRead) -> Option<&'a StackData> {
         self.rare(extras)?.stack_data.as_ref()
     }
 
-    pub(crate) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
+    /// The raw stack-data write; `Mutation::set_stack_data` routes it.
+    pub(in crate::heap) fn set_stack_data(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, data: StackData) {
         self.rare_mut(extras, elements).stack_data = Some(data);
     }
 
     #[inline]
-    pub(crate) fn descriptor_hooks(&self, extras: &ExtrasArena) -> Option<DescriptorHooks> {
+    pub(crate) fn descriptor_hooks(&self, extras: &impl ExtrasRead) -> Option<DescriptorHooks> {
         self.rare(extras)?.descriptor_hooks
     }
 

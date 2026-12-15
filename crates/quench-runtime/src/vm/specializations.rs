@@ -14,10 +14,13 @@ use quench_rows::memo::{Key, Memo};
 use quench_rows::registry::Registry;
 use quench_rows::residual::Certificate;
 use quench_rows::snapshot::Snapshot;
+use quench_rows::call_facts::ArgFactBits;
 use quench_rows::specialization::{Observation, Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
 use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
 use quench_edge::SiteId;
+use std::collections::HashMap;
+use std::ops::RangeInclusive;
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -60,9 +63,11 @@ const NO_CODE: CodeBudget = CodeBudget(0);
 #[derive(Default)]
 pub struct Specializations {
     installed: Memo<Key<GuardedLeaf>, Zero, LaneRow>,
-    /// The non-row facts the sites proved (a store site's shape), one per site, stamped in the same registry. The
-    /// residual names its site, so a retirement reports which sites it evicted.
-    facts: Memo<Site, Zero, (Site, SiteFact)>,
+    /// The non-row facts the sites proved (a store site's shape, a call site's argument kinds), one per site, stamped in
+    /// the same registry. The residual names its site, so a retirement reports which sites it evicted.
+    facts: Memo<Site, Zero, Specialization>,
+    /// The dense owner of each call site's argument observation (`call_site_dependency`), in first-observed order.
+    call_owners: HashMap<Site, u32>,
     /// The admitted loop regions, keyed by the loop's kernel over its function's call and the stamp of its header's
     /// operand feedback, so a retired feedback misses.
     regions: Memo<Key, Full, Rc<LoopRegion>>,
@@ -99,7 +104,8 @@ impl Specializations {
         leaf: RowRef,
         build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Zero, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
+        self.sweep_retired();
+        let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
         registry(|registry| {
@@ -197,9 +203,9 @@ impl Specializations {
     pub fn region_key(&self, function: u32, header: u32) -> Option<Key> {
         let site = instr_site(function, header as usize)?;
         let fact = SiteFact::Target(function);
-        let observation = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
+        let specialization = self.observe(site, OPERAND_FEEDBACK, (fact, Observed::Target(function)))?;
         let combinator = Combinator::kernel(header, 0, Combinator::call(FunctionId::from_raw(function)));
-        Some(Key::single(combinator, observation.specialization().stamp()))
+        Some(Key::single(combinator, specialization.stamp()))
     }
 
     /// The published region under `key`: a region whose stamp has retired misses.

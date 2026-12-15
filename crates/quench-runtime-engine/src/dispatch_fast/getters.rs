@@ -65,17 +65,10 @@ impl GetterAnswer<Concrete<Arenas>> for LaneGetterAnswer<'_> {
             // A getter only the general path has called has not run its read in the lane yet: it
             // takes the kind its first run would.
             // SAFETY: as `call_read_in_lane`; the context's program outlives the lane run.
-            let (entry, code) = unsafe { ((*target.view).records(), &*(*cx).code) };
-            if unsafe { record_kind(entry, entry) } == lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF).kind() {
-                // SAFETY: `entry` is the target view's first record, which holds itself.
-                unsafe {
-                    requicken_at(
-                        entry,
-                        entry,
-                        returning_field_first_kind::<NOT_LEAF>(vm(cx), code, &*entry),
-                        crate::dispatch_fast::rewrite::UNCONDITIONAL,
-                    )
-                };
+            let entry = unsafe { (*target.view).records() };
+            // SAFETY: `entry` is the target view's first record, which holds itself.
+            if let Some((row, proof)) = unsafe { crate::dispatch_fast::proof::sites::prove_first_run::<NOT_LEAF>(cx, entry) } {
+                unsafe { requicken_at(entry, entry, row, crate::dispatch_fast::rewrite::Why::quicken(proof)) };
             }
         // SAFETY: a cached target of the running program.
         } else if let Some(value) = unsafe { constant_body_value(target) } {
@@ -471,23 +464,10 @@ miss_projection! { @script
     /// getter's answer makes (`step_getter_answer_of`), whose getter's own field becomes the
     /// hint (`AccessorCall::hold_field_hint`). A getter the answer declines takes `get_field_getter_miss`.
     #[inline(never)]
-    pub(crate) fn row_get_field_getter_refresh<>(cx, r, ip, i, view) {
-        let base = unsafe { field_base_in_lane(cx, r, quench_runtime::bytecode::FieldBase(i.b)) };
-        let accessor = AccessorCall::of(cx);
-        let held = base.and_then(|base| {
-            let (site, getter) = unsafe { accessor.site_getter(i, base) }?;
-            let mut answer = LaneGetterAnswer { cx, memo: GetterMemo::Off };
-            let value = step_getter_answer_of(&mut Concrete::new(std::ptr::null()), &mut answer, getter, base)?;
-            accessor.hold_field_hint(ip, i, site, getter, base);
-            Some(value)
-        });
-        let Some(value) = held else {
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::FIELD_READ as u16 }, ACC_NONE, { protocol_family::ELEMENT | protocol_misses::element::GET_FIELD_GETTER as u16 }>());
-            sibling!(get_field_getter_miss, r, ip, Carried::script(cx))
-        };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script(cx))
-    }
+    pub(crate) fn row_get_field_getter_refresh<>(cx, r, ip, i, view) chain [
+        let Some(resumed) = getter_refresh_resumed(cx, r, ip, i), else sibling!(get_field_getter_miss);
+        resume resumed
+    ]
 }
 
 /// Makes the own field `slot` of `base`, which the record's getter returns, the hint of the

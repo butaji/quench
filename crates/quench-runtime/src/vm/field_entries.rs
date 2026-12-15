@@ -30,7 +30,7 @@ impl FieldCache {
 
     /// The entry of an own data field at `slot` of receivers of exact shape `receiver`.
     #[inline(always)]
-    pub const fn own(receiver: ShapeId, slot: u16) -> Self {
+    pub const fn own(receiver: ShapeId, slot: SlotIndex) -> Self {
         Self {
             receiver: receiver.raw(),
             holder: NO_FIELD_HOLDER,
@@ -51,7 +51,7 @@ impl FieldCache {
             NO_FIELD_HOLDER_LAYOUT
         };
         Self {
-            receiver: shape.word(),
+            receiver: shape.raw(),
             holder: NO_FIELD_HOLDER,
             slot,
             holder_id,

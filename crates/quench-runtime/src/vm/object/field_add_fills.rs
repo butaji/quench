@@ -78,12 +78,12 @@ impl Vm {
 
     /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
     /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
-    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<u16> {
+    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
             return None;
         }
         let slot = self.shape_slot(target_shape, atom)?;
-        if slot != self.shapes[shape.index()].storage_len() {
+        if slot.index() != self.shapes[shape.index()].storage_len() {
             return None;
         }
         (slot.index() <= usize::from(u16::MAX)).then_some(slot)

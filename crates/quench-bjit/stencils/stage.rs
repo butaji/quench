@@ -14,7 +14,7 @@ use crate::layout::{
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{AllocKind, CallKind, Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, ArenaStage, CallKind, Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 

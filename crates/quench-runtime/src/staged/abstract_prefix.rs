@@ -85,27 +85,17 @@ pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: 
     if !set.record(index).handlers.is_empty() {
         return Vec::new();
     }
-    while let Some(pc) = work.pop() {
-        let Some(mut after) = stored[pc].clone() else { continue };
-        match effects[pc] {
-            Effect::Observes => continue,
-            Effect::Store(atom) if !after.contains(&atom) => after.push(atom),
-            Effect::Quiet { .. } => {}
-        }
-        for_each_instruction_successor(pc, code[pc], |successor| {
-            let Some(into) = stored.get_mut(successor) else { return };
-            let joined = match into {
-                Some(old) => old.iter().copied().filter(|atom| after.contains(atom)).collect(),
-                None => after.clone(),
-            };
-            if into.as_ref() != Some(&joined) {
-                *into = Some(joined);
-                work.push(successor);
-            }
-        });
-    }
-    let mut observed = (0..code.len()).filter(|&pc| matches!(effects[pc], Effect::Observes)).filter_map(|pc| stored[pc].as_ref());
-    let Some(first) = observed.next() else { return Vec::new() };
+    let code: Vec<WideInstruction> = function.instructions().collect();
+    let effects: Vec<Effect> = code.iter().map(|&instruction| effect(program, instruction, context)).collect();
+    let successors = Successors::of(function, &code);
+    let stored = solve(&code, &successors, MustStore { effects: &effects });
+    let mut observed = effects.iter().zip(&stored).filter_map(|(effect, entry)| {
+        let own = entry.as_ref()?.as_ref()?;
+        effect.observes(own).then_some(own)
+    });
+    let Some(first) = observed.next() else {
+        return Vec::new();
+    };
     let mut atoms = first.clone();
     for at in observed {
         atoms.retain(|atom| at.contains(atom));

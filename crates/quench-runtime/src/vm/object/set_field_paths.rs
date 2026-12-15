@@ -4,6 +4,7 @@ use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
+use crate::staged::Strictness;
 
 impl Vm {
     /// `set_field_cached` past the inline own-data store hits, so only the add half of the cache
@@ -246,7 +247,7 @@ impl Vm {
         site: usize,
         atom: Atom,
         (admits_add, added, shape, layout): (bool, bool, ShapeId, LayoutId),
-        (data_shape, slot): (ShapeId, usize),
+        (data_shape, slot): (ShapeId, SlotIndex),
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
         if admits_add {
@@ -276,12 +277,12 @@ impl Vm {
         site: usize,
         atom: Atom,
         (added, shape, layout): (bool, ShapeId, LayoutId),
-        (data_shape, slot): (ShapeId, usize),
+        (data_shape, slot): (ShapeId, SlotIndex),
         add_prototype_guard: Option<AddPrototypeGuard>,
     ) {
         if added
             && data_shape != shape
-            && slot == self.shapes[shape.index()].storage_len()
+            && slot.index() == self.shapes[shape.index()].storage_len()
             && !self.shape_is_dictionary(shape)
             && let Some(prototype_guard) = add_prototype_guard
         {
@@ -330,7 +331,7 @@ impl Vm {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return true;
         };
-        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
         self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
@@ -386,10 +387,10 @@ impl Vm {
         atom: Atom,
         shape: ShapeId,
         target_shape: ShapeId,
-        slot: u16,
+        slot: SlotIndex,
         value: Value,
     ) {
-        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
         let before = self.prototype_mutations_before_add();
         self.heap
             .record_property_add_at(object, slot.index(), value, target_shape);

@@ -265,7 +265,7 @@ impl HeldShapes {
             return None;
         };
         self.0.insert_growing(shape as usize);
-        Some(edge::Held::from_dependency(record, proof))
+        Some(Held::from_dependency(record, proof))
     }
     /// The held shapes, leaving none.
     pub fn take(&mut self) -> crate::bitset::BitSet {

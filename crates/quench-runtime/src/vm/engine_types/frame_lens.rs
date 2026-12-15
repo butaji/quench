@@ -5,6 +5,7 @@ use super::*;
 use super::frame_handle::{Frame, Live, Retired};
 use quench_rows::call_facts::ArgFact;
 use quench_rows::optics::Lens;
+use crate::bytecode::Register;
 
 /// Where a live value is when its leave happens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

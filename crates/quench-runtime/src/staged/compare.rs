@@ -301,14 +301,8 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
         }
         Comparison::Equality { strict, negated } => equality_binary_operator(strict, negated),
         Comparison::ValueEquality { negated } => value_equality_operator(negated),
-        Comparison::Bitwise(operation) => operation.binary_operator(),
-        Comparison::Relation { .. } |
-        Comparison::Nullish { .. } |
-        Comparison::Boolean { .. } |
-        Comparison::Instanceof { .. } |
-        Comparison::Membership { .. } |
-        Comparison::Decided { .. } |
-        Comparison::Operator { .. } => return None,
+        Comparison::Bitwise(operation) => operation.code(),
+        _ => return None,
     })
 }
 
@@ -468,9 +462,9 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const
         PairFact::Pointer => {
             // Equality of text values reads both strings' storage.
             stage.heap_read();
-            frame.pointer_equal(stage, [left, right], strict)?
+            frame.pointer_equal(stage, [left, right], STRICT)?
         }
-        PairFact::Absent => frame.absent_equal(stage, [left, right], strict)?,
+        PairFact::Absent => frame.absent_equal(stage, [left, right], STRICT)?,
     };
     Some(if NEGATED { stage.not(equal) } else { equal })
 }

@@ -1,8 +1,8 @@
 //! The result count is a separate channel from the primary return word.
 //! Track it through tail calls so an applied argument array can disappear.
-use crate::bytecode::Atom;
 mod rows;
 use rows::{blocking_rows, plain_effects};
+use crate::bytecode::Atom;
 use super::super::abstract_host::HostObject;
 use super::super::host_rows::{HostRow, trailing_window};
 use super::super::{Arguments, Callee, Invocation, Receiver};
@@ -153,10 +153,17 @@ impl Flow<'_> {
             if self.blocks.leaders.contains(at) || row.returns_from_frame() {
                 return false;
             }
-            match Operation::<(), ()>::decode(row, self.context) {
-                Some(Operation::Move { .. } | Operation::LoadConst { .. }) => {}
-                Some(Operation::StoreEnvLocal { slot, initialize: true, .. }) => return slot == opened,
-                Some(blocking_rows!()) | None => return false,
+            let Some(op) = Operation::<(), ()>::decode(row, self.context) else {
+                return false;
+            };
+            match op {
+                Operation::Move { .. } | Operation::LoadConst { .. } => {}
+                Operation::StoreEnvLocal {
+                    slot,
+                    initialize: true,
+                    ..
+                } => return slot == opened,
+                Operation::CountedLoop { .. } | blocking_rows!() => return false,
             }
         }
         false
@@ -238,10 +245,10 @@ impl Flow<'_> {
     fn callee_body(&self, pc: usize) -> Option<Atom> {
         match self.effect_at(pc)? {
             Effect::Direct(body) => Some(body),
-            Effect::Callee(slot) => super::super::abstract_program::closure(&self.stage.borrow(), slot),
-            Effect::ReturnWindow { .. } | Effect::Virtual { .. } | Effect::Alias { .. } | Effect::Constant { .. } |
-            Effect::Choice { .. } | Effect::Recognize { .. } | Effect::Literal { .. } | Effect::Pack { .. } |
-            plain_effects!() => None,
+            Effect::Callee(slot) => {
+                super::super::abstract_program::closure(&self.stage.borrow(), slot)
+            }
+            _ => None,
         }
     }
 
@@ -338,7 +345,14 @@ impl Flow<'_> {
             // A `super(...)` answers its `this` once, whatever the parent returns.
             Some(Effect::Super(_) | Effect::SuperError(_)) => Count::One,
             Some(Effect::Callee(slot)) if slot == Slot::UNSET => Count::Pending,
-            None | Some(Effect::Pack { .. } | Effect::Callee { .. } | plain_effects!()) => Count::Dynamic,
+            effect => match effect.and_then(Effect::normal_results) {
+                Some(NormalResults::One) => Count::One,
+                Some(NormalResults::Window(second)) => {
+                    let slot = row.slots[second.index()];
+                    Count::Multiple(Extra::of(&self.stage.borrow(), slot))
+                }
+                _ => Count::Dynamic,
+            },
         }
     }
 

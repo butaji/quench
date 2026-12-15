@@ -1,7 +1,7 @@
 //! Number x Number semantics over `Stage`/`Frame`, shared by the interpreter and native tiers.
 
-use crate::staged::op_kind::KindGroup;
 use super::{AllocKind, CallKind, Frame, Stage, Step};
+use crate::staged::op_kind::KindGroup;
 use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
@@ -414,12 +414,8 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             right,
             relation,
             ..
-        }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
-        NumberOperation::Relation { .. } | NumberOperation::RelationValue { .. } |
-        NumberOperation::IncDec { .. } | NumberOperation::Unary { .. } |
-        NumberOperation::BitwiseNot { .. } | NumberOperation::ToNumeric { .. } |
-        NumberOperation::Math { .. } | NumberOperation::Extreme { .. } |
-        NumberOperation::Imul { .. } | NumberOperation::IntCase { .. } => return None,
+        }) if !relation.is_equality() => (destination, left, right, relation.code()),
+        _ => return None,
     })
 }
 

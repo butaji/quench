@@ -231,14 +231,13 @@ impl Vm {
             return false;
         }
         let shape = object.shape();
-        let exec_slot = match intrinsics.exec_proof.find(shape) {
-            Some(exec_slot) => exec_slot,
-            None => match self.prove_regexp_exec(intrinsics, shape) {
-                Some(exec_slot) => exec_slot,
-                None => return false,
-            },
-        };
-        self.prototype_exec_is_builtin(intrinsics, exec_slot)
+        if intrinsics.exec_proof.find(shape).is_some() {
+            return true;
+        }
+        match self.prove_regexp_exec(intrinsics, shape) {
+            Some(exec_slot) => self.prototype_exec_is_builtin(intrinsics, exec_slot),
+            None => false,
+        }
     }
 
     /// Whether the prototype's exec, in its `exec_slot`, is the builtin one; the builtin is
@@ -287,7 +286,7 @@ impl Vm {
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
-            Some(&(_, slot)) => slot as usize,
+            Some(&(_, slot)) => slot.index(),
             None => self.regexp_last_index_slot_miss(receiver, shape)?.index(),
         };
         let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {

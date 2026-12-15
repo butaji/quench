@@ -1,5 +1,6 @@
 //! Records the VM returns and keys by: call targets, step outcomes, method guards and property attributes.
 
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -82,8 +83,8 @@ pub(in crate::vm) const EMPTY_METHOD_FACT: MethodFact = MethodFact {
 
 #[quench_macros::test_visible]
 pub(in crate::vm) const EMPTY_METHOD_CACHE: MethodCache = MethodCache {
-    shape: ShapeId::MAX,
-    atom: u32::MAX,
+    shape: ShapeId::from_raw(u32::MAX),
+    atom: Atom::from_raw(u32::MAX),
     proto: Value::UNDEFINED,
     callee: Value::NULL,
     fact: EMPTY_METHOD_FACT,

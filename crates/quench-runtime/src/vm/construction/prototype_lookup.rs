@@ -75,7 +75,7 @@ impl Vm {
 
     /// `constructor`'s own shape and the slot of its own data `prototype` there, for a shape
     /// that fixes both (not a dictionary) once `own_function_prototype_data` has found it.
-    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(ShapeId, usize)> {
+    pub fn function_prototype_layout(&self, constructor: Value) -> Option<(ShapeId, SlotIndex)> {
         let shape = self.heap.function(constructor)?.object.shape();
         if self.shape_is_dictionary(shape) {
             return None;
@@ -90,7 +90,7 @@ impl Vm {
         }
         match self.shapes[shape.index()].prototype_slot() {
             PROTOTYPE_SLOT_UNKNOWN | PROTOTYPE_SLOT_NONE => None,
-            slot => Some((shape, slot as usize)),
+            slot => Some((shape, SlotIndex::from_usize(slot as usize))),
         }
     }
 

@@ -2,8 +2,10 @@
 //! pair, derived on its first object and kept while its prototype chain holds
 //! (`Vm::json_plain_members`).
 
+
 use super::*;
 use quench_edge::ShapeId;
+use crate::vm::cache_dependents::HeldCache;
 
 impl Vm {
     /// The members of `value`'s (shape, prototype), derived on the first object of it: its

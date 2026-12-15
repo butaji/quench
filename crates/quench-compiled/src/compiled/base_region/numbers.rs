@@ -304,8 +304,9 @@ fn solve(
 fn int_entry_state(span: &Span, homes: &Homes, webs: &Webs, key: &ArgFacts, row: usize) -> Held {
     let mut held = Held::new(homes.orig.len().max(1));
     for web in webs.live_at(span, row as u32) {
-        if homes.place(Register::from_raw(web as u16)).holds_int32() {
-            held.insert_growing(usize::from(homes.orig[web]));
+        let slot = usize::from(homes.orig[web]);
+        if homes.place(Register::from_raw(web as u16)).holds_int32() || key.at(slot).is_int32() {
+            held.insert_growing(slot);
         }
     }
     held

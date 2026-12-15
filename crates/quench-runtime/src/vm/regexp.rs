@@ -111,7 +111,7 @@ pub(super) struct RegExpIntrinsics {
 /// shape: literals cloned from a site and RegExps made by the constructor can differ in shape,
 /// and one slot made a loop alternating them prove its exec again at every call.
 pub(super) struct ExecProofs {
-    entries: [std::cell::RefCell<Option<RegExpExecProof>>; EXEC_PROOFS],
+    entries: [std::cell::RefCell<Option<HeldCache<RegExpExecProof>>>; EXEC_PROOFS],
     next: std::cell::Cell<u8>,
 }
 
@@ -132,16 +132,16 @@ impl ExecProofs {
         }
     }
 
-    /// The exec slot proved for RegExps of `shape`, whose cell still holds.
+    /// The proof for RegExps of `shape` that still stands. A held proof names the builtin exec: its
+    /// RegExpExec fuse and its prototype's layout empty it at the write (`HeldCache`).
     #[inline(always)]
-    pub(super) fn find(&self, shape: ShapeId) -> Option<usize> {
+    pub(super) fn find(&self, shape: ShapeId) -> Option<RegExpExecProof> {
         self.entries.iter().find_map(|entry| {
             let entry = entry.borrow();
             entry
-                .borrow()
-                .as_ref()
-                .filter(|proof| proof.shape == shape && proof.cell.holds())
-                .map(|proof| proof.exec_slot)
+                .as_ref()?
+                .with(|proof| *proof)
+                .filter(|proof| proof.shape == shape)
         })
     }
 
@@ -165,22 +165,23 @@ impl ExecProofs {
                 entry
                     .borrow()
                     .as_ref()
-                    .is_none_or(|old| old.shape == proof.shape || !old.cell.holds())
+                    .and_then(|old| old.with(|old| *old))
+                    .is_none_or(|old| old.shape == proof.shape)
             })
             .unwrap_or_else(|| {
                 let at = usize::from(self.next.get()) % EXEC_PROOFS;
                 self.next.set(((at + 1) % EXEC_PROOFS) as u8);
                 at
             });
-        *self.entries[at].borrow_mut() = Some(proof);
+        *self.entries[at].borrow_mut() = Some(cache);
+        true
     }
 }
 
 #[derive(PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
     pub(super) shape: ShapeId,
-    pub(super) cell: crate::heap::ChainCell,
-    exec_slot: usize,
+    exec_slot: SlotIndex,
 }
 
 /// An exec result's `index`, `input` and `groups` layout. `anchor` is an object of that
@@ -254,9 +255,9 @@ pub(super) struct RegExpBuiltinLayout {
     /// The realm whose `RegExp.prototype` (`prototype_object`) the proof was made for.
     realm: Value,
     prototype_object: Value,
-    receiver: u32,
-    prototype: u32,
-    exec_slot: u32,
+    receiver: ShapeId,
+    prototype: ShapeId,
+    exec_slot: SlotIndex,
 }
 
 /// A RegExp receiver shape and `RegExp.prototype` shape that together prove `symbol` absent
@@ -267,9 +268,9 @@ pub(super) struct RegExpSymbolLayout {
     realm: Value,
     prototype_object: Value,
     symbol: Value,
-    receiver: u32,
-    prototype: u32,
-    slot: u32,
+    receiver: ShapeId,
+    prototype: ShapeId,
+    slot: SlotIndex,
     /// Held while the method and `exec` read at these shapes are the builtins' (`steady_layouts_proven`): emptied at
     /// a write to the prototype's values of `prototype`'s shape.
     steady: Option<HeldCache<()>>,

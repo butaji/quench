@@ -33,11 +33,6 @@ pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     let Some(target) = target else {
         return decided_by_vm(stage, frame, operands, INSTANCEOF_OPERATOR);
     };
-    // The object record table is the heap's; the walk below reads it.
-    stage.heap_read();
-    let Some(records) = frame.object_records(stage) else {
-        return decided_by_vm(stage, frame, operands, INSTANCEOF_OPERATOR);
-    };
     let call = register_decision(operands, INSTANCEOF_OPERATOR)?;
     stable_instanceof(stage, frame, call, left?, target)
 }

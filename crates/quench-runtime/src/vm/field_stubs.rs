@@ -10,6 +10,7 @@
 //! The table is owned by `Specializations`. Each entry is a reader of its receiver's shape
 //! (`Dep::shape`) in the one registry, so a shape's retirement evicts the entries that rested
 //! on it; any other retirement, and a program reset, clears the whole table.
+
 use super::object::PolymorphicHit;
 use super::shape_memo::shape_key_index;
 use super::*;
@@ -69,7 +70,7 @@ impl FieldStubs {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
-            .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
+            .get(shape_key_index(shape, atom.raw(), FIELD_STUB_BITS))?;
         (stub.entry.receiver == shape.raw() && stub.atom == atom).then_some(stub.entry)
     }
 
@@ -83,7 +84,7 @@ impl FieldStubs {
         }
         // The entry's receiver word is its exact shape's raw id (`FieldCache::own`).
         let shape = ShapeId::from_raw(entry.receiver);
-        let slot = shape_key_index(shape, atom, FIELD_STUB_BITS) as u32;
+        let slot = shape_key_index(shape, atom.raw(), FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
         let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };

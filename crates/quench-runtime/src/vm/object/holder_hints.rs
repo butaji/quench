@@ -1,9 +1,11 @@
 //! Holder, string and number hints: operands, hit tests and the steps that hold them.
 
 use super::*;
-use super::super::holder_hints::HintCell;
-use crate::code_dependencies::DependentCode;
-use quench_edge::LayoutId;
+use crate::heap::ProtoLink;
+use crate::vm::cache_dependents::{HeldCache, hold_values};
+use crate::vm::holder_hints::{HolderHint, read_hint};
+use crate::vm::{FieldKey, Rests};
+use quench_edge::{LayoutId, ShapeId};
 
 /// Each field of the record's mode holds a one-based hint index. Empty arms
 /// remain available for insertion, and a retired arm can reuse its allocation.
@@ -44,19 +46,45 @@ impl Vm {
             return None;
         }
         let receiver = self.hinted_receiver(object)?;
+        let read = |index| self.holder_hint_hit_in(index, atom, receiver);
+        primary
+            .and_then(read)
+            .or_else(|| holder_arms(mode).find_map(|(_, arm)| arm.and_then(read)))
+    }
+
+    /// The `Rests` of a prototype-held read of `object` (`hold_holder_hint`, `bake_arm`): the holder is its prototype,
+    /// one link above it, and the fact holds the holder's values and layout.
+    pub fn holder_rests(&mut self, object: Value) -> Option<Rests> {
+        let receiver = self.hinted_receiver(object)?;
         let prototype = receiver.proto();
         let shape = self.heap.object(prototype)?.exact_shape();
         self.rests_of(FieldKey::holder(shape, ProtoLink::of(prototype), 1))
     }
 
+    /// The `Rests` of a primitive's read held by `holder` (`hold_primitive_hint`): the holder's values, no chain.
+    pub fn primitive_rests(&mut self, holder: Value) -> Option<Rests> {
+        let shape = self.heap.object(holder)?.exact_shape();
+        self.rests_of(FieldKey::holder(shape, ProtoLink::of(holder), 0))
+    }
+
+    /// The receiver layout (`receiver_layout_hint`) and the exact shape of the immediate prototype of `object`, which a
+    /// baked polymorphic arm rests on: the prototype is marked first, so a change to its values retires the arm's record.
+    pub fn arm_holder(&mut self, object: Value) -> Option<(LayoutId, ShapeId)> {
+        let receiver = self.hinted_receiver(object)?;
+        let (layout, prototype) = (receiver.hint_layout(), receiver.proto());
+        self.heap.mark_prototype(prototype);
+        let shape = self.heap.object(prototype)?.exact_shape();
+        Some((layout, shape))
+    }
+
     /// The operands of prototype hint `index` for a read of `atom` (`IcOp::Held`): its guard
-    /// word and its value's bits; `None` where no hint of that atom is held.
+    /// word and its value's bits; `None` where no hint of that atom is held. A retired hint
+    /// has its value cleared, so the read needs no validity flag.
     #[inline(always)]
     pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
-        let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        hint.cell
-            .answers(atom)
-            .then(|| (hint.guard, hint.value.to_bits()))
+        read_hint(&self.field.holder_hints.holder, index, |hint| {
+            (hint.atom == atom).then(|| (hint.guard, hint.value.to_bits()))
+        })
     }
 
     /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
@@ -67,10 +95,11 @@ impl Vm {
         atom: Atom,
         receiver: &crate::heap::Object,
     ) -> Option<Value> {
-        let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        hint.cell
-            .answers(atom)
-            .then(|| crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value))?
+        read_hint(&self.field.holder_hints.holder, index, |hint| {
+            (hint.atom == atom)
+                .then(|| crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value))
+                .flatten()
+        })
     }
 
     /// Keep the primary hint while it is live. Update only the first free or
@@ -89,32 +118,32 @@ impl Vm {
         Some((mode & !mask) | (u64::from(index + 1) << shift))
     }
 
-    /// Whether the holder hint `index` is held and its cell still published.
+    /// Whether the holder hint `index` is still held (its cell has not been emptied).
     #[inline]
     pub fn holder_hint_live(&self, index: u16) -> bool {
         self.field
             .holder_hints
             .holder
             .get(usize::from(index))
-            .is_some_and(|hint| hint.cell.is_published())
+            .is_some_and(|hint| hint.is_held())
     }
 
     /// The operand of string hint `index` for a read of `atom` (`IcOp::HeldString`): its value's
     /// bits; `None` where no `String.prototype` hint of that atom is held.
     #[inline(always)]
     pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
-        let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.holder == self.proto.string && hint.cell.answers(atom))
-            .then(|| hint.value.to_bits())
+        read_hint(&self.field.holder_hints.holder, index, |hint| {
+            (hint.holder == self.proto.string && hint.atom == atom).then(|| hint.value.to_bits())
+        })
     }
 
     /// The operand of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its value's
     /// bits; `None` where no `Number.prototype` hint of that atom is held.
     #[inline(always)]
     pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
-        let hint = self.field.holder_hints.holder.get(usize::from(index))?;
-        (hint.holder == self.proto.number && hint.cell.answers(atom))
-            .then(|| hint.value.to_bits())
+        read_hint(&self.field.holder_hints.holder, index, |hint| {
+            (hint.holder == self.proto.number && hint.atom == atom).then(|| hint.value.to_bits())
+        })
     }
 
     /// The object part of a direct object, array, function or ordinary builtin, whose own
@@ -133,7 +162,7 @@ impl Vm {
     /// (`hinted_receiver`): a direct object or array, a function, a collection, DataView or
     /// buffer. A generated read row guards it with `IcOp::GuardLayout`, one compare that
     /// proves the shape, form and prototype link of a function's or cell's record too.
-    pub(in crate::vm) fn receiver_layout_hint(&self, object: Value) -> Option<LayoutId> {
+    pub fn receiver_layout_hint(&self, object: Value) -> Option<LayoutId> {
         self.hinted_receiver(object)
             .map(crate::heap::Object::hint_layout)
     }
@@ -180,7 +209,7 @@ impl Vm {
     /// Makes `value`, which `prototype` answered for a read of `atom` from a receiver of
     /// exact shape `receiver`, a record's hint: in place of `owned`, the hint the record
     /// holds, else as a new one; its index, `None` once the indices reach `limit`. The
-    /// prototype is marked first, so a change to its values retires the hint's cell.
+    /// prototype is marked first, so a change to its values empties the hint's cell.
     fn hold_prototype_hint(
         &mut self,
         owned: Option<u16>,
@@ -191,12 +220,13 @@ impl Vm {
         limit: u16,
     ) -> Option<u16> {
         self.heap.mark_prototype(prototype);
-        let cell = HintCell::enroll(self.heap.object(prototype)?.exact_shape(), atom)?;
-        let hint = super::super::holder_hints::HolderHint {
+        let shape = self.heap.object(prototype)?.exact_shape();
+        let hint = HolderHint {
             guard,
+            atom,
             holder: prototype,
             value,
-            cell,
+            shape,
         };
         let held = HeldCache::hold(hint, |dependent| hold_values(dependent, shape))?;
         if let Some(index) =

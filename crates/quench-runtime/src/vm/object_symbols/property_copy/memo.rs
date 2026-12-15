@@ -3,6 +3,7 @@
 
 use super::*;
 use quench_edge::ShapeId;
+use crate::vm::cache_dependents::HeldCache;
 
 impl Vm {
     /// Records the shape a memoizing plain copy into `target` reached, for the next copy of the

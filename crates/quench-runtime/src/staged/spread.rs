@@ -4,8 +4,8 @@
 //! registers are operands (`GatheredCall::operands`), and the VM's call or construction is the one
 //! definition every tier runs (`HostStepFrame::gathered_call`).
 
-use crate::staged::op_kind::KindGroup;
 use crate::staged::CallKind;
+use crate::staged::op_kind::KindGroup;
 use super::callout::defining;
 use super::{ArenaStage, Arguments, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};

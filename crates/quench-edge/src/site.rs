@@ -1,6 +1,8 @@
 //! Site facts: what a site was seen to do, and what an edge observed there. The edge checks a `SiteFact` against an
 //! `Observed` (`prove_site`), so a specialization is always a checked fact.
 
+use crate::fact::{Int32, Number};
+use crate::value::Value;
 use crate::proof::{Fact, Holds, sealed::Sealed};
 
 /// The argument positions a call's observed kinds name: one bit per position, the first `ARG_SLOTS` of a call.
@@ -23,8 +25,8 @@ impl ArgFactBits {
     pub fn of_words(words: &[u64]) -> Self {
         words.iter().take(ARG_SLOTS).enumerate().fold(Self::NONE, |bits, (k, &word)| {
             let at = 1 << k;
-            let int32 = crate::predicate::int32(word);
-            let number = int32 || crate::predicate::number(word);
+            let int32 = Value::<Int32>::prove(Value::from_raw(word)).is_some();
+            let number = int32 || Value::<Number>::prove(Value::from_raw(word)).is_some();
             Self {
                 numbers: bits.numbers | if number { at } else { 0 },
                 int32s: bits.int32s | if int32 { at } else { 0 },
@@ -67,13 +69,13 @@ pub enum SiteFact {
     Form(u16),
     /// The site's operands that the int32 solve proves int32, one bit per operand (bit 0 the left, bit 1 the right):
     /// a proven operator or comparison row's fact.
-    /// The site's operands that the int32 solve proves int32, one bit per operand (bit 0 the left, bit 1 the right):
-    /// a proven operator or comparison row's fact.
     IntKinds(u16),
     /// The arguments of a call: the kinds its arguments were seen to hold (`ArgFactBits`).
     Args(ArgFactBits),
     /// The site's program text is decoded: the one fact a structural row (no operand or receiver seen) rests on.
     Decoded,
+    /// The arguments of a call: the kinds its arguments were seen to hold (`ArgFactBits`).
+    Args(ArgFactBits),
 }
 
 /// What an edge observed at a site, for a fact to be checked against.
@@ -87,6 +89,7 @@ pub enum Observed {
     IntKinds(u16),
     Args(ArgFactBits),
     Decoded,
+    Args(ArgFactBits),
 }
 
 impl Sealed for SiteFact {}
@@ -104,13 +107,11 @@ impl Holds for SiteFact {
             SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
             SiteFact::IntKinds(fact) => matches!(*seen, Observed::IntKinds(seen) if fact & seen == fact),
             SiteFact::Operands(fact) => matches!(*seen, Observed::Operands(seen) if fact & seen == seen),
+            SiteFact::Args(fact) => matches!(*seen, Observed::Args(seen)
+                if fact.numbers & !seen.numbers == 0 && fact.int32s & !seen.int32s == 0),
             SiteFact::Range { signed, bits } => {
                 matches!(*seen, Observed::Int(seen) if fits(i64::from(seen), signed, bits))
             }
-            SiteFact::Args(fact) => matches!(
-                *seen,
-                Observed::Args(seen) if fact.numbers & !seen.numbers == 0 && fact.int32s & !seen.int32s == 0
-            ),
         }
     }
 }
@@ -137,6 +138,16 @@ const INT_KINDS: u32 = 5;
 const DECODED: u32 = 6;
 const ARGS: u32 = 7;
 
+/// The payload of an argument fact: its Number bits, then its int32 bits above them. A bit past `ARG_SLOTS` has no id.
+const fn args_payload(bits: ArgFactBits) -> u32 {
+    let slots = ARG_SLOTS as u32;
+    if (bits.numbers | bits.int32s) >> slots != 0 {
+        u32::MAX
+    } else {
+        bits.numbers | bits.int32s << slots
+    }
+}
+
 impl SiteFact {
     /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
     /// Exact: two facts share an id only if they are equal; a payload that does not fit has none.
@@ -150,6 +161,7 @@ impl SiteFact {
             SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
             SiteFact::Args(bits) => (ARGS, args_payload(bits)),
             SiteFact::Decoded => (DECODED, 0),
+            SiteFact::Args(bits) => (ARGS, args_payload(bits)),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
     }
@@ -169,6 +181,10 @@ impl SiteFact {
             INT_KINDS => SiteFact::IntKinds(u16::try_from(payload).ok()?),
             ARGS if payload != u32::MAX => SiteFact::Args(args_from_payload(payload)),
             DECODED if payload == 0 => SiteFact::Decoded,
+            ARGS => SiteFact::Args(ArgFactBits {
+                numbers: payload & ((1 << ARG_SLOTS) - 1),
+                int32s: payload >> ARG_SLOTS,
+            }),
             _ => return None,
         })
     }

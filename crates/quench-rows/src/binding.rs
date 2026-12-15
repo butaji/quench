@@ -2,7 +2,7 @@
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
 //! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
-pub use quench_edge::{Fact, Proven, SpaceId};
+pub use quench_edge::{Fact, Proven, ShapeId, SpaceId};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,13 +67,20 @@ pub mod spaces {
     /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
     /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
     pub const FIELD_CACHE: Space = Space::from_raw(14);
+    /// An intact-intrinsic fuse's proof, by fuse (`IntactFuse`): the code that rests on the proof retires when the fuse
+    /// pops, drops, changes layout, or is proved for another holder (`retire_fuse`).
+    pub const FUSE: Space = Space::from_raw(15);
+    /// The for-in states' valid flags, by the one owner 0: retired when a collection finishes (`vm::for_in_valid::collected`).
+    pub const FOR_IN_GC: Space = Space::from_raw(16);
     /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
-    /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
-    /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
+    /// owner, retired by every edge that breaks the fact (`retire_integrity`).
     pub const INTEGRITY: Space = Space::from_raw(17);
+    /// A call site's argument observation, by the site's dense owner (`Specializations::call_site_dependency`): a widened
+    /// observation retires every body and link that planned its kinds (`Vm::observe_call_arguments`).
+    pub const CALL_ARGUMENTS: Space = Space::from_raw(18);
     /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
     /// count it read at its fill retires here.
-    pub const COLLECTION: Space = Space::from_raw(18);
+    pub const COLLECTION: Space = Space::from_raw(21);
     /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
     /// grows or is replaced.
     pub const FIELD_TABLE: Space = Space::from_raw(19);
@@ -81,9 +88,6 @@ pub mod spaces {
     /// cells of the chains through it, and `retire_cells` retires them all.
     pub const CHAIN_CELL: Space = Space::from_raw(20);
 }
-
-/// A shape's id: the edge's dense `Id<Shape>`, the one `ShapeId` the workspace uses.
-pub use quench_edge::ShapeId;
 
 /// A property slot: the index of a property in an object's property storage, as shape lookup returns it. Register,
 /// frame and environment slots are other families and keep their own types.

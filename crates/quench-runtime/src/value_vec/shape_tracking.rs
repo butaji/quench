@@ -91,7 +91,7 @@ impl ValueArena {
         // heap never registered at that length) lends no owners, and the child owns its slots.
         let covered = parent.filter(|(parent, parent_length)| {
             self.shape_chains
-                .getparent.index()
+                .get(parent.index())
                 .is_some_and(|base| *base as usize + parent_length <= self.chain_owners.len())
         });
         match covered {
@@ -235,6 +235,19 @@ impl ValueArena {
     pub(crate) fn record_shape(&self, shape: ShapeId) -> Option<quench_rows::Stamp> {
         (shape.index() < self.shape_lengths.len())
             .then(|| deps::current_stamp(quench_rows::Dep::owner(space::SHAPE, shape.raw())))
+    }
+
+    /// Observe the next departure from this shape, not the contents of its slots.
+    /// The caller must establish its target-shape assumption before subscribing.
+    pub(crate) fn subscribe_shape(
+        &mut self,
+        shape: ShapeId,
+        code: &std::rc::Rc<dyn crate::code_dependencies::DependentCode>,
+    ) -> bool {
+        if shape.index() >= self.shape_lengths.len() {
+            return false;
+        }
+        deps::subscribe(space::SHAPE, shape.raw(), code)
     }
 
     #[inline(always)]

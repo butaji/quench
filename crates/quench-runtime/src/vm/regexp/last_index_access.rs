@@ -4,6 +4,7 @@ use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;
+use crate::staged::Strict;
 
 impl Vm {
     /// The slot of `receiver`'s own writable data `lastIndex`, proven once per receiver shape.
@@ -16,7 +17,7 @@ impl Vm {
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
-            return Some(SlotIndex::from_word(slot));
+            return Some(slot);
         }
         self.regexp_last_index_slot_miss(receiver, shape)
     }
@@ -35,10 +36,7 @@ impl Vm {
             .iter()
             .find(|(cached, _)| *cached == shape)
         {
-            return Some((
-                SlotIndex::from_word(slot),
-                self.heap.property_get(object, slot as usize)?,
-            ));
+            return Some((slot, self.heap.property_get(object, slot.index())?));
         }
         let slot = self.regexp_last_index_slot_miss(receiver, shape)?;
         Some((
@@ -55,7 +53,7 @@ impl Vm {
         &mut self,
         receiver: Value,
         shape: ShapeId,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let key = PropertyKey::string(self.atom.runtime.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;
         let attributes = self.property_attributes(receiver, key)?;
@@ -65,7 +63,7 @@ impl Vm {
         remember_shape_proof(
             &mut self.regexp.last_index_layouts,
             REGEXP_RECEIVER_SHAPES,
-            (shape, slot.word()),
+            (shape, slot),
         );
         Some(slot)
     }

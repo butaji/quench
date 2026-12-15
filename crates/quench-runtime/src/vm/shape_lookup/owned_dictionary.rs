@@ -5,6 +5,7 @@
 //! do so too, so a shape that settled after a few deletes (a global object) never changes and
 //! keeps its by-name hints; later ones edit the shape in place, and an object used as a map
 //! makes no shape per delete and offers no hint (`Vm::owned_shape_edits_in_place`).
+
 use super::*;
 use crate::snapshot::{SnapshotError, SnapshotResult};
 use quench_edge::ShapeId;

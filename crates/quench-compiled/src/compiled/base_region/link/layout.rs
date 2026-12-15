@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::compiled::Refusal;
+use crate::compiled::base_region::arg_facts::ArgFacts;
 use quench_runtime::bitset::BitSet;
 
 /// What the linker needs of the region: its span, the registers live at a row, and the entry
@@ -57,6 +58,10 @@ pub struct Layout<'a> {
     pub builtins: &'a [Option<super::call_plan::builtin::BuiltinCall>],
     /// The keyed direct callees and demands the plans plant (`keyed_calls::choose`), owned by the body's callees.
     pub keyed: &'a super::keyed_calls::KeyedCalls,
+    /// The facts the caller's key proves of the parameters, at their registers (`entry::key_facts`).
+    pub key: quench_runtime::vm::engine_types::FrameFacts,
+    /// The argument facts the body's callers prove, which its entry need not test (`entry_rows`).
+    pub arguments: ArgFacts,
     /// The argument observations of the region's call sites, by PC (`BodySpec::observed_args`).
     pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
     /// The body's entry facts, which its entry's arguments prove (`entry::key_facts`).

@@ -207,8 +207,6 @@ impl Heap {
             record.elements_mut(extras, arena).make_mut(arena).set(arena, index, value);
         }
         Some(())
-    }
-
     /// Takes the backing of the direct array `value`, leaving it the shared empty run; `None`
     /// where `value` is no direct array. The taken backing keeps its owner.
     pub(crate) fn take_array_elements(&mut self, value: Value) -> Option<super::super::ArrayElements> {

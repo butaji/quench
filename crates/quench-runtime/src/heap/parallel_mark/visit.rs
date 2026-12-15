@@ -4,6 +4,7 @@
 use super::*;
 use crate::heap::{small_strings, string_parts};
 use quench_edge::ShapeId;
+use crate::heap::trace_walk::{self, MarkVisitor, VisitParts};
 
 /// What one value's visit writes to: the worklist, the batch the collector applies, the object
 /// roots' trace, and the prototypes already pushed by this round.

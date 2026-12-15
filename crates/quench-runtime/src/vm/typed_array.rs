@@ -1,5 +1,6 @@
 use super::*;
 use quench_edge::LayoutId;
+use crate::heap::BufferState;
 
 /// The index of the third argument, the optional end of a range.
 const END_ARGUMENT_INDEX: usize = 2;
@@ -24,8 +25,9 @@ const TYPED_ARRAY_GEOMETRY_ENTRIES: usize = 8;
 
 /// That reading `atom` from a typed array whose own shape lacks it, with prototype
 /// `prototype`, calls `getter`: every prototype before the holder lacks the name, which the
-/// holder keeps as that accessor. Held under the cell of the links up to the holder
-/// (`Vm::chain_cell`), which a change to one of them, or its death, retires.
+/// holder keeps as that accessor. Held (`HeldCache`) on the links up to the holder
+/// (`Vm::hold_chain`), which a change to one of them, or its death, empties.
+#[derive(Clone, Copy)]
 struct TypedArrayGeometryProof {
     /// The receiver's layout id (`Object::layout_id`): its own shape, which proved itself
     /// neither a dictionary nor holding the name, and its prototype, one fact compared once.
@@ -40,12 +42,13 @@ struct TypedArrayGeometryProof {
 #[inline(always)]
 fn geometry_slot(atom: Atom, layout: LayoutId) -> usize {
     const { assert!(TYPED_ARRAY_GEOMETRY_ENTRIES.is_power_of_two()) };
-    ((atom as usize) ^ (layout.index())) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
+    (atom.index() ^ layout.index()) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
 }
 
 #[derive(Default)]
 pub(super) struct TypedArrayGeometryProofs(
-    [std::cell::RefCell<Option<TypedArrayGeometryProof>>; TYPED_ARRAY_GEOMETRY_ENTRIES],
+    [std::cell::RefCell<Option<crate::vm::cache_dependents::HeldCache<TypedArrayGeometryProof>>>;
+        TYPED_ARRAY_GEOMETRY_ENTRIES],
 );
 
 impl Vm {

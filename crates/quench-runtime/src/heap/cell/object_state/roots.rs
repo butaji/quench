@@ -5,14 +5,14 @@ use super::*;
 impl Object {
     /// Visit internal primitive data, private-name homes and captured stack roots.
     #[inline(always)]
-    pub(crate) fn visit_extras_roots(&self, extras: &ExtrasArena, visit: impl FnMut(Value)) {
+    pub(crate) fn visit_extras_roots(&self, extras: &impl ExtrasRead, visit: impl FnMut(Value)) {
         if self.has_extras() {
             self.visit_extras_values(extras, visit)
         }
     }
 
     #[inline(never)]
-    fn visit_extras_values(&self, extras: &ExtrasArena, mut visit: impl FnMut(Value)) {
+    fn visit_extras_values(&self, extras: &impl ExtrasRead, mut visit: impl FnMut(Value)) {
         let Some(rare) = self.rare(extras) else {
             return;
         };

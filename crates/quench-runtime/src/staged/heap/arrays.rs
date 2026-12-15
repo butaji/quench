@@ -94,6 +94,7 @@ fn array_append_step<S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     let ArrayAppendFields { array, value } = fields;
     let word = frame.tagged(stage, value);
+    // The append writes the backing; the VM's fallback grows it, which allocates storage.
     stage.heap_read();
     stage.heap_write();
     stage.allocate(AllocKind::Storage);

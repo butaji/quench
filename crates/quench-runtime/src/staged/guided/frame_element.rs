@@ -61,7 +61,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
     fn nested_base(&mut self, stage: &mut Guided<S>, miss: S::Miss) -> Option<GuidedWord<S>> {
         self.inner.nested_base(stage.inner(), miss).map(top::<S>)
     }
-    fn proven_shape(&mut self, stage: &mut Guided<S>, owner: Owner) -> Option<u32> {
+    fn proven_shape(&mut self, stage: &mut Guided<S>, owner: Owner) -> Option<(ShapeId, ShapeFact)> {
         self.inner.proven_shape(stage.inner(), owner)
     }
     fn prove_shape(
@@ -90,7 +90,7 @@ impl<S: ArenaStage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFram
     fn keep_layout(
         &mut self,
         owner: Owner,
-        proof: (u32, Shaped<GuidedWord<S>>),
+        proof: (ShapeId, ShapeFact),
         layout: Layout<GuidedWord<S>, GuidedCond<S>>,
     ) {
         self.inner.keep_layout(

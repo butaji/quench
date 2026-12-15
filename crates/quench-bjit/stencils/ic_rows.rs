@@ -65,14 +65,14 @@ const ENTRY_HOLES: u8 = 2;
 #[inline(always)]
 fn holder_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u64, ()>, S) {
     let ops = [
-        IcOp::GuardShape(ShapeId::from_word(0)),
+        IcOp::GuardShape(ShapeId::from_raw(0)),
         IcOp::Prototype,
-        IcOp::GuardShape(ShapeId::from_word(0)),
+        IcOp::GuardShape(ShapeId::from_raw(0)),
         IcOp::LoadPrototypeSlot(0),
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
     frame.view.receiver = Some(receiver);
-    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let step = step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -85,7 +85,7 @@ fn holder_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step
 #[inline(always)]
 fn own_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u64, ()>, S) {
     let ops = [
-        IcOp::GuardShape(ShapeId::from_word(0)),
+        IcOp::GuardShape(ShapeId::from_raw(0)),
         IcOp::LoadSlot {
             slot: 0,
             form: Form::Either,
@@ -95,7 +95,7 @@ fn own_read(stage: &mut StencilStage, places: Places, receiver: u64) -> (Step<u6
     ];
     let mut frame = planned_frame(places, ops, Callout::Plan);
     frame.view.receiver = Some(receiver);
-    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let step = step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -128,7 +128,7 @@ fn get_row<const HOLDER: bool, const CHAINED: bool, const D: u8>(s: S, payload: 
 fn set_row<const INT: bool, const CHAINED: bool, const A: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::with_payload(ENTRY_HOLES, payload as u64);
     let mut frame = planned_frame(Places::new::<MEM, A, MEM>(s), [], Callout::FlatStore { int: INT });
-    let step = step_field_set_of::<{ op_kind::SET_FIELD }, _, _>(
+    let step = step_field_set_of::<op_kind::kind_types::SetField_, _, _>(
         &mut stage,
         &mut frame,
         LEFT,

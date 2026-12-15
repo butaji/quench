@@ -2,6 +2,7 @@
 //! (`trace` module); their union is a derived summary. Order is what a trace keeps, and what `commutes_with` asks about.
 //! One bitset serves every tier: the generic flags, and one read and one write bit per memory region (`reads_region`,
 //! `writes_region`), so a row names the regions it touches and the flags derive from them by the row's constructor.
+//! Region `FRAME` is the frame's slots and call records; every other region is heap memory.
 
 use core::marker::PhantomData;
 use core::ops::BitOr;
@@ -16,6 +17,10 @@ const READ_REGION_BASE: u32 = FLAG_BITS;
 const WRITE_REGION_BASE: u32 = READ_REGION_BASE + REGION_SLOTS;
 /// Every bit an effect can carry: the top of the lattice.
 const ALL_BITS: u64 = (1 << (WRITE_REGION_BASE + REGION_SLOTS)) - 1;
+/// The region that is the frame, not heap memory.
+const FRAME_REGION: u32 = 0;
+/// The region that is the frame, not heap memory.
+pub const FRAME: u32 = FRAME_REGION;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects(u64);
@@ -71,10 +76,27 @@ impl Effects {
     pub const CALLS_JS: Effects = Effects(1 << 6);
     /// May make a collection due: a safepoint, or a slow allocation helper.
     pub const MAY_COLLECT: Effects = Effects(1 << 7);
+    /// Every effect bit, the flags and every region: what an operation that may do anything has.
+    pub const ANY: Effects = Effects(ALL_BITS);
+
+    /// The alias regions a row can name (the same count as `REGION_SLOTS`).
+    pub const REGIONS: u32 = REGION_SLOTS;
+    /// The region that is the frame, not heap memory.
+    pub const FRAME: u32 = FRAME_REGION;
 
     /// Reads memory region `region` (a region number below `REGION_SLOTS`).
     pub const fn reads_region(region: u32) -> Self {
         Effects(1 << (READ_REGION_BASE + region))
+    }
+
+    /// The effect of reading region `region`: `reads_region` under the name the trace layer uses.
+    pub const fn read_region(region: u32) -> Self {
+        Self::reads_region(region)
+    }
+
+    /// The effect of writing region `region`: `writes_region` under the name the trace layer uses.
+    pub const fn write_region(region: u32) -> Self {
+        Self::writes_region(region)
     }
 
     /// Writes memory region `region` (a region number below `REGION_SLOTS`).
@@ -100,6 +122,10 @@ impl Effects {
     pub const fn bits(self) -> u64 {
         self.0
     }
+    /// Whether the row writes heap memory: the `WRITES_HEAP` flag (any heap region write sets it, see `writes_regions`).
+    pub const fn writes_heap(self) -> bool {
+        self.0 & Self::WRITES_HEAP.0 != 0
+    }
     pub const fn contains(self, other: Effects) -> bool {
         self.0 & other.0 == other.0
     }
@@ -123,7 +149,11 @@ impl Effects {
         let heap = Self::READS_HEAP.0 | Self::WRITES_HEAP.0;
         let never = Self::ALLOCATES.0 | Self::MAY_THROW.0 | Self::CONTROL.0 | Self::MAY_EXIT.0 | Self::CALLS_JS.0;
         let writes_into = |writer: Effects, touched: Effects| writer.contains(Self::WRITES_HEAP) && touched.0 & heap != 0;
-        (self.0 | other.0) & never == 0 && !writes_into(self, other) && !writes_into(other, self)
+        let region_reads = |e: Effects| (e.0 >> READ_REGION_BASE) as u16;
+        let region_writes = |e: Effects| (e.0 >> WRITE_REGION_BASE) as u16;
+        let regions_clash = region_writes(self) & (region_reads(other) | region_writes(other)) != 0
+            || region_writes(other) & region_reads(self) != 0;
+        (self.0 | other.0) & never == 0 && !writes_into(self, other) && !writes_into(other, self) && !regions_clash
     }
 }
 
@@ -220,5 +250,34 @@ mod call_effects_tests {
             writes_slots: false,
         };
         assert_laws(&[CallEffects::NONE, CallEffects::UNKNOWN, reshapes]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn region_bits_are_disjoint_from_each_other_and_from_the_flags() {
+        let reads = Effects::reads_region(3);
+        assert!(reads.contains(Effects::reads_region(3)) && !reads.contains(Effects::writes_region(3)));
+        assert!(!reads.contains(Effects::reads_region(4)));
+        let writes = Effects::writes_region(3);
+        assert!(!writes.contains(Effects::reads_region(3)));
+        assert!(!reads.contains(Effects::ALLOCATES) && !writes.contains(Effects::MAY_EXIT));
+        assert!(Effects::ANY.contains(Effects::MAY_EXIT.union(Effects::CALLS_JS)));
+    }
+
+    #[test]
+    fn the_frame_is_not_heap() {
+        assert!(!Effects::reads_region(FRAME).contains(Effects::READS_HEAP));
+        assert!(Effects::writes_region(5).contains(Effects::writes_regions(1 << 5)));
+        assert!(!Effects::writes_region(FRAME).writes_heap());
+    }
+
+    #[test]
+    fn region_writes_commute_only_with_disjoint_regions() {
+        assert!(Effects::writes_region(7).commutes_with(Effects::reads_region(8)));
+        assert!(!Effects::writes_region(7).commutes_with(Effects::reads_region(7)));
     }
 }

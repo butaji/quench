@@ -9,7 +9,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{AllocKind, CallKind, Stage, Table};
+use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -341,7 +341,7 @@ impl<A: Copy> Stage for Concrete<A> {
     }
     #[inline(always)]
     fn shape_in(&mut self, shape: u64, shapes: &[ShapeId]) -> bool {
-        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_word(shape)).is_ok())
+        u32::try_from(shape).is_ok_and(|shape| shapes.binary_search(&ShapeId::from_raw(shape)).is_ok())
     }
     #[inline(always)]
     fn guard(&mut self, cond: bool, _miss: ()) -> Option<()> {
@@ -380,25 +380,6 @@ impl<A: Copy> Stage for Concrete<A> {
     fn immediate_store_open(&mut self) -> bool {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
-    }
-    #[inline(always)]
-    fn table(&mut self, table: Table) -> u64 {
-        match table {
-            Table::PropertyValues => self.tables[0],
-            Table::ExtrasRecords => self.tables[1],
-            // A static's address: no field to load.
-            Table::Layouts => crate::heap::layouts::table_base() as u64,
-        }
-    }
-    #[inline(always)]
-    fn walk_prototypes(
-        &mut self,
-        records: u64,
-        object: u64,
-        target: u64,
-        max_depth: u32,
-    ) -> (bool, bool) {
-        super::object::walk_prototypes_loop(self, records, object, target, max_depth)
     }
     /// The tuned forward search of `vm::wtf16::search` (memchr, the block filter, memmem).
     #[inline(always)]

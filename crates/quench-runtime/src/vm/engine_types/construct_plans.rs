@@ -45,7 +45,7 @@ pub struct ConstructPlan {
     pub callee: Value,
     /// The callee's own layout that fixes where its `prototype` lives
     /// (`Vm::function_prototype_layout`), which a construct reads it through.
-    pub callee_layout: (ShapeId, usize),
+    pub callee_layout: (ShapeId, SlotIndex),
     pub prototype: Value,
     pub shape: ShapeId,
     /// The receiver's header (`ConstructPlan::derive_header`): of inline storage when its
@@ -306,7 +306,7 @@ pub struct PreparedShape {
 
 pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
     callee: Value::UNDEFINED,
-    callee_layout: (ShapeId::from_raw(0), 0),
+    callee_layout: (ShapeId::from_raw(0), SlotIndex::from_word(0)),
     prototype: Value::UNDEFINED,
     shape: ShapeId::from_raw(0),
     header: InlineObjectHeader::EMPTY,

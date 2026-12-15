@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::typed_ir::{LayoutSet, Referent};
+use crate::typed_ir::Referent;
 use quench_edge::{Proven, SlotClass, class_of};
 use smallvec::SmallVec;
 use quench_edge::ShapeId;

@@ -63,12 +63,16 @@ impl Vm {
     }
 
     #[inline(always)]
-    pub fn shape_slot(&self, shape: ShapeId, atom: Atom) -> Option<usize> {
+    pub fn shape_slot(&self, shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         self.property_shape_slot(shape, PropertyKey::string(atom))
     }
     #[quench_macros::test_visible]
     #[inline(always)]
-    pub(in crate::vm) fn property_shape_slot(&self, shape: ShapeId, key: PropertyKey) -> Option<usize> {
+    pub(in crate::vm) fn property_shape_slot(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> Option<SlotIndex> {
         // A shape's lookup index, once it has one, is the home of its key -> slot facts; the
         // memo stands in only for index-less shapes, so a wide object's keys never evict them.
         let entry = &self.shapes[shape.index()];
@@ -92,9 +96,13 @@ impl Vm {
         slot
     }
     /// `property_shape_slot` of a non-dictionary shape, from its lookup index or its chain.
-    pub(super) fn walked_property_shape_slot(&self, shape: ShapeId, key: PropertyKey) -> Option<usize> {
+    pub(super) fn walked_property_shape_slot(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> Option<SlotIndex> {
         if let Some(index) = self.shapes[shape.index()].lookup_index.get() {
-            return index.slot(key).map(|slot| slot as usize);
+            return index.slot(key).map(slot_of_word);
         }
         // A key is only ever added to a shape that lacks it (`transition_data_property_shape`),
         // so a recorded add of `key` proves its absence without the walk. Objects that build
@@ -124,7 +132,11 @@ impl Vm {
     /// Walks the transitions from `shape` back to the one that added or deleted `key`: the slot it
     /// added (`None` for a delete, or no transition for the key), and how many transitions the walk
     /// passed.
-    fn walk_shape_chain_for_key(&self, shape: ShapeId, key: PropertyKey) -> (Option<usize>, usize) {
+    fn walk_shape_chain_for_key(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+    ) -> (Option<SlotIndex>, usize) {
         let mut current = Some(shape);
         let mut distance = 0;
         let slot = loop {
@@ -175,7 +187,7 @@ impl Vm {
         &self,
         object: Value,
         key: PropertyKey,
-    ) -> Option<(ShapeId, usize)> {
+    ) -> Option<(ShapeId, SlotIndex)> {
         let shape = self.object_data(object)?.shape();
         Some((shape, self.property_shape_slot(shape, key)?))
     }
@@ -253,10 +265,10 @@ impl Vm {
     pub(in crate::vm) fn shape_slot_attributes(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<ShapeAttributes> {
         if let Some(index) = self.shapes[shape.index()].lookup_index.get() {
-            return Some(index.stored_attributes(slot as u32));
+            return Some(index.stored_attributes(slot.word()));
         }
         let layout = &self.shapes[shape.index()];
         if layout.facts.default_attributes() && !self.shape_is_dictionary(shape) {

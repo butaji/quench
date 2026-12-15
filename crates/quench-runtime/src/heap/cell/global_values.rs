@@ -23,7 +23,8 @@
 use crate::code_dependencies::{self as deps, space};
 use quench_rows::{Dep, Stamp};
 use crate::heap::element_arena::ElementArena;
-use crate::heap::extras_arena::ExtrasArena;
+use crate::heap::extras_arena::{ExtrasArena, ExtrasRead};
+use std::rc::Rc;
 
 /// How often a global cell was written since it was created: written at most once, its value
 /// is folded under a dependency; written again, it is read at run time from then on.

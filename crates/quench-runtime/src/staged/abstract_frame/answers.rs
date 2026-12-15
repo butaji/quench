@@ -14,6 +14,8 @@ impl<T: AbstractHalf> GlobalFrame<T> for AbstractFrame {}
 /// A call is the driver's to realize (`abstract_program`): the row's decoded site is recorded and
 /// its result defined there.
 impl<T: AbstractHalf> CallFrame<T> for AbstractFrame {
+    const CALL_FORMS: crate::staged::plan::CallForms = crate::staged::plan::CallForms::Helper;
+
     fn call_helper(
         &mut self,
         _stage: &mut T,

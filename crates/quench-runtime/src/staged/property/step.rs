@@ -1,6 +1,7 @@
 //! The property operations as staged rows: each operation's admission under its kind, then the
 //! word its plan or its frame produces. The stores go through `property_write`.
 
+use crate::staged::CallKind;
 use crate::staged::op_kind::{KindGroup, kind_group};
 use super::super::{
     NamedStore, NumericFrame, NumericStage, Operation, Step, callout, op_kind, property_write,
@@ -60,7 +61,11 @@ fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     fields: GetFieldFields,
     miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
-    let GetFieldFields { base, lookup, destination } = fields;
+    let GetFieldFields {
+        base,
+        lookup,
+        destination,
+    } = fields;
     match get_field(stage, frame, base, lookup, miss) {
         Some(word) => Step::Value(word),
         None if frame.general_loads() => {
@@ -68,6 +73,7 @@ fn get_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
             stage.call(CallKind::Guest);
             let answer = frame.field_load(stage, lookup, destination);
             callout::defining(stage, frame, answer, Some(destination))
+        }
         }
         None => Step::Unresolved,
     }

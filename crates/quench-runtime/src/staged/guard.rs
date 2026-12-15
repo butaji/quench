@@ -79,10 +79,9 @@ pub(crate) fn prototype<S: ArenaStage>(
 }
 
 /// `shape`: `source` is a direct object whose record has exact shape
-/// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the record's layout id equal to
-/// `shape`, which is the layout the entry proved (`base_region::proofs`): a layout interns the auxiliary word, so it proves
-/// the shape and that the values are a flat run (no storage-form bit), and the prototype link with them. `Packed` takes the
-/// exact shape with the inline bit set; `Either` the exact shape alone. Any other word leaves.
+/// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the auxiliary word equal to the
+/// shape, which is a flat run with no storage-form bit (`ic::own_field`'s one compare); `Packed` takes the exact shape
+/// with the inline bit set; `Either` the exact shape alone. Any other word leaves.
 #[inline(always)]
 pub(crate) fn shape<S: ArenaStage>(
     stage: &mut S,
@@ -91,12 +90,6 @@ pub(crate) fn shape<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<super::Shaped<S::Word>> {
     let (_, record) = super::entry::direct_record(stage, source, miss)?;
-    if form == Form::Arena {
-        let id = super::ic::layout_id(stage, record);
-        let same = stage.eq_imm(id, shape);
-        stage.guard(same, miss)?;
-        return Some(super::Shaped::of_guard(record));
-    }
     let word = super::object::aux_word(stage, record);
     let recorded = super::object::recorded_shape(stage, word);
     let same = stage.eq_imm(recorded, shape);

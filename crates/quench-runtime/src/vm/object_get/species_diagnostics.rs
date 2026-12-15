@@ -1,5 +1,6 @@
 //! Vm object get: species diagnostics.
 
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -41,7 +42,7 @@ impl Vm {
             .filter(|proof| proof.shape == shape)
             .map(|proof| proof.slot);
         let getter = match slot {
-            Some(slot) => self.heap.property_get(data, slot),
+            Some(slot) => self.heap.property_get(data, slot.index()),
             None => self.prove_species_slot(constructor, shape),
         };
         getter.is_some_and(|getter| {

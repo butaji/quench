@@ -9,13 +9,13 @@ use super::*;
 fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_given() {
     let (add, host) = (StorePlan::Add, StorePlan::Host);
     for (plan, name) in [(add, "field_add"), (host, "field_store_host")] {
-        let plans = SitePlans {
-            read: FieldPlan::Host { atom: 0, site: 0 },
+        let plans = Plans {
+            read: FieldPlan::Host { atom: Atom::from_raw(0), site: 0 },
             store: plan,
         };
         let value = Value::integer(4).to_bits();
-        let mut frame = host_frame(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
-        let mut stage = Concrete::new(std::ptr::null());
+        let mut frame = Host::new(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
+        let mut stage = Concrete::new();
         let stored = step(
             &mut stage,
             &mut frame,

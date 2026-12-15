@@ -12,14 +12,11 @@ fn a_callee_of_another_realm_is_not_inlinable() {
     quench_runtime::test_support::execute(&mut vm, &program).unwrap();
     let atom = vm.lookup_atom("g").unwrap();
     let callee = vm.own_property(vm.realm.globals, atom).unwrap();
-    let Some(quench_runtime::tier_surface::FunctionRecord {
-        kind: quench_runtime::tier_surface::FunctionKind::User(_, function),
-        ..
-    }) = vm.function_record(callee)
+    let Some(quench_runtime::tier_surface::FunctionKind::User(_, function)) =
+        vm.function_record(callee).map(quench_runtime::tier_surface::FunctionRecord::kind)
     else {
         panic!("a script function")
     };
-    let function = *function;
     let residual = vm.programs.get(vm.active.program).unwrap();
     assert!(
         vm.same_realm_user_target(callee).is_some(),

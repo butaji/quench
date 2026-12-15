@@ -2,6 +2,7 @@
 
 use super::*;
 use quench_edge::LayoutId;
+use crate::vm::cache_dependents::{ClearOnRetire, hold_values};
 
 impl Vm {
     /// Whether `promise`'s species steps provably answer the intrinsic `%Promise%`: its

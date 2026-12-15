@@ -15,7 +15,8 @@
 // (`FactTables::root_constants`); the interpreter's root-constant load is not part of it.
 
 use super::control_flow::{Algebra, fold};
-use super::{Effects, Function, ImmediateRole, Op, ResidualProgram, WideInstruction, may_repeat};
+use super::{Function, ImmediateRole, Op, ResidualProgram, WideInstruction, may_repeat};
+use quench_rows::Effects;
 use crate::bitset::BitSet;
 
 /// What the root body writes to one slot, in code order (`root_written_once_slots`).

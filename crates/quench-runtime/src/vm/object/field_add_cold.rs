@@ -178,7 +178,7 @@ impl Vm {
         atom: Atom,
         source: (u32, u32),
         target_shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
         prototype_guard: &AddPrototypeGuard,
     ) {
         let (source_shape, layout) = source;
@@ -399,7 +399,7 @@ impl Vm {
         };
         if target_shape == shape
             || self.shape_is_dictionary(target_shape)
-            || slot != self.shapes[shape.index()].storage_len()
+            || slot.index() != self.shapes[shape.index()].storage_len()
         {
             return;
         }

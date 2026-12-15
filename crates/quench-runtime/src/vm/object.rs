@@ -1,4 +1,5 @@
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
+use quench_edge::ShapeId;
 use super::dispatch_frame::this_is_fixed;
 use quench_edge::LayoutId;
 pub use super::field_cache::FieldCacheProbe;
@@ -101,7 +102,7 @@ impl AtomClass {
     }
 }
 /// The shape of an object without properties, where every literal shape starts.
-const EMPTY_SHAPE: ShapeId = ShapeId::from_word(0);
+const EMPTY_SHAPE: ShapeId = ShapeId::from_raw(0);
 /// Transitions a shape lookup may walk before the walk counts as long.
 pub(super) const SHAPE_INDEX_WALK_DISTANCE: usize = 32;
 /// Long walks from one shape after which that shape gets a lookup index.
@@ -173,14 +174,6 @@ impl PolymorphicHit {
             Self::Hint | Self::Holder(_) => None,
         }
     }
-}
-
-/// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
-struct InheritedChainProof {
-    index: u32,
-    prototype: Value,
-    holder: Value,
-    depth: u8,
 }
 
 enum FieldCacheRead {

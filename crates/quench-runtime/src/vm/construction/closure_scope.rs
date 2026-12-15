@@ -1,4 +1,5 @@
 //! Closure creation from a shared function layout and the prototype required by the declaration.
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -20,7 +21,7 @@ struct ClosureParts {
 #[derive(Clone, Copy)]
 struct ClosureLayout {
     shape: ShapeId,
-    backlink: Option<u32>,
+    backlink: Option<ShapeId>,
 }
 
 impl Vm {
@@ -275,7 +276,7 @@ impl Vm {
         p: &ResidualProgram,
         plan: &crate::bytecode::FunctionHeader,
         parts: &ClosureParts,
-        constructor: Option<u32>,
+        constructor: Option<ShapeId>,
         shape: ShapeId,
     ) {
         if plan

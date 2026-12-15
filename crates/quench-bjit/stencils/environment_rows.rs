@@ -98,11 +98,11 @@ fn lexical_row<const WRITE: bool, const P: u8>(s: S) -> Out {
     let mut stage = StencilStage::from_hole(0);
     if WRITE {
         let mut frame = lexical_frame::<0, P, 0>(s, hole64::<HOLE_B>());
-        let step = step_names_of::<{ op_kind::GLOBAL_WRITE }, _, _>(&mut stage, &mut frame, global_write_row(LEFT));
+        let step = step_names_of::<op_kind::kind_types::GlobalWrite_, _, _>(&mut stage, &mut frame, global_write_row(LEFT));
         settle(frame, step, Out::Next)
     } else {
         let mut frame = lexical_frame::<P, 0, 0>(s, hole64::<HOLE_A>());
-        let step = step_names_of::<{ op_kind::LOAD_NAME }, _, _>(&mut stage, &mut frame, name_read_row(DEST));
+        let step = step_names_of::<op_kind::kind_types::LoadName_, _, _>(&mut stage, &mut frame, name_read_row(DEST));
         settle(frame, step, Out::Next)
     }
 }

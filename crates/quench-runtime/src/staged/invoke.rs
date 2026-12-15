@@ -18,9 +18,9 @@
 //! `concrete_*`); the u-jit's lane frame emits them. `ret` completes an activation with a register.
 //! A native's entry is `native_call`.
 
-use crate::bytecode::Atom;
 use crate::staged::CallKind;
-use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
+use crate::bytecode::Atom;
+use super::plan::{CallEntry, CallForms, CalleeKind, DirectPlan, NativeId, WordList};
 use super::protocol::{complete_call, fill_call};
 use super::{
     Arguments, CallFacts, CallOperation, Frame, Invocation, Operation, Passed, PropertyFrame,

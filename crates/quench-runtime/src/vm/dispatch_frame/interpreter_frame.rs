@@ -120,7 +120,7 @@ impl crate::staged::Slots for InterpreterFrame<'_> {
     }
 }
 
-impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
+impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
     type Fact = InterpreterFact;
     type Control = InterpreterControl;
 
@@ -130,8 +130,9 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        crate::staged::slot_read(self, register)
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
+        // SAFETY: as `slot`.
+        unsafe { *self.slot(register) }.to_bits()
     }
 
     #[inline(always)]
@@ -170,8 +171,8 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
-        crate::staged::slot_define_this(self, destination, this);
+    fn define_this(&mut self, stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
+        self.write(stage, destination, this, InterpreterFact::Value);
     }
 
     #[inline(always)]

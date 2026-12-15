@@ -165,9 +165,6 @@ pub struct LaneTier {
     pub tier_lane: std::cell::UnsafeCell<LaneBody>,
     /// Counts the state changes of the body (`LaneView::body_epoch`): a refused loop compile retries once it moves.
     pub body_epoch: std::cell::Cell<u32>,
-    /// The back edges (base, jump record) a refused loop compile left plain under the current epoch: each is relinked
-    /// to its loop row when the epoch moves (`LaneView::bump_body_epoch`), so no edge re-checks the epoch.
-    pub refused_jumps: std::cell::RefCell<Vec<(Ip, Ip)>>,
     /// Every body it published, kept until the view drops: a retired body's frame leaves through `Activation::body`.
     pub pinned: std::cell::RefCell<Vec<std::rc::Rc<LaneMethod>>>,
     /// What its bodies cost and earned so far (`LaneBodyHistory`).
@@ -227,6 +224,9 @@ pub type LaneMemo = MemoEntry;
 pub struct LaneBody {
     /// Entries the body has taken at its current depth.
     pub entries: u64,
+    /// The entry count at which the body's next decision runs (`LaneView::promote`): before it, an entry only counts,
+    /// as the decision cannot move the body. Zero where the next entry decides.
+    pub next_decision_at: u64,
     /// `recompiles` bodies before it were retired for their feedback, and `stuck` the places their leaves named, which
     /// it plans generically.
     pub recompiles: u8,
@@ -236,7 +236,7 @@ pub struct LaneBody {
 impl LaneBody {
     /// A body that has taken no entries, carrying `recompiles` and `stuck` on.
     pub fn fresh(recompiles: u8, stuck: LaneLeaves) -> Self {
-        Self { entries: 0, recompiles, stuck }
+        Self { entries: 0, next_decision_at: 0, recompiles, stuck }
     }
 }
 
@@ -358,7 +358,6 @@ impl Default for LaneTier {
             resident: std::cell::UnsafeCell::new(None),
             tier_lane: std::cell::UnsafeCell::new(LaneBody::fresh(0, LaneLeaves::NONE)),
             body_epoch: std::cell::Cell::new(0),
-            refused_jumps: std::cell::RefCell::default(),
             pinned: std::cell::RefCell::default(),
             history: Default::default(),
             body_stats: LaneBodyStats::default(),

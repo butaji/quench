@@ -8,7 +8,7 @@ use crate::staged::numeric::{
 };
 use crate::staged::*;
 use crate::staged::test_frame::{Hooks, NumberProof, NumberWords, Numbers, TestFrame};
-use crate::vm::operations::{NumberArithmetic, NumberRelation};
+use crate::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary};
 mod float_and_relations;
 mod int32_arithmetic;
 

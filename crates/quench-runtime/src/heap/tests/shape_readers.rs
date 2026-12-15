@@ -251,8 +251,8 @@ fn check_held_write(prototype: bool) {
         let flag = Invalidation::default();
         let code = Rc::new(PublishedCode::with_invalidation(object, flag.clone()));
         let reader: Rc<dyn DependentCode> = code.clone();
-        assert!(subscribe_stamps(&[crate::heap::record_prototype_values(shape)], &reader));
-        (object, watch, flag, code)
+        assert!(crate::heap::subscribe_prototype_values(shape, &reader));
+        (object, flag, code)
     });
     let (object, flag, code) = holder;
     let layout = prototype.then(|| hold_layout(&heap, object));

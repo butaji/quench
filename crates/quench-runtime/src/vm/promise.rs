@@ -19,9 +19,6 @@ use crate::{ModuleSource, module_identity::ModuleIdentity};
 /// the write or layout change that breaks one. A use reads no slot: a layout id and the realm.
 pub(super) struct PromiseSpeciesProof {
     layout: LayoutId,
-    /// The cells of the chain from the receiver's prototype to the holder, and of the
-    /// constructor, whose own `@@species` the proof read.
-    cells: [crate::heap::ChainCell; 2],
     realm: Value,
     /// Held for its lifetime: the dependent that clears the slot.
     _dependent: std::rc::Rc<ClearOnRetire>,
@@ -33,9 +30,6 @@ pub(super) struct PromiseSpeciesProof {
 /// the memo at the write or layout change that breaks one.
 pub(super) struct PromiseThenMemo {
     layout: LayoutId,
-    /// The holder's values, `then` among them: published while they hold.
-    watch: crate::heap::PrototypeValueWatch,
-    cell: crate::heap::ChainCell,
     realm: Value,
     then: Value,
     /// Held for its lifetime: the dependent that clears the memo.

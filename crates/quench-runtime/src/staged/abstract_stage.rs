@@ -15,10 +15,11 @@ use crate::staged::StoreCell;
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
-use quench_rows::ShapeId;
+use super::effects::Effects;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
-use super::{AllocKind, CallKind, Stage, Table};
+use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
+use quench_rows::ShapeId;
 use crate::typed_ir::{IntRange, Reals};
 use std::collections::HashMap;
 
@@ -184,10 +185,9 @@ impl Abstract {
 
     /// Records what a step the stage did not run may have written, as its effect row says: guest
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
-    pub(super) fn escape_by(&mut self, effects: super::effects::Effects) {
-        use quench_rows::Effects;
+    pub(super) fn escape_by(&mut self, effects: Effects) {
         let all = effects.contains(Effects::CALLS_JS)
-            || effects.contains(Effects::writes_region(super::region::Region::Cells as u32));
+            || effects.writes_region(super::region::Region::Cells as u32);
         if all {
             self.escape_to(Escape::All);
         } else if effects.contains(Effects::WRITES_HEAP) {
@@ -382,15 +382,15 @@ impl Stage for Abstract {
     }
     fn shape_in(&mut self, shape: AbstractValue, shapes: &[ShapeId]) -> AbstractCond {
         let inside = |bits: u64| {
-            u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&ShapeId::from_word(bits)).is_ok())
+            u32::try_from(bits).is_ok_and(|bits| shapes.binary_search(&ShapeId::from_raw(bits)).is_ok())
         };
         match shape.word.as_constant() {
             Some(bits) => AbstractCond::of(inside(bits)),
             // `shapes` is sorted: none lies in the word's interval where the first at or above its low
             // end is past its high end.
             None if shapes
-                .get(shapes.partition_point(|&s| u64::from(s.word()) < shape.word.low()))
-                .is_none_or(|&s| u64::from(s.word()) > shape.word.high()) =>
+                .get(shapes.partition_point(|&s| u64::from(s.raw()) < shape.word.low()))
+                .is_none_or(|&s| u64::from(s.raw()) > shape.word.high()) =>
             {
                 AbstractCond::False
             }

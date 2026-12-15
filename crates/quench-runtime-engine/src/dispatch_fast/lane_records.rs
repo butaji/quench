@@ -252,7 +252,7 @@ impl LaneView {
             for pc in 0..self.records.len() {
                 let kind = self.records.kind(pc);
                 if let Some(index) = KINDS.iter().position(|&plain| plain == kind) {
-                    rewrite::region::<rewrite::Install>(&self.records, pc, rows[index], rewrite::UNCONDITIONAL);
+                    rewrite::region(&self.records, pc, rows[index], Why::INSTALL.rule());
                 }
             }
         }

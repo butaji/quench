@@ -13,7 +13,7 @@ pub(super) struct Case {
 
 /// The two-operand rows on their common facts (the facts of the row's C twin, `c_twin_rows.txt`).
 pub(super) fn binary_cases() -> Vec<Case> {
-    let (left, right, destination) = (Operand::register(0), Operand::register(1), DESTINATION);
+    let (left, right, destination) = (Operand::register(Register::from_raw(0)), Operand::register(Register::from_raw(1)), DESTINATION);
     let mut cases = binary_arithmetic_cases(left, right, destination);
     cases.extend(binary_value_cases(left, right, destination));
     cases.extend(binary_numeric_cases(left, right, destination));
@@ -133,7 +133,7 @@ fn binary_numeric_cases(left: Operand, right: Operand, destination: Register) ->
 
 /// The one-operand rows on their common facts.
 pub(super) fn unary_cases() -> Vec<Case> {
-    let (source, destination) = (Operand::register(0), DESTINATION);
+    let (source, destination) = (Operand::register(Register::from_raw(0)), DESTINATION);
     let mut cases = unary_integer_cases(source, destination);
     cases.extend(unary_numeric_cases(source, destination));
     cases

@@ -4,7 +4,7 @@
 //! (the status word a lane body or entry returns) decide the same things: dispatch a
 //! sibling, switch a record's row, return a frame, leave the lane, continue with a value, resume,
 //! complete with a value, end by an exception, find the callee unentered, or terminate. This file is
-//! that one enum. A tier names its payloads through `CallProtocol`: the interpreter its row,
+//! that one enum. A tier names its payloads through `CallProtocol`: the interpreter its row, rule,
 //! leave, value, resumption and frame pointer; the compiled tiers `Word`, whose status word is the
 //! outcome's discriminant (`LaneStatus`, the one table of the status numbers).
 //!
@@ -15,9 +15,8 @@
 pub trait CallProtocol {
     /// A row a sibling dispatch or a requicken names (the interpreter's `LaneRow`).
     type Row;
-    /// The proof token a requicken carries for the facts its row assumes (the interpreter's `Assumes<N>`; `()` for a
-    /// compiled tier, which erases it).
-    type Assumed: Copy;
+    /// The rule a requicken is justified by (the interpreter's `Rule`).
+    type Rule;
     /// A leave from the lane (the interpreter's `LaneExit`; a compiled tier's stop word).
     type Exit;
     /// A call's value (the interpreter's `Value`; a compiled tier's word).
@@ -41,8 +40,8 @@ pub enum Then<Row> {
 pub enum CallOutcome<P: CallProtocol> {
     /// Dispatch the row as a sibling, carrying the view the handler names.
     Sibling(P::Row),
-    /// Set the record to the row on its proof token, then continue as `Then` says.
-    Requicken(P::Row, Then<P::Row>, P::Assumed),
+    /// Set the record to the row by the rule, then continue as `Then` says.
+    Requicken(P::Row, P::Rule, Then<P::Row>),
     /// Return the frame's record: a frame call's record, or the record a native activation returned at.
     Frame(P::Frame),
     /// Leave the lane for this reason.
@@ -55,23 +54,20 @@ pub enum CallOutcome<P: CallProtocol> {
     Returned { pc: u32, value: P::Value },
     /// The activation ended by an exception no handler covers, at record `pc`.
     Threw { pc: u32 },
-    /// The callee returned `value` to a caller whose body was retired during the call, the call at record `pc`:
-    /// the caller resumes at the record after it with the value as the call's result.
-    Retired { pc: u32, value: P::Value },
     /// The callee was not entered: refused before any effect, or its cell held the stub. Nothing ran.
     NotEntered,
     /// The run terminated.
     Terminated,
 }
 
-/// The compiled tiers' protocol: no rows or resumptions; a leave is the stop word, a value a
+/// The compiled tiers' protocol: no rows, rules or resumptions; a leave is the stop word, a value a
 /// word, and a frame a record PC.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Word;
 
 impl CallProtocol for Word {
     type Row = ();
-    type Assumed = ();
+    type Rule = ();
     type Exit = u64;
     type Value = u64;
     type Resumed = ();
@@ -124,20 +120,16 @@ pub enum LaneStatus {
     /// A lane body whose activation ends by an exception no handler of its function covers
     /// (`LANE_BODY_THREW`).
     Threw = GENERAL_RETURN_STATUS_BASE - 3,
-    /// A callee returned to a caller whose body was retired during the call (`LANE_BODY_RETIRED`): the
-    /// word is the callee's return value, and the lane resumes the caller at the call's return PC.
-    Retired = GENERAL_RETURN_STATUS_BASE - 4,
 }
 
 impl LaneStatus {
     /// Every named status.
-    pub const ALL: [LaneStatus; 6] = [
+    pub const ALL: [LaneStatus; 5] = [
         Self::NativeJsStopped,
         Self::Terminated,
         Self::Returned,
         Self::NotEntered,
         Self::Threw,
-        Self::Retired,
     ];
 
     /// The named status `status` is, or `None` where it is a return status naming a PC
@@ -149,7 +141,6 @@ impl LaneStatus {
             LANE_BODY_RETURNED => Some(Self::Returned),
             LANE_BODY_NOT_ENTERED => Some(Self::NotEntered),
             LANE_BODY_THREW => Some(Self::Threw),
-            LANE_BODY_RETIRED => Some(Self::Retired),
             _ => None,
         }
     }
@@ -160,11 +151,10 @@ pub const TERMINATED_STATUS: u32 = LaneStatus::Terminated as u32;
 pub const LANE_BODY_RETURNED: u32 = LaneStatus::Returned as u32;
 pub const LANE_BODY_NOT_ENTERED: u32 = LaneStatus::NotEntered as u32;
 pub const LANE_BODY_THREW: u32 = LaneStatus::Threw as u32;
-pub const LANE_BODY_RETIRED: u32 = LaneStatus::Retired as u32;
 
 impl CallOutcome<Word> {
     /// Decodes a native run's raw `(status, word)` boundary into its outcome; `returned_pc` is read only
-    /// for `Returned`, `Threw` and `Retired`.
+    /// for `Returned` and `Threw`.
     #[inline]
     pub fn decode(status: u32, word: u64, returned_pc: impl FnOnce() -> u32) -> Self {
         match LaneStatus::of(status) {
@@ -176,10 +166,6 @@ impl CallOutcome<Word> {
             Some(LaneStatus::Threw) => Self::Threw { pc: returned_pc() },
             Some(LaneStatus::NativeJsStopped) => Self::Exit(word),
             Some(LaneStatus::NotEntered) => Self::NotEntered,
-            Some(LaneStatus::Retired) => Self::Retired {
-                pc: returned_pc(),
-                value: word,
-            },
             None => Self::Frame(return_status_pc(status).unwrap_or(0)),
         }
     }
@@ -192,7 +178,6 @@ impl CallOutcome<Word> {
             Self::Frame(pc) => (return_status(pc), 0),
             Self::Returned { value, .. } => (LANE_BODY_RETURNED, value),
             Self::Threw { .. } => (LANE_BODY_THREW, 0),
-            Self::Retired { value, .. } => (LANE_BODY_RETIRED, value),
             Self::NotEntered => (LANE_BODY_NOT_ENTERED, 0),
             Self::Terminated => (TERMINATED_STATUS, 0),
             Self::Sibling(_) | Self::Requicken(..) | Self::Next(_) | Self::Resume(_) => {

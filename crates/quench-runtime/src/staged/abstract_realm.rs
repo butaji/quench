@@ -30,33 +30,32 @@ pub(super) enum Parent {
 }
 
 pub(super) fn parent_of(allocation: Allocation, position: Position) -> Parent {
-    match position {
-        Position::Intrinsic(Holder::ObjectPrototype) => Parent::End,
-        Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype) => Parent::Opaque,
-        Position::Intrinsic(holder) if function_holder(holder) => Parent::Realm(Holder::FunctionPrototype),
-        Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_) => {
+    match (allocation, position) {
+        (_, Position::View(..) | Position::Backing(_)) => Parent::Opaque,
+        (_, Position::Intrinsic(Holder::ObjectPrototype)) => Parent::End,
+        (_, Position::Intrinsic(Holder::Uint8ArrayConstructor | Holder::Uint8ArrayPrototype)) => {
+            Parent::Opaque
+        }
+        (_, Position::Intrinsic(holder)) if function_holder(holder) => {
+            Parent::Realm(Holder::FunctionPrototype)
+        }
+        (_, Position::Intrinsic(_) | Position::Construction(..) | Position::Prototype(_)) => {
             Parent::Realm(Holder::ObjectPrototype)
         }
         // The intervening %TypedArray% constructor owns inherited methods.
-        Position::Native(native) if native.is_typed_array_kind_constructor() => Parent::Opaque,
-        Position::Native(_) => Parent::Realm(Holder::FunctionPrototype),
-        Position::Allocation { .. }
-        | Position::Chunk { .. }
-        | Position::Arguments { .. }
-        | Position::Installed { .. }
-        | Position::Rest { .. }
-        | Position::Host { .. } => match allocation {
-            Allocation::Closure { .. } => Parent::Realm(Holder::FunctionPrototype),
-            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. } => {
-                Parent::Realm(Holder::ObjectPrototype)
-            }
-            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. } => {
-                Parent::Realm(Holder::ArrayPrototype)
-            }
-            Allocation::RegExp { .. }
-            | Allocation::Template { .. }
-            | Allocation::Concat { .. } => Parent::Opaque,
-        },
+        (_, Position::Native(native)) if native.is_typed_array_kind_constructor() => Parent::Opaque,
+        (_, Position::Native(_)) | (Allocation::Closure { .. }, _) => {
+            Parent::Realm(Holder::FunctionPrototype)
+        }
+        (
+            Allocation::Empty | Allocation::ObjectPair { .. } | Allocation::ObjectLiteral { .. },
+            _,
+        ) => Parent::Realm(Holder::ObjectPrototype),
+        (
+            Allocation::Array { .. } | Allocation::ArrayOf { .. } | Allocation::ConstArray { .. },
+            _,
+        ) => Parent::Realm(Holder::ArrayPrototype),
+        _ => Parent::Opaque,
     }
 }
 

@@ -4,6 +4,7 @@ use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;
+use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 
 impl Vm {
     /// The slot of `constructor`'s own data `prototype` when it has no own `@@hasInstance`.
@@ -310,12 +311,13 @@ impl Vm {
                 .heap
                 .function(constructor)
                 .map_or(shape, |function| function.object.exact_shape());
-            // The constructor's own values and layout retire the watch; the chain it inherits
-            // `@@hasInstance` through retires the cell. Another prototype's change leaves both.
-            if crate::code_dependencies::subscribe_stamps(&[crate::heap::record_prototype_values(shape)], &code) {
-                self.proof.instanceof[instanceof_holder_index(constructor)] =
-                    (constructor, target, Some((watch, chain)));
-            }
+            // The constructor's own values and layout empty the proof, and so does the chain it
+            // inherits `@@hasInstance` through. Another prototype's change leaves it standing.
+            let held = HeldCache::hold(target, |dependent| {
+                hold_values(dependent, shape) && self.hold_inheriting_chain(chain, dependent)
+            });
+            self.proof.instanceof[instanceof_holder_index(constructor)] =
+                held.map(|held| (constructor, held));
         }
         Some(holds)
     }

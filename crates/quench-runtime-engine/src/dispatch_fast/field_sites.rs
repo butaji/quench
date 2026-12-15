@@ -165,8 +165,8 @@ pub(crate) fn requicken_store_form<const OP: u16>(
     if !in_row && (form == EXTRAS_TAGGED_FORM_INDEX || form == HINTED_TAGGED_FORM_INDEX) {
         return;
     }
-    if let Some(handler) = store_formed_handler::<OP>(field_site_at(script, ip), form) {
-        requicken(script, ip, handler);
+    if let Some((handler, proof)) = crate::dispatch_fast::proof::sites::prove_store_form::<OP>(script, ip, form) {
+        requicken(script, ip, handler, crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
 }
 

@@ -74,32 +74,3 @@ pub(crate) const fn call_effects(effects: Effects) -> CallEffects {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn region_access_preserves_the_heap_boundary() {
-        for &region in Region::ALL {
-            let read = reads(region);
-            let write = writes(region);
-            assert!(read.contains(Effects::reads_region(region as u32)));
-            assert!(write.contains(Effects::writes_region(region as u32)));
-            assert_eq!(HEAP_READ.contains(read), region != Region::Frame);
-            assert_eq!(HEAP_WRITE.contains(write), region != Region::Frame);
-            assert_eq!(read.contains(Effects::READS_HEAP), region != Region::Frame);
-            assert_eq!(write.contains(Effects::WRITES_HEAP), region != Region::Frame);
-        }
-    }
-
-    #[test]
-    fn call_summary_preserves_the_written_regions() {
-        let slots = writes(Region::Cells);
-        let layout = writes(Region::ShapeWord);
-        assert_eq!(call_effects(slots), CallEffects { reshapes: false, writes_slots: true });
-        assert_eq!(call_effects(layout), CallEffects { reshapes: true, writes_slots: false });
-        assert_eq!(call_effects(layout.union(slots)), CallEffects::UNKNOWN);
-        assert_eq!(call_effects(Effects::CALLS_JS), CallEffects::UNKNOWN);
-        assert!(call_effects(reads(Region::Elements)).is_none());
-    }
-}

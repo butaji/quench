@@ -202,15 +202,6 @@ pub(crate) fn step_guard_stores_of<KIND: KindGroup, S: NumericStage + crate::sta
     ))
 }
 
-/// `GuardLive`: whether the code's invalidation word is zero (`step_of`).
-#[inline(always)]
-pub(crate) fn step_guard_live_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-) -> bool {
-    holds(step_of::<KIND, _, _>(stage, frame, Operation::GuardLive))
-}
-
 /// `GuardRealm`: whether the active realm's global object is `expected` (`step_of`).
 #[inline(always)]
 pub(crate) fn step_guard_realm_of<KIND: KindGroup, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(

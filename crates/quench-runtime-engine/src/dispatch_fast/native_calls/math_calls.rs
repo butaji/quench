@@ -182,7 +182,8 @@ pub(crate) fn install_math_field_call(cx: *mut LaneContext, call_ip: Ip, native:
         requicken(
             cx,
             field_ip,
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL_SITE, false),
+            Why::quicken(proof),
         );
     }
 }
@@ -196,25 +197,9 @@ fn install_math_field_call2(cx: *mut LaneContext, call_ip: Ip) {
     let (second_ip, first_ip, field_ip) = unsafe {
         (call_ip.sub(1), call_ip.sub(TWO_ARG_FIRST_BACK), call_ip.sub(TWO_ARG_FIELD_BACK))
     };
-    let (call, second, first) = unsafe { (&*call_ip, &*second_ip, &*first_ip) };
-    let window = ImmediateLayout::call_window_base(call.imm());
-    let copy_kind = lane_row!(generated_row; quench_runtime::staged::MOVE_ROW, ACC_NONE, FLAG_UNREAD)
-        .kind();
-    let load_kind =
-        lane_row!(generated_row; quench_runtime::staged::LOAD_CONST_ROW, ACC_NONE, FLAG_UNREAD)
-            .kind();
-    let (first_kind, second_kind) = (kind_in(base, first_ip), kind_in(base, second_ip));
-    let constant_second = second_kind == load_kind;
-    let shaped = first_kind == copy_kind
-        && (second_kind == copy_kind || constant_second)
-        && first.a == window
-        && second.a == window + 1;
-    if shaped && reads_callee_field(base, call, field_ip, window) {
-        let row = if constant_second {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_CONST_SITE)
-        } else {
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, MATH_CALL2_SITE)
-        };
-        requicken(cx, field_ip, row);
+    if let Some((row, proof)) =
+        proof::derivation::two_argument_field(base, call_ip, second_ip, first_ip, field_ip)
+    {
+        requicken(cx, field_ip, row, Why::quicken(proof));
     }
 }

@@ -12,7 +12,7 @@ use crate::layout::{CONTEXT_THIS, JS_STEP_PROPERTY_BUFFER, JS_STEP_VM, PROPERTY_
 use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver};
 use crate::places::{DEST, LEFT, Places, finish, settle, site_object, stage, tagged_place};
 use crate::places_property::{Callout, HeldRead, planned_frame};
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, bound_stage};
 use crate::staged::stencil_rows::{
     step_constant_of, step_field_read_of, step_guard_realm_of,
     step_host_read_of, step_host_store_of,
@@ -26,7 +26,7 @@ use crate::words::{HOLE_A, HOLE_B, HOLE_FOURTH, LAST_HOLE, Out, S, context_word,
 fn field_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_A);
     let mut frame = planned_frame(Places::new::<D, MEM, MEM>(s), [], Callout::LoopEntry);
-    let step = step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let step = step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         &mut stage,
         &mut frame,
         FieldBase::register(LEFT),
@@ -51,7 +51,7 @@ fn site_row<const D: u8, const CHAIN: bool>(s: S, payload: usize, object: u64) -
         [],
         Callout::SiteRead { chained: CHAIN },
     );
-    let step = step_host_read_of::<{ op_kind::FIELD_GET_HOST }, _, _>(&mut stage, &mut frame, object);
+    let step = step_host_read_of::<op_kind::kind_types::FieldGetHost_, _, _>(&mut stage, &mut frame, object);
     let word = match step {
         Step::Value(word) => Some(word),
         _ => None,
@@ -106,7 +106,7 @@ fn store_through_site<const A: u8, const GATED: bool>(
         [],
         Callout::SiteStore { gated: GATED },
     );
-    let step = step_host_store_of::<{ op_kind::STORE_FIELD }, _, _>(&mut stage, &mut frame, base, value);
+    let step = step_host_store_of::<op_kind::kind_types::StoreField_, _, _>(&mut stage, &mut frame, base, value);
     let stored = match step {
         Step::Value(word) => Some(word),
         _ => None,
@@ -124,7 +124,7 @@ fn held_row<const D: u8, const ENTRY: bool>(s: S, payload: usize) -> Out {
     let mut stage = StencilStage::from_hole(HOLE_B);
     let mut frame = planned_frame(Places::new::<D, MEM, MEM>(s), [], Callout::Plan);
     frame.view.held = Some(held);
-    let word = match step_field_read_of::<{ op_kind::GET_FIELD }, _, _>(
+    let word = match step_field_read_of::<op_kind::kind_types::GetField_, _, _>(
         &mut stage,
         &mut frame,
         FieldBase::THIS,

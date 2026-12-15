@@ -36,7 +36,7 @@ fn continuation_roots_include_frame_and_completion_values() {
     let continuation = Continuation::suspend(
         frame,
         Resumption::Await(Value::heap(6)),
-        Some(1),
+        Some(crate::bytecode::Register::from_raw(1)),
         Value::heap(7),
     );
     let mut roots = Vec::new();
@@ -116,7 +116,7 @@ fn dead_registers_clear_on_resume_only_after_a_collection() {
 
 /// A frame of function 3 at pc 7 with a heap value in every root position.
 fn suspended_frame_fixture() -> Box<super::super::Frame> {
-    let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0));
+    let mut frame = Box::new(super::super::Frame::empty(ProgramId::MAIN, 0, 0));
     frame.context = CallOrigin::Function(Value::heap(9));
     frame.original_arguments = vec![Value::heap(10)];
     frame.function = 3;

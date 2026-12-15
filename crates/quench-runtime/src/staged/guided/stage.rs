@@ -2,16 +2,12 @@
 //! the abstract stage's, and each operation runs on both halves. Control, spans and call windows
 //! go to their own files; this file is the impl's one table of operations.
 
-use crate::staged::ArenaStage;
-use crate::staged::LoadCell;
-use crate::staged::Resolve;
-use crate::staged::StoreCell;
-use quench_edge::Held;
+use quench_rows::ShapeId;
 use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{AllocKind, CallKind, Float64, ImageWord, Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, ArenaStage, CallKind, Float64, ImageWord, NumberFact, Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;

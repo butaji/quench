@@ -395,6 +395,7 @@ pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
+#[allow(unused_imports)] // the Stage v2 vocabulary: stencil and UltraJIT stages use the rest
 pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
@@ -409,7 +410,8 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    AllocKind, ArenaStage, CallKind, Family, ImageWord, LoadCell, Passed, Resolve, StoreCell, family_base, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, family_base,
+    fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
 

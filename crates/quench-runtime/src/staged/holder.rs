@@ -1,7 +1,8 @@
 //! A method read through a prototype hint (`Vm::holder_hint_hit`) as a staged row: a receiver
 //! of one exact shape and prototype link reads the value the hint recorded. The guard word and
 //! value are per-site operands; the hint's dependency on the prototype's values retires the code
-//! that holds it, so the row tests no watch.
+//! that holds it, so the row tests no watch. The hint's site rests on the prototype's shape, which a
+//! write retires at the write (`prototype_values::retire`, which the hint's record subscribes to).
 
 /// The row is defined with the inline caches' ops (`IcOp::Held`), whose home is `ic`.
 #[cfg(not(stencil_build))]

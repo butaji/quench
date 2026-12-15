@@ -160,7 +160,7 @@ impl Solver<'_> {
         if let Some(types) = self.ctx.types {
             for index in 0..self.function.params {
                 if let Some(register) = self.function.promoted_register(index) {
-                    state[usize::from(register)] = AotSlot::of_class(
+                    state[register.index()] = AotSlot::of_class(
                         types.param(self.ctx.id, index),
                         types.param_class(self.ctx.id, index),
                     );
@@ -333,7 +333,7 @@ fn receiver_fact(
 ) -> AotSlot {
     let this = || ctx.types.map_or(Type::ANY, |types| types.this(ctx.id));
     match receiver {
-        crate::staged::Receiver::Register(register) => state[usize::from(register)],
+        crate::staged::Receiver::Register(register) => state[register.index()],
         crate::staged::Receiver::This { path: None } if !ctx.is_root => AotSlot::of_class(
             this(),
             ctx.types

@@ -1,4 +1,5 @@
 //! Constructed names: what a construction by a constructor names the object it makes.
+
 use super::*;
 use quench_edge::ShapeId;
 

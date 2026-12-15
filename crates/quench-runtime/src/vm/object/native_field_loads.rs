@@ -1,5 +1,6 @@
 //! Native field loads: the descriptors generated code reads from inline or arena storage.
 
+
 use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Dep;
@@ -88,11 +89,11 @@ impl Vm {
         loads
     }
 
-    /// The reads a site's proved inherited entries answer (`proved_inherited_field_hit`), as
-    /// constants: a receiver of the entry's shape whose prototype link is the proved one, while
-    /// the value stays (`heap::record_prototype_values`) and so do the `depth` prototypes the
-    /// proof read (`Heap::record_prototype_chain`), reads what the proved holder held when the
-    /// code was compiled, `undefined` for an absent name.
+    /// The reads a site's live inherited entries answer (`proved_inherited_field_hit`), as
+    /// constants: a receiver of the entry's shape whose prototype link is the entry's, while the
+    /// entry's fact holds: the holder's values (`heap::record_prototype_values`) and the `depth`
+    /// prototypes (`Heap::record_prototype_chain`, `FieldFactTables`). It reads what the holder held
+    /// when the entry was recorded, `undefined` for an absent name.
     fn inherited_native_loads(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = Vec::new();
         let mut index = self
@@ -254,7 +255,7 @@ impl Vm {
         let holder = (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder);
         let owner = holder.unwrap_or(entry.receiver);
         let storage_len = self.shapes.get(ShapeId::from_raw(owner).index())?.storage_len();
-        if usize::from(entry.slot) >= storage_len {
+        if entry.slot.index() >= storage_len {
             return None;
         }
         let specialization = self.field_shape_specialization(site, entry.receiver)?;

@@ -1,5 +1,6 @@
 //! Per-site entries for property adds, field sets and method calls, and their site tables.
 
+
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 
@@ -113,7 +114,7 @@ impl FieldAddCacheSet {
         first.into_iter().chain(self.rest())
     }
     #[inline(always)]
-    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<&FieldAddCache> {
+    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<FieldAddCache> {
         let matches =
             |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
         if self.len > 0 && matches(&&self.first) {

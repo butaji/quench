@@ -268,7 +268,7 @@ impl GeneratorRecord {
     pub(crate) fn park_windowed(
         &mut self,
         completion: Resumption,
-        resume_register: Option<u16>,
+        resume_register: Option<Register>,
         busy: bool,
     ) {
         let GeneratorLife::Windowed(continuation) = &mut self.life else {

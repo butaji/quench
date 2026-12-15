@@ -6,17 +6,17 @@ use super::*;
 use quench_edge::ShapeId;
 
 impl Vm {
-    /// Records `cache` as the site's newest inherited entry. An entry for its receiver shape and
-    /// prototype is replaced in place; a site holding `INHERITED_FIELD_CACHE_WAYS` entries reuses its
-    /// oldest one's storage, so a site's entries stay bounded however many shapes reach it.
-    /// `shapes` are the entry's chain, which the cache interns (`Dependencies::intern_inherited_chain`).
-    pub(super) fn record_inherited_field(
-        &mut self,
-        site: usize,
-        mut cache: InheritedFieldCache,
-        shapes: &[ShapeId],
-    ) {
-        cache.chain = self.heap.dependencies_mut().intern_inherited_chain(shapes);
+    /// Records the inherited entry `cache`, walked for `site`, as the site's newest entry. It rests on its fact
+    /// (`InheritedFieldCache::fact`), so the entry is recorded only where the fact is subscribed: the fact's dependent
+    /// empties it when the chain or the holder's values change. An entry for its receiver shape and prototype is
+    /// replaced in place; a site holding `INHERITED_FIELD_CACHE_WAYS` entries reuses its oldest one's storage.
+    pub(super) fn record_inherited_field(&mut self, site: usize, cache: InheritedFieldCache) {
+        let fact = cache.fact();
+        let key = MruEntry::key(&cache);
+        if self.field_fact_dependent(fact).is_none() {
+            return;
+        }
+        self.note_field_cache_write(site);
         let head = self.field.inherited_indices.get(site);
         let recorded = {
             let mut tables = self.field.tables.borrow_mut();
@@ -232,7 +232,7 @@ impl Vm {
     /// `holder` is no object record, holds no such field, holds it as an accessor, is a module
     /// namespace, or keeps its properties as a dictionary. An ahead
     /// image's guessed prototype read resolves its holder guard by it (`aot_image::symbols`).
-    pub fn holder_data_field(&self, holder: Value, atom: Atom) -> Option<(ShapeId, usize)> {
+    pub fn holder_data_field(&self, holder: Value, atom: Atom) -> Option<(ShapeId, SlotIndex)> {
         self.heap.object_record(holder)?;
         let record = self.shape_property_lookup(holder, atom)?;
         if record.is_module_namespace(&self.heap.extras_arena) {

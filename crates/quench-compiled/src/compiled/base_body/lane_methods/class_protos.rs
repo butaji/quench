@@ -91,7 +91,7 @@ impl Vm {
     fn flat_layout(
         &self,
         code: &[WideInstruction],
-        (register, shape, instance): (Register, u32, Value),
+        (register, shape, instance): (Register, ShapeId, Value),
     ) -> Option<LayoutId> {
         let data = self.object_data(instance)?;
         let arena = data.plain_property_storage() == Some(PlainPropertyStorage::Arena);
@@ -118,7 +118,7 @@ impl Vm {
     fn class_members(
         &self,
         code: &[WideInstruction],
-        (register, shape, prototype): (Register, u32, Value),
+        (register, shape, prototype): (Register, ShapeId, Value),
     ) -> Vec<(Atom, u64)> {
         code.iter()
             .filter_map(|instruction| match instruction.field_lookup()? {

@@ -57,11 +57,8 @@ pub mod reorder;
 pub mod residual;
 pub mod row;
 pub mod rewrite;
-pub mod session;
-#[path = "../../quench-bjit/src/call_record.rs"]
-pub mod call_record;
-pub mod call_facts;
 pub mod samples;
+pub mod session;
 pub mod snapshot;
 pub mod specialization;
 pub mod stamps;
@@ -75,8 +72,8 @@ mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
 pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, ShapeId, SlotIndex, Space, Stable, Stamp, Static};
-pub use combinator::{Combinator, GuardedLeaf, compose};
-pub use cost::{Bytes, Ir, IrPerByte, Runs};
+pub use combinator::{Combinator, GuardedLeaf, Test, Trip, compose};
+pub use cost::Ir;
 pub use depth::{Depth, DepthCap};
 pub use dependencies::Dependencies;
 pub use effects::Effects;

@@ -5,6 +5,7 @@ use quench_rows::SlotIndex;
 use super::*;
 use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
+use crate::staged::Strict;
 
 #[path = "property_copy/memo.rs"]
 mod memo;

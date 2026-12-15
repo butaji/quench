@@ -192,7 +192,7 @@ fn resolved_reference_step(instruction: WideInstruction) -> Option<Row> {
         ProtocolValueRoute::StoreResolvedName => (
             ValueStep::StoreResolvedName {
                 atom: instruction.atom_index(),
-                strict: op.is_strict_store(),
+                strict: instruction.op().is_strict_store(),
             },
             None,
             [

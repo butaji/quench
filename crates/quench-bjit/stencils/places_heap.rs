@@ -25,7 +25,8 @@ use crate::typed_ir::Rep;
 use crate::words::{HOLE_A, HOLE_B, int_bits, payload, word_at};
 
 impl<V: View> ElementFrame<Concrete> for Places<V> {
-    /// The array record table the activation's dispatch payload holds.
+    /// The array records the activation's dispatch payload holds, where one is reserved: the stage
+    /// binds to the payload, and its ids resolve through the reserved base (`JS_STEP_ARRAY_RECORD_BASE`).
     #[inline(always)]
     fn array_records(&mut self, stage: &mut Concrete) -> Option<()> {
         let dispatch = payload(&self.s);

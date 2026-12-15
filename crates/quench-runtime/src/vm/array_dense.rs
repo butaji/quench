@@ -2,8 +2,6 @@
 //! and the present own elements a result is made of, read straight from the backing.
 use super::*;
 use quench_edge::ShapeId;
-
-use super::*;
 use crate::vm::cache_dependents::ClearOnRetire;
 
 /// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
@@ -262,7 +260,8 @@ impl Vm {
     /// shape answers while it is not cleared (its dependent holds), else the proof is made.
     #[inline(always)]
     fn concat_spreadable_absent_shape(&mut self, shape: ShapeId, symbol: Value) -> bool {
-        self.proof
+        let proved = self
+            .proof
             .concat_spreadable
             .borrow()
             .as_ref()

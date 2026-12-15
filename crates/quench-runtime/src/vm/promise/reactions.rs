@@ -2,6 +2,7 @@
 
 use super::*;
 use quench_edge::LayoutId;
+use crate::vm::cache_dependents::{ClearOnRetire, hold_values};
 
 impl Vm {
     pub(in crate::vm) fn promise_for_value(

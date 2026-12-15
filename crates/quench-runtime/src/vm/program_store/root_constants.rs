@@ -4,6 +4,7 @@
 //! is the program's only one.
 use super::{ProgramId, ProgramStore};
 use crate::Value;
+use crate::vm::ROOT_FUNCTION_ID;
 use crate::code_dependencies::{self as deps, space};
 use quench_rows::{Dep, Stamps};
 

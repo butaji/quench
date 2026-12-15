@@ -21,6 +21,12 @@ pub(crate) fn interrupted(s: &S) -> bool {
     .is_none()
 }
 
+/// The code's invalidation word: the word at the address in hole 1 (`LIVE_ROW`).
+#[inline(always)]
+pub(crate) fn invalidation(s: &S) -> u64 {
+    word_at(hole64::<HOLE_A>() as usize, 0)
+}
+
 /// The active realm's global object word: the word at hole 1's byte offset in the VM the payload names
 /// (`REALM_ROW`).
 #[inline(always)]

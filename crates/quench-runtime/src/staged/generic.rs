@@ -17,9 +17,6 @@ use crate::vm::operations::equality_operator;
 
 #[path = "generic/predicate.rs"]
 mod predicate;
-#[path = "generic/rows.rs"]
-mod rows;
-use rows::other_operator_rows;
 pub use predicate::{decide, decide_value_equal, number_strict_equal};
 
 #[cfg(not(stencil_build))]
@@ -182,38 +179,65 @@ pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
                 super::compare::step_of::<KIND, _, _>(stage, frame, operation)
             })
         }
-        Operation::Unary { destination, source, operator } => {
-            unary_step::<KIND, S, F>(stage, frame, destination, source, operator)
-        }
-        Operation::Binary { destination, left, right, operator } => {
-            binary_row::<KIND, S, F>(stage, frame, destination, [left, right], operator)
-        }
-        other_operator_rows!() => unlisted::<KIND, S, F>(),
+        _ => callout_operator::<KIND, S, F>(stage, frame, operation),
     }
 }
 
-/// The `Unary` operator callouts: the string operand of a unary `+` where the kind admits the `Unary` row, and the
-/// general unary operator where the frame takes general operators; any other unary is the kind's `unlisted` row.
+/// The equality row of `KIND` for the flags its opcode fixes, `STRICT` and `NEGATED`: the instance is named by the
+/// row, not decoded from an operation.
 #[inline(always)]
-fn unary_step<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+pub(in crate::staged) fn equality_row_of<
+    KIND: KindGroup,
+    const STRICT: bool,
+    const NEGATED: bool,
+    S: NumericStage + ArenaStage,
+    F: NumericFrame<S>,
+>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
-    source: Register,
-    operator: u32,
+    operands: [Operand; 2],
 ) -> Step<S::Word, F::Control> {
-    #[cfg(not(stencil_build))]
-    {
-        if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
-            && const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) }
+    admitted_row!(KIND, super::op_kind::kind_types::Equality_, {
+        predicate::equality_instance::<S, F, STRICT, NEGATED>(stage, frame, destination, operands)
+    })
+}
+
+/// The `Binary` and `Unary` operator callouts where the frame takes general operators, and the string
+/// operand of a unary `+`; every other operation is `Unresolved`.
+#[inline(always)]
+fn callout_operator<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+) -> Step<S::Word, F::Control> {
+    match operation {
+        #[cfg(not(stencil_build))]
+        Operation::Unary {
+            destination,
+            source,
+            operator,
+        } if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
+            && const { super::op_kind::admits::<KIND, super::op_kind::kind_types::Unary_>() } =>
         {
-            return unary_add_string(stage, frame, destination, source, operator);
+            unary_add_string(stage, frame, destination, source, operator)
         }
-    }
-    if frame.general_operators() {
-        unary_row::<KIND, S, F>(stage, frame, destination, source, operator)
-    } else {
-        unlisted::<KIND, S, F>()
+        Operation::Binary {
+            destination,
+            left,
+            right,
+            operator,
+        } => {
+            binary_row::<KIND, S, F>(stage, frame, destination, [left, right], operator)
+        }
+        Operation::Unary {
+            destination,
+            source,
+            operator,
+        } if frame.general_operators() => {
+            unary_row::<KIND, S, F>(stage, frame, destination, source, operator)
+        }
+        _ => Step::Unresolved,
     }
 }
 

@@ -112,7 +112,7 @@ impl Vm {
         self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         *self.proof.species_slot.get_mut() = None;
-        self.proof.iterator_absence.set(None);
+        self.proof.iterator_absence.take();
         self.proof.then_absence = None;
         self.proof.promise_species.take();
         self.shape.promise_then_memo.take();

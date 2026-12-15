@@ -60,7 +60,7 @@ impl Vm {
         &mut self,
         object: Value,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
         current: PropertyAttributes,
         attributes: PropertyAttributes,
     ) -> ShapeId {

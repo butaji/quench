@@ -1,5 +1,5 @@
 //! Construct plans: a constructor's receiver allocated finished, its initializer stores made at once.
-use quench_rows::{ShapeId, SlotIndex};
+use quench_rows::SlotIndex;
 
 use super::*;
 use quench_runtime::staged::plan_fields::{FieldClass, field_value};
@@ -391,7 +391,7 @@ fn publish_added_plan(
 fn initial_construct_plan(callee: Value, prototype: Value, source_shape: ShapeId) -> ConstructPlan {
     ConstructPlan {
         callee,
-        callee_layout: (0, SlotIndex::from_word(0)),
+        callee_layout: (ShapeId::from_raw(0), SlotIndex::from_word(0)),
         prototype,
         shape: source_shape,
         ..EMPTY_CONSTRUCT_PLAN
@@ -407,7 +407,7 @@ fn publish_construct_plan(
     mut plan: ConstructPlan,
     this: Value,
     source_shape: ShapeId,
-    layout: (ShapeId, usize),
+    layout: (ShapeId, SlotIndex),
 ) {
     plan.callee_layout = layout;
     plan.shape = vm

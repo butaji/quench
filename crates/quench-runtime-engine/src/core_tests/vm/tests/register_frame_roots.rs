@@ -293,6 +293,8 @@ fn assert_numeric_callee_entered(vm: &Vm, add: u32, lane_methods: bool) {
     }
 }
 
+/// A function the tier claims stays a frameless lane target: its activations start at the tier prologue (the tier
+/// prologue row (`PrologueFrame::tier_prologue`)), and a lane caller continues after the callee returns.
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_callers_continue_after_a_callee_returns() {

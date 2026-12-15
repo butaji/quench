@@ -47,7 +47,7 @@ impl Object {
 
     /// The inline property slots, wherever they live.
     #[inline(always)]
-    pub(in crate::heap::cell) fn inline_values(&self, extras: &ExtrasArena) -> [Value; INLINE_PROPERTY_COUNT] {
+    pub(in crate::heap::cell) fn inline_values(&self, extras: &impl ExtrasRead) -> [Value; INLINE_PROPERTY_COUNT] {
         match self.extras(extras) {
             Some(record) => record.inline_properties,
             None => Self::unpack_inline(self.payload),
@@ -59,7 +59,7 @@ impl Object {
     /// changing nothing.
     pub(crate) fn store_packed_inline_values(
         &mut self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
         values: [Value; INLINE_PROPERTY_COUNT],
     ) -> bool {
         if !self.properties(extras).has_inline_property_storage() || self.has_extras() {
@@ -95,7 +95,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn inline_properties(
         &self,
-        extras: &ExtrasArena,
+        extras: &impl ExtrasRead,
     ) -> Option<[Value; INLINE_PROPERTY_COUNT]> {
         (self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) == OBJECT_INLINE_STORAGE)
             .then(|| self.inline_values(extras))
@@ -128,7 +128,7 @@ impl Object {
 
     /// The inline property at `slot`, when the object stores its properties inline.
     #[inline(always)]
-    pub(crate) fn inline_property(&self, extras: &ExtrasArena, slot: usize) -> Option<Value> {
+    pub(crate) fn inline_property(&self, extras: &impl ExtrasRead, slot: usize) -> Option<Value> {
         if self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) != OBJECT_INLINE_STORAGE {
             return None;
         }

@@ -94,8 +94,8 @@ fn widen_slot_to_number(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    (atom, site): (u32, u16),
-    (shape, slot): (ShapeId, usize),
+    (atom, site): (Atom, u16),
+    (shape, slot): (ShapeId, SlotIndex),
 ) {
     // SAFETY: the receiver remains rooted by its global binding; no allocation
     // or collection happens between obtaining this slot and the Number write.

@@ -234,7 +234,7 @@ fn new_loop_site(
         declines: Default::default(),
         skipped_entries: std::cell::Cell::new(0),
         tiers,
-        tier: std::cell::RefCell::new(quench_runtime::vm::engine_types::LoopTier::start()),
+        tier: std::cell::RefCell::default(),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),
         body_seen: std::cell::Cell::new(0),
         body_wait: std::cell::Cell::new(quench_rows::cost::Runs::ZERO),
@@ -284,7 +284,7 @@ fn set_enclosing(sites: &[LoopSite]) {
 /// Places `site` at its jump's record `jump`: the loop jump row and the site's address, and the
 /// header's `call_link` where the site is hookable.
 fn place_loop_site(jump: &mut RecordDraft, header: &LaneInstruction, site: &LoopSite) {
-    rewrite::draft::<rewrite::Install>(jump, loop_jump_row(), rewrite::UNCONDITIONAL);
+    rewrite::draft(jump, loop_jump_row(), Why::INSTALL.rule());
     let placed = jump.set_loop_site(site);
     debug_assert!(placed, "the site's address fits 48 bits");
     hook_header(header, site);

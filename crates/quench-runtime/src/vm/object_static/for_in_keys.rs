@@ -2,6 +2,7 @@
 //! `ForInNext` steps through it (`Vm::for_in_next`), and the shape memo that lets a step
 //! skip its key's lookup (`ForInOwnKeys`).
 
+
 use super::*;
 use crate::heap::ArrayElements;
 use crate::code_dependencies::{DependentCode, space, subscribe};
@@ -12,6 +13,9 @@ use crate::staged::iteration::{
 use crate::vm::cache_dependents::HeldCache;
 use crate::vm::enumerable_key_memo::EnumerableSlots;
 use quench_edge::ShapeId;
+use crate::vm::for_in_valid::{self, Valid, base as flags_base};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 mod chain_walk;
 

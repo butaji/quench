@@ -39,11 +39,12 @@ pub(crate) unsafe extern "C" fn body_string_concat(
     context: u64,
     call_pc: u64,
 ) -> u64 {
-    // SAFETY: the caller's contract, as `string_concat_at`.
-    helper_return::complete(context, call_pc, || unsafe { string_concat_at(context, call_pc) })
+    // SAFETY: the caller's contract, as `string_concat_at`. Guest code never runs here, so the status needs no
+    // return funnel: a body is never left by it.
+    unsafe { string_concat_at(context, call_pc) }
 }
 
-/// `body_string_concat`'s step, its status before the return funnel.
+/// `body_string_concat`'s step, which runs no guest code.
 ///
 /// # Safety
 /// As `body_string_concat`.
@@ -236,11 +237,10 @@ pub(crate) unsafe extern "C" fn body_step_packed_in_lane(
         return crate::compiled::LANE_CALL_MISSED;
     }
     let cx = context as usize as *mut LaneContext;
-    // SAFETY: the caller's contract; the general step is itself a funnel call, so its status passes through.
-    helper_return::complete(context, call_pc, || {
-        unsafe { family_helpers::direct(cx, first, imm) }
-            .unwrap_or_else(|| unsafe { body_general_step(vm, residual, context, call_pc) })
-    })
+    // SAFETY: the caller's contract. The direct run runs no guest code, so only the general step, a funnel call
+    // of its own, can leave the body: its status passes through.
+    unsafe { family_helpers::direct(cx, first, imm) }
+        .unwrap_or_else(|| unsafe { body_general_step(vm, residual, context, call_pc) })
 }
 
 /// Publishes the receiver of frame `frame` after a step that bound it, as `super()` does.

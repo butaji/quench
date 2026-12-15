@@ -200,6 +200,6 @@ pub(super) fn memoize_read_in_lane(
         this_binding: target.this_binding,
         read,
     };
-    store_read_memo(&mut vm.lane_stack.resolved.read_memos, site, memo);
-    requicken(cx, site, handler);
+    crate::dispatch_fast::proof::sites::store_memo(&mut vm.lane_stack.resolved.read_memos, site, memo);
+    requicken(cx, site, handler, crate::dispatch_fast::rewrite::Why::INSTALL);
 }

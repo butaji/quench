@@ -256,7 +256,7 @@ pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     [state, base, key]: [Register; 3],
 ) -> Step<S::Word, F::Control> {
     stage.heap_read();
-    if let Some((arrays, objects, epoch)) = frame.heap_records(stage) {
+    if let Some(epoch) = frame.for_in_valid_flags(stage) {
         let (state_word, base_word, key_word) = (
             frame.tagged(stage, state),
             frame.tagged(stage, base),

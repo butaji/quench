@@ -47,8 +47,9 @@ impl Vm {
         this: Value,
         args: &[Value],
         context: CallOrigin,
-    ) -> Result<usize, JsError> {
-        self.promote_tier0_if_due(p, id);
+    ) -> Result<FrameHandle<Live>, JsError> {
+        self.promote_tier0_if_due(self.active.program, p, id);
+        self.count_activation(p, id);
         let function = &p.function(id as usize);
         if id != super::super::ROOT_FUNCTION_ID && function.plain_activation(p) {
             self.activate_plain_frame(p, id, function, parent, this, args, context)
@@ -103,7 +104,7 @@ impl Vm {
         this: Value,
         args: &[Value],
         context: CallOrigin,
-    ) -> Result<usize, JsError> {
+    ) -> Result<FrameHandle<Live>, JsError> {
         let this = self.lexical_activation_this(function, parent, this)?;
         let mut frame = self.pooled_frame();
         let local_count = if function.call_plan(p).addresses_locals {
@@ -134,7 +135,7 @@ impl Vm {
         this: Value,
         args: &[Value],
         context: CallOrigin,
-    ) -> Result<usize, JsError> {
+    ) -> Result<FrameHandle<Live>, JsError> {
         let function = &p.function(id as usize);
         let mut frame = self.pooled_frame();
         self.bind_activation_arguments(p, &mut frame, function, context, args)?;

@@ -1,6 +1,7 @@
 //! Accessor field cache: recording getters and setters for a site and answering them.
 
 use quench_rows::SlotIndex;
+use quench_edge::ShapeId;
 
 use super::*;
 
@@ -303,7 +304,7 @@ impl Vm {
     pub(in crate::vm) fn slot_accessor(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> super::super::SlotAccessor {
         match self.shape_slot_attributes(shape, slot) {
             _ if self.shape_is_dictionary(shape) => super::super::SlotAccessor::Attributes,

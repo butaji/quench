@@ -61,6 +61,10 @@ impl<F: Fact> Proven<F> {
     pub fn into_subject(self) -> F::Subject {
         self.subject
     }
+    /// Drops the proof. The only way to discard one: a proof is never dropped silently.
+    pub fn forget(self) -> F::Subject {
+        self.subject
+    }
 }
 
 #[cfg(test)]

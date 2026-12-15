@@ -1,3 +1,4 @@
+
 use super::*;
 use quench_edge::ShapeId;
 
@@ -32,14 +33,14 @@ impl Heap {
             self.properties.track();
         }
         for (shape, (length, parent)) in layouts.iter().copied().enumerate() {
-            let shape = ShapeId::from_word(shape as u32);
+            let shape = ShapeId::from_raw(shape as u32);
             debug_assert!(
-                parent.is_none_or(|(parent, _)| parent.index() < shape),
+                parent.is_none_or(|(parent, _)| parent.index() < shape.index()),
                 "a parent precedes its children"
             );
             // The layouts are in table order, so each position is its shape's id.
             self.properties
-                .register_derived_shape(ShapeId::from_raw(shape as u32), length, parent);
+                .register_derived_shape(shape, length, parent);
         }
         self.join_live_slot_values();
     }

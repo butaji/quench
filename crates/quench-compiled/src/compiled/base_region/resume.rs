@@ -6,6 +6,7 @@
 //! through the shared entry ABI, so a register that holds no Number there leaves with
 //! `LaneExit::Entry` and the interpreter resumes at the PC.
 
+use super::arg_facts::ArgFacts;
 use super::link::Target;
 use super::arg_facts::ArgFacts;
 use super::*;
@@ -127,12 +128,7 @@ pub fn resume_stubs(
         // An entry-seeded proof stands on the caller's key (`declared::entry_guards`), which the activation keeps.
         .filter(|&&(_, row)| !layout.relies.contains(row as usize))
         .map(|&(pc, row)| {
-            let rows = entry_rows(
-                layout,
-                &layout.webs.live_at(&layout.span, row),
-                row as usize,
-                ArgFacts::UNKNOWN,
-            )?;
+            let rows = entry_rows(layout, &layout.webs.live_at(&layout.span, row), row as usize, ArgFacts::UNKNOWN)?;
             Ok(Stub {
                 pc,
                 rows,

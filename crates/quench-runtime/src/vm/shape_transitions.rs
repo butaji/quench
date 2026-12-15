@@ -86,7 +86,7 @@ impl ShapeTransitionIndex {
         if last == NO_LAST_CHILD {
             return None;
         }
-        let last = ShapeId::from_word(last);
+        let last = ShapeId::from_raw(last);
         if is_transition(shapes, last, parent, key) {
             return Some(last);
         }
@@ -133,7 +133,7 @@ impl ShapeTransitionIndex {
             entry.facts = entry.facts.with_children(1);
             return;
         }
-        let previous = ShapeId::from_word(previous);
+        let previous = ShapeId::from_raw(previous);
         if children == 1 {
             entry.facts = entry.facts.with_children(ShapeFacts::CHILDREN_MANY);
             let first = origin(shapes, &shapes[previous.index()]);
@@ -270,7 +270,6 @@ mod tests {
         let key = PropertyKey::string(0);
         let (added, wrapped) = push_add_and_dictionary(&mut shapes, &mut ids, key, attributes);
         let child = if dictionary { wrapped } else { added };
-        let root = ShapeId::from_word(0);
         let add = ShapeTransitionKey::Add(key, attributes);
         index.insert(&mut shapes, root, add, child);
         assert!(index.slots().is_empty());

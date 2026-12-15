@@ -15,11 +15,10 @@ use super::{ArenaStage, Stage};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Rep;
 
-/// The value the hint `(guard, value)` records for the object part at `record`: `None`
-/// (leaving at `miss`) where the record's layout (`Object::guard_word`: the interned pair of
-/// its whole auxiliary word, the exact shape with its storage form, and its prototype link and
-/// flags) differs. One compare of the layout id proves the shape and the prototype together;
-/// the hint's dependency on the prototype's values retires the code, so no test of it is made.
+/// The value the hint `(guard, value)` records for the object part at `record`: `None` (leaving
+/// at `miss`) where the record's layout (`Object::guard_word`: the interned pair of its whole
+/// auxiliary word, the exact shape with its storage form, and its prototype link and flags)
+/// differs. One compare of the layout id proves the shape and the prototype together.
 #[inline(always)]
 pub(crate) fn holder_read<S: Stage>(
     stage: &mut S,
@@ -78,11 +77,11 @@ pub(crate) fn getter_own_read<S: ArenaStage>(
     )
 }
 
-/// The value the own-constant hint `(record, value)` records for the object part at `at`:
-/// `None` (leaving at `miss`) for any record but the hinted one. A receiver that is always one
-/// object, whose slot the code reads and nothing rewrites (an enum, a namespace, a module's
-/// exports, a configuration object), reads as its value: one compare of the record's address.
-/// Two objects of one layout (two enums with the same members) share a layout but never a record.
+/// The value the own-constant hint `(record, value)` records for the object part at `at`: `None`
+/// (leaving at `miss`) for any record but the hinted one. A receiver that is always one object,
+/// whose slot the code reads and nothing rewrites (an enum, a namespace, a module's exports, a
+/// configuration object), reads as its value: one compare of the record's address. Two objects of
+/// one layout (two enums with the same members) share a layout but never a record.
 #[inline(always)]
 pub(crate) fn own_constant_read<S: Stage>(
     stage: &mut S,
@@ -107,8 +106,9 @@ pub(super) fn site_word<S: Stage>(stage: &mut S, bits: u64) -> S::Word {
     stage.add_imm(zero, bits)
 }
 
-/// The value the string hint `value` records for the receiver word `word`: `None` (leaving at
-/// `miss`) for any receiver but a direct string.
+/// The value the string hint `(value)` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a direct string. The dependency of the hint's site (`Dep::prototype`
+/// of `String.prototype`) stands for it, not a test here.
 #[inline(always)]
 pub(crate) fn string_read<S: Stage>(
     stage: &mut S,
@@ -123,8 +123,9 @@ pub(crate) fn string_read<S: Stage>(
     Some(stage.add_imm(zero, value))
 }
 
-/// The value the number hint `value` records for the receiver word `word`: `None` (leaving at
-/// `miss`) for any receiver but a Number, an int32 or a binary64.
+/// The value the number hint `(value)` records for the receiver word `word`: `None` (leaving at
+/// `miss`) for any receiver but a Number, an int32 or a binary64. The dependency of the hint's site
+/// (`Dep::prototype` of `Number.prototype`) stands for it, not a test here.
 #[inline(always)]
 pub(crate) fn number_read<S: Stage>(
     stage: &mut S,
@@ -254,7 +255,7 @@ pub fn layout_form(id: u32) -> u32 {
 /// The exact shape of layout `id` (`Object::exact_shape`), any word (`layouts::auxiliary`).
 #[inline(always)]
 pub fn layout_shape(id: u32) -> ShapeId {
-    ShapeId::from_word(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
+    ShapeId::from_raw(crate::heap::layouts::auxiliary(id) & !UNSHAPED_BITS)
 }
 
 /// The auxiliary bits an exact shape leaves out: the storage form, a fact of the layout that no

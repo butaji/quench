@@ -104,14 +104,27 @@ miss_projection! {
     /// (`nested_hit_in_lane`); any other read takes the general row (`general_step_in_lane`). A miss
     /// retires a formed instance to `NESTED_SITE`, and a hit re-chooses the instance from the hops read
     /// (`requicken_nested`).
-    pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view) {
-        requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE));
-        let Some(value) = (unsafe { nested_hit_in_lane(cx, r, ip, i) }) else {
-            resume!(cx, general_step(cx, r, ip, Carried::script_in(cx, view)))
-        };
-        unsafe { requicken_nested(cx, r, ip, i) };
-        r.set(i.a, value);
-        next!(cx, r, following(ip), Carried::script_in(cx, view))
+    pub(crate) fn get_field_nested_miss<>(cx, r, ip, i, view)
+        chain [ let Some(resumed) = get_field_nested_step(cx, r, ip, i, view), else general; resume resumed ]
+}
+
+/// The getter read of a site whose reads met a getter, as the general read answers it.
+fn getter_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+    // One walk of the site's accessor entries: a trivial getter's forward, or the getter
+    // to call with no second lookup (`getters::lane_getter_step`).
+    let read = match getters::lane_getter_step(cx, r, ip, i) {
+        getters::GetterStep::Answer(value) => {
+            r.set(Register::from_raw(i.a), value);
+            return Resumed::At(r, following(ip), Carried::script_in(cx, view));
+        }
+        getters::GetterStep::Read(read) => read,
+        getters::GetterStep::Miss => getter_activation_in_lane(cx, r, ip, i),
+    };
+    match read {
+        Ok((registers, base)) => Resumed::At(registers, base, Carried::script_in(cx, view)),
+        // A native getter that raised is not called again: the general path raises it.
+        Err(next) if (unsafe { vm(cx) }).lane.completion.is_raised() => Resumed::Exit(next),
+        Err(_) => general_step(cx, unsafe { (*cx).registers }, ip, Carried::script_in(cx, view)),
     }
 }
 

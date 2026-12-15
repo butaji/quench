@@ -24,6 +24,7 @@ mod slots;
 #[path = "property/step.rs"]
 mod step;
 
+use crate::staged::ArenaStage;
 #[cfg(not(stencil_build))]
 use crate::vm::engine_types::FieldSiteTier;
 use callout::callout_read;

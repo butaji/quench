@@ -32,13 +32,13 @@ pub(crate) fn derive_lane_view<'live, 'p>(
     let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls, typed);
     lane.install_vector_regions(heap);
     lane.wasm_branch_tables();
-    lane.specialize_sites(function_id, sites, (diagnostics, tiers), specializations);
-    let edge = super::quickening::SiteEdge::new(specializations, function_id);
-    lane.specialize_script_handlers(edge);
-    lane.specialize_operators(function_id);
-    let fused = lane.fuse_records(edge);
+    lane.specialize_sites(function_id, sites, tiers, specializations);
+    lane.specialize_script_handlers();
+    lane.specialize_operators(function_id, publish);
+    let fused = lane.fuse_records();
     lane.fall_back_hazards(fused);
-    lane.specialize_tail(edge);
+    lane.specialize_allocations(placement);
+    lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));
     lane.run_entries();
     lane.into_view(heap, sites, tiers, function_id)
 }

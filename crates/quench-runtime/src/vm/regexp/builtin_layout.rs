@@ -4,6 +4,7 @@ use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;
+use crate::code_dependencies::IntactFuse;
 
 impl Vm {
     pub(super) fn regexp_builtin_receiver_matcher(
@@ -53,7 +54,7 @@ impl Vm {
                 && layout.prototype_object == proto
                 && layout.receiver == receiver_shape
         })?;
-        let (slot, Some(prototype_data)) = (SlotIndex::from_word(layout.slot), self.object_data(proto)) else {
+        let (slot, Some(prototype_data)) = (layout.slot, self.object_data(proto)) else {
             return None;
         };
         if prototype_data.shape() != layout.prototype {
@@ -109,7 +110,7 @@ impl Vm {
         realm: Value,
         prototype: Value,
         symbol: Value,
-        shapes: (u32, u32),
+        shapes: (ShapeId, ShapeId),
         slot: SlotIndex,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
@@ -125,7 +126,7 @@ impl Vm {
                 symbol,
                 receiver: receiver_shape,
                 prototype: prototype_shape,
-                slot: slot.word(),
+                slot,
                 steady: None,
             },
         );
@@ -177,7 +178,7 @@ impl Vm {
                 && layout.receiver == receiver_shape
                 && Some(layout.prototype) == proto_shape
         }) {
-            return Some((proto, SlotIndex::from_word(layout.exec_slot)));
+            return Some((proto, layout.exec_slot));
         }
         let prototype = self
             .realm
@@ -206,7 +207,7 @@ impl Vm {
         &mut self,
         realm: Value,
         prototype: Value,
-        shapes: (u32, u32),
+        shapes: (ShapeId, ShapeId),
         exec_slot: SlotIndex,
     ) {
         let (receiver_shape, prototype_shape) = shapes;
@@ -221,7 +222,7 @@ impl Vm {
                 prototype_object: prototype,
                 receiver: receiver_shape,
                 prototype: prototype_shape,
-                exec_slot: exec_slot.word(),
+                exec_slot,
             },
         );
     }
@@ -289,7 +290,7 @@ impl Vm {
         &self,
         intrinsics: &RegExpIntrinsics,
         shape: ShapeId,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let exec = PropertyKey::string(self.atom.runtime.regexp_exec);
         if self.property_shape_slot(shape, exec).is_some() {
             return None;
@@ -319,7 +320,7 @@ impl Vm {
 
     /// The realm's recorded exec result layout (`RegExpResultTemplate`): the shape its
     /// arrays take and where each of `index`, `input` and `groups` sits.
-    pub(super) fn regexp_result_layout(&self) -> Option<(u32, RegExpResultSlots)> {
+    pub(super) fn regexp_result_layout(&self) -> Option<(ShapeId, RegExpResultSlots)> {
         let template = self
             .realm
             .intrinsics

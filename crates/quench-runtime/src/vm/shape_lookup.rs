@@ -314,7 +314,7 @@ impl Vm {
     pub(super) fn walked_shape_attribute(
         &self,
         shape: ShapeId,
-        slot: usize,
+        slot: SlotIndex,
     ) -> Option<ShapeAttributes> {
         let mut current = Some(shape);
         let mut distance = 0;

@@ -82,6 +82,7 @@ impl Vm {
         {
             return;
         }
+        self.store_fresh_array_element(array, index, value);
     }
 
     pub(super) fn new_array_with_prototype(

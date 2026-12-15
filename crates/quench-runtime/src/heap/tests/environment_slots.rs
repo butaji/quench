@@ -4,6 +4,7 @@ use quench_rows::Lattice;
 use super::*;
 use crate::heap::mutation::Integrity;
 use quench_edge::ShapeId;
+use crate::heap::{EnvironmentRead, EnvironmentRun};
 
 /// An owned run of `values` in the heap's environment arena.
 fn run_of(heap: &mut Heap, values: Vec<Value>) -> EnvironmentRun {

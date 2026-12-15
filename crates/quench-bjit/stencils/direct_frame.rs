@@ -180,7 +180,7 @@ impl<const ARGC: usize, const MODE: u8, const CHECKED: bool, const PLACED: bool>
                     value::int_word(&mut stage, s.p[usize::from(place - PIN) % s.p.len()] as u32 as u64)
                 }
                 PINF..=LAST_DOUBLE_PIN => stage.box_number(crate::staged::Float64::by_fact(
-                    Held::pinned(s.f[usize::from(place - PINF)].to_bits(), Pinned::float64()),
+                    Held::pinned(s.f[usize::from(place - PINF) % s.f.len()].to_bits(), Pinned::float64()),
                 )),
                 _ => stage.load_u64(
                     Region::Frame.mutable(),

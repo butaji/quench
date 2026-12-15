@@ -35,4 +35,5 @@ use settle::*;
 
 pub use fixpoint::prove;
 pub use transfer::receiver;
+pub use transfer::surviving_receiver;
 

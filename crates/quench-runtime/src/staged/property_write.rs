@@ -3,10 +3,9 @@
 //! loop's entry projected, or to the VM, and which of the VM's entries completes what no arm
 //! takes (its own-field hit, through the bound slot first, or its adding entries).
 
-use crate::staged::ArenaStage;
 use quench_edge::Held;
 use crate::staged::{AllocKind, CallKind};
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };

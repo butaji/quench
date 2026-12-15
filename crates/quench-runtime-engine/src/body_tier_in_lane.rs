@@ -9,7 +9,8 @@ use crate::ext_traits::*;
 use entries::LaneViewEntryOps;
 use leaves::{LaneViewLeaveOps, name_leave};
 use publish::LaneViewPublishOps;
-use quench_runtime::vm::tier_machine;
+use quench_runtime::vm::tier_machine::TierEvent;
+use quench_runtime::vm::tier_policy::MAX_DOUBLINGS;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneBodyHistory;
 
@@ -24,11 +25,28 @@ mod publish;
 #[path = "lane_body_specialize.rs"]
 pub(crate) mod specialize;
 
+/// The warming entries every function has counted so far: a clock of the work the program does
+/// while its functions warm, which, unlike wall time, a rerun repeats.
+fn warm_ticks() -> u32 {
+    thread_local! { static TICKS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) }; }
+    TICKS.with(|ticks| {
+        let next = ticks.get().wrapping_add(1);
+        ticks.set(next);
+        next
+    })
+}
+
+/// The reading `warm_ticks` would give next, without counting.
+fn warm_clock() -> u32 {
+    warm_ticks().wrapping_sub(1)
+}
+
 #[quench_macros::ext(LaneViewOpsX1)]
 impl LaneView {
-    /// Whether the view's body is retired to `Declined`: a call of the view has no body to enter.
+    /// Whether the view's body is retired to `Declined` (`LaneBody::Declined`): a call of the view has no body to enter.
     pub(crate) fn declined_in_lane(&self) -> bool {
-        self.tier().history.get().declined
+        // SAFETY: as `body_view_in_lane`; read only.
+        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Declined)
     }
 
     /// Whether a leave at `exit` resumed in a direct callee's own body, `ran`, which the frame ran rather than the
@@ -67,70 +85,72 @@ impl LaneView {
         left
     }
 
-    /// Notes how a run of the installed body ended, at `exit`: a completed run counts toward its optimization, and a
-    /// leave names its place for the body's feedback (`name_leave`). Whether the run retired the body.
+    /// Notes how a run of the specialized body ended, at `exit`: a completed run counts toward its
+    /// optimization, and a leave names its place for the body's feedback (`name_leave`). Whether
+    /// the run retired the body.
     pub(crate) fn note_lane_body_end(
         &self,
         exit: LaneExit,
         completed_region: bool,
         left_new: impl FnOnce((Option<u32>, usize)),
     ) -> bool {
-        let Some(live) = self.installed() else {
+        // SAFETY: as `lane_body`; the run that ended has finished, and nothing reads its body.
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        let LaneBody::Specialized {
+            leaves_at,
+            trial,
+            method,
+            ..
+        } = body
+        else {
             return false;
         };
         if completed_region || exit.completes() {
-            return self.note_completed_run(&live.method);
+            return self.note_completed_run(method);
         }
-        name_leave(&live.leaves_at, exit, &live.method, left_new);
-        false
-    }
-
-    /// The unit the body's promotion is priced as: the installed body's own, else the last body's, else the prior of a
-    /// body never compiled (`LaneBodyHistory::unit`).
-    pub(crate) fn body_unit(&self) -> quench_rows::cost::Unit {
-        self.installed()
-            .map(|live| live.unit)
-            .or(self.tier().history.get().unit)
-            .unwrap_or_else(|| {
-                quench_rows::cost::Unit::body(
-                    self.records.len() as u64,
-                    quench_rows::cost::DependencyClass::Feedback,
-                )
-            })
-    }
-
-    /// The entries a body's promotion is priced over: its entries at this depth and its retired bodies' runs.
-    pub(crate) fn priced_runs(&self) -> quench_rows::cost::Runs {
-        // SAFETY: as `lane_body`; read only.
-        let entries = unsafe { &*self.tier().tier_lane.get() }.entries;
-        quench_rows::cost::Runs::measured(entries) + quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs))
-    }
-
-    /// The one promotion decision of the body after `runs` entries or completions (`tier_machine::decide`), priced as
-    /// its unit (`body_unit`): a warming body begins compiling where the cost layer moves it, and an installed stencil
-    /// where its completions repay the optimizing compile. Nothing moves for a body declined, or one that is compiling.
-    pub(crate) fn promote(&self, runs: quench_rows::cost::Runs) {
-        if self.declined_in_lane() {
-            return;
+        name_leave(leaves_at, exit, method, left_new);
+        if trial.get().stopped() || self.entry.evidence().0 != 0 {
+            return false;
         }
-        let prices = quench_runtime::vm::cost_facts::prices();
-        let unit = self.body_unit();
-        // SAFETY: as `lane_body`; the memo moves while no lane body runs.
-        let memo = unsafe { &mut *self.tier().memo.get() };
-        tier_machine::decide(memo, &self.tiers.priors.costs, &prices, unit, runs, self.cap);
+        let observed = trial::observe(self.tiers, exit, !self.loops.is_empty());
+        let next = trial.get().then(observed);
+        trial.set(next);
+        if !next.declines() {
+            return false;
+        }
+        // The high half has no completions. Credit this trial once on withdrawal.
+        self.entry.counters.set(next.entries());
+        // A new native caller can still demand this body through note_native_caller.
+        self.tier().history.set(LaneBodyHistory {
+            unpaid: true,
+            ..self.tier().history.get()
+        });
+        self.retire_body(body, LaneBody::Declined);
+        true
     }
 
-    /// Whether its installed stencil is due its optimizing compile: the full promotion the cost layer decided over it
-    /// (`tier_machine::optimizing`), which its next specialization runs.
+    /// Notes the level of the compile it plans now: quick, of about `ir` IR instructions, or optimizing.
+    pub(crate) fn note_compile_level(&self, quick: bool, ir: usize) {
+        let history = self.tier().history.get();
+        self.tier().history.set(LaneBodyHistory {
+            quick_ir: if quick {
+                u32::try_from(ir.max(1)).unwrap_or(u32::MAX)
+            } else {
+                0
+            },
+            ..history
+        });
+    }
+
+    /// Whether its next compile is the optimizing one its quick body's runs repaid.
     pub(crate) fn optimize_due(&self) -> bool {
-        // SAFETY: the memo is read here only.
-        tier_machine::optimizing(unsafe { &*self.tier().memo.get() })
+        self.tier().history.get().optimize
     }
 
-    /// Whether its body is compiling: a promotion decided for it, which its next specialization runs.
-    pub(crate) fn compiling(&self) -> bool {
-        // SAFETY: the memo is read here only.
-        tier_machine::compiling(unsafe { &*self.tier().memo.get() })
+    /// The entries before its next body specializes: the warm-up, doubled per dropped body.
+    pub(crate) fn warmup_entries(&self) -> u32 {
+        let history = self.tier().history.get();
+        u32::from(self.tiers.lane_body.warmup()) << history.lifetimes.min(MAX_DOUBLINGS)
     }
 
     /// Loop counters live with the view. Only the first warming body shares their counting
@@ -157,13 +177,14 @@ impl LaneView {
     /// it: native callers want it whatever its length. Whether it is warming now.
     pub(crate) fn demand_body(&self) -> bool {
         let history = self.tier().history.get();
-        if history.short && !history.demanded && history.declined {
+        // SAFETY: as `lane_body`; no lane body runs while a compile plans.
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        if history.short && !history.demanded && matches!(body, LaneBody::Declined) {
             self.tier().history.set(LaneBodyHistory {
                 demanded: true,
-                declined: false,
                 ..history
             });
-            self.reset_warming_body();
+            *body = LaneBody::Unspecialized { entries: 0 };
             self.reclaim_for_tier();
         }
         self.warming()
@@ -184,20 +205,12 @@ impl LaneView {
             region_called: true,
             ..history
         });
-        if (history.short || history.unpaid) && history.declined {
-            self.tier().history.set(LaneBodyHistory {
-                declined: false,
-                ..self.tier().history.get()
-            });
-            self.reset_warming_body();
+        // SAFETY: as `demand_body`; the lane runs no body of this view here (it has none).
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        if (history.short || history.unpaid) && matches!(body, LaneBody::Declined) {
+            *body = LaneBody::Unspecialized { entries: 0 };
             self.reclaim_for_tier();
         }
-    }
-
-    /// Clears a warming body's counted entries and feedback, as a body warms from the start.
-    fn reset_warming_body(&self) {
-        // SAFETY: as `lane_body`; no lane body runs while a compile plans.
-        unsafe { *self.tier().tier_lane.get() = LaneBody::fresh(0, LaneLeaves::NONE) };
     }
 
     /// Records that `caller`'s body compiled a call of this function, by its entry or through
@@ -242,11 +255,14 @@ impl LaneView {
         record >= start && record < start.wrapping_add(self.records.len())
     }
 
-    /// Its installed body is specialized again, once a callee published its body, up to the bound on such
-    /// recompiles (`max_callee_recompiles`). The body is withdrawn; its successor warms with its feedback.
-    pub(crate) fn respecialize(&self, codes: &mut tier_machine::Codes) {
+    pub(crate) fn respecialize(&self) {
         let history = self.tier().history.get();
-        let Some(prologue) = self.installed().map(|live| live.tier_prologue) else {
+        let body = unsafe { &mut *self.tier().tier_lane.get() };
+        let LaneBody::Specialized {
+            tier_prologue,
+            ..
+        } = body
+        else {
             return;
         };
         if history.callee_recompiles >= self.tiers.lane_body.max_callee_recompiles {
@@ -259,9 +275,16 @@ impl LaneView {
             late_calls: 0,
             ..history
         });
-        // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-        unsafe { rewrite::detached::<rewrite::Retire>(&mut *self.prologue.get(), prologue, rewrite::UNCONDITIONAL) };
-        self.withdraw_installed(codes, false);
+        unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, Why::RETIRE.rule()) };
+        let next = LaneBody::Unspecialized {
+            entries: u32::from(self.tiers.lane_body.warmup_entries) - 1,
+        };
+        let body_state = body.tier_state();
+        let LaneBody::Specialized { method, .. } = std::mem::replace(body, next) else {
+            unreachable!()
+        };
+        quench_runtime::vm::tier_machine::withdraw(&self.entry, body_state, TierEvent::Demote);
+        self.tier().retired.borrow_mut().push(method);
     }
 }
 

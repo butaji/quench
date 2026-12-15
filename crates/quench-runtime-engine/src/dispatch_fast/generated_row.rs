@@ -13,8 +13,12 @@ view_handler! {
     pub(crate) fn generated_row<OP: u16, ACC: u8, FLAG: u8, TYPED: bool>(cx, r, ip, i, view) {
         let cx: *mut LaneContext = row_context::<OP>(cx);
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
-            let flagged: LaneRow = if i.imm() != 0 { lane_row!(generated_row; OP, ACC, FLAG_SET) } else { lane_row!(generated_row; OP, ACC, FLAG_CLEAR) };
-            requicken(cx, ip, flagged);
+            let (flagged, proof) = crate::dispatch_fast::proof::sites::prove_flag_row(
+                i,
+                lane_row!(generated_row; OP, ACC, FLAG_SET, TYPED),
+                lane_row!(generated_row; OP, ACC, FLAG_CLEAR, TYPED),
+            );
+            requicken(cx, ip, flagged, crate::dispatch_fast::rewrite::Why::quicken(proof));
             sibling!(flagged.dispatch(), r, ip, view)
         }
         // Where a planned named read misses (`property_miss_of`): the own read past its record's hint,
@@ -105,7 +109,7 @@ view_handler! {
         // instantiation holds its one decoder (a `match` on a constant compiles every arm).
         // A superinstruction's pair decodes from its parts in the program's table (`super_parts_in_lane`).
         let decoded = (if const { quench_runtime::staged::super_const_array_family(LaneFields::<OP, FLAG>::OPCODE) } {
-            Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, || ())
+            Operation::decode_literal_with(quench_runtime::staged::Fields::wide(fields), unsafe { crate::dispatch_fast::super_parts_in_lane(cx, i.imm() as usize) }, ())
         } else {
             fields.decode()
         })
@@ -162,10 +166,9 @@ view_handler! {
                 // last answered); at the other site, of any receiver's object part.
                 let machine = unsafe { vm(script) };
                 let others = const { crate::dispatch_fast::inherited_other_site(FLAG) };
-                let Some((guard, value)) = machine.inherited_hint_operands(i.call_link.get(), i.imm(), others) else { property_miss!() };
                 if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) { frame.this = r.this(); }
                 let other = if others { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
-                frame.plan = Some(RecordPlan::held(guard, value, machine.heap_reads().live_object_records() as u64, other));
+                frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, other));
             } else if const { crate::dispatch_fast::nested_site(FLAG) || crate::dispatch_fast::sink_site(FLAG) } {
                 // A nested read's two own hops: the record's hint is the first step's layout and
                 // slot, the site's second entry the second, both primary own entries; the base is
@@ -234,7 +237,7 @@ view_handler! {
                     RecordPlan::own_other_formed(hint.receiver, form & !quench_runtime::staged::TAGGED_SLOTS, hint.staged_slot(), std::ptr::from_ref::<Vm>(machine))
                 });
             } else if const { crate::dispatch_fast::own_constant_site(FLAG) } {
-                // One object's own constant: its record's address, and its value.
+                // One object's own constant: its record's address, then its value.
                 let machine = unsafe { vm(script) };
                 let Some((object, value)) = machine.own_constant_word_operands(i.call_link.get()) else { property_miss!() };
                 frame.plan = Some(RecordPlan::own_constant(object, value));
@@ -261,19 +264,16 @@ view_handler! {
                 // (`IcOp::GetterOwn`): the layout and slot the record baked (`bake_hint_answer`); else the
                 // getter's refresh, which makes the hint.
                 let machine = unsafe { vm(script) };
-                let Some((guard, slot)) = machine.getter_hint_operands(i.call_link.get(), i.imm()) else { property_miss!() };
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
-                frame.plan = Some(RecordPlan::getter(guard, slot, machine.heap_reads().live_object_records() as u64));
+                frame.plan = Some(RecordPlan::getter(i.baked_layout(), i.mode as u16));
             } else if const { FLAG == crate::dispatch_fast::STRING_SITE } {
-                // A string receiver's read through the record's `String.prototype` hint.
-                let machine = unsafe { vm(script) };
-                let Some(value) = machine.string_hint_operands(i.call_link.get(), i.imm()) else { property_miss!() };
-                frame.plan = Some(RecordPlan::held_string(value));
+                // A string receiver's read through the `String.prototype` answer baked into the record at
+                // install (`hold_primitive_answer`); its hint's retirement takes the record off this row.
+                frame.plan = Some(RecordPlan::held_string(i.mode));
             } else if const { FLAG == crate::dispatch_fast::NUMBER_SITE } {
-                // A number receiver's read through the record's `Number.prototype` hint.
-                let machine = unsafe { vm(script) };
-                let Some(value) = machine.number_hint_operands(i.call_link.get(), i.imm()) else { property_miss!() };
-                frame.plan = Some(RecordPlan::held_number(value));
+                // A number receiver's read through the `Number.prototype` answer baked into the record at
+                // install (`hold_primitive_answer`); its hint's retirement takes the record off this row.
+                frame.plan = Some(RecordPlan::held_number(i.mode));
             } else if const { crate::dispatch_fast::entry_site(FLAG) } {
                 // A read the VM's entry lookup answers (`EntryReads`): the polymorphic read's own hint first
                 // (`RecordPlan::polymorphic`), the other entries alone.
@@ -291,12 +291,11 @@ view_handler! {
                 // where the lane bound its records and the hint is the read's; else the hint's own
                 // read of any receiver, which refreshes it.
                 let machine = unsafe { vm(script) };
-                let Some((guard, value)) = machine.holder_hint_operands(i.call_link.get(), i.imm()) else { property_miss!() };
                 if (const { crate::dispatch_fast::own_site_this(FLAG) } || (const { crate::dispatch_fast::runtime_base(FLAG) } && i.b == quench_runtime::bytecode::FieldBase::THIS.0)) { frame.this = r.this(); }
                 // A direct object's record is addressed in the table after its family test; at the
                 // held-other site, any other receiver's object part is resolved out of line.
                 let other = if const { crate::dispatch_fast::held_other_site(FLAG) } { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
-                frame.plan = Some(RecordPlan::held(guard, value, machine.heap_reads().live_object_records() as u64, other));
+                frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, other));
             } else {
             let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
             if const { crate::dispatch_fast::own_site_form(FLAG) == HINTED_FORM } {

@@ -169,7 +169,7 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
 
 /// One question kind about shapes: `K` names what is asked of a shape, `V` is the answer.
 pub(super) struct ShapeMemo<K: Copy + Eq + Hash, V: Copy> {
-    entries: DirectMappedTable<(u32, K, V), SHAPE_MEMO_ENTRIES>,
+    entries: DirectMappedTable<(ShapeId, K, V), SHAPE_MEMO_ENTRIES>,
 }
 
 /// The slot a property key has in a shape, or `None` for its absence.
@@ -178,7 +178,7 @@ pub(super) type ShapeSlotMemo = ShapeMemo<super::property_key::PropertyKey, Opti
 pub(super) type ShapeAttributeMemo = ShapeMemo<u32, Option<super::ShapeAttributes>>;
 /// The shape an empty object of a shape reaches by a plain copy (`Vm::copy_plain_properties`)
 /// of a source of the keyed shape: its enumerable data properties added in order.
-pub(super) type PlainCopyShapeMemo = ShapeMemo<u32, u32>;
+pub(super) type PlainCopyShapeMemo = ShapeMemo<ShapeId, ShapeId>;
 /// What `PlainAssignShapeMemo` answers for a target: the shape the copy reached, and, for a source whose contiguous
 /// slot words encode as the reached shape's (`Heap::slot_encodings_match`), the owner epoch that proof holds
 /// under (`words`), so the words may be copied as they are.
@@ -186,8 +186,6 @@ pub(super) type PlainCopyShapeMemo = ShapeMemo<u32, u32>;
 pub(super) struct PlainAssignShape {
     /// The shape the copy reached.
     pub(super) shape: ShapeId,
-    /// The cell of the target prototype's chain the copy proved intercepts none of the keys.
-    pub(super) cell: crate::heap::ChainCell,
     /// The owner epoch under which the source's words are the reached shape's words, if proved.
     pub(super) words: Option<u64>,
 }
@@ -195,12 +193,12 @@ pub(super) struct PlainAssignShape {
 /// `PlainCopyShapeMemo` for `Set` (`Object.assign`): keyed also by the target's prototype,
 /// whose chain the copy proved intercepts none of the keys. Each entry is held on that chain's
 /// layouts (`HeldShapeMemo`).
-pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(u32, super::Value), PlainAssignShape>;
+pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(ShapeId, super::Value), PlainAssignShape>;
 
 /// A direct-mapped memo whose entries rest on facts: each holds its value in a `HeldCache`, which a retirement of
 /// the fact empties at the write, so a hit reads the entry and tests no fact.
-pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy + 'static> {
-    entries: std::cell::RefCell<Vec<Option<(u32, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
+pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy> {
+    entries: std::cell::RefCell<Vec<Option<(ShapeId, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
 }
 
 impl<K: Copy + Eq + Hash, V: Copy + 'static> Default for HeldShapeMemo<K, V> {
@@ -244,7 +242,7 @@ impl<K: Copy + Eq + Hash, V: Copy + 'static> HeldShapeMemo<K, V> {
 /// the source's; the value is the shape the target takes. The chain is a fact of the source
 /// shape alone, so a hit skips the walk; the target and source object checks still run on
 /// every call. Entries are dropped with the other shape memos on shape compaction and VM reset.
-pub(super) type AdoptedShapeMemo = ShapeMemo<u32, u32>;
+pub(super) type AdoptedShapeMemo = ShapeMemo<ShapeId, ShapeId>;
 
 impl<K: Copy + Eq + Hash, V: Copy> Default for ShapeMemo<K, V> {
     fn default() -> Self {

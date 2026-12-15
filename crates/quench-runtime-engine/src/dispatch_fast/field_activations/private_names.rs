@@ -1,7 +1,6 @@
 //! dispatch_fast: the private names a lane field access resolves: a site's brand and scope in the running
 //! function, and the hints its records keep.
 use quench_rows::SlotIndex;
-use quench_rows::ShapeId;
 
 use super::*;
 use quench_edge::ShapeId;
@@ -71,7 +70,7 @@ pub(crate) fn hint_private_field(
     ip: Ip,
     atom: quench_runtime::bytecode::Atom,
     shape: ShapeId,
-    slot: usize,
+    slot: SlotIndex,
 ) {
     if vm.private.classes.unique_name(atom)
         && vm.private.site_homes.unique_field_slot(ip.addr(), shape) == Some(slot)

@@ -12,7 +12,7 @@ impl Object {
 
     /// The object's extras record, where it has one.
     #[inline]
-    pub(crate) fn extras<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a ExtrasRecord> {
+    pub(crate) fn extras<'a>(&self, arena: &'a impl ExtrasRead) -> Option<&'a ExtrasRecord> {
         self.extras_id().map(|id| arena.record(id))
     }
 
@@ -40,7 +40,7 @@ impl Object {
 
     /// The object's rare extras, where it has any.
     #[inline]
-    pub(crate) fn rare<'a>(&self, arena: &'a ExtrasArena) -> Option<&'a RareExtras> {
+    pub(crate) fn rare<'a>(&self, arena: &'a impl ExtrasRead) -> Option<&'a RareExtras> {
         self.extras_id().and_then(|id| arena.rare(id))
     }
 
@@ -71,10 +71,10 @@ impl Object {
     pub(super) fn install_extras(
         &mut self,
         arena: &mut ExtrasArena,
-        elements: &mut ElementArena,
+        elements_arena: &mut ElementArena,
     ) -> ArenaId<ExtrasRecord> {
         // Inline-elements arrays pack elements inside `payload`; materialize before taking extras.
-        self.materialize_inline_array_elements(elements);
+        self.materialize_inline_array_elements(elements_arena);
         // Extras hold a wide run's start only: a narrow run's owner widens first
         // (`access::widen_narrow_run`).
         assert!(
@@ -87,7 +87,7 @@ impl Object {
         *arena.record_mut(id) = ExtrasRecord {
             inline_properties: inline,
             arena_start,
-            elements,
+            elements: elements.run().raw(),
             element_facts: 0,
             pad: [0; 3],
             rare: NO_PART,

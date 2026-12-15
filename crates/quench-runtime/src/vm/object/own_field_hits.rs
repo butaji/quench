@@ -151,7 +151,7 @@ impl Vm {
             .object_record_id()
             .map(|id| self.heap.object_record_by_id(id))
         {
-            Some(holder) if cached_holder_matches(holder, entry.holder) => FieldCache {
+            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, entry.holder) => FieldCache {
                 receiver: receiver.hint_layout().raw(),
                 holder: holder.hint_layout().raw(),
                 holder_id: NO_FIELD_HOLDER_LAYOUT,

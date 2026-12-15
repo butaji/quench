@@ -50,7 +50,7 @@ impl RecordPlan {
     /// The polymorphic read of the record's hint `(layout, slot)`: the own-slot read of the hint, else
     /// the site's inline or hashed entries through the VM (`EntryLookup::Polymorphic`).
     #[inline(always)]
-    pub(crate) fn polymorphic(layout: LayoutId, slot: u16, records: u64) -> Self {
+    pub(crate) fn polymorphic(layout: LayoutId, slot: u16) -> Self {
         Self {
             entry: Some(quench_runtime::staged::property::EntryLookup::Polymorphic),
             ..Self::own(layout, slot)
@@ -86,7 +86,7 @@ impl RecordPlan {
     /// The own-slot read of the hint `(layout, slot)`: one compare of the record's layout id,
     /// whose storage form the site fixed where it fixed one (`own_formed_handler`).
     #[inline(always)]
-    pub(crate) fn own_word(layout: LayoutId, slot: u16, form: Option<u32>, records: u64) -> Self {
+    pub(crate) fn own_word(layout: LayoutId, slot: u16, form: Option<u32>) -> Self {
         let none = quench_runtime::staged::ic::IcOp::GuardLayout(layout);
         Self {
             ops: [none, none],
@@ -105,7 +105,7 @@ impl RecordPlan {
     /// `own_word` as ops, which a receiver of any object part (`own_other`) or a polymorphic
     /// read (`polymorphic`) extends.
     #[inline(always)]
-    pub(crate) fn own(layout: LayoutId, slot: u16, records: u64) -> Self {
+    pub(crate) fn own(layout: LayoutId, slot: u16) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let load = IcOp::LoadSlot {
             slot,
@@ -130,7 +130,7 @@ impl RecordPlan {
     /// `own` of a receiver of any object part (`Heap::held_other_receiver`): a function's record
     /// takes the same layout compare.
     #[inline(always)]
-    pub(crate) fn own_other(layout: LayoutId, slot: u16, records: u64, heap: *const Vm) -> Self {
+    pub(crate) fn own_other(layout: LayoutId, slot: u16, heap: *const Vm) -> Self {
         Self {
             other: Some(heap),
             functions: true,
@@ -194,12 +194,7 @@ impl RecordPlan {
 
     /// The read through a prototype hint whose operands are `guard` and `value` (`IcOp::Held`).
     #[inline(always)]
-    pub(crate) fn held(
-        guard: u64,
-        value: u64,
-        records: u64,
-        other: Option<*const Vm>,
-    ) -> Self {
+    pub(crate) fn held(guard: u64, value: u64, other: Option<*const Vm>) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let held = IcOp::Held { guard, value };
         Self {
@@ -221,7 +216,7 @@ impl RecordPlan {
     /// The own-field store of the hint `(layout, slot)`: one compare of the record's layout id,
     /// whose entry names the storage form (`StorePlan::Layout`); what it refuses is the VM's.
     #[inline(always)]
-    pub(crate) fn own_store(layout: LayoutId, slot: u16, records: u64) -> Self {
+    pub(crate) fn own_store(layout: LayoutId, slot: u16) -> Self {
         use quench_runtime::staged::ic::IcOp;
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
         let none = IcOp::GuardLayout(layout);
@@ -247,7 +242,7 @@ impl RecordPlan {
     /// The store the hint `(layout, slot)` proves for a tracked (`narrow` false) or narrow store
     /// (`StorePlan::Hinted`), a refusal leaving to the VM's own-field store.
     #[inline(always)]
-    pub(crate) fn own_hinted(layout: LayoutId, slot: u16, records: u64, narrow: bool) -> Self {
+    pub(crate) fn own_hinted(layout: LayoutId, slot: u16, narrow: bool) -> Self {
         use quench_runtime::staged::property::{StoreJoin, StorePlan};
         let store = StorePlan::Hinted {
             id: layout,
@@ -264,7 +259,7 @@ impl RecordPlan {
     /// The store into the own fields of an array whose layout id is `layout` (`StorePlan::Cell`): the
     /// receiver's object part reached through the VM (`other`), as the cell read reaches it.
     #[inline(always)]
-    pub(crate) fn cell_store(layout: LayoutId, slot: u16, records: u64, heap: *const Vm) -> Self {
+    pub(crate) fn cell_store(layout: LayoutId, slot: u16, heap: *const Vm) -> Self {
         let store = quench_runtime::staged::property::StorePlan::Cell { id: layout, slot };
         Self {
             store: Some(store),
@@ -276,7 +271,7 @@ impl RecordPlan {
     /// The store the hint `(layout, slot)` and the site's polymorphic entries prove
     /// (`StorePlan::Polymorphic`).
     #[inline(always)]
-    pub(crate) fn own_polymorphic(layout: LayoutId, slot: u16, records: u64) -> Self {
+    pub(crate) fn own_polymorphic(layout: LayoutId, slot: u16) -> Self {
         let store = quench_runtime::staged::property::StorePlan::Polymorphic { id: layout, slot };
         Self {
             store: Some(store),
@@ -344,10 +339,10 @@ impl RecordPlan {
         }
     }
 
-    /// The own field a getter's hint returns (`IcOp::GetterOwn`), over the object records the lane
-    /// bound: the receiver's layout `guard` and the slot `slot`.
+    /// The own field a getter's hint returns (`IcOp::GetterOwn`): the receiver's layout `guard` and
+    /// the slot `slot`.
     #[inline(always)]
-    pub(crate) fn getter(guard: u64, slot: u16, records: u64) -> Self {
+    pub(crate) fn getter(guard: u64, slot: u16) -> Self {
         use quench_runtime::staged::ic::IcOp;
         let read = IcOp::GetterOwn { guard, slot };
         Self {

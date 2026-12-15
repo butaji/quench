@@ -66,16 +66,16 @@ macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip
                     // plain row (its layout store observes no representation): the record takes the tracked
                     // site's hinted store, as a refused one does (`store_miss!`), and stops asking the site.
                     if const { $flag == FLAG_UNREAD } && unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
-                        requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::TRACKED_SITE));
+                        requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::TRACKED_SITE, TYPED), crate::dispatch_fast::rewrite::Why::WIDEN);
                     }
                     // A store the VM made into a narrow run moves the site to the narrow row (`NARROW_SITE`);
                     // a narrow site whose object is no longer narrow goes back to the own store.
                     if const { $flag == FLAG_UNREAD || $flag == crate::dispatch_fast::NARROW_SITE } && !unsafe { vm(script) }.heap_reads().tracks_slot_representations() {
                         let narrow = quench_runtime::tier_surface::layouts::auxiliary(LayoutId::from_raw(hint.receiver)) & quench_runtime::value_vec::STORAGE_FORM == quench_runtime::value_vec::NARROW_FORM;
                         if const { $flag == FLAG_UNREAD } {
-                            if narrow { requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::NARROW_SITE)); }
+                            if let Some(proof) = crate::dispatch_fast::proof::sites::prove_narrow_layout(unsafe { vm($cx) }, hint.receiver) { requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::NARROW_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof)); }
                         } else if !narrow {
-                            requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD));
+                            requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD, TYPED), crate::dispatch_fast::rewrite::Why::WIDEN);
                         }
                     }
                 }
@@ -89,13 +89,13 @@ macro_rules! store_completed { ($op:ident, $flag:ident, $cx:ident, $r:ident, $ip
                     let cell = crate::dispatch_fast::proof::sites::prove_cell_store(script, $ip, $r.get($i.b), $i.c, $frame.stored.is_some(), $this_store);
                     if let Some(((layout, slot), proof)) = cell {
                         set_record_hint($cx, $ip, layout, slot);
-                        requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE));
+                        requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, crate::dispatch_fast::CELL_STORE_SITE, TYPED), crate::dispatch_fast::rewrite::Why::quicken(proof));
                     } else {
                         crate::dispatch_fast::requicken_store_form::<$op>(script, $ip, layout, $frame.stored.is_none());
                     }
                 }
                 if const { crate::dispatch_fast::store_formed_site($flag) } && $frame.stored.is_some() {
-                    requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD));
+                    requicken($cx, $ip, lane_row!(generated_row; $op, ACC_NONE, FLAG_UNREAD, TYPED), crate::dispatch_fast::rewrite::Why::WIDEN);
                 }
                 next!(script, $r, following($ip), Carried::script_in(script, $view))
 }} }

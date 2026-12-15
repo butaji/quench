@@ -1,6 +1,8 @@
 //! The heap side of JSON.parse: values built as the parse goes, objects taking the layout
 //! their keys lead to, and the cache of layouts and strings later parses reuse.
 
+use quench_edge::ShapeId;
+
 pub(super) mod parse_cache;
 use parse_cache::{JSON_CACHE_STRING_BYTES, JsonParseCache, JsonParseState};
 use quench_edge::{ShapeId, LayoutId};

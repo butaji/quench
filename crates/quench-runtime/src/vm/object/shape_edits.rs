@@ -60,14 +60,19 @@ impl Vm {
     /// when deleting `key` can return the object to it: a plain add from an ordinary shape,
     /// then only redefinitions of that slot (an accessor is added as data, then given its
     /// descriptor).
-    fn shape_before_last_add(&self, shape: ShapeId, key: PropertyKey, slot: usize) -> Option<ShapeId> {
+    fn shape_before_last_add(
+        &self,
+        shape: ShapeId,
+        key: PropertyKey,
+        slot: SlotIndex,
+    ) -> Option<ShapeId> {
         let mut added_shape = shape;
         while let ShapeTransition::Descriptor {
             slot: redefined, ..
         } = self.shapes[added_shape.index()].transition
         {
-            let parent = self.shapes[added_shape.index()].parent;
-            if redefined as usize != slot
+            let parent = self.shapes[added_shape.index()].parent()?;
+            if redefined != slot.word()
                 || self.shapes[parent.index()].storage_len()
                     != self.shapes[added_shape.index()].storage_len()
             {
@@ -83,7 +88,7 @@ impl Vm {
         else {
             return None;
         };
-        let parent = self.shapes[added_shape.index()].parent;
+        let parent = self.shapes[added_shape.index()].parent()?;
         (added == key
             && added_slot == slot.word()
             && self.shape_appends_one_slot(parent, added_shape))

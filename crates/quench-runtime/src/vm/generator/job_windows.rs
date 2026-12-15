@@ -151,8 +151,8 @@ impl Vm {
         job.kind == SuspendKind::AsyncGenerator
             && self
                 .heap
-                .iterator(job.object)
-                .and_then(|IteratorRecord { ext, .. }| ext.generator.as_deref()?.continuation())
+                .iterator_generator(job.object)
+                .and_then(|generator| generator.continuation())
                 .is_some_and(|continuation| matches!(continuation.completion, Resumption::Yield(_)))
     }
 

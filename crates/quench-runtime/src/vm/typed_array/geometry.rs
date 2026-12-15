@@ -1,5 +1,6 @@
 //! TypedArray builtins: geometry.
 
+
 use super::*;
 use quench_edge::{ShapeId, LayoutId};
 
@@ -22,12 +23,15 @@ impl Vm {
             return None;
         }
         let layout = data.layout_id();
-        let proven = self.shape.typed_array_geometry.0[geometry_slot(atom, layout)]
+        let slot = geometry_slot(atom, layout);
+        let held = self.shape.typed_array_geometry.0[slot]
             .borrow()
             .as_ref()
-            .filter(|proof| proof.layout == layout && proof.atom == atom && proof.cell.holds())
-            .map(|proof| proof.native);
-        let native = match proven {
+            .and_then(|held| {
+                held.with(|proof| (proof.layout == layout && proof.atom == atom).then_some(proof.native))
+            })
+            .flatten();
+        let native = match held {
             Some(native) => native,
             None => {
                 let (shape, prototype) = (data.shape(), data.proto());
@@ -66,19 +70,18 @@ impl Vm {
         let (getter, depth) = self.typed_array_geometry_getter(prototype, atom)?;
         let native = self.pure_native_getter(getter)?;
         // Every link up to the holder becomes a prototype first, so a later change to one
-        // retires the proof's cell; marking one that was no prototype yet changes no layout.
-        if let Some(cell) = u8::try_from(depth)
-            .ok()
-            .and_then(|depth| self.chain_cell(prototype, depth))
-        {
-            *self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].borrow_mut() =
-                Some(TypedArrayGeometryProof {
-                    layout,
-                    atom,
-                    cell,
-                    native,
-                });
-        }
+        // empties the proof; marking one that was no prototype yet changes no layout.
+        let proof = TypedArrayGeometryProof {
+            layout,
+            atom,
+            native,
+        };
+        let held = u8::try_from(depth).ok().and_then(|depth| {
+            crate::vm::cache_dependents::HeldCache::hold(proof, |dependent| {
+                self.hold_chain(prototype, depth, dependent)
+            })
+        });
+        *self.shape.typed_array_geometry.0[geometry_slot(atom, layout)].borrow_mut() = held;
         Some(native)
     }
 

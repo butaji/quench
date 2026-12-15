@@ -106,14 +106,8 @@ pub(crate) fn specialize_proved_arrays(
     let loops = loop_ranges(decoded);
     let candidates = proved_candidates(typed, decoded, records, &loops);
     for &(pc, proved, base, index) in &candidates {
-        let slot = quench_runtime::tier_surface::ArrayStorageProofs::slot(base);
-        let shared = candidates.iter().any(|&(_, _, other, other_index)| {
-            other_index == index
-                && other != base
-                && quench_runtime::tier_surface::ArrayStorageProofs::slot(other) == slot
-        });
-        if !shared {
-            rewrite::draft::<rewrite::Quicken>(&mut records[pc], proved, rewrite::UNCONDITIONAL);
+        if let Some(proof) = prove_unshared_array(&candidates, base, index) {
+            rewrite::draft(&mut records[pc], proved, Why::quicken(proof).rule());
         }
     }
 }

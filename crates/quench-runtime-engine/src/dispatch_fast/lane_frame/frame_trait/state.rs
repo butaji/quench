@@ -3,7 +3,7 @@
 use quench_runtime::staged::Arenas;
 use super::*;
 
-impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
+impl<const ACC: u8> LaneFrame<ACC> {
     #[inline(always)]
     pub(super) fn frame_rest_view(
         &mut self,
@@ -36,7 +36,19 @@ impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     }
 
     #[inline(always)]
-    pub(super) fn frame_this(&mut self, _stage: &mut Concrete) -> u64 {
+    pub(super) fn frame_write(
+        &mut self,
+        _stage: &mut Concrete<Arenas>,
+        register: Register,
+        value: u64,
+        fact: Boxing,
+    ) {
+        self.registers
+            .set(register, fact.boxed(value, self.raw_result));
+    }
+
+    #[inline(always)]
+    pub(super) fn frame_this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         if self.this.is_deleted()
             && let Some(cx) = self.frame_this
         {

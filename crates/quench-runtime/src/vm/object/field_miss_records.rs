@@ -67,12 +67,7 @@ impl Vm {
     }
 
     /// Records the inherited entry `inherited_field` walked for `site`, when the site records entries.
-    fn record_walked_inherited_field(
-        &mut self,
-        site: usize,
-        cache: InheritedFieldCache,
-        shapes: &[ShapeId; INHERITED_FIELD_CACHE_MAX_DEPTH],
-    ) {
+    fn record_walked_inherited_field(&mut self, site: usize, cache: InheritedFieldCache) {
         if self.field_cache_records(site) {
             self.record_inherited_field(site, cache);
         }

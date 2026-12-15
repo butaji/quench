@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::vm::memo_entry::MemoEntry;
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 
 /// A JavaScript function's memo entry: its depth, payload-free (`DepthState`). No JS residual is installed yet, so the
 /// entry reaches only depth zero and its compiling states.
