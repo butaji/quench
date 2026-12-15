@@ -41,6 +41,11 @@ pub(super) fn set_field<S: ArenaStage, F: PropertyFrame<S>>(
             return sealed_store(stage, frame, (value, base), (place, proof), miss);
         }
         Some(StorePlan::Folded) => return Some(stage.constant(0)),
+        Some(StorePlan::Variable) => {
+            let proof = plans.stored_proof(site)?;
+            frame.variable_store(stage, value, proof)?;
+            return Some(stage.constant(0));
+        }
         _ => {}
     }
     let fact = frame.value_fact(value);
@@ -101,7 +106,7 @@ fn emit_sealed_store<S: Stage>(
     value: StoredValue<S::Word>,
 ) -> S::Word {
     let word = value.word();
-    super::sealed::write(stage, record, place, word);
+    super::sealed::write(stage, record, place, value);
     word
 }
 
@@ -139,7 +144,7 @@ fn store_planned<S: ArenaStage, F: PropertyFrame<S>>(
         StorePlan::Host => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Host), stored),
         StorePlan::Bound => arms_store(stage, frame, ctx, (&[][..], StoreJoin::Bound), stored),
         // A sealed store names its register (`set_field`); a word no register names has no sealed place here.
-        StorePlan::Sealed(_) => None,
+        StorePlan::Sealed(_) | StorePlan::Variable => None,
         StorePlan::Folded => Some(stage.constant(0)),
     }
 }

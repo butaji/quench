@@ -13,9 +13,9 @@ use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
 
 /// The closed layer's representation of the solver's proof of a value (`Proofs::rep_at` and its siblings), or the
-/// refusal the solver gave it. Every proof class maps to its word by the closed layer's total `From`.
+/// refusal the solver gave it. The closed layer's `Rep` is the solver's `RepProof`, so the proof is the representation.
 pub(super) fn proven_rep(proof: RepResult) -> Result<Option<Rep>, Missing> {
-    proof.map(|proof| proof.map(Rep::from)).map_err(|why| Missing::Representation(why.to_string()))
+    proof.map_err(|why| Missing::Representation(why.to_string()))
 }
 
 /// The classes of representation one register may need a home in: an int32, a binary64, a word, a byte, a
@@ -196,7 +196,7 @@ pub(super) struct Registers<'a> {
 impl Registers<'_> {
     /// Whether this step reads `register` as a wrapping sum's int32.
     fn wraps(&self, register: Register) -> bool {
-        self.wrapped.is_some_and(|(wraps, proof)| wraps.reads_low(proof, register))
+        self.wrapped.as_ref().is_some_and(|(wraps, proof)| wraps.reads_low(proof, register))
     }
 
     /// The facts the solve proves of `register` before the step, asked once for the whole read (`Proofs::register_facts`).
@@ -281,6 +281,16 @@ impl Homes for Registers<'_> {
 
     fn this(&mut self, _builder: &mut Builder<'_>) -> Option<ir::Value> {
         self.this
+    }
+
+    fn call_registers(&self, arguments: quench_runtime::staged::Arguments) -> Option<Vec<Register>> {
+        let (program, _) = self.module.set.function(self.source);
+        Some(arguments.registers(&program.method_arguments).collect())
+    }
+
+    fn text_held(&self, register: Register) -> bool {
+        let (function, pc) = self.at;
+        self.module.world.proven(|proofs| proofs.text_at(function, pc, register))
     }
 
     fn fact(&self, register: Register) -> Rep {

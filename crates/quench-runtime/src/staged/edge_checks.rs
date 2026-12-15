@@ -21,8 +21,10 @@ const ABSENTABLE: u16 = NUMBER | NULL | UNDEFINED;
 
 /// A test the lowering must make of argument `argument` of the call at `pc` in function `caller`: the argument must
 /// hold one of the language types of `declared`, the parameter's TypeScript type. Sealed: the fields are private and
-/// only `parameter_entry` constructs one, so a lowering reads the tests the solve proved it needs and no others.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// only `parameter_entry` constructs one, so a lowering reads the tests the solve proved it needs and no others. Linear:
+/// the solve's table mints a fresh check per query (`Proofs::edge_check_at`), and the check is moved into its reader.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct EdgeCheck {
     caller: u32,
     pc: u32,
@@ -36,8 +38,9 @@ pub struct EdgeCheck {
 /// representation (`EdgeCheck::test`). The driver emits it: `Holds` emits nothing, `Never` raises unconditionally,
 /// `WordIn` passes where the word is one of its constants, `ClassIn` passes where the word is one of the constants
 /// `nullish` or a record whose class word is one of `classes` (the record's first word, `error_class::CLASS_WORD`), and
-/// `Untested` names a test the closed encoding does not make, which refuses the call.
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// `Untested` names a test the closed encoding does not make, which refuses the call. Linear: the driver spends it.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum EdgeTest {
     /// The representation proves the declared languages: nothing is tested.
     Holds,
@@ -53,7 +56,12 @@ pub enum EdgeTest {
 }
 
 impl EdgeCheck {
-    /// The test an argument held at `rep` takes against this check's declared languages.
+    /// A fresh check of the same call, minted from the solve's table on each query (`Proofs::edge_check_at`).
+    pub(in crate::staged) fn mint(&self) -> Self {
+        Self { caller: self.caller, pc: self.pc, argument: self.argument, declared: self.declared, records: self.records }
+    }
+
+    /// The test an argument held at `rep` takes against this check's declared languages. A fresh test per query.
     pub fn test(&self, rep: RepProof) -> EdgeTest {
         test_of(self.declared.language_bits().unwrap_or(0), rep, self.records)
     }

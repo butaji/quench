@@ -75,7 +75,8 @@ fn store_capture_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     if const { super::op_kind::admits(KIND, &[super::op_kind::STORE_CAPTURE]) } {
         let value = frame.tagged(stage, source);
-        match frame.store_capture(stage, depth, slot, value) {
+        let fact = frame.tagged_fact(source);
+        match frame.store_capture(stage, depth, slot, value, fact) {
             Some(()) => Step::Value(value),
             None => Step::Unresolved,
         }
@@ -165,6 +166,7 @@ mod tests {
             depth: u16,
             slot: u16,
             value: u64,
+            _fact: (),
         ) -> Option<()> {
             self.bound(depth, slot).map(|at| self.slots[at] = value)
         }

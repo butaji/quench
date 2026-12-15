@@ -284,6 +284,7 @@ impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
         depth: u16,
         slot: u16,
         value: u64,
+        _fact: InterpreterFact,
     ) -> Option<()> {
         let (program, owner) = (self.program, self.site.owner);
         match self

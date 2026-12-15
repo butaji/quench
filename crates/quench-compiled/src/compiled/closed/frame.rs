@@ -2,21 +2,41 @@
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
 use super::*;
 
+/// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
+/// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
+/// binary64 its place keeps; an absent word a binary64 place takes is its Number-or-undefined; any other word is as it is.
+fn enter(stage: &mut Emit<'_, '_>, value: ir::Value, from: Rep, held: staged::sealed::Held, write: CellWrite) -> ir::Value {
+    use staged::proofs::RepProof::{Byte, Float64, Int32, MaybeNumber, Optional, Static, Word};
+    match (held, from, write.rep) {
+        (staged::sealed::Held::Float64, _, Some(Int32)) => widened(stage, value, held),
+        (staged::sealed::Held::Float64, Rep::Word | Rep::Optional | Rep::Static, _) => {
+            closed_code::maybe_of_absent(stage.builder, value)
+        }
+        (staged::sealed::Held::Float64, _, Some(Float64 | Optional | MaybeNumber | Word | Byte | Static) | None)
+        | (staged::sealed::Held::Int32 | staged::sealed::Held::Word | staged::sealed::Held::Optional | staged::sealed::Held::Byte, _, _) => {
+            value
+        }
+    }
+}
+
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's
 /// homes, its facts their representations, Static. A row that reads a register no word holds marks
 /// the frame `residue`.
-pub(super) struct ClosedFrame<'h, H: Homes> {
+pub(super) struct ClosedFrame<'h, 'p, H: Homes> {
     pub(super) homes: &'h mut H,
     pub(super) miss: ir::Block,
     pub(super) residue: bool,
-    pub(super) plans: ClosedPlans,
+    /// The plans the running instruction reads, borrowed: a property query hands out `Copy` handles to them.
+    pub(super) plans: &'p ClosedPlans,
     /// The call site the row decoded and handed to the caller (`CallFrame::call_helper`).
     pub(super) called: Option<staged::Invocation>,
     /// The program's constants, which a constant operand names.
     pub(super) context: DecodeContext<'h>,
+    /// The caller's host edges (the image's support imports), which the host rows call by id (`EdgeEmitter`).
+    pub(super) edges: Option<&'h dyn EdgeEmitter>,
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// The element of the words at `array` at the int32 `key`, read at `place` past that element's address.
     pub(super) fn keyed_read(
         &mut self,
@@ -68,17 +88,17 @@ impl<H: Homes> ClosedFrame<'_, H> {
                 || ty.is_subtype(quench_runtime::typed_ir::Type::NULLABLE_DIRECT_OBJECT)
         })
     }
-    /// The record holding `at` (`SlotAt::Sealed`), out `links` parent links, and its place.
+    /// The record holding `at` (`SlotAt::Sealed`), out `links` parent links, its place, and its write (`None` for a read).
     fn slot_record(
         &mut self,
         stage: &mut Emit<'_, '_>,
         at: SlotAt,
-    ) -> Option<(ir::Value, staged::sealed::Place, bool)> {
+    ) -> Option<(ir::Value, staged::sealed::Place, Option<CellWrite>)> {
         let SlotAt::Sealed {
             record,
             links,
             place,
-            widen,
+            write,
         } = at
         else {
             return None;
@@ -88,7 +108,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
         for _ in 0..links {
             record = staged::sealed::read(stage, record, parent);
         }
-        Some((record, place, widen))
+        Some((record, place, write))
     }
     /// The planned environment slot's value: its word at its place, or nothing for one the build holds whole.
     pub(super) fn slot_read(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
@@ -105,30 +125,32 @@ impl<H: Homes> ClosedFrame<'_, H> {
         let rep = held_rep(place.held);
         Some((byte_of(stage.builder, word, rep), rep))
     }
-    /// Writes `value` to the planned environment slot, widened where its place holds a binary64. A word a binary64 slot
-    /// takes is `undefined`'s (the slot's join admits no other word), which it holds as its Number-or-undefined binary64.
-    pub(super) fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value) -> Option<()> {
+    /// Writes `value`, of representation `from` (the operand's proven one), to the planned environment slot. The value
+    /// enters the cell by the two proofs (`enter`), and is stored with the proof its cell write carries.
+    pub(super) fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value, from: Rep) -> Option<()> {
         let at = self.plans.slot?;
         if let SlotAt::Known = at {
             return Some(());
         }
-        let (record, place, widen) = self.slot_record(stage, at)?;
-        let word = stage.builder.func().dfg.value_type(value) == ir::types::I64;
-        let value = match place.held {
-            _ if widen => widened(stage, value, place.held),
-            staged::sealed::Held::Float64 if word => closed_code::maybe_of_absent(stage.builder, value),
-            _ => value,
-        };
-        staged::sealed::write(stage, record, place, value);
+        let (record, place, write) = self.slot_record(stage, at)?;
+        let write = write?;
+        let value = enter(stage, value, from, place.held, write);
+        let proof = self.plans.proofs.stored.mint(write.store);
+        staged::sealed::write(stage, record, place, staged::lifetime::StoredValue::with(value, proof));
         Some(())
     }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
     pub(super) fn word(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> ir::Value {
+        self.word_rep(stage, register).0
+    }
+    /// The word of a register a row reads with the representation the read gives it, or residue (and a placeholder)
+    /// where no word holds it.
+    pub(super) fn word_rep(&mut self, stage: &mut Emit<'_, '_>, register: Register) -> (ir::Value, Rep) {
         match self.operand(stage, Operand::register(register)) {
-            Some((word, _)) => word,
+            Some(read) => read,
             None => {
                 self.residue = true;
-                stage.constant(0)
+                (stage.constant(0), Rep::Static)
             }
         }
     }
@@ -139,11 +161,11 @@ impl<H: Homes> ClosedFrame<'_, H> {
         stage: &mut Emit<'_, '_>,
         step: StepAt,
         place: staged::sealed::Place,
-        word: ir::Value,
+        value: staged::lifetime::StoredValue<ir::Value>,
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
-        staged::sealed::write_element(stage, address, place, word);
-        Some(word)
+        staged::sealed::write_element(stage, address, place, value);
+        Some(value.word())
     }
 
     /// The address of a stepped access's element: `step`'s, at the int32 `step.index`, widened by zero-extension where
@@ -163,7 +185,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// A name the caller proved unbound (`ClosedPlans::unbound`); any other is no fact here.
     fn global_binding(&mut self, _proof: EmitProof) -> staged::GlobalBinding {
         match self.plans.unbound {
@@ -184,7 +206,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         Some(())
     }
 }
-impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     const CALL_FORMS: staged::plan::CallForms = staged::plan::CallForms::Helper;
     /// A closed call has no VM to run it: the row's decoded site goes to the caller, which calls the
     /// closed function (or host edge) its facts name (`Stepped::Call`).
@@ -196,6 +218,9 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<ir::Value> {
         if !self.plans.call {
             return None;
+        }
+        if self.plans.clock || self.plans.line {
+            return self.host_call(stage, site);
         }
         let (math, choice, recognize) = match self.homes.row() {
             Some(row) => (row.math(), row.choice(), row.recognize()),
@@ -222,7 +247,7 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// Materialize only the two result words and the discriminating address.
     fn select_literal(
         &mut self,

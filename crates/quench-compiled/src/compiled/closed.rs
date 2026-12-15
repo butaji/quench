@@ -19,6 +19,8 @@ use quench_runtime::staged::{
     self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
 };
 
+mod edges;
+pub use edges::EdgeEmitter;
 mod element_grow;
 pub use element_grow::ElementGrow;
 use element_grow::{store_past_length, write_element};
@@ -32,8 +34,6 @@ mod locals;
 pub use locals::Locals;
 mod numeric;
 mod plans;
-#[cfg(test)]
-mod encoding;
 mod representation;
 pub use representation::{closure, convert, join, optional};
 mod storage;
@@ -43,8 +43,8 @@ mod step;
 
 pub use numeric::number;
 pub use plans::{
-    Absence, Absent, AllocatedRecord, ClosedPlans, ElementAt, ElementStore, ElementWrite, FieldAt, SlotAt,
-    StepAt, StoreAt,
+    Absence, Absent, AllocatedRecord, CellWrite, ClosedPlans, ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt,
+    SlotAt, StepAt, StoreAt, StoredTicket,
 };
 pub use sealed::{
     cell_bump, cell_next, element, element_read, element_write, field_read, field_write, record_or,
@@ -58,16 +58,10 @@ pub use step::{Stepped, step};
 /// `ValueLayout::UNDEFINED_NUMBER`, which a read as a Number turns into NaN), an object's address (or 0 for `null`) as
 /// a word, a boolean as a byte; a value the build knows, or one no single word holds, is no register word at all
 /// (`Static`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rep {
-    Int32,
-    Float64,
-    Optional,
-    MaybeNumber,
-    Word,
-    Byte,
-    Static,
-}
+///
+/// The one enum is the solver's (`RepProof`): the closed layer names it, and its words (`RepProof::encode`,
+/// `RepProof::decode`) are defined beside the runtime `Value`.
+pub use quench_runtime::staged::proofs::RepProof as Rep;
 
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
@@ -144,6 +138,15 @@ pub trait Homes {
     /// The home class `register`'s slot is read as (`RowFacts::guided`): by its representation.
     fn fit(&self, register: Register) -> Fit {
         fit_of(self.fact(register))
+    }
+    /// The registers a call's arguments name, in order, where the caller holds the program's call records (a list's
+    /// registers are the records'); `None` where it holds none.
+    fn call_registers(&self, _arguments: quench_runtime::staged::Arguments) -> Option<Vec<Register>> {
+        None
+    }
+    /// Whether `register` holds a string the row's facts prove is a text (`Proofs::text_at`).
+    fn text_held(&self, _register: Register) -> bool {
+        false
     }
     /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
     fn this(&mut self, _builder: &mut Builder<'_>) -> Option<ir::Value> {
@@ -238,8 +241,8 @@ pub fn immediate(builder: &mut Builder<'_>, value: quench_runtime::Value) -> Opt
     if let Some(real) = value.as_number() {
         return Some((number(builder, real), Rep::Float64));
     }
-    if let Some(boolean) = quench_edge::as_bool(value.to_bits()) {
-        return Some((constant(builder, types::I8, i64::from(boolean)), Rep::Byte));
+    if let Some(word) = Rep::Byte.encode(value.to_bits()) {
+        return Some((constant(builder, types::I8, word as i64), Rep::Byte));
     }
     use staged::closed_numbers::Absent;
     let absent = match value {

@@ -148,14 +148,13 @@ pub(crate) const FLAG_COMPLETING: u8 = 20;
 /// frame slot: the row computes into that register number, moves the value to the slot and puts the register
 /// back (`numeric_local_slot`, as `Vm::run_row_completed`). Other rows' `FLAG`s are site facts (21 is `HELD_OTHER_THIS`).
 pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
-/// `FLAG`s of an object allocation record whose site is placed in the running activation's region
-/// (`Placement::ActivationFrame`) or in static data (`Placement::StaticData`): the forms `allocation_forms` derives.
-/// Past every own-site value (at most 120) and below the comparison flags (200).
-pub(crate) const FLAG_ACTIVATION_FRAME: u8 = 150;
-pub(crate) const FLAG_STATIC_DATA: u8 = 151;
 /// `FLAG` of an element write record whose row rests on the ordinary-elements proof of its array
 /// (`Proved<OrdinaryElements>`, `space::INTEGRITY`): the row also adds elements (`ElementFrame::rests_on_ordinary`).
 pub(crate) const FLAG_ORDINARY: u8 = 152;
+/// `FLAG` keying the placed row form of an object allocation record (`allocation_forms::form_index` 1). The placement's
+/// action is not a flag: the row reads the record's proof from its view (`LaneView::placed_at`) and applies it through
+/// `Vm::place_allocated`. Past every own-site value (at most 120) and below the comparison flags (200).
+pub(crate) const FLAG_PLACED: u8 = 150;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
         && (op == quench_runtime::staged::BINARY_ROW

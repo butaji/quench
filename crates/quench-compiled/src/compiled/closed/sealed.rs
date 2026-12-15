@@ -40,12 +40,13 @@ pub fn field_read(
     staged::sealed::read(&mut stage(builder), record, place)
 }
 
-/// Writes `value` to the field at `place` of the sealed record `record` (`staged::sealed::write`).
+/// Writes `value`, with the proof its store carries, to the field at `place` of the sealed record `record`
+/// (`staged::sealed::write`).
 pub fn field_write(
     builder: &mut Builder<'_>,
     record: ir::Value,
     place: staged::sealed::Place,
-    value: ir::Value,
+    value: staged::lifetime::StoredValue<ir::Value>,
 ) {
     staged::sealed::write(&mut stage(builder), record, place, value)
 }
@@ -100,12 +101,12 @@ pub fn element_read(
     staged::sealed::read_element(&mut stage(builder), address, place)
 }
 
-/// Writes `value` to the element at `place` past `address` (`staged::sealed::write_element`).
+/// Writes `value`, with the proof its store carries, to the element at `place` past `address` (`staged::sealed::write_element`).
 pub fn element_write(
     builder: &mut Builder<'_>,
     address: ir::Value,
     place: staged::sealed::Place,
-    value: ir::Value,
+    value: staged::lifetime::StoredValue<ir::Value>,
 ) {
     staged::sealed::write_element(&mut stage(builder), address, place, value)
 }

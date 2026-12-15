@@ -58,19 +58,7 @@ fn element_or_absent(
     stage.builder.seal_block(join);
     word
 }
-impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    fn index_key(&mut self, stage: &mut Emit<'_, '_>, key: Operand, _miss: ir::Block) -> Option<ir::Value> {
-        self.plans.local_element?;
-        self.local_index(stage, key)
-    }
-
-    fn wrapping_element(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<ir::Value> {
-        let slot = self.homes.slot(operand.register_index()?);
-        let truncated = slot.ty.is_int32() || slot.value.reals().truncated().is_some();
-        let held = self.operand(stage, operand)?;
-        int32_word(stage, truncated, held)
-    }
-
+impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// An element of a closed array literal is where its plan says (`ClosedPlans::element_read`): no view, no guard.
     fn planned_element(
         &mut self,
@@ -152,11 +140,13 @@ impl<H: Homes> ClosedFrame<'_, H> {
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
+        let proof = self.plans.proofs.stored.mint(store.store);
+        let stored = staged::lifetime::StoredValue::with(word, proof);
         if let Some(step) = store.step {
-            return self.stepped_store(stage, step, store.place, word);
+            return self.stepped_store(stage, step, store.place, stored);
         }
         match store.grow {
-            Some(grow) => store_past_length(stage, self.homes, grow, store.place, word),
+            Some(grow) => store_past_length(stage, self.homes, grow, store.place, stored),
             None => {
                 let (index, Rep::Int32) = self.operand(stage, Operand::register(key))? else {
                     return None;
@@ -165,14 +155,14 @@ impl<H: Homes> ClosedFrame<'_, H> {
                     Some(register) => self.homes.grown_values(stage.builder, register),
                     None => array,
                 };
-                write_element(stage, elements, index, store.place, word);
+                write_element(stage, elements, index, store.place, stored);
             }
         }
         Some(word)
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// The element of the literal at `base` that `place` names (`ElementAt::Sealed`).
     fn sealed_read(
         &mut self,
@@ -223,9 +213,9 @@ impl<H: Homes> ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
-    type Plans = ClosedPlans;
-    fn plans(&self) -> ClosedPlans {
+impl<'p, H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, 'p, H> {
+    type Plans = &'p ClosedPlans;
+    fn plans(&self) -> &'p ClosedPlans {
         self.plans
     }
     /// A closed function's `this` is bound by its Static fact: no test.
@@ -266,6 +256,23 @@ impl<H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             (word, Rep::Word) => Some(word),
             _ => None,
         }
+    }
+    /// A register-kept field's store (`StorePlan::Variable`): its variable takes the register's word converted to the
+    /// representation the field keeps, held only under the proof its lifetime gave the store (`StoredValue::with`).
+    fn variable_store(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        register: Register,
+        proof: staged::lifetime::StoredProof,
+    ) -> Option<()> {
+        let Some(StoreAt::Variable { variable, rep, .. }) = self.plans.store else {
+            return None;
+        };
+        let (word, held) = self.operand(stage, Operand::register(register))?;
+        let converted = convert(stage.builder, word, held, rep).ok()?;
+        let value = staged::lifetime::StoredValue::with(converted, proof);
+        stage.builder.def_var(variable, value.word());
+        Some(())
     }
     fn stored_optional(
         &mut self,

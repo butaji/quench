@@ -57,9 +57,6 @@ pub enum Missing {
     /// word encoding does not make yet (a record's class, a static value), or in a representation with no word.
     UntestedEdge { argument: u16 },
     /// A line's argument of a representation the line cannot write.
-    LineOutput(Option<Rep>),
-    /// A value of representation `held` passed where `rep` is required, which no conversion reaches.
-    Conversion { held: Rep, rep: Rep },
     /// An operand no word holds.
     NoWordOperand,
     /// A register with no home for a value of representation `rep`.
@@ -121,8 +118,6 @@ impl fmt::Display for Missing {
             Self::UntestedEdge { argument } => {
                 write!(f, "argument {argument} of a call tested against its declared type by no closed test")
             }
-            Self::LineOutput(rep) => write!(f, "line output of a {rep:?}"),
-            Self::Conversion { held, rep } => write!(f, "a {held:?} passed as a {rep:?}"),
             Self::NoWordOperand => f.write_str("an operand no word holds"),
             Self::NoHome { register, rep } => write!(f, "register {register} has no home for a {rep:?}"),
             Self::HomeClash { register, held, rep } => {

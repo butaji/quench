@@ -41,8 +41,10 @@ pub struct Proofs<'a> {
 }
 
 
-/// How a closed body leaves: where it returns, or where it throws out of itself.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// How a closed body leaves: where it returns, or where it throws out of itself. Linear: an answer the lowering reads
+/// once, by reference or by move; the solve hands out a fresh one per query.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Exit {
     /// It returns normally on some path.
     Returns,
@@ -86,14 +88,16 @@ pub enum Constructed {
     Unnamed,
 }
 
-/// Proof that the solve stored to an import binding. A program with one refuses the projection.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Proof that the solve stored to an import binding. A program with one refuses the projection. Linear.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct StoredImport {
     _sealed: (),
 }
 
-/// A field access the solve proves, with its receiver's sites.
-#[derive(Clone, Debug)]
+/// A field access the solve proves, with its receiver's sites. Linear: a fresh answer per query.
+#[must_use]
+#[derive(Debug)]
 pub struct Field {
     atom: u32,
     access: Access,
@@ -129,8 +133,9 @@ impl Field {
     }
 }
 
-/// An indexed access the solve bounds within its records' fixed elements.
-#[derive(Clone, Debug)]
+/// An indexed access the solve bounds within its records' fixed elements. Linear: a fresh answer per query.
+#[must_use]
+#[derive(Debug)]
 pub struct Element {
     sites: Vec<Site>,
     write: Option<RepResult>,
@@ -225,6 +230,9 @@ impl<'a> Proofs<'a> {
     pub fn making_at(&self, function: u32, pc: usize) -> Option<Making> {
         match self.effect(function, pc)? {
             Effect::EmptyRecord(site) => Some(Making::Record(site)),
+            // An Error record is made once, by its construction call (`Target::Allocated`), which writes its message: the
+            // row's plan makes no second record.
+            Effect::Allocated(site) if self.stage.error_class(site).is_some() => None,
             Effect::Allocated(site) => Some(Making::Array(site)),
             _ => None,
         }
@@ -288,9 +296,9 @@ impl<'a> Proofs<'a> {
         self.before(function, pc).map(RowFacts::of)
     }
 
-    /// The call edge test the solve proves at `pc` of `function`, if it tests one (`Solved::edge_checks`).
+    /// The call edge test the solve proves at `pc` of `function`, if it tests one (`Solved::edge_checks`), minted fresh.
     pub fn edge_check_at(&self, function: u32, pc: usize) -> Option<EdgeCheck> {
-        self.body(function)?.edge_checks.iter().find(|check| check.pc() as usize == pc).copied()
+        self.body(function)?.edge_checks.iter().find(|check| check.pc() as usize == pc).map(EdgeCheck::mint)
     }
 
     /// The global function whose rows `function` is defined by (`Solved::source`).
@@ -386,9 +394,28 @@ impl<'a> Proofs<'a> {
         let Effect::Field { base, access: Access::Store(value), .. } = self.effect(function, pc)? else {
             return None;
         };
-        let held = self.lifetime_at(function, pc, value);
-        let home = self.sites_lifetime(self.stage.sites(base.value));
-        StoredProof::new(held, home)
+        self.store_of(self.lifetime_at(function, pc, value), self.stage.sites(base.value))
+    }
+
+    /// The proof that register `value`, before row `pc` of `function`, may be stored into a home naming `sites` (the
+    /// rule `store_proof` applies to a field store, for a store the row makes into records of `sites` itself).
+    pub fn store_into(&self, function: u32, pc: usize, value: Register, sites: &[Site]) -> Option<StoredProof> {
+        self.store_of(self.lifetime_at(function, pc, value), sites)
+    }
+
+    /// The one store rule: a value of lifetime `held` into a home naming `sites` (`StoredProof::new`).
+    fn store_of(&self, held: HeldLifetime, sites: &[Site]) -> Option<StoredProof> {
+        StoredProof::new(held, self.sites_lifetime(sites))
+    }
+
+    /// The proof that the element write at row `pc` of `function` (an element store or a literal's definition) may hold
+    /// its value in its array's home: the rule `store_into` applies, to the write's value slot against its base's sites.
+    /// `None` where the row is no bounded write, or the rule refuses it.
+    pub fn element_store_proof(&self, function: u32, pc: usize) -> Option<StoredProof> {
+        let Effect::Element { base, bounded: true, write: Some(written) } = self.effect(function, pc)? else {
+            return None;
+        };
+        self.store_of(self.sites_lifetime(self.stage.sites(written.value)), self.stage.sites(base.value))
     }
 
     /// The class of the value register `register` holds before row `pc` of `function`.

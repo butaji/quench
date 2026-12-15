@@ -3,18 +3,18 @@
 use super::*;
 use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::rewrite;
-use quench_runtime::staged::lifetime::Placement;
-use quench_runtime::vm::allocation_forms::ALLOCATION_FORMS;
-use crate::dispatch_fast::lane_frame::{FLAG_ACTIVATION_FRAME, FLAG_STATIC_DATA};
+use quench_runtime::staged::lifetime::Placed;
+use quench_runtime::vm::allocation_forms::{ALLOCATION_FORMS, form_index, placement_entry};
+use crate::dispatch_fast::lane_frame::FLAG_PLACED;
 
-/// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed rows.
+/// The forms of opcode `$op`'s row (its object allocation): the collector's generic row, then the placed row. The placed
+/// row is selected by form only; its placement's action is the record's proof (`LaneView::placed_at`).
 macro_rules! forms_of {
     ($op:expr) => {
-        std::array::from_fn(|index| match Placement::ALL[index] {
-            Placement::Collector => lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD, false),
-            Placement::StaticData => lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_STATIC_DATA, false),
-            Placement::ActivationFrame => lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_ACTIVATION_FRAME, false),
-        })
+        [
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_UNREAD),
+            lane_row!(generated_row; $op as u16, ACC_NONE, FLAG_PLACED),
+        ]
     };
 }
 
@@ -36,9 +36,9 @@ impl<'a, 'live> Lane<'a, 'live> {
     /// Gives each allocating record the form its placement names, and keeps the forms for retirement. `placement`
     /// is read once per record here, the edge at which the form is chosen. A record that is no generic row of its
     /// opcode (fused, or flagged) keeps its row and is not placed.
-    pub(in crate::dispatch_fast::lane_view_derivation) fn specialize_allocations(
+    pub(in crate::dispatch_fast::lane_view_derivation) fn specialize_allocations<'p>(
         &mut self,
-        placement: &dyn Fn(u32) -> Placement,
+        placed: &dyn Fn(u32) -> Option<&'p Placed>,
     ) {
         for pc in 0..self.facts.decoded.len() {
             let instruction = self.facts.decoded[pc];
@@ -54,9 +54,12 @@ impl<'a, 'live> Lane<'a, 'live> {
                 placement(pc as u32),
             ) else {
                 continue;
-            };
-            rewrite::draft(&mut self.scanned.records[pc], form, Why::quicken(proof).rule());
+            }
+            rewrite::draft(record, forms[form_index(placed(pc as u32))], rewrite::Rule::Quicken);
             self.spec.allocations.push((pc as u32, forms));
+            if let Some(entry) = placement_entry(pc as u32, placed) {
+                self.spec.placements.push(entry);
+            }
         }
     }
 }

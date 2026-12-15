@@ -40,6 +40,18 @@ pub trait PropertyFrame<S: Stage>: Frame<S> {
         None
     }
 
+    /// The register-kept field a `StorePlan::Variable` store names takes the value of `register`, with the
+    /// proof its lifetime carries (`StoredProof`). A frame that keeps no such variables declines.
+    #[inline]
+    fn variable_store(
+        &mut self,
+        _stage: &mut S,
+        _register: Register,
+        _proof: crate::staged::lifetime::StoredProof,
+    ) -> Option<()> {
+        None
+    }
+
     /// The register converted to an int32-or-absent field word.
     fn stored_optional(&mut self, _stage: &mut S, _register: Register) -> Option<S::Word> {
         None

@@ -9,6 +9,7 @@
 //! 32 bits of a sum are the sum of its operands' low 32 bits. A chain of wrapping sums ending in a ToInt32 therefore
 //! equals the exact computation's, and a value whose readers observe all of it never wraps.
 use super::int32_facts::{Int32Facts, sums_exactly};
+use super::lifetime::Minted;
 use super::{DecodeContext, NumberOperation, Operation, TruthRule};
 use crate::bitset::{BitRows, BitSet, INLINE_WORDS, slot_bit, words_contain, words_for};
 use crate::bytecode::unfold::visit_reads;
@@ -29,22 +30,29 @@ pub struct Wraps {
 }
 
 /// The proof about one pc of a function's code: whether its instruction is a wrapping int32 sum (`wraps`). Only
-/// `Wraps::proof_at` makes one, so a backend wraps a sum only where the solve proved it. It is `Copy`, so a row's plans
-/// can carry it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// `Wraps::proof_at` makes one, so a backend wraps a sum only where the solve proved it. Linear: a plan names it by
+/// ticket (`ProofTable`), and each query mints it fresh (`Minted`).
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct WrapProof {
     pc: usize,
     wrapping: bool,
 }
 
+impl Minted for WrapProof {
+    fn fresh(&self) -> Self {
+        Self { pc: self.pc, wrapping: self.wrapping }
+    }
+}
+
 impl WrapProof {
     /// The pc the proof is about.
-    pub fn pc(self) -> usize {
+    pub fn pc(&self) -> usize {
         self.pc
     }
 
     /// Whether the instruction at the pc is a wrapping int32 sum, which is an `Overflow::Wrap`.
-    pub fn wraps(self) -> bool {
+    pub fn wraps(&self) -> bool {
         self.wrapping
     }
 }
@@ -61,7 +69,7 @@ impl Wraps {
     }
 
     /// Whether the read of `register` at the proof's pc takes a wrapping sum's int32.
-    pub fn reads_low(&self, proof: WrapProof, register: Register) -> bool {
+    pub fn reads_low(&self, proof: &WrapProof, register: Register) -> bool {
         self.columns
             .index(register)
             .is_some_and(|index| words_contain(self.low.row(proof.pc), index))

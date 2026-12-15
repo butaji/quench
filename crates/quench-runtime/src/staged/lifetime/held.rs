@@ -7,6 +7,7 @@
 //! `Heap` (with `Static` below `Heap`), and `Region` and `Register` each join only with themselves. Any other join is
 //! `Mixed`, which no home or escape accepts.
 
+use super::ticket::Minted;
 use super::{Evidence, Placed};
 
 /// The lifetime a register's value may have: the join of its sites' lifetimes.
@@ -26,26 +27,31 @@ pub enum HeldLifetime {
     Mixed,
 }
 
-/// The proof that a value may be returned: its record outlives the activation that returns it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The proof that a value may be returned: its record outlives the activation that returns it. Linear: `carry` spends it.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Returnable(HeldLifetime);
 
 /// The proof that a value may be passed to a callee. A `Region` record is passed only with the evidence that every
 /// callee the call may enter confines the parameter it binds (`Passable::confined`); `HeldLifetime::passable` proves the
-/// rest.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// rest. Linear: `carry` spends it.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Passable(HeldLifetime);
 
-/// The proof that a value may be stored into a home: `value.may_hold(home)`, the runtime form of `Holds<D>`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The proof that a value may be stored into a home: `value.may_hold(home)`, the runtime form of `Holds<D>`. Linear: a
+/// plan names it by ticket (`ProofTable`), and a query mints it fresh.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct StoreProof {
     value: HeldLifetime,
     home: HeldLifetime,
 }
 
 /// What a field store's value carries into the store: a record's word with its `StoreProof`, or a scalar word that
-/// names no record and needs none. Built only by `Proofs::store_proof`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// names no record and needs none. Built only by `Proofs::store_proof`. Linear, as `StoreProof` is.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum StoredProof {
     /// A value no record backs (`HeldLifetime::Unallocated`): a number, a string, a value the build holds whole.
     Scalar,
@@ -54,8 +60,9 @@ pub enum StoredProof {
 }
 
 /// A value a sealed field store writes, with the proof a record's word needs. Only `StoredValue::with` builds one, from
-/// a word and its `StoredProof`, so a record word is never written without its proof.
-#[derive(Clone, Copy, Debug)]
+/// a word and its `StoredProof`, so a record word is never written without its proof. Linear: the store spends it.
+#[must_use]
+#[derive(Debug)]
 pub enum StoredValue<W> {
     Scalar(W),
     Record(W, StoreProof),
@@ -65,10 +72,10 @@ impl HeldLifetime {
     /// The lifetime one site's placement proves.
     pub fn of(placed: &Placed) -> Self {
         match placed {
-            Placed::Static(_) => Self::Static,
-            Placed::Region(_) => Self::Region,
-            Placed::Register(_) => Self::Register,
-            Placed::Heap(_) => Self::Heap,
+            Placed::Static(_) => Static::HELD,
+            Placed::Region(_) => Region::HELD,
+            Placed::Register(_) => Register::HELD,
+            Placed::Heap(_) => Heap::HELD,
         }
     }
 
@@ -117,20 +124,19 @@ impl HeldLifetime {
 /// A word with the sealed proof that its value may cross the boundary it is emitted at. Only `Passable::carry` and
 /// `Returnable::carry` build one, so an emitter that takes a `Proven` cannot be handed a word its proof does not cover.
 /// `into_word` is the hand-off to the backend, the one place the proof is spent.
-#[derive(Clone, Copy, Debug)]
+#[must_use]
+#[derive(Debug)]
 pub struct Proven<W, P> {
     word: W,
     proof: P,
 }
 
-impl<W, P: Copy> Proven<W, P> {
-    /// The proof the word carries.
-    pub fn proof(&self) -> P {
-        self.proof
-    }
-}
-
 impl<W, P> Proven<W, P> {
+    /// The proof the word carries.
+    pub fn proof(&self) -> &P {
+        &self.proof
+    }
+
     /// The word, for the backend that emits it. The proof is consumed here.
     pub fn into_word(self) -> W {
         self.word
@@ -139,18 +145,22 @@ impl<W, P> Proven<W, P> {
 
 impl Returnable {
     /// The lifetime the returned value holds.
-    pub fn held(self) -> HeldLifetime {
+    pub fn held(&self) -> HeldLifetime {
         self.0
     }
 
-    /// The word a return leaves the activation with, under this proof.
+    /// The word a return leaves the activation with, under this proof. The proof is spent here.
     pub fn carry<W>(self, word: W) -> Proven<W, Returnable> {
         Proven { word, proof: self }
     }
+
+    /// Spends the proof with no word to carry: the value's record is held by a store or an edge that takes no returned
+    /// word, so the check that the record outlives its activation is the whole use.
+    pub fn spend(self) {}
 }
 
 impl Passable {
-    /// The word a call passes its callee, under this proof.
+    /// The word a call passes its callee, under this proof. The proof is spent here.
     pub fn carry<W>(self, word: W) -> Proven<W, Passable> {
         Proven { word, proof: self }
     }
@@ -163,7 +173,7 @@ impl Passable {
     }
 
     /// The lifetime the passed value holds.
-    pub fn held(self) -> HeldLifetime {
+    pub fn held(&self) -> HeldLifetime {
         self.0
     }
 }
@@ -176,13 +186,33 @@ impl StoreProof {
     }
 
     /// The lifetime of the stored value.
-    pub fn value(self) -> HeldLifetime {
+    pub fn value(&self) -> HeldLifetime {
         self.value
     }
 
     /// The lifetime of the home the value is stored into.
-    pub fn home(self) -> HeldLifetime {
+    pub fn home(&self) -> HeldLifetime {
         self.home
+    }
+}
+
+/// The kind of a constant word a store writes: a value the build holds whole, which names no allocation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConstantKind {
+    /// `undefined`, or its absent word in an optional or binary64 place.
+    Undefined,
+    /// The empty string a construction without a message holds.
+    Text,
+    /// A record's class word, an integer the build names.
+    Class,
+}
+
+impl Minted for StoredProof {
+    fn fresh(&self) -> Self {
+        match self {
+            Self::Scalar => Self::Scalar,
+            Self::Record(proof) => Self::Record(StoreProof { value: proof.value, home: proof.home }),
+        }
     }
 }
 
@@ -195,6 +225,12 @@ impl StoredProof {
             _ => StoreProof::new(value, home).map(Self::Record),
         }
     }
+
+    /// The proof of a store of a constant word. Every `ConstantKind` names no allocation, so its store needs no record
+    /// proof: the single constructor of `Scalar` for the build's constants, and the only one outside `new`.
+    pub fn of_constant(_kind: ConstantKind) -> Self {
+        Self::Scalar
+    }
 }
 
 impl<W: Copy> StoredValue<W> {
@@ -206,10 +242,10 @@ impl<W: Copy> StoredValue<W> {
         }
     }
 
-    /// The word the value stores.
-    pub fn word(self) -> W {
+    /// The word the value stores. A read: the store that takes the value spends its proof (`sealed::write`).
+    pub fn word(&self) -> W {
         match self {
-            Self::Scalar(word) | Self::Record(word, _) => word,
+            Self::Scalar(word) | Self::Record(word, _) => *word,
         }
     }
 }

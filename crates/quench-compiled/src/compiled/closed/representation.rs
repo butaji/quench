@@ -1,8 +1,7 @@
 //! Representation decisions shared by registers, fields and captured cells. The solver decides a slot's representation
 //! (`quench_runtime::staged::proofs::rep_of_slot`); this module names the closed layer's word for each decision.
 use super::{Builder, Rep, closed_code as code, ir};
-use quench_runtime::staged::closed_numbers::NumberHeld;
-use quench_runtime::staged::proofs::{RepProof, join_reps};
+use quench_runtime::staged::proofs::join_reps;
 use quench_runtime::ValueType;
 use quench_runtime::typed_ir::Type;
 
@@ -14,48 +13,9 @@ pub fn optional() -> Type {
 
 pub use quench_runtime::staged::abstract_program::closure;
 
-/// The representation a home keeps for two definitions: the solver's join (`join_reps`), named in the closed layer's words.
+/// The representation a home keeps for two definitions: the solver's join (`join_reps`).
 pub fn join(a: Option<Rep>, b: Option<Rep>) -> Result<Option<Rep>, String> {
-    join_reps(a.map(RepProof::from), b.map(RepProof::from)).map(|joined| joined.map(Rep::from))
-}
-
-impl From<Rep> for RepProof {
-    fn from(rep: Rep) -> Self {
-        match rep {
-            Rep::Int32 => Self::Int32,
-            Rep::Float64 => Self::Float64,
-            Rep::Optional => Self::Optional,
-            Rep::MaybeNumber => Self::MaybeNumber,
-            Rep::Word => Self::Word,
-            Rep::Byte => Self::Byte,
-            Rep::Static => Self::Static,
-        }
-    }
-}
-
-impl From<RepProof> for Rep {
-    fn from(proof: RepProof) -> Self {
-        match proof {
-            RepProof::Int32 => Self::Int32,
-            RepProof::Float64 => Self::Float64,
-            RepProof::Optional => Self::Optional,
-            RepProof::MaybeNumber => Self::MaybeNumber,
-            RepProof::Word => Self::Word,
-            RepProof::Byte => Self::Byte,
-            RepProof::Static => Self::Static,
-        }
-    }
-}
-
-impl From<NumberHeld> for Rep {
-    fn from(held: NumberHeld) -> Self {
-        match held {
-            NumberHeld::Int32 => Self::Int32,
-            NumberHeld::Float64 => Self::Float64,
-            NumberHeld::Optional => Self::Optional,
-            NumberHeld::MaybeNumber => Self::MaybeNumber,
-        }
-    }
+    join_reps(a, b)
 }
 
 /// `value` of representation `rep` as a home of representation `home` keeps it: an int32 widened, a binary64

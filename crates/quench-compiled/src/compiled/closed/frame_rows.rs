@@ -3,7 +3,7 @@
 use super::frame::ClosedFrame;
 use super::*;
 
-impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     type Fact = Rep;
     type Control = Flow;
 
@@ -154,8 +154,9 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         _depth: u16,
         _slot: u16,
         value: ir::Value,
+        fact: Rep,
     ) -> Option<()> {
-        self.slot_write(stage, value)
+        self.slot_write(stage, value, fact)
     }
     /// A frame local is the caller's frame slot (`Homes::local_load`), as an environment local is.
     fn load_local(
@@ -197,7 +198,7 @@ impl<H: Homes> staged::Frame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// There is no VM: an environment local's load is the caller's frame slot (`ClosedPlans::environment`).
     fn local_step(
         &mut self,
@@ -210,73 +211,82 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
             staged::LocalStep::Load { slot } if self.plans.environment => {
                 self.homes.local_load(stage.builder, slot)
             }
-            _ => self.plans.host,
+            _ => self.host_word(stage),
         }
     }
     /// The step the caller made at the program's edge (`ClosedPlans::host`).
     fn protocol(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _step: staged::Protocol,
         _operands: [Option<Register>; 2],
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The read the caller made at the program's edge (`ClosedPlans::host`).
     fn enumerated_get(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _base: Register,
         _key: Register,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The deletion the caller made at the program's edge (`ClosedPlans::host`).
     fn delete_reference(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _base: Register,
         _key: Register,
         _strict: bool,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The call the caller made at the program's edge (`ClosedPlans::host`).
     fn gathered_call(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _call: staged::GatheredCall,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The name step the caller made at the program's edge (`ClosedPlans::host`).
     fn global_name(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _name: staged::GlobalName,
         _source: Option<Register>,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
     fn for_in_next(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _state: Register,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The key the caller converted at the program's edge (`ClosedPlans::host`).
     fn property_key(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _source: Register,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
+    }
+    /// The call of a host edge by the caller's emitter (`ClosedFrame::edge_call`).
+    fn host_edge(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        edge: quench_runtime::staged::host_edges::HostEdge,
+        args: &[ir::Value],
+    ) -> Option<(ir::Value, Rep)> {
+        self.edge_call(stage, edge, args)
     }
 }
 
-impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     fn environment_copy(
         &mut self,
         stage: &mut Emit<'_, '_>,
@@ -288,8 +298,8 @@ impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             return Some(());
         }
         if self.plans.slot.is_some() {
-            let value = self.word(stage, source);
-            return self.slot_write(stage, value);
+            let (value, from) = self.word_rep(stage, source);
+            return self.slot_write(stage, value, from);
         }
         if !self.plans.environment {
             return None;
@@ -300,7 +310,7 @@ impl<H: Homes> staged::EnvironmentFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
 }
 
-impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
+impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     /// An array literal is the word the caller placed it at (`ClosedPlans::allocated`).
     fn allocate_value(
         &mut self,
@@ -330,9 +340,11 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         } else {
             value
         };
-        staged::sealed::write_element(stage, array, write.place, value);
+        let proof = self.plans.proofs.stored.mint(write.store);
+        let stored = staged::lifetime::StoredValue::with(value, proof);
+        staged::sealed::write_element(stage, array, write.place, stored);
         if let Some(kept) = write.kept {
-            stage.builder.def_var(kept, value)
+            stage.builder.def_var(kept, stored.word())
         }
         Some(())
     }

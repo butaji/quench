@@ -21,7 +21,7 @@ use super::homes::{self, Registers, Reps, Vars};
 use std::collections::HashMap;
 use super::module::{Edge, FIRST_FILE, Unit};
 use super::refusal::{Missing, Refused};
-use quench_layers::engine::closed::{self, ClosedPlans, Rep, Stepped};
+use quench_layers::engine::closed::{self, ClosedPlans, ClosedProofs, Rep, Stepped};
 use quench_layers::engine::closed_code::frontend::{
     Builder, FunctionBuilderContext, Variable,
 };
@@ -30,7 +30,7 @@ use quench_layers::engine::NATIVE_FUNCTION_NAMESPACE;
 use quench_runtime::bytecode::{
     Handler, Operand, Register, WideInstruction, falls_into_next, instruction_successors,
 };
-use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site};
+use quench_runtime::staged::proofs::{EnvironmentCell, HeldClass, Making, Proofs, RowFacts, Site, Target};
 use quench_runtime::staged::demand::Wraps;
 
 /// A reached function's calling convention, from the solve: its parameters' homes and machine types, and what
@@ -194,7 +194,7 @@ impl Signature {
     fn parameters(&mut self, module: &Unit<'_>, index: u32, source: u32) -> Result<(), Missing> {
         let function = module.set.record(source);
         let homes = proven(module, |proofs| proofs.parameter_homes(function, source)).map_err(Missing::Parameters)?;
-        let this = proven(module, |proofs| proofs.rep_of_this(index)).ok().flatten().map(Rep::from);
+        let this = proven(module, |proofs| proofs.rep_of_this(index)).ok().flatten();
         if this == Some(Rep::Word) {
             self.this = true;
             self.params.push(types::I64);
@@ -228,7 +228,7 @@ struct Definer<'m, 'b, 'f> {
     blocks: Vec<Option<ir::Block>>,
     /// The function's `this`, where it takes one (`Signature::this`).
     this: Option<ir::Value>,
-    /// The variable and representation of each field of each record kept in variables (`Placement::Register`).
+    /// The variable and representation of each field of each record kept in variables (`Placed::Register`).
     fields: HashMap<(Site, u32), (Variable, Rep)>,
     /// The catch block a call or throw in the row being defined resumes at, where the row lies in a try (`catch_at`).
     catching: Option<ir::Block>,
@@ -380,9 +380,6 @@ impl<'f> Definer<'_, '_, 'f> {
         if self.static_fold(pc, instruction)? {
             return Ok(falls_into_next(pc, instruction));
         }
-        if self.register_field(pc, before)? {
-            return Ok(falls_into_next(pc, instruction));
-        }
         let plans = self.plans(pc, instruction, before)?;
         let stepped = self.emit(pc, instruction, before, plans)?;
         match stepped {
@@ -403,9 +400,13 @@ impl<'f> Definer<'_, '_, 'f> {
         successors
     }
 
-    fn environment_plan(&mut self, cell: Option<EnvironmentCell>) -> Result<Option<closed::SlotAt>, Missing> {
+    fn environment_plan(
+        &mut self,
+        cell: Option<EnvironmentCell>,
+        tickets: &mut ClosedProofs,
+    ) -> Result<Option<closed::SlotAt>, Missing> {
         let module = self.module;
-        module.storage.cell(cell, || {
+        module.storage.cell(cell, &mut tickets.stored, || {
             module.cells.map(|cells| super::module::data_address(self.builder, cells.index()))
         }).map_err(Missing::Storage)
     }
@@ -417,23 +418,32 @@ impl<'f> Definer<'_, '_, 'f> {
         before: &RowFacts,
     ) -> Result<ClosedPlans, Missing> {
         let host = self.host_value(pc, before)?;
-        let (field, store) = self.field_plans(pc, instruction)?;
-        let (element_read, element_store, element_write) = self.element_plans(pc)?;
+        let mut tickets = ClosedProofs::default();
+        let target = self.proven(|proofs| proofs.target_at(self.index, pc));
+        let text = self.text_host(pc);
+        let (field, store) = self.field_plans(pc, instruction, &mut tickets)?;
+        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets)?;
         let made = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
             Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
             Some(Making::Array(site)) => Some(self.allocate_array(site)?),
             None => None,
         };
         let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));
+        let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
+        let unobserved = self.proven(|proofs| proofs.unobserved_return_count(self.source));
+        let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
         Ok(ClosedPlans {
-            allocated: made.map(Emitted::record),
+            allocated: made.as_ref().map(Emitted::record),
+            clock: matches!(target, Target::Clock),
+            line: matches!(target, Target::Line),
+            text,
             named,
-            slot: self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)))?,
+            slot: environment,
             environment: true,
             generic: true,
             call: true,
-            unobserved_return_count: self.proven(|proofs| proofs.unobserved_return_count(self.source)),
-            truncated_sum: self.signature.wraps.proof_at(pc),
+            unobserved_return_count: unobserved,
+            truncated_sum,
             host,
             field,
             store,
@@ -442,6 +452,7 @@ impl<'f> Definer<'_, '_, 'f> {
             element_write,
             this: self.this.is_some(),
             successors: self.successors(pc, instruction),
+            proofs: tickets,
             ..ClosedPlans::default()
         })
     }
@@ -472,10 +483,11 @@ impl<'f> Definer<'_, '_, 'f> {
     ) -> Result<Stepped, Missing> {
         let module = self.module;
         let (facts, context) = (module.world.facts(), module.set.context(self.source));
+        let edges: &dyn closed::EdgeEmitter = &host::RowEdges { image: module.image, catching: self.catching };
         let wraps = &self.signature.wraps;
         let (builder, mut homes) = self.registers(before);
         homes.wrapped = wraps.proof_at(pc).map(|proof| (wraps, proof));
-        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context)
+        let stepped = closed::step(builder, &mut homes, (plans, facts), instruction, context, Some(edges))
             .map_err(|_| Missing::OpenGuard)?;
         if let Some(why) = homes.refused {
             return Err(why);

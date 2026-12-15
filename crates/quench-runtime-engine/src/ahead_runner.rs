@@ -25,7 +25,7 @@ use quench_runtime::vm::engine_types::{
 /// `Vm::view_any_in_lane` and `frame_state_in_lane`).
 #[cfg(feature = "lane")]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a>(
+pub(crate) fn view_in_lane<'a, 'p>(
     vm: &Vm,
     function: u32,
     code: &Function,
@@ -35,7 +35,7 @@ pub(crate) fn view_in_lane<'a>(
     live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     sites: &[FieldSite],
     image: bool,
-    placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
     publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
@@ -50,7 +50,7 @@ pub(crate) fn view_in_lane<'a>(
         vm.execution.proper_tail_calls,
         typed,
         vm.programs.tiers(),
-        placement,
+        placed,
         publish,
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
@@ -65,7 +65,7 @@ pub(crate) fn view_in_lane<'a>(
 /// general loop.
 #[cfg(not(feature = "lane"))]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a>(
+pub(crate) fn view_in_lane<'a, 'p>(
     vm: &Vm,
     _function: u32,
     code: &Function,
@@ -75,7 +75,7 @@ pub(crate) fn view_in_lane<'a>(
     _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     _sites: &[FieldSite],
     _image: bool,
-    _placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    _placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
     _publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     ahead_lane_view(code, constants, vm.programs.tiers())
@@ -119,6 +119,7 @@ fn ahead_lane_view(
         name_records: Box::new([]),
         int_speculating: Box::new([]),
         allocations: Box::new([]),
+        placements: Default::default(),
         speculative_registers: Box::new([]),
         keyed: Default::default(),
         keyed_retired: Default::default(),

@@ -38,7 +38,6 @@ type Owner<'a, 'b> = Option<(&'a ProgramSet<'b>, u32)>;
 
 /// What the solve proved of one function: the frame on entry to each block (`None` where no path
 /// reaches it) and the join of every word it returns.
-#[derive(Clone)]
 pub struct Solved {
     /// Source function whose rows produced this summary. Several residual
     /// bodies can share it, including its scopes and allocation sites.

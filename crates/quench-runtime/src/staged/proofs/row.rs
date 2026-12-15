@@ -5,6 +5,7 @@
 use super::{Effect, LiteralChoice, RepResult, Slot, Snapshot};
 use crate::bytecode::Register;
 use crate::staged::call_native::MathCall;
+use crate::staged::lifetime::StoredProof;
 use crate::staged::host_rows::Grammar;
 use crate::staged::program_set::TextId;
 use crate::typed_ir::{IntRange, Reals, Type};
@@ -19,25 +20,35 @@ pub enum Fit {
     Wrapped,
 }
 
-/// The decided facts of one row (`Proofs::row`). Sealed: the fields are private and only `Proofs` builds one.
-#[derive(Clone, Debug)]
+/// The decided facts of one row (`Proofs::row`). Sealed: the fields are private and only `Proofs` builds one. Linear.
+#[must_use]
+#[derive(Debug)]
 pub struct RowFacts {
     row: Snapshot,
 }
 
 /// An environment cell a row reads or writes, with the representation the solve proves its value takes
-/// (`Effect::Environment`). Built only by `Proofs::environment_at`.
-#[derive(Clone, Copy, Debug)]
+/// (`Effect::Environment`), and for a write the proof its value may live in the cell's home (`store`). Built only by
+/// `Proofs::environment_at`.
+#[must_use]
+#[derive(Debug)]
 pub struct EnvironmentCell {
     slot: u16,
     rep: RepResult,
     write: bool,
+    store: Option<StoredProof>,
 }
 
 impl EnvironmentCell {
-    /// The cell of a row the solve reads, with the representation its value takes.
-    pub(super) fn new(slot: u16, rep: RepResult, write: bool) -> Self {
-        Self { slot, rep, write }
+    /// The cell of a row the solve reads, with the representation its value takes; a write carries its `store` proof.
+    pub(super) fn new(slot: u16, rep: RepResult, write: bool, store: Option<StoredProof>) -> Self {
+        Self { slot, rep, write, store }
+    }
+
+    /// The proof a write's value may be held in the cell's home (`None` for a read, or a write the rule refuses). Spends
+    /// the cell's proof.
+    pub fn store(self) -> Option<StoredProof> {
+        self.store
     }
 
     /// The cell's environment slot.

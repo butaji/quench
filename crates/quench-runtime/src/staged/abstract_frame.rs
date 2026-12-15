@@ -334,6 +334,7 @@ impl Frame<Abstract> for AbstractFrame {
         depth: u16,
         slot: u16,
         value: AbstractValue,
+        _fact: Type,
     ) -> Option<()> {
         self.capture_store(stage, (depth, slot), value)
     }

@@ -405,6 +405,7 @@ impl<'a, 'live> Lane<'a, 'live> {
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),
             int_speculating: self.spec.int_speculating.into_boxed_slice(),
             allocations: self.spec.allocations.into_boxed_slice(),
+            placements: std::cell::UnsafeCell::new(self.spec.placements.into_boxed_slice()),
             entries: self.spec.entries,
             environment_window: self.spec.environment_window,
             returns_from_entry: self.spec.returns_from_entry,

@@ -17,9 +17,11 @@ mod confined;
 mod containment;
 mod held;
 mod register;
+mod ticket;
 
 pub use confined::{Confined, Evidence};
-pub use held::{HeldLifetime, Passable, Proven, Returnable, StoreProof, StoredProof, StoredValue};
+pub use held::{ConstantKind, HeldLifetime, Passable, Proven, Returnable, StoreProof, StoredProof, StoredValue};
+pub use ticket::{Minted, ProofTable, Ticket};
 
 use super::Allocation;
 use super::abstract_flow::Solved;
@@ -34,8 +36,11 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// A lifetime: where a record or a home lives. Sealed: only the four markers below implement it.
-pub trait Lifetime: sealed::Sealed + Copy + std::fmt::Debug + 'static {}
+/// A lifetime: where a record or a home lives. Sealed: only the four markers below implement it. `HELD` is the
+/// `HeldLifetime` a value of this lifetime carries: the single place each marker's lattice point is named.
+pub trait Lifetime: sealed::Sealed + Copy + std::fmt::Debug + 'static {
+    const HELD: HeldLifetime;
+}
 
 /// Static data: made once per program run, in the module body's prefix, and never swept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,14 +59,21 @@ pub struct Register;
 pub struct Heap;
 
 macro_rules! lifetimes {
-    ($($marker:ty),+) => {
+    ($($marker:ty => $held:expr),+ $(,)?) => {
         $(
             impl sealed::Sealed for $marker {}
-            impl Lifetime for $marker {}
+            impl Lifetime for $marker {
+                const HELD: HeldLifetime = $held;
+            }
         )+
     };
 }
-lifetimes!(Static, Region, Register, Heap);
+lifetimes!(
+    Static => HeldLifetime::Static,
+    Region => HeldLifetime::Region,
+    Register => HeldLifetime::Register,
+    Heap => HeldLifetime::Heap,
+);
 
 /// A value of lifetime `Self` may be stored into a home of lifetime `D`. A static or arena value may be held by any
 /// home (static data is a root, the arena is traced). A region value is held only by its own activation's homes: a
@@ -79,28 +91,11 @@ impl Holds<Heap> for Heap {}
 impl Holds<Region> for Region {}
 impl Holds<Register> for Region {}
 
-/// Where a record's words are placed. The interpreter's tag of a `Placed` (`Placed::placement`), the form its
-/// columns encode, and the form a backend dispatches on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Placement {
-    /// The image's writable data, declared once per site and zeroed, scanned by the collector as image records.
-    ///
-    /// Interpreter hook: the interpreter has no `StaticData` placement, and its allocation entries (`Heap::alloc_object`,
-    /// `Heap::alloc_object_from_header`) take no allocation site. The keyed forms are the placement columns
-    /// (`PlacementColumns`, the non-Collector placements, the form `Vm::placements` holds). No runtime reads them yet,
-    /// so every interpreter record takes `Placement::Collector`.
-    StaticData,
-    /// The activation's stack frame: freed when the function returns, with no collector work.
-    ActivationFrame,
-    /// No memory: each field of the record is a variable of the activation (`Placed::Register`).
-    Register,
-    /// The collector's arena.
-    Collector,
-}
-
 /// The proof of one site's records at lifetime `L`: the site, and the instruction that makes its record (`None` for a
-/// construction's receiver or a host's object). Its fields are private and `plans` is the only maker.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// construction's receiver or a host's object). Its fields are private and `plans` is the only maker. Linear: it is
+/// moved where it is spent (`alloc`), and the table `Plans` mints a fresh one per query.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub struct Proof<L: Lifetime> {
     site: Site,
     origin: Option<(u32, u32)>,
@@ -130,11 +125,55 @@ impl<L: Lifetime> Proof<L> {
     pub fn origin(&self) -> Option<(u32, u32)> {
         self.origin
     }
+
+    /// The handle of a record this proof places, holding its `word`. Only a proof makes a handle, so a handle's
+    /// lifetime is the one the solve proved for its site. The proof is spent here.
+    pub fn alloc<W>(self, word: W) -> Alloc<L, W> {
+        Alloc { word, proof: self }
+    }
+
+    /// A fresh proof of the same site, minted by the table on each query (`Plans::placed`). A holder of a borrowed proof
+    /// mints one to spend, since a proof is never copied.
+    pub fn mint(&self) -> Self {
+        Self::new(self.site, self.origin)
+    }
+}
+
+/// A record's word at lifetime `L`: the one typed handle a backend holds for an allocated site. The fields are private
+/// and the only maker is `Proof::<L>::alloc`, so a handle exists only where its proof was made by `plans`. Its `held` is
+/// the marker's `HELD`, so a handle's lifetime is the one its proof carries and no second copy of it. Linear, like its
+/// proof: a handle is read by reference (`word`) and moved where its record is stored.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
+pub struct Alloc<L: Lifetime, W> {
+    word: W,
+    proof: Proof<L>,
+}
+
+impl<L: Lifetime, W> Alloc<L, W> {
+    /// The word the record is addressed by.
+    pub fn word(&self) -> W
+    where
+        W: Copy,
+    {
+        self.word
+    }
+
+    /// The lifetime the record's proof gave it, as the data a row carries (`HeldLifetime`).
+    pub fn held(&self) -> HeldLifetime {
+        L::HELD
+    }
+
+    /// The site the record's proof places.
+    pub fn site(&self) -> Site {
+        self.proof.site()
+    }
 }
 
 /// A site's placement, proven by `plans`: one variant per lifetime, each carrying that lifetime's proof. A backend
-/// allocates a site only through this value, and its lowering's allocated value is typed by the variant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// allocates a site only through this value, and its lowering's allocated value is typed by the variant. Linear.
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Placed {
     Static(StaticProof),
     Region(RegionProof),
@@ -163,13 +202,13 @@ impl Placed {
         }
     }
 
-    /// The interpreter's tag of this proof: the placement a backend's allocation of the site takes.
-    pub const fn placement(&self) -> Placement {
+    /// A fresh placement of the same site, minted from the table's entry (`Plans::placed`), or from a borrowed one.
+    pub fn mint(&self) -> Self {
         match self {
-            Self::Static(_) => Placement::StaticData,
-            Self::Region(_) => Placement::ActivationFrame,
-            Self::Register(_) => Placement::Register,
-            Self::Heap(_) => Placement::Collector,
+            Self::Static(proof) => Self::Static(proof.mint()),
+            Self::Region(proof) => Self::Region(proof.mint()),
+            Self::Register(proof) => Self::Register(proof.mint()),
+            Self::Heap(proof) => Self::Heap(proof.mint()),
         }
 
         impl Lifetime {
@@ -212,8 +251,9 @@ lifetimes! {
 }
 
 /// The placement proof of every site the solve names (indexed by site, as a slice), and the confinement facts the solve
-/// proves of the closed program (`confined`, empty for an open solve).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// proves of the closed program (`confined`, empty for an open solve). The table keeps its proofs; a query hands out a
+/// fresh one (`placed`), so the tokens themselves are never copied.
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Plans {
     placed: Vec<Placed>,
     confined: Confined,
@@ -223,6 +263,11 @@ impl Plans {
     /// The confinement facts `plans` proved.
     pub fn confined(&self) -> &Confined {
         &self.confined
+    }
+
+    /// A fresh placement proof of `site`, minted from the table's entry. Panics where the solve names no such site.
+    pub fn placed(&self, site: Site) -> Placed {
+        self.placed[site as usize].mint()
     }
 }
 
@@ -320,31 +365,42 @@ fn makes_record(allocation: Allocation) -> bool {
     )
 }
 
-/// Each function's allocation sites that do not take `Placement::Collector`, by pc ascending: the solve's placements
-/// as the interpreter reads them (`Vm::placements`).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Each function's allocation sites with a proof other than `Heap`, by pc ascending: the solve's placements as the
+/// interpreter reads them (`Vm::placements`). Its entries are `Placed` values, so it is built only from `plans`.
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct PlacementColumns {
-    functions: Vec<Vec<(u32, Placement)>>,
+    functions: Vec<Vec<(u32, Placed)>>,
+}
+
+impl Clone for PlacementColumns {
+    /// A copy whose entries are fresh proofs minted from these (`Placed::mint`): a proof itself is never copied.
+    fn clone(&self) -> Self {
+        let functions = self
+            .functions
+            .iter()
+            .map(|entries| entries.iter().map(|(pc, placed)| (*pc, placed.mint())).collect())
+            .collect();
+        Self { functions }
+    }
 }
 
 impl PlacementColumns {
-    /// The columns of `plans`, each site placed by its `Position::Allocation(owner, pc)`. Two sites at one pc whose
-    /// placements disagree are both dropped, so that pc takes `Placement::Collector`.
+    /// The columns of `plans`, each site placed by its `Position::Allocation(owner, pc)`. A `Heap` site is absent. Two
+    /// sites at one pc whose proofs disagree are both dropped, so that pc is absent too.
     pub fn from_plans(stage: &Abstract, plans: &[Placed]) -> Self {
-        let mut functions: Vec<Vec<(u32, Placement)>> = Vec::new();
-        for plan in plans {
-            let Position::Allocation(owner, pc) = stage.sites[plan.site() as usize].0 else {
+        let mut functions: Vec<Vec<(u32, Placed)>> = Vec::new();
+        for (plan, (position, _)) in plans.iter().zip(stage.sites.iter()) {
+            let Position::Allocation(owner, pc) = *position else {
                 continue;
             };
-            let placement = plan.placement();
-            if placement == Placement::Collector {
+            if matches!(plan, Placed::Heap(_)) {
                 continue;
             }
             let owner = owner as usize;
             if functions.len() <= owner {
                 functions.resize_with(owner + 1, Vec::new);
             }
-            functions[owner].push((pc, placement));
+            functions[owner].push((pc, plan.mint()));
         }
         for entries in &mut functions {
             *entries = unambiguous_by_pc(std::mem::take(entries));
@@ -352,102 +408,30 @@ impl PlacementColumns {
         Self { functions }
     }
 
-    /// The bytes of these columns: a little-endian u32 function count, then per function a u32 entry count and
-    /// each entry as a u32 pc and a u8 placement code.
-    pub fn encode(&self) -> Vec<u8> {
-        let mut bytes = Vec::new();
-        bytes.extend_from_slice(&(self.functions.len() as u32).to_le_bytes());
-        for entries in &self.functions {
-            bytes.extend_from_slice(&(entries.len() as u32).to_le_bytes());
-            for &(pc, placement) in entries {
-                bytes.extend_from_slice(&pc.to_le_bytes());
-                bytes.push(placement as u8);
-            }
-        }
-        bytes
-    }
-
-    /// The columns `encode` wrote. `None` on any truncated or trailing byte, unknown placement code, or pc that is
-    /// not strictly ascending within its function: the edge check.
-    pub fn decode(bytes: &[u8]) -> Option<Self> {
-        let mut at = 0;
-        let count = take_u32(bytes, &mut at)? as usize;
-        if count > (bytes.len() - at) / 4 {
-            return None;
-        }
-        let mut functions = Vec::with_capacity(count);
-        for _ in 0..count {
-            functions.push(decode_function(bytes, &mut at)?);
-        }
-        (at == bytes.len()).then_some(Self { functions })
-    }
-
-    /// The placement of the allocation at `pc` of `function`: a binary search, `Placement::Collector` when absent.
-    pub fn at(&self, function: u32, pc: u32) -> Placement {
-        let Some(entries) = self.functions.get(function as usize) else {
-            return Placement::Collector;
-        };
+    /// The proof of the allocation at `pc` of `function`: a binary search. `None` is the collector's arena, the one rule
+    /// for an absent proof: a site with no entry takes `Placed::Heap`, and every consumer maps `None` the same way.
+    pub fn at(&self, function: u32, pc: u32) -> Option<&Placed> {
+        let entries = self.functions.get(function as usize)?;
         entries
             .binary_search_by_key(&pc, |entry| entry.0)
-            .map_or(Placement::Collector, |index| entries[index].1)
+            .ok()
+            .map(|index| &entries[index].1)
     }
-}
-
-/// One function's entries from `bytes` at `at`: a u32 count, then the entries, pc strictly ascending.
-fn decode_function(bytes: &[u8], at: &mut usize) -> Option<Vec<(u32, Placement)>> {
-    let count = take_u32(bytes, at)? as usize;
-    if count > (bytes.len() - *at) / 5 {
-        return None;
-    }
-    let mut entries: Vec<(u32, Placement)> = Vec::with_capacity(count);
-    for _ in 0..count {
-        let pc = take_u32(bytes, at)?;
-        let placement = *Placement::ALL.get(usize::from(take_u8(bytes, at)?))?;
-        if entries.last().is_some_and(|&(last, _)| last >= pc) {
-            return None;
-        }
-        entries.push((pc, placement));
-    }
-    Some(entries)
 }
 
 /// `entries` sorted by pc, keeping one entry per pc, and only where the pc's entries agree.
-fn unambiguous_by_pc(mut entries: Vec<(u32, Placement)>) -> Vec<(u32, Placement)> {
+fn unambiguous_by_pc(mut entries: Vec<(u32, Placed)>) -> Vec<(u32, Placed)> {
     entries.sort_by_key(|entry| entry.0);
-    entries
+    let agreeing: std::collections::BTreeSet<u32> = entries
         .chunk_by(|a, b| a.0 == b.0)
         .filter(|run| run.iter().all(|entry| entry.1 == run[0].1))
-        .map(|run| run[0])
-        .collect()
-}
-
-fn placement_code(placement: Placement) -> u8 {
-    match placement {
-        Placement::Collector => 0,
-        Placement::StaticData => 1,
-        Placement::ActivationFrame => 2,
-        Placement::Register => 3,
+        .map(|run| run[0].0)
+        .collect();
+    let mut kept: Vec<(u32, Placed)> = Vec::with_capacity(agreeing.len());
+    for (pc, placed) in entries {
+        if agreeing.contains(&pc) && kept.last().is_none_or(|last| last.0 != pc) {
+            kept.push((pc, placed));
+        }
     }
-}
-
-fn placement_of(code: u8) -> Option<Placement> {
-    match code {
-        0 => Some(Placement::Collector),
-        1 => Some(Placement::StaticData),
-        2 => Some(Placement::ActivationFrame),
-        3 => Some(Placement::Register),
-        _ => None,
-    }
-}
-
-fn take_u8(bytes: &[u8], at: &mut usize) -> Option<u8> {
-    let byte = *bytes.get(*at)?;
-    *at += 1;
-    Some(byte)
-}
-
-fn take_u32(bytes: &[u8], at: &mut usize) -> Option<u32> {
-    let chunk: [u8; 4] = bytes.get(*at..*at + 4)?.try_into().ok()?;
-    *at += 4;
-    Some(u32::from_le_bytes(chunk))
+    kept
 }

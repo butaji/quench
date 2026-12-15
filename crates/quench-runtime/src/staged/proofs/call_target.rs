@@ -2,7 +2,8 @@
 use super::Site;
 
 /// What the solve proves of the call a row makes (`Effect`'s call families), in the lowering's terms.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[must_use]
+#[derive(Debug, PartialEq, Eq)]
 pub enum Target {
     /// The host row proved the call only writes a line.
     Line,

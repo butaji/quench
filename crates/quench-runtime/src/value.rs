@@ -11,6 +11,7 @@ mod distinct_heap;
 mod heap_handles;
 #[path = "value/numbers.rs"]
 mod numbers;
+mod rep_words;
 pub(crate) use distinct_heap::DistinctHeapPair;
 mod number_conversion;
 pub use crate::vm::operations::WORD32_SHIFT_MASK;
