@@ -8,6 +8,10 @@ mod checks;
 #[path = "wasm_analysis/facts.rs"]
 mod facts;
 
+#[path = "wasm_analysis/transfer.rs"]
+mod transfer;
+use transfer::Transfer;
+
 impl Analysis<'_> {
     fn reject(&self, index: usize, reason: impl FnOnce() -> String) {
         let Some(rejections) = self.compile_rejections else {
@@ -400,6 +404,7 @@ impl Analysis<'_> {
     fn transfer(
         &self,
         function: &Function,
+        pc: usize,
         instruction: WideInstruction,
         state: &mut AnalysisState,
         callable: &quench_runtime::bitset::BitSet,
@@ -408,28 +413,14 @@ impl Analysis<'_> {
     ) -> Option<()> {
         let step = Step::of(instruction.op(), instruction.imm())?;
         admitted(function, instruction, step, memory.0)?;
-        match step {
-            Step::Numeric(operation) => {
-                let value = |state: &AnalysisState, register: Register| {
-                    wasm_instance_stage::value_kind(state.get(register, function.registers)?)
-                };
-                wasm_stage::transfer(state, function.registers, instruction, operation, value)
-            }
-            Step::Instance(step) => {
-                self.transfer_instance(function, instruction, state, step, memory)
-            }
-            Step::Memory(step) => {
-                self.transfer_memory(function, instruction, state, step, (memory.0, *memory.1))
-            }
-            Step::Table(op) => {
-                self.transfer_table(function, instruction, state, op, (memory.0, *memory.1))
-            }
-            Step::Gc(op) => self.transfer_gc(function, instruction, state, op),
-            Step::Exception(op) => self.transfer_exception(function, instruction, state, op),
-            Step::Flow(flow) => self.transfer_flow(function, instruction, state, flow, result),
-            Step::Call(call) => self.transfer_call(function, instruction, state, call, callable),
-            Step::Simd(step) => self.transfer_simd(function, instruction, state, step, memory),
-            Step::Atomic(_) => None,
-        }
+        let mut tier = Transfer {
+            analysis: self,
+            function,
+            state,
+            callable,
+            memory,
+            result,
+        };
+        quench_runtime::staged::wasm_step::dispatch(&mut tier, pc, instruction, step)
     }
 }

@@ -82,7 +82,7 @@ fn number_reference_sites(
     let function = &code.function(index);
     for (pc, packed) in function.code.iter().enumerate() {
         let instruction = function.widened(*packed);
-        if Step::of(instruction.op(), instruction.imm()) != Some(Step::Call(WasmCall::Reference)) {
+        if !Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_reference_call) {
             continue;
         }
         let Slot::IndirectReference { table, .. } = full_plan.operand(pc) else {

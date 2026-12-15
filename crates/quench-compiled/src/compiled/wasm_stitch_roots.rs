@@ -129,10 +129,7 @@ pub fn rooted(
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
     // The GC rows make no call that reaches the VM's collector.
-    if matches!(
-        Step::of(instruction.op(), instruction.imm()),
-        Some(Step::Gc(_))
-    ) {
+    if Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_gc) {
         return Some(rows);
     }
     let registers = (world.references)(pc);

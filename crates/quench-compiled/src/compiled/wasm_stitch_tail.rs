@@ -31,7 +31,6 @@
 use super::{Planned, World, known_call, slot};
 use quench_bjit::padded_holes;
 use quench_runtime::bytecode::{ImmediateLayout, WideInstruction};
-use quench_runtime::staged::wasm_call::Call;
 use quench_runtime::staged::wasm_step::Step;
 
 /// Whether `instruction` is a call whose destination is flagged as a return.
@@ -53,10 +52,8 @@ pub fn tail(
     returns: bool,
     world: &World<'_>,
 ) -> Option<Vec<Planned>> {
-    if !matches!(
-        Step::of(instruction.op(), instruction.imm()),
-        Some(Step::Call(Call::Known))
-    ) || !is_tail(instruction)
+    if !Step::of(instruction.op(), instruction.imm()).is_some_and(Step::is_known_call)
+        || !is_tail(instruction)
     {
         return None;
     }
