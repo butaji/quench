@@ -101,9 +101,11 @@ fn proved_element_stores_keep_the_backing_count_of_non_int32_values() {
     vm.execute(&program).unwrap();
     // The last round leaves `ints` all int32 (49) and `doubles` all 0.5. The backing's own count
     // is checked by the heap's array tests, which read it through the element arena.
-    for (name, expected) in [("ints", Value::integer(49)), ("doubles", Value::number(0.5))] {
-        let atom = vm.intern_atom(name);
-        let array = vm.own_property(vm.realm.globals, atom).unwrap();
+    for (name, expected) in [
+        ("ints", Value::integer(49)),
+        ("doubles", Value::number(0.5)),
+    ] {
+        let array = global_binding(vm, name);
         for index in 0..4 {
             let element = vm
                 .get_index(&program, array, Value::integer(index))
@@ -137,10 +139,7 @@ fn lane_loops_make_array_literals_of_integers_and_objects_natively() {
     for (policy, osr) in
         compiled_loop_diagnostics(source, "lane-array-literal-loop.js", "run", &["36660000"])
     {
-        assert!(
-            osr.runs > 0,
-            "{policy:?}: {osr:?}"
-        );
+        assert!(osr.runs > 0, "{policy:?}: {osr:?}");
     }
 }
 
@@ -278,8 +277,12 @@ fn constant_stores_route_proxy_indices_through_set_once() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "proxy-indices.js").unwrap()).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["TypeError", "1501,1,0,undefined", "5,true,true"]);
+    vm.execute(&Engine::specialize(source, "proxy-indices.js").unwrap())
+        .unwrap();
+    assert_eq!(
+        output.borrow().as_slice(),
+        ["TypeError", "1501,1,0,undefined", "5,true,true"]
+    );
 }
 
 #[test]
@@ -299,6 +302,7 @@ fn integer_fallback_does_not_prove_the_other_edge_of_an_indexed_read() {
     "#;
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "fallback-join.js").unwrap()).unwrap();
+    vm.execute(&Engine::specialize(source, "fallback-join.js").unwrap())
+        .unwrap();
     assert_eq!(output.borrow().as_slice(), ["8 7"]);
 }

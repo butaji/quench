@@ -348,9 +348,7 @@ fn group_by_roots_release_after_iterator_and_callback_completion() {
 }
 
 fn group_by_source_and_callback(vm: &mut Vm) -> (Value, Value) {
-    let source_atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-    let callback_atom = vm.intern_atom("callback");
-    let callback = vm.own_property(vm.realm.globals, callback_atom).unwrap();
+    let source = global_binding(vm, "source");
+    let callback = global_binding(vm, "callback");
     (source, callback)
 }

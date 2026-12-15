@@ -74,6 +74,17 @@ fn active_function_element(functions: &[u32]) -> quench_runtime::WasmElement {
     }
 }
 
+/// A memory argument in memory 0: `align` and `max_align` are log2 byte counts, `offset` is the
+/// byte offset of the access.
+fn memarg(align: u8, max_align: u8, offset: u64) -> wasmparser::MemArg {
+    wasmparser::MemArg {
+        align,
+        max_align,
+        offset,
+        memory: 0,
+    }
+}
+
 /// The signature of a function with no parameters and one `i32` result.
 fn i32_result_signature() -> quench_runtime::WasmSignature {
     quench_runtime::WasmSignature {
@@ -191,7 +202,7 @@ fn link_list_operators() -> Vec<Operator<'static>> {
         Operator::I32Const { value: WORD },
         Operator::I32Add,
         Operator::I32Store {
-            memarg: WALK_MEMARG,
+            memarg: memarg(2, 2, 0),
         },
         Operator::LocalGet { local_index: 1 },
         Operator::I32Const { value: WORD },
@@ -207,7 +218,7 @@ fn link_list_operators() -> Vec<Operator<'static>> {
         Operator::LocalGet { local_index: 1 },
         Operator::I32Const { value: 0 },
         Operator::I32Store {
-            memarg: WALK_MEMARG,
+            memarg: memarg(2, 2, 0),
         },
         Operator::I32Const { value: LIST_HEAD },
         Operator::LocalSet { local_index: 1 },
@@ -244,10 +255,3 @@ fn lower_walk_list_module(
     )
     .unwrap()
 }
-
-const WALK_MEMARG: wasmparser::MemArg = wasmparser::MemArg {
-    align: 2,
-    max_align: 2,
-    offset: 0,
-    memory: 0,
-};

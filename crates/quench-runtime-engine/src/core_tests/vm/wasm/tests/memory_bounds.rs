@@ -3,16 +3,6 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
-/// A four-byte access at `offset` with natural alignment in memory 0.
-fn word_memarg(offset: u64) -> wasmparser::MemArg {
-    wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset,
-        memory: 0,
-    }
-}
-
 /// The signature of a function taking `params` and returning `results` `i32` values.
 fn i32_signature(params: usize, results: usize) -> quench_runtime::WasmSignature {
     quench_runtime::WasmSignature {
@@ -87,7 +77,7 @@ fn memory_copy_module() -> quench_runtime::WasmModule {
                     },
                     Operator::I32Const { value: 0 },
                     Operator::I32Load {
-                        memarg: word_memarg(0),
+                        memarg: memarg(2, 2, 0),
                     },
                     Operator::End,
                 ],
@@ -98,7 +88,7 @@ fn memory_copy_module() -> quench_runtime::WasmModule {
                     Operator::LocalGet { local_index: 0 },
                     Operator::LocalGet { local_index: 1 },
                     Operator::I32Store {
-                        memarg: word_memarg(0),
+                        memarg: memarg(2, 2, 0),
                     },
                     Operator::End,
                 ],
@@ -202,7 +192,7 @@ fn memory_size_and_fill_module() -> quench_runtime::WasmModule {
                     Operator::MemoryFill { mem: 0 },
                     Operator::I32Const { value: 0 },
                     Operator::I32Load {
-                        memarg: word_memarg(0),
+                        memarg: memarg(2, 2, 0),
                     },
                     Operator::End,
                 ],
@@ -272,7 +262,7 @@ fn wrapped_load_operators() -> Vec<Operator<'static>> {
         Operator::LocalGet { local_index: 1 },
         Operator::I32Add,
         Operator::I32Load {
-            memarg: word_memarg(0),
+            memarg: memarg(2, 2, 0),
         },
         Operator::End,
     ]
@@ -286,7 +276,7 @@ fn wrapped_store_operators() -> Vec<Operator<'static>> {
         Operator::I32Add,
         Operator::LocalGet { local_index: 2 },
         Operator::I32Store {
-            memarg: word_memarg(0),
+            memarg: memarg(2, 2, 0),
         },
         Operator::End,
     ]
@@ -297,7 +287,7 @@ fn offset_load_operators() -> Vec<Operator<'static>> {
     vec![
         Operator::LocalGet { local_index: 0 },
         Operator::I32Load {
-            memarg: word_memarg(0x20),
+            memarg: memarg(2, 2, 0x20),
         },
         Operator::End,
     ]

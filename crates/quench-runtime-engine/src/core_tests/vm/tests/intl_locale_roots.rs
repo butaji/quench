@@ -146,11 +146,6 @@ fn supported_locales_source(service: &str, kind: &str, phase: &str, abrupt: bool
     )
 }
 
-fn global_function(vm: &mut Vm, name: &str) -> Value {
-    let atom = vm.intern_atom(name);
-    vm.own_property(vm.realm.globals, atom).unwrap()
-}
-
 fn root_global_factories(
     vm: &mut Vm,
     program: &ResidualProgram,
@@ -159,7 +154,7 @@ fn root_global_factories(
     let mut values = Vec::new();
     let mut owners = Vec::new();
     for &name in names {
-        let function = global_function(vm, name);
+        let function = global_binding(vm, name);
         let value = vm
             .call_value(program, function, Value::UNDEFINED, &[])
             .unwrap();
@@ -231,7 +226,7 @@ fn assert_constructor_view(
 ) {
     let owner = vm.heap.root(instance);
     vm.collect_now(program);
-    let function = global_function(vm, "inspect");
+    let function = global_binding(vm, "inspect");
     let output = vm
         .call_value(program, function, Value::UNDEFINED, &[instance])
         .unwrap();
@@ -271,7 +266,7 @@ fn assert_locale_view_released(
     let weak = vm.heap.weak_handle(instance).unwrap();
     let owner = vm.heap.root(instance);
     vm.collect_now(program);
-    let function = global_function(vm, "inspect");
+    let function = global_binding(vm, "inspect");
     let output = vm
         .call_value(program, function, Value::UNDEFINED, &[instance])
         .unwrap();
@@ -280,7 +275,7 @@ fn assert_locale_view_released(
         "expected|fr-US-u-ca-gregory",
         "{kind}/{phase}"
     );
-    let function = global_function(vm, "traceLog");
+    let function = global_binding(vm, "traceLog");
     let trace = vm
         .call_value(program, function, Value::UNDEFINED, &[])
         .unwrap();
@@ -332,7 +327,7 @@ fn assert_supported_locales_released(
     let weak = vm.heap.weak_handle(value).unwrap();
     let owner = vm.heap.root(value);
     vm.collect_now(program);
-    let function = global_function(vm, "inspect");
+    let function = global_binding(vm, "inspect");
     let output = vm
         .call_value(program, function, Value::UNDEFINED, &[value])
         .unwrap();

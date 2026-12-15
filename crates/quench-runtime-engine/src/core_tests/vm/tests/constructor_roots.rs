@@ -46,8 +46,7 @@ fn assert_dynamic_constructor_prototype_roots(
     let mut vm = Vm::new(TestHost::default().with_test262());
     let program = compile(&format!("var prototype = {{rank:42}}; var target = new Proxy(function Target() {{}}, {{get(object, key, receiver) {{if (key === 'prototype') {{$262.gc(); {action}}} return Reflect.get(object, key, receiver);}}}});"), "dynamic-constructor-roots.js").unwrap();
     vm.execute(&program).unwrap();
-    let target_atom = vm.intern_atom("target");
-    let target = vm.own_property(vm.realm.globals, target_atom).unwrap();
+    let target = global_binding(vm, "target");
     let prototype_atom = vm.prototype_atom();
     let prototype = if intrinsic {
         vm.realm.intrinsics.builtin_prototypes[&(vm.realm.globals, native)]
@@ -118,10 +117,8 @@ fn assert_error_setup_scopes_release(compile: Compile, native: Native, setup: &s
     let mut vm = Vm::new(TestHost::default().with_test262());
     let program = compile(setup, "error-root-scope.js").unwrap();
     vm.execute(&program).unwrap();
-    let message_atom = vm.intern_atom("message");
-    let message = vm.own_property(vm.realm.globals, message_atom).unwrap();
-    let options_atom = vm.intern_atom("options");
-    let options = vm.own_property(vm.realm.globals, options_atom).unwrap();
+    let message = global_binding(vm, "message");
+    let options = global_binding(vm, "options");
     let args = if native == Native::SuppressedError {
         vec![Value::UNDEFINED, Value::UNDEFINED, message]
     } else {
@@ -211,8 +208,7 @@ fn assert_error_new_target_roots_release(compile: Compile, native: Native, fails
     let program = compile(&source, "error-new-target-roots.js").unwrap();
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(&program).unwrap();
-    let target_atom = vm.intern_atom("target");
-    let target = vm.own_property(vm.realm.globals, target_atom).unwrap();
+    let target = global_binding(vm, "target");
     let args = error_new_target_args(&mut vm, &program, native);
     let weak = args
         .iter()
@@ -241,8 +237,7 @@ fn error_new_target_args(
     program: &quench_runtime::ResidualProgram,
     native: Native,
 ) -> Vec<Value> {
-    let coerce_atom = vm.intern_atom("coerce");
-    let coerce = vm.own_property(vm.realm.globals, coerce_atom).unwrap();
+    let coerce = global_binding(vm, "coerce");
     let message = vm.object();
     vm.set_named(program, message, "toString", coerce).unwrap();
     let cause = vm.object();

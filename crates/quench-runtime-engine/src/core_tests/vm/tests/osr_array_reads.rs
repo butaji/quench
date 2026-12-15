@@ -157,12 +157,9 @@ fn assert_nested_receivers_survive_debt_exit(
     before: u64,
 ) {
     vm.collect_now(program);
-    let function_atom = vm.intern_atom("nestedGrow");
-    let function = vm.own_property(vm.realm.globals, function_atom).unwrap();
-    let rows_atom = vm.intern_atom("nestedRows");
-    let rows = vm.own_property(vm.realm.globals, rows_atom).unwrap();
-    let seed_atom = vm.intern_atom("nestedSeed");
-    let seed = vm.own_property(vm.realm.globals, seed_atom).unwrap();
+    let function = global_binding(vm, "nestedGrow");
+    let rows = global_binding(vm, "nestedRows");
+    let seed = global_binding(vm, "nestedSeed");
     let epoch = vm.heap.collection_epoch();
     vm.heap.make_collection_due_after_growth_for_test();
     let result = vm

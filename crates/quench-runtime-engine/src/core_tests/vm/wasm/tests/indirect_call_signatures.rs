@@ -3,7 +3,7 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
-use super::indirect_call_memory::{module_body, one_page_memory, unit_signature, word_memarg};
+use super::indirect_call_memory::{module_body, one_page_memory, unit_signature};
 
 /// The operators of the nine-parameter callee: it sums its parameters.
 fn spill_callee_operators() -> Vec<Operator<'static>> {
@@ -179,7 +179,7 @@ fn lower_oob_trap_module() -> quench_runtime::WasmModule {
                 vec![
                     Operator::I32Const { value: 65_536 },
                     Operator::I32Load {
-                        memarg: word_memarg(),
+                        memarg: memarg(2, 2, 0),
                     },
                     Operator::End,
                 ],

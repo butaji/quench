@@ -61,7 +61,7 @@ fn check_proxy_invocation_roots(
 ) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
-    let proxy = call_global_function(&mut vm, program, "operand");
+    let proxy = call_global(&mut vm, program, "operand", &[]);
     let receiver = ranked_object(&mut vm, program, 46.0);
     let arg = ranked_object(&mut vm, program, 47.0);
     let handles = [proxy, receiver, arg].map(|value| vm.heap.weak_handle(value).unwrap());

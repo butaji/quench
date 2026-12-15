@@ -2,4 +2,3 @@
 
 use super::*;
 mod field_store_fallbacks;
-mod native_own_stores;
