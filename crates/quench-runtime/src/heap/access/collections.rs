@@ -270,7 +270,7 @@ impl Heap {
     /// bytes, charged as a description is (`alloc_symbol`) and uncharged when the record is swept.
     #[inline]
     pub(crate) fn alloc_wasm_gc(&mut self, record: WasmGcRecord) -> Value {
-        let payload = record.allocated_bytes();
+        let payload = record.fields().allocated_bytes();
         self.charge_allocation(0, payload);
         let Ok(record_id) = self.wasm_gc_records.try_insert(record) else {
             panic!("Wasm GC records exhausted: the space holds 2^27 records");
