@@ -304,6 +304,22 @@ impl Vm {
         Ok(self.realm.intrinsics.intl(realm, prototype_slot).unwrap_or(fallback))
     }
 
+    /// The frame every Intl constructor shares: `args` and `new_target` stay rooted while the
+    /// instance's prototype is read, then `build` runs with that prototype rooted.
+    pub(super) fn construct_intl_instance(
+        &mut self,
+        p: &ResidualProgram,
+        args: &[Value],
+        new_target: Value,
+        constructor: Native,
+        build: impl FnOnce(&mut Self, Value) -> Result<Value, JsError>,
+    ) -> Result<Value, JsError> {
+        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
+            let prototype = vm.intl_instance_prototype(p, new_target, constructor)?;
+            vm.with_call_roots([prototype], |vm| build(vm, prototype))
+        })
+    }
+
     pub(super) fn get_options_object(
         &mut self,
         p: &ResidualProgram,

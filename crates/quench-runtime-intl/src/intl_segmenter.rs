@@ -91,21 +91,18 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
-            let prototype = vm.intl_instance_prototype(p, new_target, Native::IntlSegmenter)?;
-            vm.with_call_roots([prototype], |vm| {
-                let locale = vm
-                    .canonical_locale_list(p, args.first().copied())?
-                    .into_iter()
-                    .find(|locale| segmenter_locale_supported(locale))
-                    .unwrap_or_else(|| "en-US".into());
-                let granularity = vm.segmenter_granularity(p, args.get(1).copied())?;
+        self.construct_intl_instance(p, args, new_target, Native::IntlSegmenter, |vm, prototype| {
+            let locale = vm
+                .canonical_locale_list(p, args.first().copied())?
+                .into_iter()
+                .find(|locale| segmenter_locale_supported(locale))
+                .unwrap_or_else(|| "en-US".into());
+            let granularity = vm.segmenter_granularity(p, args.get(1).copied())?;
 
-                let segmenter = vm.allocate_object(Self::empty_object(prototype));
-                vm.set_hidden_string(segmenter, SEGMENTER_LOCALE_SLOT, &locale)?;
-                vm.set_hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT, granularity.name())?;
-                Ok(segmenter)
-            })
+            let segmenter = vm.allocate_object(Self::empty_object(prototype));
+            vm.set_hidden_string(segmenter, SEGMENTER_LOCALE_SLOT, &locale)?;
+            vm.set_hidden_string(segmenter, SEGMENTER_GRANULARITY_SLOT, granularity.name())?;
+            Ok(segmenter)
         })
     }
 

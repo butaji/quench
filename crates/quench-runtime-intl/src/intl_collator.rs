@@ -78,17 +78,14 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |self_| {
-            let prototype = self_.intl_instance_prototype(p, new_target, Native::IntlCollator)?;
-            self_.with_call_roots([prototype], |vm| {
-                let requested_locale = vm.collator_locale(p, args.first().copied())?;
-                let request = vm.collator_options(p, args.get(1).copied())?;
-                let resolved = normalize_collator_locale(&requested_locale, request);
+        self.construct_intl_instance(p, args, new_target, Native::IntlCollator, |vm, prototype| {
+            let requested_locale = vm.collator_locale(p, args.first().copied())?;
+            let request = vm.collator_options(p, args.get(1).copied())?;
+            let resolved = normalize_collator_locale(&requested_locale, request);
 
-                let collator = vm.allocate_object(Self::empty_object(prototype));
-                vm.store_collator_slots(collator, &resolved)?;
-                Ok(collator)
-            })
+            let collator = vm.allocate_object(Self::empty_object(prototype));
+            vm.store_collator_slots(collator, &resolved)?;
+            Ok(collator)
         })
     }
 

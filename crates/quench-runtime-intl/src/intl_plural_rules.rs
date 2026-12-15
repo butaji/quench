@@ -136,19 +136,16 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
-            let prototype = vm.intl_instance_prototype(p, new_target, Native::IntlPluralRules)?;
-            vm.with_call_roots([prototype], |vm| {
-                let locale = vm
-                    .canonical_locale_list(p, args.first().copied())?
-                    .into_iter()
-                    .next()
-                    .unwrap_or_else(|| DEFAULT_PLURAL_RULES_LOCALE.into());
-                let options = vm.plural_rules_options(p, args.get(1).copied())?;
-                let instance = vm.allocate_object(Self::empty_object(prototype));
-                vm.store_plural_rules_slots(instance, &locale, &options)?;
-                Ok(instance)
-            })
+        self.construct_intl_instance(p, args, new_target, Native::IntlPluralRules, |vm, prototype| {
+            let locale = vm
+                .canonical_locale_list(p, args.first().copied())?
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| DEFAULT_PLURAL_RULES_LOCALE.into());
+            let options = vm.plural_rules_options(p, args.get(1).copied())?;
+            let instance = vm.allocate_object(Self::empty_object(prototype));
+            vm.store_plural_rules_slots(instance, &locale, &options)?;
+            Ok(instance)
         })
     }
 

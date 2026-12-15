@@ -193,15 +193,11 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
-            let prototype =
-                vm.intl_instance_prototype(p, new_target, Native::IntlRelativeTimeFormat)?;
-            vm.with_call_roots([prototype], |vm| {
-                let locales = vm.canonical_locale_list(p, args.first().copied())?;
-                let locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
-                let options = vm.relative_options_object(p, args.get(1).copied())?;
-                vm.create_relative_instance(p, prototype, options, locale)
-            })
+        self.construct_intl_instance(p, args, new_target, Native::IntlRelativeTimeFormat, |vm, prototype| {
+            let locales = vm.canonical_locale_list(p, args.first().copied())?;
+            let locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
+            let options = vm.relative_options_object(p, args.get(1).copied())?;
+            vm.create_relative_instance(p, prototype, options, locale)
         })
     }
 

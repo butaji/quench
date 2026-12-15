@@ -209,18 +209,15 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
-            let prototype = vm.intl_instance_prototype(p, new_target, Native::IntlNumberFormat)?;
-            vm.with_call_roots([prototype], |vm| {
-                let mut locale = vm.number_format_locale(p, args.first().copied())?;
-                let options = vm.number_format_options(p, args.get(1).copied())?;
-                let formatter = vm.allocate_object(Self::empty_object(prototype));
-                let numbering_system = resolve_numbering_system(&mut locale, &options);
-                vm.store_identity_slots(formatter, &locale, &numbering_system, &options)?;
-                vm.store_display_slots(formatter, &options)?;
-                vm.store_digit_slots(formatter, &options)?;
-                Ok(formatter)
-            })
+        self.construct_intl_instance(p, args, new_target, Native::IntlNumberFormat, |vm, prototype| {
+            let mut locale = vm.number_format_locale(p, args.first().copied())?;
+            let options = vm.number_format_options(p, args.get(1).copied())?;
+            let formatter = vm.allocate_object(Self::empty_object(prototype));
+            let numbering_system = resolve_numbering_system(&mut locale, &options);
+            vm.store_identity_slots(formatter, &locale, &numbering_system, &options)?;
+            vm.store_display_slots(formatter, &options)?;
+            vm.store_digit_slots(formatter, &options)?;
+            Ok(formatter)
         })
     }
 
