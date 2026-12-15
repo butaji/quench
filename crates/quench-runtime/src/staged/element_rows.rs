@@ -36,7 +36,6 @@ use write_steps::write;
 mod rows;
 #[cfg(not(stencil_build))]
 use rows::non_element_ops;
-use rows::non_element_rows;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -353,24 +352,8 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        Operation::ElementRead {
-            base,
-            key,
-            destination,
-        } => read_step::<KIND, S, F>(stage, frame, base, key, destination),
-        Operation::ElementReadOperand {
-            destination,
-            base,
-            key,
-        } => load_operand_step::<KIND, S, F>(stage, frame, destination, base, key),
-        Operation::ElementWrite {
-            value,
-            base,
-            key,
-            strict,
-        } => write_step::<KIND, S, F>(stage, frame, value, base, key, strict),
-        non_element_rows!() => unlisted_step::<KIND, S, F>(),
+    if let Some(fields) = admitted::<KIND, ElementRead_, _, _>(operation) {
+        return read_step(stage, frame, fields);
     }
     if let Some(fields) = admitted::<KIND, ElementReadOperand_, _, _>(operation) {
         return load_operand_step(stage, frame, fields);

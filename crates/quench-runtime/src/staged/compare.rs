@@ -3,7 +3,7 @@
 //! control edge through the frame's `branch`, so the interpreter, the lane and every other tier
 //! jump on one definition. A pair the words do not decide is the VM's (`NumericFrame::general_decision`).
 
-use crate::staged::op_kind::KindGroup;
+use crate::staged::op_kind::{KindGroup, admitted, kind_types::{CompareJumpFields, CompareJump_}};
 #[path = "compare/equality.rs"]
 mod equality;
 #[path = "compare/instanceof.rs"]
@@ -172,12 +172,12 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFra
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Operation::CompareJump {
+    let Some(CompareJumpFields {
         comparison,
         left,
         right,
         negate,
-    } = operation
+    }) = admitted::<KIND, CompareJump_, _, _>(operation)
     else {
         return Step::Unresolved;
     };
@@ -468,9 +468,9 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const
         PairFact::Pointer => {
             // Equality of text values reads both strings' storage.
             stage.heap_read();
-            frame.pointer_equal(stage, [left, right], strict)?
+            frame.pointer_equal(stage, [left, right], STRICT)?
         }
-        PairFact::Absent => frame.absent_equal(stage, [left, right], strict)?,
+        PairFact::Absent => frame.absent_equal(stage, [left, right], STRICT)?,
     };
     Some(if NEGATED { stage.not(equal) } else { equal })
 }

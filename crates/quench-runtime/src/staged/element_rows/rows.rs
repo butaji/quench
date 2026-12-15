@@ -1,5 +1,4 @@
-//! The complements of the element rows: the opcodes and the operations no element row names, each written once.
-//! `decode_element` and `step_of` name their rows explicitly and take these for the rest.
+//! Bytecodes outside the element decoder.
 
 /// Every bytecode opcode but `GetIndex` and `SetIndex`, the element rows `decode_element` reads.
 #[cfg(not(stencil_build))]
@@ -107,42 +106,5 @@ macro_rules! non_element_ops {
     };
 }
 
-/// Every `Operation` variant but `ElementRead`, `ElementReadOperand` and `ElementWrite`.
-macro_rules! non_element_rows {
-    () => {
-         Operation::AddSite { .. } | Operation::Allocate { .. } | Operation::ArgumentGet { .. } |
-         Operation::ArgumentsLength { .. } | Operation::ArrayAppend { .. } | Operation::ArrayLength { .. } |
-         Operation::BackEdge { .. } | Operation::Binary { .. } | Operation::BodyEntry { .. } |
-         Operation::BranchTable { .. } | Operation::Call { .. } | Operation::CloneEnv { .. } |
-         Operation::CompareJump { .. } | Operation::DefineElement { .. } | Operation::Delete { .. } |
-         Operation::DirectArray { .. } | Operation::EnumeratedGet { .. } | Operation::Equality { .. } |
-         Operation::FieldAdd { .. } | Operation::FieldGetHost { .. } | Operation::FieldStoreMiss { .. } |
-         Operation::ForInNext { .. } | Operation::GetField { .. } | Operation::GlobalLexicalLoad { .. } |
-         Operation::GlobalLexicalStore { .. } | Operation::GlobalTypeof { .. } | Operation::GlobalWrite { .. } |
-         Operation::GuardDeclared { .. } | Operation::GuardIdentity { .. } | Operation::GuardPrototype { .. } |
-         Operation::GuardRealm { .. } | Operation::GuardShape { .. } | Operation::GuardStores { .. } |
-         Operation::IncDecLocal { .. } | Operation::IndexGetHost { .. } | Operation::IndexSetHelper { .. } |
-         Operation::IndexWrite { .. } | Operation::InitializeLocal { .. } | Operation::InstanceOf { .. } |
-         Operation::IteratorCleanupPop { .. } | Operation::IteratorCleanupPush { .. } | Operation::Jump { .. } |
-         Operation::JumpIf { .. } | Operation::LoadCallee { .. } | Operation::LoadCapture { .. } |
-         Operation::LoadConst { .. } | Operation::LoadEnvLocal { .. } | Operation::LoadLocalChecked { .. } |
-         Operation::LoadLocalPlain { .. } | Operation::LoadName { .. } | Operation::LoadThis { .. } |
-         Operation::LogicalNot { .. } | Operation::Move { .. } | Operation::NamingSite { .. } |
-         Operation::Nop { .. } | Operation::Number { .. } | Operation::Prologue { .. } |
-         Operation::PropertyKey { .. } | Operation::Protocol { .. } | Operation::RequireIteratorResult { .. } |
-         Operation::RequireObjectCoercible { .. } | Operation::Return { .. } | Operation::Safepoint { .. } |
-         Operation::SetField { .. } | Operation::SetFunctionName { .. } | Operation::SpreadCall { .. } |
-         Operation::StoreCapture { .. } | Operation::StoreEnvLocal { .. } | Operation::StoreField { .. } |
-         Operation::StoreLocalChecked { .. } | Operation::StoreLocalPlain { .. } |
-         Operation::StringCaseIndex { .. } | Operation::SuperCall { .. } |
-         Operation::SuperConstArrayObject2 { .. } | Operation::Suspend { .. } | Operation::Throw { .. } |
-         Operation::TypedLength { .. } | Operation::TypeofIndex { .. } | Operation::TypeofString { .. } |
-         Operation::TypeofTest { .. } | Operation::Unary { .. } | Operation::Void { .. } |
-         Operation::WasmAccess { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
-         Operation::WasmJump { .. } | Operation::WasmState { .. } | Operation::WasmVector { .. }
-    };
-}
-
 #[cfg(not(stencil_build))]
 pub(super) use non_element_ops;
-pub(super) use non_element_rows;
