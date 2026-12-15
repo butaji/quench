@@ -118,7 +118,7 @@ fn carried_accumulator(
 }
 
 /// The lane record of an instruction: its row and operand, and the `c` it carries, which a kept
-/// argument read takes from its function's register count (`ARGUMENT_GET_ROW`) (`scan_record`).
+/// argument read takes from its function's register count (`quench_runtime::bytecode::index::ARGUMENT_GET`) (`scan_record`).
 #[cfg(feature = "lane")]
 fn instruction_record(
     instruction: WideInstruction,
@@ -128,8 +128,8 @@ fn instruction_record(
     function: &Function,
 ) -> RecordDraft {
     // A kept argument read finds the values after the function's registers, whose
-    // count its unused field carries (`ARGUMENT_GET_ROW`).
-    let c = if op as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
+    // count its unused field carries (`quench_runtime::bytecode::index::ARGUMENT_GET`).
+    let c = if op as u16 == quench_runtime::bytecode::index::ARGUMENT_GET {
         function.registers
     } else {
         instruction.c()

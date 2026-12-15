@@ -7,7 +7,7 @@
 //! from `CASES`, first match wins.
 
 use crate::bytecode::REGISTER_MASK;
-use crate::staged::{BINARY_ROW, Concrete, NUMERIC_ADD_ROW};
+use crate::staged::{ Concrete};
 use crate::vm::engine_types::{
     ACC_B, ACC_C, ACC_NONE, Ip, LaneRow, RowKind, loop_header_site, record_row,
 };
@@ -95,12 +95,12 @@ const fn local_kind(op: u16, acc: u8) -> RowKind {
 
 /// The kinds of the numeric local target's rows: `Binary` and `NumericAdd` at each accumulator field.
 const LOCAL_KINDS: [RowKind; 6] = [
-    local_kind(BINARY_ROW, ACC_NONE),
-    local_kind(BINARY_ROW, ACC_B),
-    local_kind(BINARY_ROW, ACC_C),
-    local_kind(NUMERIC_ADD_ROW, ACC_NONE),
-    local_kind(NUMERIC_ADD_ROW, ACC_B),
-    local_kind(NUMERIC_ADD_ROW, ACC_C),
+    local_kind(crate::bytecode::index::BINARY, ACC_NONE),
+    local_kind(crate::bytecode::index::BINARY, ACC_B),
+    local_kind(crate::bytecode::index::BINARY, ACC_C),
+    local_kind(crate::bytecode::index::NUMERIC_ADD, ACC_NONE),
+    local_kind(crate::bytecode::index::NUMERIC_ADD, ACC_B),
+    local_kind(crate::bytecode::index::NUMERIC_ADD, ACC_C),
 ];
 
 /// The facts of a switch of `record`, whose current row has kind `current`, to a row of kind `to`.

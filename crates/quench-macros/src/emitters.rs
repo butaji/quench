@@ -55,6 +55,19 @@ fn snake(name: &Ident) -> String {
     snake
 }
 
+/// `MakeObject2` → `MAKE_OBJECT2`.
+fn screaming(name: &Ident) -> Ident {
+    format_ident!("{}", snake(name).to_ascii_uppercase())
+}
+
+/// The opcode index constant of a row: `pub const CALL: u16 = Op::Call as u16`, the row's number
+/// in the list the `Op` enum is declared from.
+fn index_const(row: &Row) -> TokenStream {
+    let name = &row.name;
+    let index = screaming(name);
+    quote! { pub const #index: u16 = super::Op::#name as u16; }
+}
+
 fn is(role: &Ident, name: &str) -> bool {
     role == name
 }
@@ -127,6 +140,7 @@ fn row_doc(row: &Row) -> String {
 pub(crate) fn derive_emitters(input: TokenStream) -> syn::Result<TokenStream> {
     let rows = syn::parse::Parser::parse2(Punctuated::<Row, Token![,]>::parse_terminated, input)?;
     let constructors = rows.iter().filter_map(constructor);
+    let indices = rows.iter().map(index_const);
     Ok(quote! {
         /// Code a front-end states as operations: one constructor per opcode row (`emit_<op>`),
         /// over the implementor's encoding (`emit_op`). A front-end names operations and their
@@ -135,6 +149,11 @@ pub(crate) fn derive_emitters(input: TokenStream) -> syn::Result<TokenStream> {
             /// Appends `op` with its packed fields, returning its offset.
             fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc;
             #(#constructors)*
+        }
+
+        /// The catalog's opcode indices, one per row: `index::CALL` is `Op::Call as u16`.
+        pub mod index {
+            #(#indices)*
         }
     })
 }

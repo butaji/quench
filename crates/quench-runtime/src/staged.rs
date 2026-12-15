@@ -152,7 +152,6 @@ pub mod c_twins;
 pub use c_twins::{CKernel, CTwin};
 pub use operation::kind as op_kind;
 #[cfg(not(stencil_build))]
-pub use operation::{COMPARE_JUMP_ROW, METHOD_CALL_ROW};
 mod binary_class;
 #[allow(unused_imports)]
 pub use binary_class::BinaryClass;
@@ -433,12 +432,6 @@ mod meaning_queries;
 pub use meaning_queries::*;
 
 // Row constants of the opcodes the lane's tables name by index.
-/// The opcode whose row increments or decrements a Number (`IncDec`).
-pub const INC_DEC_ROW: u16 = Op::IncDec as u16;
-/// The opcode whose row reads an element by index (`GetIndex`).
-pub const ELEMENT_READ_ROW: u16 = Op::GetIndex as u16;
-/// The opcode whose row writes a capture (`StoreCapture`).
-pub const STORE_CAPTURE_ROW: u16 = Op::StoreCapture as u16;
 
 #[doc(hidden)]
 pub mod alias_pin_tests;

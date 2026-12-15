@@ -182,12 +182,6 @@ macro_rules! opcodes {
 
         quench_macros::opcode_emitters! { $($name ($a, $b, $c) [$($immediate_role)?]),+ }
 
-        /// The catalog's opcode indices, generated here so tiers never spell an opcode name.
-        #[allow(non_upper_case_globals, dead_code)]
-        pub mod index {
-            $(pub const $name: u16 = super::Op::$name as u16;)+
-        }
-
         impl Op {
             pub const COUNT: usize = [$(stringify!($name)),+].len();
             pub const NAMES: [&'static str; Self::COUNT] = [$(stringify!($name)),+];

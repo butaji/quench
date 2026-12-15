@@ -33,17 +33,17 @@ fn decoded(row: u16, a: u16, b: u16, c: u16, imm: u32) -> Option<Row> {
 fn decodes_call_and_compare_rows() {
     assert!(
         matches!(
-            decoded(staged::forms::PLAIN_CALL_ROW, 3, 4, 5, 0),
+            decoded(quench_runtime::bytecode::index::CALL, 3, 4, 5, 0),
             Some(Operation::Call(_))
         ),
-        "PLAIN_CALL_ROW"
+        "quench_runtime::bytecode::index::CALL"
     );
     assert!(
         matches!(
-            decoded(staged::COMPARE_JUMP_ROW, 0, 1, 2, 0),
+            decoded(quench_runtime::bytecode::index::JUMP_BINARY_FALSE, 0, 1, 2, 0),
             Some(Operation::CompareJump { .. })
         ),
-        "COMPARE_JUMP_ROW"
+        "quench_runtime::bytecode::index::JUMP_BINARY_FALSE"
     );
 }
 
@@ -51,13 +51,13 @@ fn decodes_call_and_compare_rows() {
 fn decodes_move_and_return_rows() {
     assert!(
         matches!(
-            decoded(staged::MOVE_ROW, 1, 2, 0, 0),
+            decoded(quench_runtime::bytecode::index::MOVE, 1, 2, 0, 0),
             Some(Operation::Move {
                 destination: 1,
                 source: 2
             })
         ),
-        "MOVE_ROW"
+        "quench_runtime::bytecode::index::MOVE"
     );
     // The return selector belongs to the opcode catalog. It must identify
     // exactly the same single row as the catalog's representative.
@@ -76,14 +76,14 @@ fn decodes_move_and_return_rows() {
 fn decodes_argument_row() {
     assert!(
         (0..8).any(|slot| matches!(
-            decoded(staged::ARGUMENT_GET_ROW, 1, 2, 0, slot),
+            decoded(quench_runtime::bytecode::index::ARGUMENT_GET, 1, 2, 0, slot),
             Some(Operation::ArgumentGet {
                 destination: 1,
                 index: 2,
                 ..
             })
         )),
-        "ARGUMENT_GET_ROW"
+        "quench_runtime::bytecode::index::ARGUMENT_GET"
     );
 }
 
@@ -97,10 +97,10 @@ fn decodes_method_call_row() {
     };
     assert!(
         matches!(
-            Row::decode(record(staged::METHOD_CALL_ROW, 3, 4, 5, 0), methods),
+            Row::decode(record(quench_runtime::bytecode::index::CALL_METHOD, 3, 4, 5, 0), methods),
             Some(Operation::Call(_))
         ),
-        "METHOD_CALL_ROW"
+        "quench_runtime::bytecode::index::CALL_METHOD"
     );
 }
 
@@ -129,19 +129,19 @@ fn decodes_load_const_row() {
     };
     assert!(
         matches!(
-            Row::decode(record(staged::LOAD_CONST_ROW, 1, 0, 0, 0), context),
+            Row::decode(record(quench_runtime::bytecode::index::LOAD_CONST, 1, 0, 0, 0), context),
             Some(Operation::LoadConst { destination: 1, .. })
         ),
-        "LOAD_CONST_ROW"
+        "quench_runtime::bytecode::index::LOAD_CONST"
     );
 }
 
 /// The numeric rows decode to a number operation for some operator immediate.
 fn decodes_numeric_rows() {
     for (row, name) in [
-        (staged::BINARY_ROW, "BINARY_ROW"),
-        (staged::NUMERIC_ADD_ROW, "NUMERIC_ADD_ROW"),
-        (staged::NUMERIC_MULTIPLY_ROW, "NUMERIC_MULTIPLY_ROW"),
+        (quench_runtime::bytecode::index::BINARY, "quench_runtime::bytecode::index::BINARY"),
+        (quench_runtime::bytecode::index::NUMERIC_ADD, "quench_runtime::bytecode::index::NUMERIC_ADD"),
+        (quench_runtime::bytecode::index::NUMERIC_MULTIPLY, "quench_runtime::bytecode::index::NUMERIC_MULTIPLY"),
     ] {
         // The immediate names the operator, which a numeric-arithmetic row must hold as its own.
         assert!(

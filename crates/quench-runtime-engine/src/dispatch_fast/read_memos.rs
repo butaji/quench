@@ -181,7 +181,7 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
     macro_rules! shapes {
         ($($shape:expr),*) => {
             match shape {
-                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::CALL_ROW as u16 }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
+                $(shape if shape == $shape => protocol_handler::<{ quench_runtime::bytecode::index::CALL as u16 }, ACC_NONE, { protocol_family::FRAME_CALL | ($shape as u16) }>(),)*
                 _ => unreachable!("a memo shape is a leaf step, forwarded or not"),
             }
         };

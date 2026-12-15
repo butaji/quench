@@ -22,7 +22,7 @@ macro_rules! math_rows {
             match row { $($row => Native::$native,)* _ => unreachable!() }
         }
         pub(super) fn math_handler(native: Native) -> Option<LaneRow> {
-            match native { $(Native::$native => Some(protocol_handler::<{ quench_runtime::staged::forms::PLAIN_CALL_ROW }, ACC_NONE, { protocol_family::LEAF_CALL | (MATH_KIND | $row) as u16 }>()),)* _ => None }
+            match native { $(Native::$native => Some(protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, { protocol_family::LEAF_CALL | (MATH_KIND | $row) as u16 }>()),)* _ => None }
         }
         /// The miss body of Math row `row` (`leaf_call_miss_of`).
         pub(crate) const fn math_miss_of(row: u8) -> LaneRow {

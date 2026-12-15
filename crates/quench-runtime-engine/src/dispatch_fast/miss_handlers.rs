@@ -149,7 +149,7 @@ pub(super) enum InPlaceMade {
 /// (`FLAG_ROOT`), which reads the binding through the same reads the walk takes.
 fn requicken_capture_root(cx: *mut LaneContext, ip: Ip, depth: u16) {
     if let Some(proof) = crate::dispatch_fast::proof::sites::prove_capture_root(cx, depth) {
-        requicken(cx, ip, lane_row!(generated_row; quench_runtime::staged::LOAD_CAPTURE_ROW, ACC_NONE, FLAG_ROOT, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
+        requicken(cx, ip, lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_CAPTURE, ACC_NONE, FLAG_ROOT, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
 }
 

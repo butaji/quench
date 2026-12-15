@@ -44,7 +44,7 @@ macro_rules! builtin_rows {
         }
         /// The protocol row of a Call of builtin row `row` (`native_call_handler`).
         const fn builtin_handler(row: u8) -> LaneRow {
-            match row { $($row => protocol_handler::<{ quench_runtime::staged::forms::PLAIN_CALL_ROW }, ACC_NONE, { protocol_family::LEAF_CALL | (BUILTIN_KIND | $row) as u16 }>(),)* _ => call_row::<{ protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 }>() }
+            match row { $($row => protocol_handler::<{ quench_runtime::bytecode::index::CALL }, ACC_NONE, { protocol_family::LEAF_CALL | (BUILTIN_KIND | $row) as u16 }>(),)* _ => call_row::<{ protocol_family::NATIVE_CALL | protocol_misses::native_call::NATIVE as u16 }>() }
         }
         /// The miss body of builtin row `row` (`leaf_call_miss_of`).
         pub(crate) const fn builtin_miss_of(row: u8) -> LaneRow {
@@ -426,7 +426,7 @@ pub(crate) fn native_call_handler(
         Native::StringReplace if length_only() => super::regexp_calls::replace_length_handler(),
         native if let Some(handler) = in_place_handler(native) => handler,
         native if super::number::math_numbers_inline(native) => protocol_handler::<
-            { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+            { quench_runtime::bytecode::index::CALL },
             ACC_NONE,
             { protocol_family::ENTRY | protocol_misses::entry::CALL_MATH as u16 },
         >(),
@@ -440,7 +440,7 @@ pub(crate) fn native_call_handler(
 /// The handler of an array callback method's call site (`call_array_callback_miss`).
 fn array_callback_handler() -> LaneRow {
     protocol_handler::<
-        { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+        { quench_runtime::bytecode::index::CALL },
         ACC_NONE,
         { protocol_family::ENTRY | protocol_misses::entry::CALL_ARRAY_CALLBACK as u16 },
     >()
@@ -488,7 +488,7 @@ miss_projection! {
 /// The handler of a `Reflect.get` call site (`native_call_miss`'s sibling).
 pub(crate) fn reflect_get_call_handler() -> LaneRow {
     protocol_handler::<
-        { quench_runtime::staged::forms::PLAIN_CALL_ROW },
+        { quench_runtime::bytecode::index::CALL },
         ACC_NONE,
         { protocol_family::LEAF_CALL | REFLECT_GET_KIND as u16 },
     >()

@@ -89,8 +89,8 @@ fn an_update_fuses_with_the_jump_after_it() {
     let record = |row: LaneRow, a: u16| RecordDraft::new(row, a, 0, 0, LaneOperand { jump: 0 }, 0);
     let records = SpecializedRegion::new(
         Box::new([
-            record(lane_row!(generated_row; opc::IncDec, ACC_NONE, FLAG_UNREAD, false), 0),
-            record(jump_row::<{ opc::Jump }>(true), 0),
+            record(lane_row!(generated_row; opc::INC_DEC, ACC_NONE, FLAG_UNREAD, false), 0),
+            record(jump_row::<{ opc::JUMP }>(true), 0),
         ]),
         false,
     );
@@ -102,8 +102,8 @@ fn an_update_fuses_with_the_jump_after_it() {
         fused,
         Some((
             lane_frame::fused_row::<
-                { opc::IncDec },
-                { opc::Jump },
+                { opc::INC_DEC },
+                { opc::JUMP },
                 { quench_runtime::staged::FUSED_PLAIN },
             >(true)
             .kind(),

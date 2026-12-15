@@ -147,7 +147,7 @@ fn body_records(function: &Function, constants: &[Value]) -> Box<[RecordDraft]> 
         .map(|(pc, instruction)| {
             let operand = crate::dispatch_fast::operand_in_lane(instruction, pc, constants)
                 .unwrap_or(LaneOperand { imm: 0 });
-            let c = if instruction.op() as u16 == quench_runtime::staged::ARGUMENT_GET_ROW {
+            let c = if instruction.op() as u16 == quench_runtime::bytecode::index::ARGUMENT_GET {
                 function.registers
             } else {
                 instruction.c()

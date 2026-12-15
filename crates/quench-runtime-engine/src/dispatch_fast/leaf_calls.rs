@@ -83,7 +83,7 @@ macro_rules! leaf_row_of_form {
     ($form:ident, $argc:expr) => {
         match $argc {
             0 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -91,7 +91,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             1 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -99,7 +99,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             2 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -107,7 +107,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             3 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL
@@ -115,7 +115,7 @@ macro_rules! leaf_row_of_form {
                 },
             >(),
             4 => protocol_handler::<
-                { quench_runtime::bytecode::CALL_ROW as u16 },
+                { quench_runtime::bytecode::index::CALL as u16 },
                 ACC_NONE,
                 {
                     protocol_family::LEAF_CALL

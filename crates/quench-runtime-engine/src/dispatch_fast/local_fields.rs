@@ -24,7 +24,7 @@ pub(crate) fn local_field_handler(cx: *mut LaneContext, i: &LaneInstruction) -> 
     // entered directly rather than through a row that always misses.
     Some(match field_site_tier_in_lane(vm, code, i) {
         FieldSiteTier::Own if object => lane_row!(generated_row;
-            quench_runtime::staged::GET_FIELD_ROW,
+            quench_runtime::bytecode::index::GET_FIELD,
             ACC_NONE,
             LOCAL_FIELD_SITE, false
         ),
@@ -51,7 +51,7 @@ pub(super) fn bind_local_field_hint(cx: *mut LaneContext, ip: Ip, object: Value,
         cx,
         ip,
         lane_row!(generated_row;
-            quench_runtime::staged::GET_FIELD_ROW,
+            quench_runtime::bytecode::index::GET_FIELD,
             ACC_NONE,
             LOCAL_FIELD_SITE, false
         ), crate::dispatch_fast::rewrite::Why::INSTALL,

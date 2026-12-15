@@ -70,9 +70,9 @@ pub(super) fn local_result_row(instruction: WideInstruction, acc: u8) -> Option<
         };
     }
     match instruction.op() as u16 {
-        quench_runtime::staged::BINARY_ROW => Some(at!(quench_runtime::staged::BINARY_ROW)),
-        quench_runtime::staged::NUMERIC_ADD_ROW => {
-            Some(at!(quench_runtime::staged::NUMERIC_ADD_ROW))
+        quench_runtime::bytecode::index::BINARY => Some(at!(quench_runtime::bytecode::index::BINARY)),
+        quench_runtime::bytecode::index::NUMERIC_ADD => {
+            Some(at!(quench_runtime::bytecode::index::NUMERIC_ADD))
         }
         _ => None,
     }
@@ -104,12 +104,12 @@ pub(super) fn returning_handler(kind: u8) -> LaneRow {
     match kind {
         RETURNING_FIELD => lane_row!(row_returning_field_first::<NOT_LEAF>; NOT_LEAF),
         RETURNING_UNARY => returning_row_of!(
-            quench_runtime::bytecode::UNARY_ROW,
+            quench_runtime::bytecode::index::UNARY,
             RETURNING_UNARY,
             NOT_LEAF
         ),
         RETURNING_BINARY => returning_row_of!(
-            quench_runtime::bytecode::BINARY_ROW,
+            quench_runtime::bytecode::index::BINARY,
             RETURNING_BINARY,
             NOT_LEAF
         ),

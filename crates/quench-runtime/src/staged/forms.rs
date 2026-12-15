@@ -19,7 +19,6 @@ use crate::bytecode::{ConstructArguments, ImmediateLayout, Op, RETURN_REGISTER, 
 /// of arguments. `CallForm::of` reads its record as `CallForm::Plain` (the call arm), and
 /// `Invocation::operands` reads the same record's callee and receiver.
 #[cfg(not(stencil_build))]
-pub const PLAIN_CALL_ROW: u16 = Op::Call as u16;
 
 /// A function of the running program, by its index (`CallKnown`).
 pub type FunctionId = u16;

@@ -95,7 +95,7 @@ fn returning_operator_miss_step<const OPERATOR: u32, const LEAF: u8>(cx: *mut La
         return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     let mut stage = read_stage(cx);
-    let mut frame = operator_frame::<{ quench_runtime::bytecode::BINARY_ROW as u16 }, ACC_NONE>(cx, r, ip, view, false);
+    let mut frame = operator_frame::<{ quench_runtime::bytecode::index::BINARY as u16 }, ACC_NONE>(cx, r, ip, view, false);
     frame.reads = Reads::of_jump(cx, Some(i.constant()));
     match quench_runtime::staged::numeric::step_of::<{ quench_runtime::staged::numeric::kind::ANY }, _, _>(&mut stage, &mut frame, number) {
         Step::Value(value) => {

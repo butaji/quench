@@ -18,12 +18,10 @@ pub mod kind;
 /// The compare-and-jump row: a jump on the failing comparison of two operands, which `decode_generic`
 /// reads as `CompareJump` (`decode_compare`). A tier names the row by this constant.
 #[cfg(not(stencil_build))]
-pub const COMPARE_JUMP_ROW: u16 = Op::JumpBinaryFalse as u16;
 
 /// The method-call row: a call whose callee is a property of its receiver, through a method site, which
 /// `decode_call` reads as a call site (`Invocation::of`, its `method` form). A tier names the row by this constant.
 #[cfg(not(stencil_build))]
-pub const METHOD_CALL_ROW: u16 = Op::CallMethod as u16;
 
 /// Decoding reads instructions and the opcode catalog, which the stencil build (`quench-bjit`) does
 /// not have: a stencil row builds its operation from its holes instead.
@@ -122,7 +120,7 @@ impl<W, P> Operation<W, P> {
     /// over once the call site is hot.
     #[inline]
     pub const fn is_call_index(opcode: u16) -> bool {
-        opcode == super::CALL_ROW
+        opcode == crate::bytecode::index::CALL
     }
 
     /// The record `decode_get_field` reads as `GetField`: a named read into `a` through the base in

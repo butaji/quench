@@ -149,19 +149,19 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
             continue;
         }
         let kind = record.kind();
-        let row = lane_frame::registers_row::<{ quench_runtime::staged::BINARY_ROW }>(kind)
+        let row = lane_frame::registers_row::<{ quench_runtime::bytecode::index::BINARY }>(kind)
             .or_else(|| {
-                lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(kind)
+                lane_frame::registers_row::<{ quench_runtime::bytecode::index::NUMERIC_ADD }>(kind)
             })
             .or_else(|| {
-                lane_frame::registers_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(kind)
+                lane_frame::registers_row::<{ quench_runtime::bytecode::index::NUMERIC_MULTIPLY }>(kind)
             });
         if let Some(row) = row {
-            let pair = lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_ADD_ROW }>(
+            let pair = lane_frame::int_pair_row::<{ quench_runtime::bytecode::index::NUMERIC_ADD }>(
                 row.kind(),
             )
             .or_else(|| {
-                lane_frame::int_pair_row::<{ quench_runtime::staged::NUMERIC_MULTIPLY_ROW }>(
+                lane_frame::int_pair_row::<{ quench_runtime::bytecode::index::NUMERIC_MULTIPLY }>(
                     row.kind(),
                 )
             });
@@ -173,25 +173,25 @@ pub(super) fn specialize_register_operands(records: &mut [RecordDraft]) {
 /// Whether `record` (for decoded `instruction`) accesses a frame local slot (`Some(true)` for load,
 /// `Some(false)` for store), and whether it came from an `ENV_LOCAL` row rather than plain `LOCAL_*` fallback.
 pub(super) fn local_record_kind(record: &RecordDraft, instruction: WideInstruction) -> Option<(bool, bool)> {
-    if is_row::<{ quench_runtime::staged::LOAD_ENV_LOCAL_ROW }>(record.kind()) {
+    if is_row::<{ quench_runtime::bytecode::index::LOAD_ENV_LOCAL }>(record.kind()) {
         return Some((true, true));
     }
-    if is_row::<{ quench_runtime::staged::STORE_ENV_LOCAL_ROW }>(record.kind()) {
+    if is_row::<{ quench_runtime::bytecode::index::STORE_ENV_LOCAL }>(record.kind()) {
         return Some((false, true));
     }
     let row_op = instruction.op() as u16;
     if record.kind() == lane_row!(general_step_in_lane).kind() {
-        if row_op == quench_runtime::staged::LOCAL_LOAD_ROW {
+        if row_op == quench_runtime::bytecode::index::LOAD_LOCAL {
             return Some((true, false));
         }
-        if row_op == quench_runtime::staged::LOCAL_STORE_ROW {
+        if row_op == quench_runtime::bytecode::index::STORE_LOCAL {
             return Some((false, false));
         }
     }
     None
 }
 
-/// Gives each frame `LoadLocal` record the row of its slot's static binding facts (`LOCAL_LOAD_ROW`):
+/// Gives each frame `LoadLocal` record the row of its slot's static binding facts (`quench_runtime::bytecode::index::LOAD_LOCAL`):
 /// a slot a mapped `arguments` mirrors, or an environment binding, keeps its row; a `StoreLocal`
 /// keeps its row where no dynamic scope or self binding claims it.
 pub(super) fn specialize_frame_locals(
@@ -223,19 +223,19 @@ pub(super) fn keeps_generic_local_row(
         || (!load && (function.is_self_binding_slot(slot) || (!env_row && dynamic_scope)))
 }
 
-/// The generated frame row of a local access: a load of the slot (`LOCAL_LOAD_ROW`), else its store (`LOCAL_STORE_ROW`).
+/// The generated frame row of a local access: a load of the slot (`quench_runtime::bytecode::index::LOAD_LOCAL`), else its store (`quench_runtime::bytecode::index::STORE_LOCAL`).
 pub(super) fn frame_local_row(load: bool) -> LaneRow {
     if load {
         lane_row!(
             generated_row;
-            quench_runtime::staged::LOCAL_LOAD_ROW,
+            quench_runtime::bytecode::index::LOAD_LOCAL,
             ACC_NONE,
             FLAG_UNREAD, false
         )
     } else {
         lane_row!(
             generated_row;
-            quench_runtime::staged::LOCAL_STORE_ROW,
+            quench_runtime::bytecode::index::STORE_LOCAL,
             ACC_NONE,
             FLAG_UNREAD, false
         )

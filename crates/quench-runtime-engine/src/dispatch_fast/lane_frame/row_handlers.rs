@@ -9,7 +9,7 @@ use super::*;
 pub(crate) fn checked_local_hand(op: Op) -> LaneRow {
     // An environment slot's dead zone opens in place (`open_environment_slot_in_lane`).
     match quench_runtime::staged::local_access_row(op) {
-        Some(quench_runtime::staged::LOCAL_INITIALIZE_ROW) => {
+        Some(quench_runtime::bytecode::index::INITIALIZE_TDZ) => {
             lane_row!(super::super::environment_steps::open_environment_slot_in_lane)
         }
         _ => row_miss::<FLAG_UNREAD>(op),
@@ -51,13 +51,13 @@ pub(crate) const fn row_miss<const FLAG: u8>(op: Op) -> LaneRow {
 pub(crate) const fn name_row<const FLAG: u8>(load: quench_runtime::staged::NameLoad) -> LaneRow {
     match load {
         quench_runtime::staged::NameLoad::Read => {
-            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_ROW, ACC_NONE, FLAG, false)
+            lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_NAME, ACC_NONE, FLAG, false)
         }
         quench_runtime::staged::NameLoad::Call => {
-            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_CALL_ROW, ACC_NONE, FLAG, false)
+            lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_NAME_CALL, ACC_NONE, FLAG, false)
         }
         quench_runtime::staged::NameLoad::Typeof => {
-            lane_row!(generated_row; quench_runtime::staged::LOAD_NAME_TYPEOF_ROW, ACC_NONE, FLAG, false)
+            lane_row!(generated_row; quench_runtime::bytecode::index::LOAD_NAME_TYPEOF, ACC_NONE, FLAG, false)
         }
     }
 }
@@ -109,24 +109,24 @@ pub(crate) const fn row_for_keys<const OP: u16, const ACC: u8, const FLAG: u8>(t
     }
 }
 
-/// The row handler of a window's by-name store (`GLOBAL_WRITE_ROW` at `FLAG_SCOPE`): the scope's store first.
+/// The row handler of a window's by-name store (`quench_runtime::bytecode::index::STORE_NAME` at `FLAG_SCOPE`): the scope's store first.
 pub(crate) const fn scoped_store_row() -> LaneRow {
     lane_row!(
         generated_row;
-        quench_runtime::staged::GLOBAL_WRITE_ROW,
+        quench_runtime::bytecode::index::STORE_NAME,
         ACC_NONE,
         FLAG_SCOPE, false
     )
 }
 
-/// The row handler of a window's environment-local store (`STORE_ENV_LOCAL_ROW`) at `FLAG`.
+/// The row handler of a window's environment-local store (`quench_runtime::bytecode::index::STORE_ENV_LOCAL`) at `FLAG`.
 pub(crate) const fn scoped_local_row<const FLAG: u8>() -> LaneRow {
-    lane_row!(generated_row; quench_runtime::staged::STORE_ENV_LOCAL_ROW, ACC_NONE, FLAG, false)
+    lane_row!(generated_row; quench_runtime::bytecode::index::STORE_ENV_LOCAL, ACC_NONE, FLAG, false)
 }
 
-/// The row handler of a closure (`MAKE_CLOSURE_ROW`) in a window, at `FLAG`.
+/// The row handler of a closure (`quench_runtime::bytecode::index::MAKE_CLOSURE`) in a window, at `FLAG`.
 pub(crate) const fn closure_row<const FLAG: u8>() -> LaneRow {
-    lane_row!(generated_row; quench_runtime::staged::MAKE_CLOSURE_ROW, ACC_NONE, FLAG, false)
+    lane_row!(generated_row; quench_runtime::bytecode::index::MAKE_CLOSURE, ACC_NONE, FLAG, false)
 }
 
 /// Opcode `OP`'s row handler for a record of which the view proved its row's fact (`FLAG_SET`),
@@ -189,8 +189,8 @@ fn is_row_keyed<const OP: u16, const FLAG: u8, const TYPED: bool>(kind: RowKind)
 /// `FLAG_KEPT_MARKER`. `None` where `kind` is no local read row's. Subsumes the forwarded and kept-object loads
 /// (`lane_load_forwarded_arguments`, `lane_load_kept_arguments_object`) of the lane's hand handlers.
 pub(crate) fn kept_row(kind: RowKind, object: bool) -> Option<LaneRow> {
-    kept_row_of::<{ quench_runtime::staged::LOCAL_LOAD_ROW }>(kind, object).or_else(|| {
-        kept_row_of::<{ quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW }>(kind, object)
+    kept_row_of::<{ quench_runtime::bytecode::index::LOAD_LOCAL }>(kind, object).or_else(|| {
+        kept_row_of::<{ quench_runtime::bytecode::index::LOAD_LOCAL_PLAIN }>(kind, object)
     })
 }
 

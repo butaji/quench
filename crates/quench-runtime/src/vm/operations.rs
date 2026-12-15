@@ -120,7 +120,7 @@ impl NumberUnary {
     /// The side-effect-free Number unary operation denoted by JavaScript bytecode.
     /// Other unary operators still require their normal coercion and effect paths.
     pub fn from_js_instruction(instruction: Op, operator: u32) -> Option<Self> {
-        (instruction as u16 == crate::staged::UNARY_ROW)
+        (instruction as u16 == crate::bytecode::index::UNARY)
             .then(|| Self::from_operator(operator))
             .flatten()
     }

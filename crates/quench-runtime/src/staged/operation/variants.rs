@@ -4,6 +4,7 @@ use super::*;
 
 /// An instruction `step` runs, with the operands a tier decoded.
 #[derive(Clone, Copy)]
+#[quench_macros::operation_kinds]
 pub enum Operation<W, P> {
     /// Copy register `source` into `destination` with its facts.
     Move {

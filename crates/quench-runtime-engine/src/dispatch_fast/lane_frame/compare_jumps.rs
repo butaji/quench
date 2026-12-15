@@ -10,7 +10,7 @@ pub(super) fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<
         ($flag:expr) => {
             lane_row!(
                 row_jump;
-                quench_runtime::staged::COMPARE_JUMP_ROW,
+                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
                 BACKWARD,
                 $flag,
             )
@@ -22,7 +22,7 @@ pub(super) fn proven_compare_row<const BACKWARD: bool>(offset: usize) -> Option<
     table.get(offset).copied()
 }
 
-/// The proven instance of the plain comparison jump `record` (`jump_row` of `COMPARE_JUMP_ROW`, not yet run), where
+/// The proven instance of the plain comparison jump `record` (`jump_row` of `quench_runtime::bytecode::index::JUMP_BINARY_FALSE`, not yet run), where
 /// `proven` says the view's int32 kinds prove a register operand an int32: its left operand is such a register, its
 /// right one such a register or an int32 constant (`mode` takes the constant), and its operator a `FORMED_COMPARISONS`
 /// one that `record` decodes to. Returns the proven instance and the formed instance `compare_jump_row` chooses for
@@ -32,7 +32,7 @@ pub(crate) fn proven_compare_jump(
     constants: &[Value],
     proven: impl Fn(Operand) -> bool + Copy,
 ) -> Option<(LaneRow, LaneRow)> {
-    const OP: u16 = quench_runtime::staged::COMPARE_JUMP_ROW;
+    const OP: u16 = quench_runtime::bytecode::index::JUMP_BINARY_FALSE;
     if record.kind() == jump_row::<OP>(true).kind() {
         proven_compare_of::<true>(record, constants, proven)
     } else if record.kind() == jump_row::<OP>(false).kind() {
@@ -42,7 +42,7 @@ pub(crate) fn proven_compare_jump(
     }
 }
 
-/// The `FORMED_COMPARISONS` entry and the operands of the plain comparison jump `record` (`COMPARE_JUMP_ROW`, its
+/// The `FORMED_COMPARISONS` entry and the operands of the plain comparison jump `record` (`quench_runtime::bytecode::index::JUMP_BINARY_FALSE`, its
 /// handler checked by the caller), where its operator is one of those and its record decodes to that comparison.
 pub(super) fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Operand, Operand)> {
     let operator = u32::from(record.a);
@@ -52,7 +52,7 @@ pub(super) fn formed_compare_of(record: &LaneInstruction) -> Option<(usize, Oper
     let decodes_so =
         quench_runtime::staged::meaning_fast::is_compare_jump_of(
             Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(
-                LaneFields::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(record),
+                LaneFields::<{ quench_runtime::bytecode::index::JUMP_BINARY_FALSE }>(record),
             ))
             .as_ref(),
             operator,
@@ -109,7 +109,7 @@ fn comparison_form(left: Operand, right: Operand) -> Option<usize> {
 fn compare_instance<const BACKWARD: bool, const FLAG: u8>() -> LaneRow {
     lane_row!(
         row_jump;
-        quench_runtime::staged::COMPARE_JUMP_ROW,
+        quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
         BACKWARD,
         FLAG,
     )
@@ -163,7 +163,7 @@ pub(crate) fn unformed_compare_jump(kind: RowKind) -> Option<LaneRow> {
     } else {
         return None;
     };
-    Some(jump_row::<{ quench_runtime::staged::COMPARE_JUMP_ROW }>(
+    Some(jump_row::<{ quench_runtime::bytecode::index::JUMP_BINARY_FALSE }>(
         backward,
     ))
 }
@@ -188,7 +188,7 @@ fn compare_jump_instances<const BACKWARD: bool>() -> [LaneRow;
         ($flag:expr) => {
             lane_row!(
                 row_jump;
-                quench_runtime::staged::COMPARE_JUMP_ROW,
+                quench_runtime::bytecode::index::JUMP_BINARY_FALSE,
                 BACKWARD,
                 $flag,
             )

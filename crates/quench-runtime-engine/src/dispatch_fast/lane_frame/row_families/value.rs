@@ -20,7 +20,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
         frame_this: Some(cx),
         capture_slots,
         captures,
-        callee: (const { OP == quench_runtime::staged::LOAD_CALLEE_ROW }).then_some(cx),
+        callee: (const { OP == quench_runtime::bytecode::index::LOAD_CALLEE }).then_some(cx),
         reads: captured_reads_of::<OP>(cx),
         operators: operators_of::<OP>(cx),
         ..LaneFrame::<ACC>::hosted(r, view, cx)
@@ -31,7 +31,7 @@ pub(super) fn value_frame<const OP: u16, const ACC: u8>(
 /// (`Reads::of_captures`) before its walk miss.
 #[inline(always)]
 fn captured_reads_of<const OP: u16>(cx: *mut LaneContext) -> Reads {
-    if const { OP == quench_runtime::staged::LOAD_CAPTURE_ROW } {
+    if const { OP == quench_runtime::bytecode::index::LOAD_CAPTURE } {
         Reads::of_captures(cx)
     } else {
         Reads::NONE
@@ -42,7 +42,7 @@ fn captured_reads_of<const OP: u16>(cx: *mut LaneContext) -> Reads {
 /// step: a template part's ToString of a Number among them.
 #[inline]
 fn operators_of<const OP: u16>(cx: *mut LaneContext) -> Option<*mut LaneContext> {
-    (const { OP == quench_runtime::staged::UNARY_ROW }).then_some(cx)
+    (const { OP == quench_runtime::bytecode::index::UNARY }).then_some(cx)
 }
 
 /// A generic row's word-decided answers, and the pure binary of its call-outs (`binary_values`); its operands
