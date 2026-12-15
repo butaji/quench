@@ -10,6 +10,9 @@ use super::{
     resolved_undefined, settle_undefined, slots, state_of, then, throw, Brand, Context, Done,
     Outcome, WebError,
 };
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::stream_shared_vm::{destroy::destroyer, utils};
 use quench_runtime::{RootId, RootedError};
@@ -293,7 +296,13 @@ pub(crate) fn install(
             let method = function(c, member, name, &[])?;
             super::set_length(c, method, length)?;
             let key = c.string_rooted(name);
-            c.define_data_property_rooted(class, key, method, true, true, true)?;
+            install_members(
+                c,
+                class,
+                &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[method],
+            )?;
         }
     }
     Ok(())

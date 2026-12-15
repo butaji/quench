@@ -7,13 +7,15 @@
 //! `EventEmitter` whose private slot holds its record: thread id, parent-side port and
 //! stdio streams.
 
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData, Attr};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::state;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::event_target_shared_vm as events;
 use crate::modules::js::{arg, call_method, get, node_state, put, Context};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
-use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
+use quench_runtime::{RootId, RootedError, ValueType};
 
 #[path = "api/broadcast_channel.rs"]
 mod broadcast_channel;
@@ -166,7 +168,18 @@ fn methods(
     for (name, op) in list {
         let function = c.host_function_named(op.id(), name)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, function, true, enumerable, true)?;
+        let attrs = if enumerable {
+            Attrs::ENUMERABLE
+        } else {
+            Attrs::HIDDEN
+        };
+        install_members(
+            c,
+            prototype,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            attrs,
+            &[function],
+        )?;
     }
     Ok(())
 }
@@ -179,23 +192,21 @@ fn accessor(
     setter: Option<MarkedOperation>,
     data: RootId,
 ) -> Result<(), RootedError> {
-    let get = c.host_function_named_with_data(getter.id(), &format!("get {name}"), data)?;
-    let set = match setter {
-        Some(setter) => {
-            c.host_function_named_with_data(setter.id(), &format!("set {name}"), data)?
-        }
-        None => c.undefined(),
-    };
     let key = c.string_rooted(name);
-    let fields = DescriptorFields {
-        get: Some(get),
-        set: Some(set),
-        enumerable: Some(true),
-        configurable: Some(true),
-        ..Default::default()
-    };
-    c.define_property_fields_rooted(holder, key, fields)?;
-    Ok(())
+    install_members(
+        c,
+        holder,
+        &[Member::Accessor(Accessor {
+            key: Key::Rooted(key),
+            getter,
+            setter,
+            getter_data: MethodData::Capture(0),
+            setter_data: MethodData::Capture(0),
+            naming: AccessorName::Keyed,
+        })],
+        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
+        &[data],
+    )
 }
 
 /// `class Sub extends Base`: both chains, and the read-only `prototype` a class has.
@@ -204,7 +215,13 @@ fn extend(c: &mut Context<'_>, class: RootId, base: RootId) -> Result<RootId, Ro
     let prototype = get(c, class, "prototype")?;
     let base_prototype = get(c, base, "prototype")?;
     c.set_prototype_rooted(prototype, base_prototype)?;
-    c.define_named_data_property_rooted(class, "prototype", prototype, false, false, false)?;
+    install_members(
+        c,
+        class,
+        &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[prototype],
+    )?;
     Ok(prototype)
 }
 
@@ -232,7 +249,13 @@ fn slot(c: &mut Context<'_>, object: RootId) -> Result<Option<RootId>, RootedErr
 
 fn set_slot(c: &mut Context<'_>, object: RootId, value: RootId) -> Result<(), RootedError> {
     let key = member(c, member::SLOT)?;
-    c.define_data_property_rooted(object, key, value, false, false, false)?;
+    install_members(
+        c,
+        object,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[value],
+    )?;
     Ok(())
 }
 

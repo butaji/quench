@@ -5,6 +5,9 @@ use super::{
     boolean_argument, define_accessors, define_methods, invalid_this, put_pair, tagged, throw,
     with_state, Failure, Kind, State,
 };
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
 use crate::modules::js::{get, put, Context, Outcome};
 use crate::modules::keys::DONE;
@@ -356,7 +359,13 @@ fn iterate(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     }
     let key = super::iterator_symbol(c)?;
     let identity = function(c, Member::IterSelf, "[Symbol.iterator]", &[])?;
-    c.define_data_property_rooted(iterator, key, identity, true, false, true)?;
+    install_members(
+        c,
+        iterator,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[identity],
+    )?;
     Ok(iterator)
 }
 

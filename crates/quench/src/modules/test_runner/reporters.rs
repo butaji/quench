@@ -2,6 +2,9 @@
 //! generator functions over an event source; `spec` and `lcov` are Transform classes.
 //! Each renders events through [`Reporter`], one at a time, as Node's reporters do.
 use super::report::{Directive, Kind, Reporter, Style, TestReport};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 #[path = "reporters_event.rs"]
 mod event;
 #[path = "reporters_failure.rs"]
@@ -235,7 +238,13 @@ fn export(c: &mut Context<'_>, style: Style, args: &[RootId]) -> Outcome {
     let symbol = get(c, global, "Symbol")?;
     let key = get(c, symbol, "asyncIterator")?;
     let identity = function(c, Member::Iterator, "[Symbol.asyncIterator]", &[])?;
-    c.define_data_property_rooted(object, key, identity, true, false, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[identity],
+    )?;
     Ok(object)
 }
 

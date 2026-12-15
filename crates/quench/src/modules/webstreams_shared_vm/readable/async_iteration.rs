@@ -1,6 +1,9 @@
 //! Async iteration over a ReadableStream: `values()`, the iterator `next` and `return` steps.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 
 pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let stream = stream_of(c, this)?;
@@ -21,11 +24,23 @@ pub(super) fn values(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         let method = function(c, member, name, &[state])?;
         set_length(c, method, length)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(iterator, key, method, true, true, true)?;
+        install_members(
+            c,
+            iterator,
+            &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[method],
+        )?;
     }
     let key = intrinsic(c, key::ASYNC_ITERATOR_KEY)?;
     let method = function(c, Member::IteratorSelf, "[Symbol.asyncIterator]", &[])?;
-    c.define_data_property_rooted(iterator, key, method, true, true, true)?;
+    install_members(
+        c,
+        iterator,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[method],
+    )?;
     let base = intrinsic(c, key::ASYNC_ITERATOR)?;
     c.set_prototype_rooted(iterator, base)?;
     Ok(iterator)

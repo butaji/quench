@@ -18,13 +18,12 @@ pub(crate) fn constructor(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 brand,
             )?;
             let prototype = c.get_named_property_rooted(constructor, "prototype")?;
-            c.define_named_data_property_rooted(
+            install_members(
+                c,
                 constructor,
-                "prototype",
-                prototype,
-                false,
-                false,
-                false,
+                &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
+                Attrs::of(&[]),
+                &[prototype],
             )?;
             install_members(c, prototype, &ENCODING_MEMBERS, Attrs::ENUMERABLE, &[brand])?;
             install_members(c, prototype, &INSPECT_MEMBERS, Attrs::HIDDEN, &[brand])?;
@@ -75,7 +74,13 @@ pub(crate) fn initialize(
 ) -> Result<RootId, RootedError> {
     let constructor = constructor(c)?;
     let global = c.global_root()?;
-    c.define_named_data_property_rooted(global, "TextEncoder", constructor, true, false, true)?;
+    install_members(
+        c,
+        global,
+        &[Member::Data(Key::Name("TextEncoder"), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[constructor],
+    )?;
     Ok(c.undefined())
 }
 
@@ -87,7 +92,13 @@ pub(crate) fn construct(
     crate::modules::util_shared_vm::require_new(c, "TextEncoder", None)?;
     let brand = c.host_function_data()?;
     let yes = c.boolean(true);
-    c.define_data_property_rooted(this, brand, yes, false, false, false)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Rooted(brand), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[yes],
+    )?;
     Ok(this)
 }
 

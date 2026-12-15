@@ -1,4 +1,5 @@
 //! Admission and connection counts follow the original net.Server callback.
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::{get, node_state, set, THIRD_ARGUMENT};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -82,7 +83,13 @@ pub(crate) fn on_connection(
     emit(context, server, "connection", &[socket])?;
     let message = context.object_rooted()?;
     let key = context.string_rooted("socket");
-    context.define_data_property_rooted(message, key, socket, true, true, true)?;
+    install_members(
+        context,
+        message,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[socket],
+    )?;
     super::diagnostics_channel_shared_vm::publish_named(context, "net.server.socket", message)?;
     Ok(context.undefined())
 }

@@ -1,6 +1,7 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
 use super::util_module_shared_vm::{process, type_of};
-use crate::modules::js::{arg, define, get, Context};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::js::{arg, get, Context};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -13,8 +14,20 @@ pub(crate) fn debuglog(
     let set = arg(c, args, 0);
     let callback = arg(c, args, 1);
     let state = c.null_object_rooted()?;
-    define(c, state, "set", set)?;
-    define(c, state, "callback", callback)?;
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("set"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[set],
+    )?;
+    install_members(
+        c,
+        state,
+        &[Member::Data(Key::Name("callback"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[callback],
+    )?;
     let logger = c.host_function_named_with_data(
         crate::host::shared_vm::operation!("utilDebugLogger"),
         "logger",
@@ -26,10 +39,31 @@ pub(crate) fn debuglog(
         state,
     )?;
     let descriptor = c.null_object_rooted()?;
-    define(c, descriptor, "get", getter)?;
+    install_members(
+        c,
+        descriptor,
+        &[Member::Data(Key::Name("get"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[getter],
+    )?;
     let yes = c.boolean(true);
-    define(c, descriptor, "enumerable", yes)?;
-    define(c, descriptor, "configurable", yes)?;
+    install_members(
+        c,
+        descriptor,
+        &[Member::Data(Key::Name("enumerable"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
+    install_members(
+        c,
+        descriptor,
+        &[Member::Data(
+            Key::Name("configurable"),
+            DataValue::Capture(0),
+        )],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     let key = c.string_rooted("enabled");
     c.define_property_descriptor_rooted(logger, key, descriptor)?;
     Ok(logger)
@@ -94,12 +128,31 @@ pub(crate) fn debug_logger(
         } else {
             c.host_function_named(crate::host::shared_vm::operation!("utilNoop"), "noop")?
         };
-        define(c, implementations, &set, implementation)?;
+        let install_key = c.string_rooted(&set);
+        install_members(
+            c,
+            implementations,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[implementation],
+        )?;
     }
     let initialized = get(c, state, "initialized")?;
     if !c.truthy_rooted(initialized)? {
         let yes = c.boolean(true);
-        define(c, state, "initialized", yes)?;
+        install_members(
+            c,
+            state,
+            &[Member::Data(
+                Key::Name("initialized"),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[yes],
+        )?;
         let callback = get(c, state, "callback")?;
         if c.is_callable_rooted(callback)? {
             let undefined = c.undefined();
@@ -127,7 +180,13 @@ pub(crate) fn debug_write(
     let colors = super::util_style_shared_vm::should_colorize(c, stderr)?;
     let options = c.object_rooted()?;
     let colors_root = c.boolean(colors);
-    define(c, options, "colors", colors_root)?;
+    install_members(
+        c,
+        options,
+        &[Member::Data(Key::Name("colors"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[colors_root],
+    )?;
     let message = inspect::format_with_options(c, Some(options), args)?;
     let pid = get(c, process, "pid")?;
     let pid = inspect::format_with_options(c, Some(options), &[pid])?;

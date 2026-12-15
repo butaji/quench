@@ -1,8 +1,9 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::{NodeId, accessor, function, with_state};
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
-use crate::modules::js::{Context, define, get, node_state};
+use crate::modules::js::{Context, get, node_state};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
 
@@ -60,7 +61,13 @@ fn prototype(
     for (name, operation) in methods {
         let method = function(c, operation.id(), name, undefined)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, method, true, false, true)?;
+        install_members(
+            c,
+            prototype,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[method],
+        )?;
     }
     if let Some((name, operation)) = getter {
         let getter = function(c, operation.id(), &format!("get {name}"), undefined)?;
@@ -151,7 +158,13 @@ fn create(
         context,
     )?;
     let key = c.string_rooted("mock");
-    c.define_data_property_rooted(mock, key, context, false, false, true)?;
+    install_members(
+        c,
+        mock,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[context],
+    )?;
     let push = get(c, mocks, "push")?;
     c.call_rooted(push, mocks, &[context])?;
     Ok(mock)
@@ -258,10 +271,23 @@ fn replacement_descriptor(
     mock: RootId,
 ) -> Result<RootId, RootedError> {
     let replacement = c.object_rooted()?;
-    define(c, replacement, "value", mock)?;
+    install_members(
+        c,
+        replacement,
+        &[Member::Data(Key::Name("value"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[mock],
+    )?;
     for flag in ["writable", "enumerable", "configurable"] {
         let value = get(c, descriptor, flag)?;
-        define(c, replacement, flag, value)?;
+        let install_key = c.string_rooted(flag);
+        install_members(
+            c,
+            replacement,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     Ok(replacement)
 }
@@ -332,7 +358,14 @@ pub(crate) fn mock_call(
         ("target", undefined),
         ("this", this),
     ] {
-        define(c, call, name, value)?;
+        let install_key = c.string_rooted(name);
+        install_members(
+            c,
+            call,
+            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            Attrs::ENUMERABLE,
+            &[value],
+        )?;
     }
     let push = get(c, calls, "push")?;
     c.call_rooted(push, calls, &[call])?;

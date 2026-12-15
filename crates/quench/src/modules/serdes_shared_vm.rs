@@ -5,6 +5,7 @@
 //! object keeps its handle id in a private slot; a collected object's handle is released
 //! after the collection.
 
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, arg, functions, node_state};
@@ -187,7 +188,13 @@ fn class(
     c.delete_property_rooted(prototype, key)?;
     functions(c, prototype, methods)?;
     let key = c.string_rooted("constructor");
-    c.define_data_property_rooted(prototype, key, class, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[class],
+    )?;
     Ok(class)
 }
 
@@ -239,7 +246,13 @@ fn bind_handle(c: &mut Context<'_>, receiver: RootId) -> Result<(u64, HostWeakRo
     let id = state(c).borrow_mut().modules.serdes.allocate();
     let key = handle_key(c)?;
     let value = c.number(id as f64);
-    c.define_data_property_rooted(receiver, key, value, false, false, false)?;
+    install_members(
+        c,
+        receiver,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[value],
+    )?;
     Ok((id, c.host_weak_root(receiver)?))
 }
 

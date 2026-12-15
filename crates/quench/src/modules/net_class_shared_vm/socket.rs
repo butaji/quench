@@ -4,7 +4,11 @@
 use super::timers::{clear_timeout_timer, socket_reset_timeout};
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::js::{define_method, is_nullish};
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey,
+    Member as TableMember,
+};
+use crate::modules::js::is_nullish;
 
 const SOCKET_METHODS: &[Member] = &[
     table_method("_write", marked_operation!("netSocketWriteChunk")),
@@ -165,14 +169,59 @@ fn attach_handle(c: &mut Context<'_>, this: RootId, options: RootId) -> Result<(
 /// The counters and private slots every new socket starts with.
 fn reset_socket_state(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
     let zero = c.number(0.0);
-    define_method(c, this, "bytesRead", zero)?;
-    define_method(c, this, "bytesWritten", zero)?;
-    define_method(c, this, TIMEOUT, zero)?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name("bytesRead"),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[zero],
+    )?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name("bytesWritten"),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[zero],
+    )?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name(TIMEOUT),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[zero],
+    )?;
     let null = c.null();
     set(c, this, "server", null)?;
-    define_method(c, this, "_server", null)?;
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name("_server"),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[null],
+    )?;
     let null = c.null();
-    define_method(c, this, TIMEOUT_TIMER, null)
+    install_members(
+        c,
+        this,
+        &[TableMember::Data(
+            TableKey::Name(TIMEOUT_TIMER),
+            TableDataValue::Capture(0),
+        )],
+        TableAttrs::HIDDEN,
+        &[null],
+    )
 }
 
 /// `pending`: no connection has been established, or it has closed.

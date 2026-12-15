@@ -3,6 +3,7 @@
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::dgram_shared_vm::MAX_PORT;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::{is_undefined, methods};
 
 /// A SocketAddress record: family, address, port, flow label.
@@ -86,7 +87,16 @@ pub(super) fn build_class(
         marked_operation!("netSocketAddressInspect"),
     )?;
     methods(c, socket_address, SOCKET_ADDRESS_STATICS)?;
-    define_method(c, holder, "SocketAddress", socket_address)?;
+    install_members(
+        c,
+        holder,
+        &[Member::Data(
+            Key::Name("SocketAddress"),
+            DataValue::Capture(0),
+        )],
+        Attrs::HIDDEN,
+        &[socket_address],
+    )?;
     Ok(())
 }
 
@@ -221,7 +231,16 @@ pub(super) fn instantiate(c: &mut Context<'_>, address: SocketAddress) -> Outcom
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     let record = c.uint8_array_rooted(&address.encode())?;
-    c.define_data_property_rooted(object, intrinsics.socket_slot, record, false, false, false)?;
+    install_members(
+        c,
+        object,
+        &[Member::Data(
+            Key::Rooted(intrinsics.socket_slot),
+            DataValue::Capture(0),
+        )],
+        Attrs::of(&[]),
+        &[record],
+    )?;
     Ok(object)
 }
 
@@ -297,7 +316,13 @@ pub(crate) fn socket_address_construct(
     let address = socket_address_from_options(c, options)?;
     let slot = intrinsics(c)?.socket_slot;
     let record = c.uint8_array_rooted(&address.encode())?;
-    c.define_data_property_rooted(this, slot, record, false, false, false)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[record],
+    )?;
     Ok(this)
 }
 

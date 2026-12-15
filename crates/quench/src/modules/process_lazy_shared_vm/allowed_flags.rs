@@ -1,6 +1,7 @@
 //! `process.allowedNodeEnvironmentFlags`: the frozen flag set that answers for Node's flags, its
 //! read-only overrides, and the accessor that first replaces itself with the set.
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// `process.allowedNodeEnvironmentFlags`'s class prototype methods, each with its operation.
 const FLAG_SET_MEMBERS: &[(&str, MarkedOperation)] = &[
@@ -25,7 +26,13 @@ pub(crate) fn allowed_flags_get(
         crate::host::shared_vm::commonjs::cached_native_binding(c, FLAG_SET_CACHE, flag_set)?;
     let process = process(c)?;
     let key = c.string_rooted(ALLOWED_FLAGS);
-    c.define_data_property_rooted(process, key, flags, true, true, true)?;
+    install_members(
+        c,
+        process,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[flags],
+    )?;
     Ok(flags)
 }
 
@@ -37,7 +44,13 @@ pub(crate) fn allowed_flags_set(
 ) -> Result<RootId, RootedError> {
     let value = arg(c, args, 0);
     let key = c.string_rooted(ALLOWED_FLAGS);
-    c.define_data_property_rooted(this, key, value, true, true, true)?;
+    install_members(
+        c,
+        this,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[value],
+    )?;
     Ok(c.undefined())
 }
 
@@ -80,7 +93,13 @@ fn define_flag_set_methods(
     for &(name, operation_name) in FLAG_SET_MEMBERS {
         let function = c.host_function_named_with_data(operation_name.id(), name, inner)?;
         let key = c.string_rooted(name);
-        c.define_data_property_rooted(prototype, key, function, true, false, true)?;
+        install_members(
+            c,
+            prototype,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[function],
+        )?;
     }
     Ok(())
 }
@@ -109,7 +128,13 @@ fn define_flag_set_size_and_iterators(
         .into_iter()
         .chain([iterator])
     {
-        c.define_data_property_rooted(prototype, key, values, true, false, true)?;
+        install_members(
+            c,
+            prototype,
+            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+            Attrs::HIDDEN,
+            &[values],
+        )?;
     }
     Ok(())
 }

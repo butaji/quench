@@ -1,4 +1,6 @@
 //! The public bundled trust list and SSL contexts share immutable PEM product data.
+use crate::modules::event_target_shared_vm::Attr;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 
@@ -8,13 +10,31 @@ pub(crate) fn install(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
         c.host_constructor_with_data(crate::host::shared_vm::operation!("tlsBundledRoots"), data)?;
     let key = c.string_rooted("name");
     let name = c.string_rooted("cacheBundledRootCertificates");
-    c.define_data_property_rooted(getter, key, name, false, false, true)?;
+    install_members(
+        c,
+        getter,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[name],
+    )?;
     let descriptor = c.null_object_rooted()?;
     let key = c.string_rooted("get");
-    c.define_data_property_rooted(descriptor, key, getter, true, true, true)?;
+    install_members(
+        c,
+        descriptor,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[getter],
+    )?;
     let key = c.string_rooted("enumerable");
     let yes = c.boolean(true);
-    c.define_data_property_rooted(descriptor, key, yes, true, true, true)?;
+    install_members(
+        c,
+        descriptor,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[yes],
+    )?;
     let key = c.string_rooted("rootCertificates");
     c.define_property_descriptor_rooted(module, key, descriptor)?;
     Ok(())
@@ -39,12 +59,30 @@ pub(crate) fn bundled(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<Ro
     // consulting mutable guest Object/Array constructors or prototype methods.
     for (index, certificate) in certificates.iter().enumerate() {
         let index = c.string_rooted(&index.to_string());
-        c.define_data_property_rooted(array, index, *certificate, false, true, false)?;
+        install_members(
+            c,
+            array,
+            &[Member::Data(Key::Rooted(index), DataValue::Capture(0))],
+            Attrs::of(&[Attr::Enumerable]),
+            &[*certificate],
+        )?;
     }
     let length = c.number(certificates.len() as f64);
     let length_key = c.string_rooted("length");
-    c.define_data_property_rooted(array, length_key, length, false, false, false)?;
+    install_members(
+        c,
+        array,
+        &[Member::Data(Key::Rooted(length_key), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[length],
+    )?;
     c.prevent_extensions_rooted(array)?;
-    c.define_data_property_rooted(data, key, array, false, false, false)?;
+    install_members(
+        c,
+        data,
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[array],
+    )?;
     Ok(array)
 }

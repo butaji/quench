@@ -1,4 +1,5 @@
 //! Socket pull requests and native read interest retain the original handle hooks.
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 use crate::modules::js::call_method;
 use crate::modules::js::{get, set};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
@@ -151,9 +152,21 @@ pub(crate) fn redirect_parent_reading(
     )?;
     let name = context.string_rooted("name");
     let value = context.string_rooted("get");
-    context.define_data_property_rooted(getter, name, value, false, false, true)?;
+    install_members(
+        context,
+        getter,
+        &[Member::Data(Key::Rooted(name), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[value],
+    )?;
     let value = context.string_rooted("set");
-    context.define_data_property_rooted(setter, name, value, false, false, true)?;
+    install_members(
+        context,
+        setter,
+        &[Member::Data(Key::Rooted(name), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[value],
+    )?;
     let descriptor = context.null_object_rooted()?;
     set(context, descriptor, "get", getter)?;
     set(context, descriptor, "set", setter)?;

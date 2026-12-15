@@ -1,5 +1,8 @@
 //! `perf_hooks`' shared helpers: the group's shared data, private-slot and receiver checks,
 //! the errors, the class, method and getter definers, and the monotonic clock.
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key as TableKey, Member as TableMember, install_members,
+};
 use super::*;
 use crate::host::shared_vm::MarkedOperation;
 
@@ -44,7 +47,13 @@ pub(in crate::modules) fn attach_slot(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = api_member(c, slot)?;
-    c.define_data_property_rooted(object, key, value, true, false, true)?;
+    install_members(
+        c,
+        object,
+        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[value],
+    )?;
     Ok(())
 }
 
@@ -135,7 +144,13 @@ pub(in crate::modules) fn define_inspect(
 ) -> Result<(), RootedError> {
     let key = api_member(c, api::INSPECT)?;
     let function = c.host_function_named(op.id(), "[nodejs.util.inspect.custom]")?;
-    c.define_data_property_rooted(holder, key, function, true, false, true)?;
+    install_members(
+        c,
+        holder,
+        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[function],
+    )?;
     Ok(())
 }
 
@@ -150,9 +165,21 @@ pub(in crate::modules) fn class(
 ) -> Outcome {
     let class = c.host_constructor_named(constructor.id(), name)?;
     let length = c.number(length);
-    c.define_named_data_property_rooted(class, "length", length, false, false, true)?;
+    install_members(
+        c,
+        class,
+        &[TableMember::Data(TableKey::Name("length"), DataValue::Capture(0))],
+        Attrs::CONFIGURABLE,
+        &[length],
+    )?;
     let prototype = get(c, class, "prototype")?;
-    c.define_named_data_property_rooted(class, "prototype", prototype, false, false, false)?;
+    install_members(
+        c,
+        class,
+        &[TableMember::Data(TableKey::Name("prototype"), DataValue::Capture(0))],
+        Attrs::of(&[]),
+        &[prototype],
+    )?;
     if let Some(parent) = parent {
         c.set_prototype_rooted(class, parent)?;
         let parent_prototype = get(c, parent, "prototype")?;

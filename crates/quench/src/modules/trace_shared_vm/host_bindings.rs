@@ -2,6 +2,7 @@
 //! handle and the module protocol binding.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
 
 /// The `constants` binding.
 pub(crate) fn binding_constants(
@@ -66,9 +67,24 @@ pub(super) fn tty_binding(context: &mut NativeContext<'_>) -> Result<RootId, Roo
     for (name, operation, length) in TTY_METHODS {
         let function = context.host_function_named(operation.id(), name)?;
         let length = context.number(length);
-        context
-            .define_named_data_property_rooted(function, "length", length, false, false, true)?;
-        context.define_named_data_property_rooted(prototype, name, function, true, false, true)?;
+        install_members(
+            context,
+            function,
+            &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
+            Attrs::CONFIGURABLE,
+            &[length],
+        )?;
+        let install_key = context.string_rooted(name);
+        install_members(
+            context,
+            prototype,
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
+            Attrs::HIDDEN,
+            &[function],
+        )?;
     }
     put(context, binding, "TTY", class)?;
     Ok(binding)

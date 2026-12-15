@@ -195,6 +195,12 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     put(c, module, "monitorEventLoopDelay", monitor)?;
     put(c, module, "createHistogram", create_histogram)?;
     put(c, module, "performance", performance)?;
-    c.define_named_data_property_rooted(module, "constants", constants, false, true, false)?;
+    install_members(
+        c,
+        module,
+        &[Member::Data(Key::Name("constants"), DataValue::Capture(0))],
+        Attrs::of(&[Attr::Enumerable]),
+        &[constants],
+    )?;
     Ok(module)
 }

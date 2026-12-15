@@ -1,6 +1,9 @@
 //! The classes of ReadableStream, its reader and its controller, installed on the module table.
 
 use super::*;
+use crate::modules::event_target_shared_vm::{
+    install_members, Attrs, DataValue, Key, Member as TableMember,
+};
 use crate::modules::webstreams_shared_vm::{member_class, publish_class};
 
 const STREAM_MEMBERS: [ClassMember<Member>; 7] = [
@@ -52,11 +55,23 @@ fn build_stream_class(c: &mut Context<'_>, table: RootId) -> Done {
     )?;
     let values = get(c, prototype, "values")?;
     let key = intrinsic(c, key::ASYNC_ITERATOR_KEY)?;
-    c.define_data_property_rooted(prototype, key, values, true, false, true)?;
+    install_members(
+        c,
+        prototype,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::HIDDEN,
+        &[values],
+    )?;
     install_stream_symbols(c, prototype)?;
     let from = method_function(c, Member::From, "from", 1)?;
     let key = c.string_rooted("from");
-    c.define_data_property_rooted(stream, key, from, true, true, true)?;
+    install_members(
+        c,
+        stream,
+        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[from],
+    )?;
     put(c, table, Brand::ReadableStream.name(), stream)
 }
 
