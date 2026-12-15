@@ -170,5 +170,5 @@ fn run_selected(mut scan: CliScan, input: SharedInput) -> Result<ExitCode, Strin
         return Ok(status);
     }
     execute_shared_with_teardown(input, argv, quench_runtime::jit_mode::install(cap), Teardown::ProcessExit)
-        .map(SharedCompletion::exit_code)
+        .map(ImageExit::exit_code)
 }

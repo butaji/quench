@@ -50,7 +50,7 @@ pub(super) fn execute_shared_on_worker(
     mode: quench_runtime::ExecutionMode,
     teardown: Teardown,
     capabilities: crate::host::HostCapabilities,
-) -> Result<SharedCompletion, String> {
+) -> Result<ImageExit, String> {
     let PreparedEntry {
         seed,
         source,
@@ -226,7 +226,7 @@ pub(crate) fn finish_shared_execution(
     runtime: &mut Runtime<NodeHost>,
     program: &quench_runtime::ResidualProgram,
     execution: Result<(), quench_runtime::JsError>,
-) -> Result<SharedCompletion, String> {
+) -> Result<ImageExit, String> {
     // Completion may run jobs and revive guest work; those paths refault as
     // needed instead of retaining the entire initial execution working set.
     crate::host::resident_pages::release_main_text_at_phase_boundary();
@@ -240,7 +240,7 @@ pub(crate) fn finish_shared_execution(
         let code = shared_state.borrow().process_control.exit_code();
         if let Some(code) = code.filter(|code| *code != 1) {
             eprintln!("{error}");
-            return Ok(SharedCompletion::GuestExit { code });
+            return Ok(ImageExit::GuestExit { code });
         }
         return Err(error);
     }
@@ -249,14 +249,14 @@ pub(crate) fn finish_shared_execution(
     // longer needed, so only teardown's own become resident beside its memory.
     crate::host::resident_pages::release_read_only_pages_at_boundary();
     if let Some(code) = shared_state.borrow().process_control.exit_code() {
-        return Ok(SharedCompletion::GuestExit { code });
+        return Ok(ImageExit::GuestExit { code });
     }
     match runtime
         .module_evaluation_pending(program)
         .map_err(|error| error.to_string())?
     {
-        true => Ok(SharedCompletion::PendingTopLevelAwait),
-        false => Ok(SharedCompletion::Completed),
+        true => Ok(ImageExit::PendingTopLevelAwait),
+        false => Ok(ImageExit::Completed),
     }
 }
 
