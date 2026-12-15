@@ -9,7 +9,7 @@ use super::readable::{dequeue, enqueue_with_size, peek, queue_length, reset_queu
 use super::{
     Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
     callback, clear, custom_inspect, deferred, dictionary, expose_closed_promise, fail, flag, get,
-    install_symbol_getter, instance, intrinsic, is_pending, is_undefined, key, list, literal,
+    install_symbol_getter, instance, is_pending, is_undefined, key, list, literal,
     mark_handled, num, optional, present, put, put_flag, put_num, record, rejected, rejected_with,
     released_error, resolved_undefined, run_algorithm, set_error_function, settle_undefined,
     size_algorithm, slots, state_of, this_state, throw, upon,

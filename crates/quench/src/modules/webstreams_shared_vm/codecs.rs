@@ -3,7 +3,6 @@
 //! (`lib/internal/webstreams/compression.js`).
 
 use crate::host::shared_vm::operation;
-use std::ops::RangeInclusive;
 
 use super::transform::{create_transform, side};
 use super::{

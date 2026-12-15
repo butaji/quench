@@ -1,7 +1,7 @@
 //! The class half of the DOM classes: members installed on prototypes, the `Event`,
 //! `CustomEvent` and `EventTarget` constructors (`install`), and the custom inspection they share.
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::host_members;
 
 #[path = "class/events.rs"]

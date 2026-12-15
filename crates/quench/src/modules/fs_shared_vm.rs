@@ -317,7 +317,6 @@ fn module_member(
             )?;
             classes::accessor(c, module, name, getter, None)
         }
-        "promises" => promises_accessor(c, module, promises, name),
         _ => {
             let value = builtin_member(c, name)?;
             let key = c.string_rooted(name);

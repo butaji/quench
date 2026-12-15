@@ -166,7 +166,7 @@ pub(crate) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    crate::modules::weak_entries::prune_map(
+    crate::modules::weak_entries::prune_handles(
         &mut shared.borrow_mut().modules.vm_scripts.scripts,
         runtime,
     );

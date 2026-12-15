@@ -65,7 +65,7 @@ pub(crate) fn handle_ref(
         .transpose()?
         .unwrap_or(false);
     set_ref(context, refed, |s| {
-        Some(&mut s.modules.fs_watch.handles.get_mut(&id).expect("resolved handle").referenced)
+        Some(&mut s.modules.fs_watch.handles.get_mut(id).expect("resolved handle").referenced)
     });
     Ok(context.undefined())
 }
@@ -77,7 +77,7 @@ pub(crate) fn handle_has_ref(
     let handle = args.first().copied().unwrap_or_else(|| context.undefined());
     let id = handle_id(context, handle)?;
     let referenced = has_ref(context, |s| {
-        Some(&s.modules.fs_watch.handles.get(&id).expect("resolved handle").referenced)
+        Some(&s.modules.fs_watch.handles.get(id).expect("resolved handle").referenced)
     });
     Ok(context.boolean(referenced.unwrap_or(false)))
 }

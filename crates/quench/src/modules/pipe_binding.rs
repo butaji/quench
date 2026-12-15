@@ -13,7 +13,7 @@ use crate::modules::js::{accessor, functions, get, node_state, Context, ENUMERAB
 use crate::handle_table::HandleTable;
 use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
-use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
+use std::{os::unix::net::UnixListener, path::PathBuf};
 use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "pipe_binding/event_loop.rs"]

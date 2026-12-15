@@ -6,7 +6,7 @@ use crate::host::{NodeHost, SharedNodeState};
 use crate::modules::js::{functions, get, node_state, Context};
 use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{RootId, RootedError, Runtime};
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 use crate::host::shared_vm::operation;
 const UNINITIALIZED_ASYNC_ID: i64 = -1; // AsyncWrap::kInvalidAsyncId.
                                         // Node src/async_wrap.h NODE_ASYNC_PROVIDER_TYPES, before crypto providers.

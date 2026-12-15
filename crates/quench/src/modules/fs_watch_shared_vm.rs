@@ -28,7 +28,6 @@ use kernel::{EventKind, WatchDescriptor};
 use matcher::ignore_matcher;
 use options::{clone_options, watch_encoding};
 use registration::register;
-use abort::attach_signal;
 use failures::watch_error;
 
 /// The position of `watch`'s listener argument.

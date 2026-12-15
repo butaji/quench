@@ -6,7 +6,6 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{get, Context, Outcome};
 use quench_runtime::{HostFunctionId, RootId, RootedError};
-use crate::host::shared_vm::marked_operation;
 
 /// A family of host functions sharing one operation, which dispatches on the member index
 /// its function data leads with; the data's other entries are the function's captures.

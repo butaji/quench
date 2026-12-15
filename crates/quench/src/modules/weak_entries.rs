@@ -90,6 +90,23 @@ pub(crate) fn prune<T: HasIdentity, H: WeakRoots>(entries: &mut Vec<T>, host: &m
     prune_with(entries, host, |_, _| {});
 }
 
+/// Drops the handle-table entries whose weak root is dead, releasing each one.
+pub(crate) fn prune_handles<T: HasIdentity, H: WeakRoots>(
+    table: &mut crate::handle_table::HandleTable<T>,
+    host: &mut H,
+) {
+    let dead = table
+        .iter()
+        .filter(|(_, entry)| !host.weak_is_live(entry.identity()))
+        .map(|(handle, _)| handle)
+        .collect::<Vec<_>>();
+    for handle in dead {
+        if let Some(entry) = table.remove(handle) {
+            host.weak_release(entry.identity());
+        }
+    }
+}
+
 /// Drops the map entries whose weak root is dead, releasing each one.
 pub(crate) fn prune_map<K: Copy + Eq + Hash, T: HasIdentity, H: WeakRoots>(
     map: &mut HashMap<K, T>,

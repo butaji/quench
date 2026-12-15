@@ -7,7 +7,7 @@ use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
 use std::{
     cell::Cell,
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     rc::Rc,
 };
 use crate::host::shared_vm::operation;
