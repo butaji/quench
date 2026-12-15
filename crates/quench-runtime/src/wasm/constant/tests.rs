@@ -135,7 +135,7 @@ fn initializer_function_dependency(function: &WasmConstantExpression) {
         function
             .evaluate("function-facts", None, |_| Err(Diagnostic::unsupported(
                 "function-facts",
-                WasmUnsupported::Foreign("no owner".into())
+                WasmUnsupported::NoOwner
             )))
             .is_err()
     );
@@ -157,7 +157,7 @@ fn initializer_import_fold(globals: &[WasmGlobal]) {
         expression
             .evaluate("initializer-facts", None, |_| Err(Diagnostic::unsupported(
                 "initializer-facts",
-                WasmUnsupported::Foreign("unresolved import".into())
+                WasmUnsupported::UnresolvedImport
             )))
             .is_err()
     );

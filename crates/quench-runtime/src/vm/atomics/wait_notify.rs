@@ -1,8 +1,6 @@
 //! Atomics builtins: wait notify.
 
-use super::operands::{
-    ATOMIC_TIMEOUT_ARGUMENT, ATOMIC_VALUE_ARGUMENT,
-};
+use super::operands::{ATOMIC_TIMEOUT_ARGUMENT, ATOMIC_VALUE_ARGUMENT};
 use super::*;
 
 impl Vm {

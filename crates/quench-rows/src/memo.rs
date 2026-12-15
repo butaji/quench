@@ -263,10 +263,9 @@ mod tests {
     #[test]
     fn a_memo_hit_returns_the_entry_without_specializing() {
         let (key, snapshot) = key_on(1, A, Generation::INITIAL);
-        let code = program(leaf(1));
         let mut registry = Dependencies::new();
         let mut memo = Memo::<Key, Full, Program>::new();
-        let build = move || specialize(Staged::new(&code, snapshot), &mut Relabel);
+        let build = || specialize(Staged::new(&program(leaf(1)), snapshot), &mut Relabel);
         let first = memo
             .get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), Certificate::exact(), build)
             .expect("installs")
@@ -280,11 +279,10 @@ mod tests {
     #[test]
     fn a_stale_plan_is_refused_and_nothing_is_memoized() {
         let (key, snapshot) = key_on(1, A, Generation::INITIAL);
-        let code = program(leaf(1));
         let mut registry = Dependencies::new();
         lifecycle::invalidate(Change { dependency: A }, &mut registry);
         let mut memo = Memo::<Key, Full, Program>::new();
-        let build = move || specialize(Staged::new(&code, snapshot), &mut Relabel);
+        let build = || specialize(Staged::new(&program(leaf(1)), snapshot), &mut Relabel);
         let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key.clone(), Certificate::exact(), build);
         assert!(matches!(refused, Err(MemoError::Stale(_))));
         let declined = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), key, Certificate::exact(), || Err(Decline::<()>::NothingToSpecialize));
@@ -303,8 +301,7 @@ mod tests {
                 generation: Generation::INITIAL,
             }],
         );
-        let code = program(leaf(1));
-        let build = move || specialize(Staged::new(&code, snapshot), &mut Relabel);
+        let build = || specialize(Staged::new(&program(leaf(1)), snapshot), &mut Relabel);
         let refused = memo.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), wrong, Certificate::exact(), build);
         assert_eq!(refused.err(), Some(MemoError::EvidenceMismatch));
     }
@@ -313,15 +310,14 @@ mod tests {
         registry: &mut Dependencies,
         facts: &mut Memo<Key, Full, FactSet>,
         ir: &mut Memo<Key, Full, Program>,
-        key: Key,
+        key: &Key,
         snapshot: Snapshot,
     ) {
         let admission = profitable();
         let mut budget = CodeBudget(1 << 16);
         let abstract_facts = || Ok::<_, Decline<()>>(abstraction_plan(&Proofs, &snapshot));
         facts.get_or_specialize(registry, &admission, &mut budget, key.clone(), Certificate::exact(), abstract_facts).expect("facts");
-        let code = program(key.combinator().clone());
-        let project = move || specialize(Staged::new(&code, snapshot), &mut Relabel);
+        let project = || specialize(Staged::new(&program(key.combinator().clone()), snapshot), &mut Relabel);
         ir.get_or_specialize(registry, &admission, &mut budget, key.clone(), Certificate::exact(), project).expect("ir");
     }
 
@@ -335,20 +331,19 @@ mod tests {
         let mut registry = Dependencies::new();
         let mut facts = Memo::new();
         let mut ir = Memo::new();
-        let a = key_on(1, A, Generation::INITIAL).0;
-        let b = key_on(2, B, Generation::INITIAL).0;
-        seed_chain(&mut registry, &mut facts, &mut ir, a.clone(), observed(A, Generation::INITIAL));
-        seed_chain(&mut registry, &mut facts, &mut ir, b.clone(), observed(B, Generation::INITIAL));
+        let a = key_on(1, A, Generation::INITIAL);
+        let b = key_on(2, B, Generation::INITIAL);
+        for (key, snapshot) in [(&a.0, a.1), (&b.0, b.1)] {
+            seed_chain(&mut registry, &mut facts, &mut ir, key, snapshot);
+        }
         let (affected, _) = ir.retire(&mut registry, &Change { dependency: A });
         assert_eq!(affected.frames.len(), 2, "both A frames");
         facts.follow(&affected);
         assert_eq!(registry.generation(A), Generation(2), "one change bumps once");
-        assert_hit(&mut facts, &mut registry, b.clone());
-        assert_hit(&mut ir, &mut registry, b);
-        let code = program(leaf(1));
-        let snapshot = observed(A, Generation::INITIAL);
-        let rebuild = move || specialize(Staged::new(&code, snapshot), &mut Relabel);
-        let stale = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), a, Certificate::exact(), rebuild);
+        assert_hit(&mut facts, &mut registry, b.0.clone());
+        assert_hit(&mut ir, &mut registry, b.0);
+        let rebuild = || specialize(Staged::new(&program(leaf(1)), observed(A, Generation::INITIAL)), &mut Relabel);
+        let stale = ir.get_or_specialize(&mut registry, &profitable(), &mut CodeBudget(1 << 16), a.0, Certificate::exact(), rebuild);
         assert!(matches!(stale, Err(MemoError::Stale(_))));
     }
 

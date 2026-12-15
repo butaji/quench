@@ -6,6 +6,9 @@ use syn::{Arm, Expr, ExprMatch, FnArg, ImplItemFn, Pat, Signature, Stmt, parse_m
 
 #[path = "../../quench-runtime/src/fnv.rs"]
 mod fnv;
+#[path = "naming.rs"]
+mod naming;
+use naming::{screaming, snake};
 #[path = "emitters.rs"]
 mod emitters;
 #[path = "native_exports.rs"]
