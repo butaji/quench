@@ -123,3 +123,20 @@ mod static_admission {
         }
     }
 }
+
+#[test]
+fn interpreted_backedges_pay_for_the_first_region_before_a_native_run_exists() {
+    use quench_runtime::vm::{engine_types::LoopMemo, memo_entry::Decided, tier_policy::STATIC_ROWS};
+    for span in [4, 5, 10, 100] {
+        let taken = admission_taken(STATIC_ROWS, span);
+        assert_ne!(taken, u32::MAX);
+        assert!(matches!(
+            decide(STATIC_ROWS, LoopMemo::start(), span, LoopHistory::Backedges(taken)),
+            Decided::Compile(_)
+        ));
+        assert!(matches!(
+            decide(STATIC_ROWS, LoopMemo::start(), span, LoopHistory::Native { entries: 1, trip: 0 }),
+            Decided::Settled(_)
+        ));
+    }
+}

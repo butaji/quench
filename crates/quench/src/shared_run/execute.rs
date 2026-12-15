@@ -65,7 +65,8 @@ pub(super) fn execute_shared_on_worker(
     if let Some(worker) = &shared_state.borrow().modules.messaging.context {
         worker.control.set_online();
     }
-    let execution = runtime.execute_deferred_jobs(&program);
+    let program = std::rc::Rc::new(program);
+    let execution = runtime.execute_deferred_jobs(program.clone());
     finish_shared_execution(&mut runtime, &program, execution)
 }
 

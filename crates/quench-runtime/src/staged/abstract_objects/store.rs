@@ -114,7 +114,7 @@ impl Abstract {
         if base.ty.is_subtype(Type::NULLISH) {
             return;
         }
-        if !records(self, base) {
+        if !self.record_access(base) {
             self.release([value]);
             return;
         }

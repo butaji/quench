@@ -33,7 +33,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(super) fn initialize(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        self.initialize_shared(&Rc::new(program.clone()), builtins::RealmScope::Complete)
+        self.initialize_shared(&program.into(), builtins::RealmScope::Complete)
     }
 
     pub fn initialize_shared(

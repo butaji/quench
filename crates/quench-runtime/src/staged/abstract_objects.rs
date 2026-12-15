@@ -147,6 +147,17 @@ impl Abstract {
         site
     }
 
+    /// A typed boolean has no descriptor cell, so it cannot complete a
+    /// table access or expose a stored value to a hook. Narrow only the
+    /// normal edge. The field effect keeps the original, possibly throwing
+    /// receiver. Strings and numbers can have primitive descriptors.
+    pub(super) fn record_access(&self, mut base: Slot) -> bool {
+        if self.objects.key_rule == crate::bytecode::KeyRule::TypedValue {
+            base.ty = base.ty.meet(Type::language(ValueType::Boolean).complement_languages());
+        }
+        records(self, base)
+    }
+
     /// The VM's named read of `atom` from `base`: any value where `base` may be no record of a
     /// known site, or a step the stage did not run may have written any cell.
     #[cold]
@@ -163,7 +174,7 @@ impl Abstract {
         if let Some(read) = self.primitive_load(base, atom) {
             return read;
         }
-        if self.escaped() || !records(self, base) {
+        if self.escaped() || !self.record_access(base) {
             return Slot::ANY;
         }
         let mut seen = Vec::new();

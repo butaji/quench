@@ -9,7 +9,7 @@
 use quench_rows::cost::{CostTable, Gate, Prices, Runs, Unit};
 use quench_rows::depth::{Depth, DepthCap};
 use quench_rows::depth_state::{
-    At, Admits, CapLevel, Capped, Full, FromStencil, FromZero, Layered, Live, Pending, Retired, Stencil, Zero, install,
+    At, Admits, CapFor, CapLevel, Capped, Full, FromStencil, FromZero, Layered, Live, Pending, Retired, Stencil, Zero, install,
 };
 
 /// A function's depth: the installed tokens, and `W`, the work of the compile in flight.
@@ -169,20 +169,20 @@ impl<W> MemoEntry<W> {
             DepthState::Full(_) | DepthState::Compiling(_) => return true,
         };
         self.priced.as_ref().is_some_and(|priced| {
-            priced.matches(prices, unit) && priced.gate.next(at, runs, cap) == at
+            priced.matches(prices, unit) && priced.gate.promotion(at, runs, cap).is_none()
         })
     }
 
-    /// The one decision from the function's depth after `runs` entries, under cap `C`, priced as `unit`. A refused
+    /// The one decision from the function's depth after `runs` entries, under the run's cap, priced as `unit`. A refused
     /// function, or one whose depth is compiling or full, does not move. The thresholds are reused while `unit` and
     /// `prices` hold (`Priced::reuse`).
-    pub fn decide<C: CapLevel>(
+    pub fn decide(
         self,
         table: &CostTable,
         prices: &Prices,
         unit: Unit,
         runs: Runs,
-        cap: Capped<C>,
+        cap: CapFor,
     ) -> Decided<W> {
         if self.is_refused() {
             return Decided::Settled(self);
@@ -279,6 +279,16 @@ impl<W> MemoEntry<W> {
 }
 
 impl Promotion {
+    /// A full promotion retains exactly the stencil it must restore on abandonment.
+    /// That witness also identifies the cost gate that admitted the move.
+    pub(super) fn full_from(&self) -> Option<Depth> {
+        match &self.target {
+            Target::Stencil(_) => None,
+            Target::Full(_, None) => Some(Depth::Zero),
+            Target::Full(_, Some(_)) => Some(Depth::Stencil),
+        }
+    }
+
     /// Begins the compile with `work` in flight: the memo is `Compiling`.
     pub fn begin<W>(self, work: W) -> MemoEntry<W> {
         let Self { target, pays, priced } = self;

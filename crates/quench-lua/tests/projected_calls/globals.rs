@@ -7,6 +7,21 @@ fn result(source: &str) -> Type {
 }
 
 #[test]
+fn an_entry_shares_its_program_until_the_realm_is_replaced() {
+    use std::rc::Rc;
+
+    let mut realm = Runtime::new_bare(LuaHost::new("entry.lua", Vec::new()));
+    let first = Rc::new(compiler::compile_chunk(b"x = 42", "entry.lua").unwrap());
+    realm.execute_bare(Rc::clone(&first)).unwrap();
+    assert!(Rc::strong_count(&first) > 1);
+
+    let next = compiler::compile_chunk(b"assert(x == nil)", "next.lua").unwrap();
+    realm.execute_bare(&next).unwrap();
+    assert_eq!(Rc::strong_count(&first), 1);
+    realm.execute_bare(next).unwrap();
+}
+
+#[test]
 fn installed_bindings_never_fold_to_missing() {
     let mut realm = Runtime::new_bare(LuaHost::new("globals.lua", Vec::new()));
     let empty = compiler::compile_chunk(b"", "globals.lua").unwrap();

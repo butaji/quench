@@ -76,7 +76,7 @@ impl Vm {
 
     #[quench_macros::test_visible]
     pub(crate) fn execute(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
-        self.execute_with_job_drain(program, &[], true)
+        self.execute_in_realm(&program.into(), builtins::RealmScope::Complete, &[], true)
     }
 
     /// Evaluate host-supplied global scripts, then `program`, in one realm.
@@ -86,29 +86,15 @@ impl Vm {
         scripts: &[(&str, &str)],
         program: &ResidualProgram,
     ) -> Result<Value, JsError> {
-        self.execute_with_job_drain(program, scripts, true)
+        self.execute_in_realm(&program.into(), builtins::RealmScope::Complete, scripts, true)
     }
 
-    #[inline]
-    pub(crate) fn execute_deferred_jobs(
+    /// Install and run the same program. The program store retains its own
+    /// handle so continuations and host jobs can outlive this entry.
+    pub(crate) fn execute_in_realm(
         &mut self,
-        program: &ResidualProgram,
-    ) -> Result<Value, JsError> {
-        self.execute_with_job_drain(program, &[], false)
-    }
-
-    pub(crate) fn execute_bare(&mut self, program: &ResidualProgram) -> Result<Value, JsError> {
-        if program.functions.is_empty() {
-            return Err(JsError::validation("program has no entry function".into()));
-        }
-        self.check_execution_interrupt()?;
-        self.initialize_shared(&Rc::new(program.clone()), builtins::RealmScope::Bare)?;
-        self.run_main(program, false)
-    }
-
-    pub(in crate::vm) fn execute_with_job_drain(
-        &mut self,
-        program: &ResidualProgram,
+        program: &Rc<ResidualProgram>,
+        scope: builtins::RealmScope,
         scripts: &[(&str, &str)],
         drain_jobs: bool,
     ) -> Result<Value, JsError> {
@@ -116,7 +102,7 @@ impl Vm {
             return Err(JsError::validation("program has no entry function".into()));
         }
         self.check_execution_interrupt()?;
-        self.initialize(program)?;
+        self.initialize_shared(program, scope)?;
         for (source, name) in scripts {
             self.eval_script_source(program, source, name)?;
         }

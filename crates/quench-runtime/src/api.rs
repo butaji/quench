@@ -1,6 +1,8 @@
 use crate::vm::Vm;
+use crate::vm::builtins::RealmScope;
 use crate::vm::engine_calls::EngineVm;
 use crate::{Diagnostic, Engine, Host, JsError, ResidualProgram, RootId, Value};
+use std::rc::Rc;
 
 #[path = "api_embedding.rs"]
 mod embedding;
@@ -246,11 +248,23 @@ impl<H: Host> Runtime<H> {
     }
 
     /// Execute `program` in a bare realm without installing guest-language builtins or prototypes.
-    pub fn execute_bare(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
+    /// Move a one-shot program in, or borrow it to retain an independent copy.
+    pub fn execute_bare(
+        &mut self,
+        program: impl Into<Rc<ResidualProgram>>,
+    ) -> Result<(), JsError> {
+        self.execute_entry(program.into(), RealmScope::Bare)
+    }
+
+    fn execute_entry(
+        &mut self,
+        program: Rc<ResidualProgram>,
+        scope: RealmScope,
+    ) -> Result<(), JsError> {
         program
             .validate_unless_proven()
             .map_err(JsError::validation)?;
-        self.vm.execute_bare(program).map(drop)
+        self.vm.execute_in_realm(&program, scope, &[], false).map(drop)
     }
 
     /// Stage thread-local native artifacts without moving code ownership into
@@ -349,9 +363,6 @@ impl<H: Host> Runtime<H> {
         self.vm.execute_after_scripts(scripts, program).map(drop)
     }
 
-    /// Execute the entry while leaving VM jobs queued for the embedder's
-    /// event-loop checkpoint. Call `run_host_jobs` after host nextTick work,
-    /// then `finish_deferred_execution` once the host loop is complete.
     /// Compiles an application's entry program, as `Engine::compile` does, and proves it valid.
     pub fn compile_entry(
         &mut self,
@@ -371,11 +382,15 @@ impl<H: Host> Runtime<H> {
         Ok(program)
     }
 
-    pub fn execute_deferred_jobs(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
-        program
-            .validate_unless_proven()
-            .map_err(JsError::validation)?;
-        self.vm.execute_deferred_jobs(program).map(drop)
+    /// Execute the entry while leaving VM jobs queued for the embedder's
+    /// event-loop checkpoint. Call `run_host_jobs` after host nextTick work,
+    /// then `finish_deferred_execution` once the host loop is complete.
+    /// Pass an `Rc` to share the installed program with those later checkpoints.
+    pub fn execute_deferred_jobs(
+        &mut self,
+        program: impl Into<Rc<ResidualProgram>>,
+    ) -> Result<(), JsError> {
+        self.execute_entry(program.into(), RealmScope::Complete)
     }
 
     /// Counts collections: a host weak root can die only when this changes.

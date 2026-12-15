@@ -46,6 +46,7 @@ impl Register {
     }
 
     /// The register `offset` places after this one (windows, argument runs).
+    #[inline]
     pub const fn offset(self, offset: u16) -> Self {
         Self(self.0 + offset)
     }
@@ -53,6 +54,7 @@ impl Register {
 
 /// Register indices widen losslessly for the signed displacement of a frame access.
 impl From<Register> for i32 {
+    #[inline]
     fn from(register: Register) -> Self {
         Self::from(register.raw())
     }

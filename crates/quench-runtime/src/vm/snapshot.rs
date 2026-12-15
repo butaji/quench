@@ -311,7 +311,6 @@ impl Vm {
         if shapes.is_empty() {
             return Err(SnapshotError("snapshot shape table has no root".into()));
         }
-        self.shape_ids = ShapeMint::resumed(shapes.len() as u32);
         self.shapes = shapes;
         self.shape.constructors = Snap::unsnap(reader)?;
         self.shape.accessors = Snap::unsnap(reader)?;

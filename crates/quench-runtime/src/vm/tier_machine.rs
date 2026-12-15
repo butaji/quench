@@ -15,7 +15,7 @@
 //! (`CapFor`) is the mode half: it admits a depth or it does not, so no mode check is made here.
 
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual, LoopResidual};
-use super::memo_entry::DepthState;
+use super::memo_entry::{Decided, DepthState};
 use crate::trace::Trace;
 use quench_rows::cost::{CostTable, Ir, Prices, Runs, Unit, entry_saving, threshold};
 use quench_rows::depth::Depth;
@@ -169,30 +169,25 @@ pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Uni
         return;
     }
     let memo = std::mem::replace(slot, LaneMemo::start());
-    let was_optimizing = optimizing(&memo);
-    let decided = match cap {
-        CapFor::NoJit(cap) => memo.decide(table, prices, unit, runs, cap),
-        CapFor::BJit(cap) => memo.decide(table, prices, unit, runs, cap),
-        CapFor::UJit(cap) => memo.decide(table, prices, unit, runs, cap),
-        CapFor::Compile(cap) => memo.decide(table, prices, unit, runs, cap),
-    };
-    let memo = decided.started();
-    if !was_optimizing && optimizing(&memo) {
-        report_install(table, prices, unit, runs);
+    let decided = memo.decide(table, prices, unit, runs, cap);
+    if let Decided::Compile(promotion) = &decided {
+        if let Some(from) = promotion.full_from() {
+            report_install(table, prices, unit, runs, from);
+        }
     }
-    *slot = memo;
+    *slot = decided.started();
 }
 
 /// `QUENCH_TRACE=laws`: an optimizing install the decision admitted, on `runs` entries. Its threshold is the Ir the
 /// promotion must repay: the entries `cost::threshold` names, at the saving an entry makes (`cost::entry_saving`).
 #[cold]
 #[inline(never)]
-fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
+fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs, from: Depth) {
     if !Trace::Laws.on() {
         return;
     }
-    let saving = entry_saving(table, unit, Depth::Stencil, Depth::Full).unwrap_or(Ir::ZERO);
-    let repaid = match threshold(table, prices, unit, Depth::Stencil, Depth::Full) {
+    let saving = entry_saving(table, unit, from, Depth::Full).unwrap_or(Ir::ZERO);
+    let repaid = match threshold(table, prices, unit, from, Depth::Full) {
         Runs::MAX => "never".to_owned(),
         entries => (saving * entries).get().to_string(),
     };
@@ -336,7 +331,7 @@ pub fn compiling(memo: &LaneMemo) -> bool {
     matches!(memo.state(), DepthState::Compiling(_))
 }
 
-/// Whether the memo decided the optimizing compile of an installed stencil: a full residual over the stencil it keeps.
+/// Whether a full compile is pending, directly or over an installed stencil.
 pub fn optimizing(memo: &LaneMemo) -> bool {
     matches!(memo.state(), DepthState::Compiling(compiling) if compiling.is_full())
 }

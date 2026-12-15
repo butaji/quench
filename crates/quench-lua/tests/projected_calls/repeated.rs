@@ -186,3 +186,32 @@ fn equality_preserves_private_methods_only_for_hook_free_operands() {
         assert_eq!(retained, direct, "{other}");
     }
 }
+
+#[test]
+fn a_throwing_boolean_access_keeps_the_guard_and_the_normal_method() {
+    use super::{Lattice, Type, ValueType};
+    let mixed = Type::language(ValueType::Boolean).join(Type::language(ValueType::Object));
+    for (other, direct) in [("true", true), ("1", false), ("'value'", false)] {
+        let prefix = format!(
+            "local Node={{}}
+             function Node.new(v) return setmetatable({{key=v}},{{__index=Node}}) end
+             function Node:get() return self.key end
+             local n=Node.new(1)
+             local candidate=arg[1] and {other} or n"
+        );
+        for action in ["print(candidate:get())", "candidate.item=n print(n:get())"] {
+            let bodies = project(&format!("{prefix} {action}"));
+            let root = bodies[0].as_ref().unwrap();
+            assert_eq!(
+                super::effects(root).any(|effect| matches!(effect, Effect::Direct(2))),
+                direct,
+                "{other} {action}"
+            );
+            if direct {
+                assert!(super::effects(root).any(|effect| {
+                    matches!(effect, Effect::Field { base, .. } if base.ty == mixed)
+                }));
+            }
+        }
+    }
+}

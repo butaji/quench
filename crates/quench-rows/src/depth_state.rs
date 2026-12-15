@@ -204,8 +204,9 @@ impl At<Zero> {
         Self { _depth: PhantomData }
     }
 
-    /// The one decision from `Zero` after `runs` entries, under cap `C` (`Gate::next`, skip rule included).
-    pub fn promote<C: CapLevel>(self, gate: &Gate, runs: Runs, cap: Capped<C>) -> FromZero {
+    /// The one decision from `Zero` after `runs` entries, under the run's cap (`Gate::next`, skip rule included).
+    #[inline]
+    pub fn promote(self, gate: &Gate, runs: Runs, cap: CapFor) -> FromZero {
         match gate.next(Depth::Zero, runs, cap.cap()) {
             Depth::Stencil => FromZero::Stencil(Pending::new()),
             Depth::Full => FromZero::Full(Pending::new()),
@@ -225,9 +226,10 @@ where
 }
 
 impl Live<Stencil> {
-    /// The one decision from an installed stencil after `runs` entries, under cap `C`. A promotion to full facts keeps
+    /// The one decision from an installed stencil after `runs` entries, under the run's cap. A promotion to full facts keeps
     /// this stencil installed under the pending one.
-    pub fn promote<C: CapLevel>(self, gate: &Gate, runs: Runs, cap: Capped<C>) -> FromStencil {
+    #[inline]
+    pub fn promote(self, gate: &Gate, runs: Runs, cap: CapFor) -> FromStencil {
         match gate.next(Depth::Stencil, runs, cap.cap()) {
             Depth::Full => FromStencil::Full(Pending::new(), self),
             Depth::Zero | Depth::Stencil | Depth::Closed => FromStencil::Stay(self),
@@ -279,7 +281,7 @@ mod tests {
         let unit = Unit::body(10, DependencyClass::Shape);
         let stencil = install(Pending::<Stencil>::new(), Capped::<BJit>::new());
         let FromStencil::Full(pending, stencil) =
-            stencil.promote(&Gate::of(&CALIBRATED, &prices(), unit), Runs::MAX, Capped::<UJit>::new())
+            stencil.promote(&Gate::of(&CALIBRATED, &prices(), unit), Runs::MAX, CapFor::UJit(Capped::new()))
         else {
             panic!("a stencil with many runs promotes to full facts");
         };
@@ -297,9 +299,9 @@ mod tests {
     fn the_cost_layer_decides_the_outcome_under_the_cap() {
         let unit = Unit::body(100, DependencyClass::Callee);
         let gate = Gate::of(&CALIBRATED, &prices(), unit);
-        let stays = At::<Zero>::start().promote(&gate, Runs::ZERO, Capped::<UJit>::new());
+        let stays = At::<Zero>::start().promote(&gate, Runs::ZERO, CapFor::UJit(Capped::new()));
         assert!(matches!(stays, FromZero::Stay(_)));
-        let stencil = At::<Zero>::start().promote(&gate, Runs::MAX, Capped::<BJit>::new());
+        let stencil = At::<Zero>::start().promote(&gate, Runs::MAX, CapFor::BJit(Capped::new()));
         assert!(matches!(stencil, FromZero::Stencil(_)));
     }
 }
