@@ -48,7 +48,7 @@ use crate::{
 
 use bench::judge_bench;
 use judge::*;
-use parse::{finished, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt};
+use parse::{finished, parse_comparators, parse_debt, parse_sweep_scores, render_debt};
 pub use report::run_js3;
 use report::*;
 
