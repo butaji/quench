@@ -3,7 +3,9 @@
 
 use crate::algebra::{Algebra, CostOf, TraceOf, map};
 use crate::effects::{CallSig, Control, EffectSet, Pure, Reads, Writes};
+use crate::epoch::{Next, Start};
 use crate::region::FunctionId;
+use crate::reorder::swap;
 use crate::row::RowRef;
 use crate::testing::{Table, leaf, project};
 use crate::trace::{Step, Trace};
@@ -233,17 +235,38 @@ fn a_fixed_loop_is_its_body_in_sequence() {
 }
 
 #[test]
-fn a_term_admitted_at_its_signature_only() {
+fn a_term_admitted_at_its_signature_and_epoch_only() {
     assert!(Term::<Pure>::leaf(RowRef::new(4, 0), &Table).is_none());
+    assert!(Term::<Reads>::leaf(RowRef::new(3, 0), &Table).is_none(), "a store moves the epoch");
+    assert!(Term::<Writes, Start, Next<Start>>::moving_leaf(RowRef::new(4, 0), &Table).is_none());
     let read = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read is within Reads");
-    let write = Term::<Writes>::leaf(RowRef::new(3, 0), &Table).expect("a write is within Writes");
+    let write = Term::<Writes, Start, Next<Start>>::moving_leaf(RowRef::new(3, 0), &Table).expect("a write moves");
     let both = read.seq(write);
     assert_eq!(both.into_combinator().effects(&Table), Effects::READS_HEAP | Effects::WRITES_HEAP);
-    let call = Term::<CallSig>::call(FunctionId(1));
+    let call = Term::<CallSig, Start, Next<Start>>::call(FunctionId(1));
     assert_eq!(call.into_combinator().effects(&Table), CallSig::EFFECTS);
     let looped = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).map(|body| Term::loop_(Trip::Fixed(2), body));
     assert_eq!(looped.expect("loop").into_combinator().effects(&Table), Effects::READS_HEAP | Effects::CONTROL);
     assert_eq!(<Control as EffectSet>::EFFECTS, Effects::CONTROL);
+}
+
+#[test]
+fn a_swap_exists_for_epoch_keeping_commuting_signatures() {
+    let pure = Term::<Pure>::leaf(RowRef::new(1, 0), &Table).expect("a pure row");
+    let read = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read");
+    let swapped = swap(read, pure);
+    assert_eq!(swapped.into_combinator().effects(&Table), Effects::READS_HEAP);
+    let again = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read");
+    let read_again = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read");
+    assert_eq!(swap(again, read_again).into_combinator().effects(&Table), Effects::READS_HEAP);
+}
+
+#[test]
+fn the_typed_swap_agrees_with_commutes_with() {
+    assert!(Pure::EFFECTS.commutes_with(Writes::EFFECTS));
+    assert!(Reads::EFFECTS.commutes_with(Pure::EFFECTS));
+    assert!(Reads::EFFECTS.commutes_with(Reads::EFFECTS));
+    assert!(!Reads::EFFECTS.commutes_with(Writes::EFFECTS));
 }
 
 #[test]
