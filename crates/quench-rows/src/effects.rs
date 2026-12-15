@@ -8,7 +8,9 @@ use core::marker::PhantomData;
 use core::ops::BitOr;
 
 use crate::lattice::Lattice;
-use quench_facts::regions::REGION_SLOTS;
+
+/// The regions an effect holds one read and one write bit for: a region number is below this.
+pub const REGION_SLOTS: u32 = 16;
 
 /// The bits of the generic flags, below the region bits.
 const FLAG_BITS: u32 = 8;
