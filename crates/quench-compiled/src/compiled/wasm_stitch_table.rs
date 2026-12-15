@@ -14,7 +14,7 @@
 use super::{Planned, Rows, World, leak, slot};
 use crate::compiled::CONTEXT_MEMORY_LENGTH;
 use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
-use crate::compiled::wasm_table_walk::TableSink;
+use crate::compiled::wasm_op_walk::TableSink;
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::Register;
@@ -86,7 +86,7 @@ fn table_callout_row(flags: u32, holes: [u64; 5]) -> Planned {
     }
 }
 
-/// The b-jit's table rows: each operation's callout row, for the walk `wasm_table_walk` makes.
+/// The b-jit's table rows: each operation's callout row, for the walk `wasm_op_walk` makes.
 impl TableSink for Rows<'_, '_> {
     type Out = Option<Vec<Planned>>;
 

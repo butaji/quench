@@ -1,6 +1,7 @@
 use super::checkpoint::load_checkpoint;
 use super::pending::observe_pending_fixtures;
 use super::*;
+use quench_node_test::fnv::{FNV_OFFSET_BASIS, fnv_bytes};
 use quench_stack::verdict::{Kind, Tally};
 use std::io::BufWriter;
 
@@ -257,16 +258,9 @@ fn write_results(
 }
 
 fn inventory_hash(entries: &[PathBuf]) -> u64 {
-    entries.iter().fold(0xcbf29ce484222325u64, |hash, path| {
-        let hash = path.to_string_lossy().bytes().fold(hash, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-        });
-        std::fs::read(path)
-            .unwrap_or_default()
-            .into_iter()
-            .fold(hash, |hash, byte| {
-                (hash ^ u64::from(byte)).wrapping_mul(0x100000001b3)
-            })
+    entries.iter().fold(FNV_OFFSET_BASIS, |hash, path| {
+        let hash = fnv_bytes(hash, path.to_string_lossy().as_bytes());
+        fnv_bytes(hash, &std::fs::read(path).unwrap_or_default())
     })
 }
 

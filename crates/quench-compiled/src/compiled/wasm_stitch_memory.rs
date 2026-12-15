@@ -1,7 +1,7 @@
 //! The linear-memory steps of the b-jit's Wasm functions, as the rows of `quench-bjit/stencils/
 //! wasm_rows_memory.rs`: the loads and stores (`MEMORY_LOAD`-family rows, `plan::access_rows`) and
 //! the bulk steps `memory.size`, `memory.fill` and `memory.copy` on the frame's memory
-//! (`MEMORY_SIZE`, `MEMORY_FILL`, `MEMORY_COPY`). `plan()` tries the walk `wasm_memory_walk` makes
+//! (`MEMORY_SIZE`, `MEMORY_FILL`, `MEMORY_COPY`). `plan()` tries the walk `wasm_op_walk` makes
 //! for these, then `memory.grow`'s row (`wasm_stitch_instance.rs`).
 //!
 //! Only the frame's memory has rows. A stitched function binds no other memory (`plan` rejects
@@ -9,7 +9,7 @@
 //! a bulk step names holds the frame's memory. `memory.grow` has no row here: it calls the VM.
 
 use super::{Planned, Rows, codes, plan, row, slot};
-use crate::compiled::wasm_memory_walk::MemorySink;
+use crate::compiled::wasm_op_walk::MemorySink;
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_memory::Access;

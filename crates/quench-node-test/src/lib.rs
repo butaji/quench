@@ -16,6 +16,9 @@ pub mod inventory;
 pub(crate) mod node_observations;
 pub mod parallel_profile;
 pub mod shared_runner;
+/// The workspace's FNV-1a (`quench-runtime/src/fnv.rs`, included whole as a module).
+#[path = "../../quench-runtime/src/fnv.rs"]
+pub mod fnv;
 pub mod stages;
 
 pub use stages::{list_stages, resolve_stages, NodeStage, ResolvedStage};
