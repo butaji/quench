@@ -36,8 +36,7 @@ pub(crate) fn uv_binding(context: &mut Context<'_>) -> Result<RootId, RootedErro
             "errname",
             warning_state,
         )?;
-        let key = context.string_rooted("errname");
-        define_data(context, binding, &[(Key::Rooted(key), errname)], Attrs::ENUMERABLE)?;
+        define_value(context, binding, "errname", errname, Attrs::ENUMERABLE)?;
         for &(code, name, _) in UV_ERRORS {
             let value = context.number(f64::from(code));
             define_value(

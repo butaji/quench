@@ -263,6 +263,17 @@ pub(crate) fn memo(
     Ok(value)
 }
 
+/// `binding(c)` for a binding module: `memo` of `build` under `key`, with `c` typed as the given
+/// context (`Context` or `NativeContext`). The shape every binding module shares.
+macro_rules! memo_binding {
+    ($ctx:ident, $key:expr, $build:expr) => {
+        pub(crate) fn binding(c: &mut $ctx<'_>) -> Result<RootId, RootedError> {
+            crate::modules::js::memo(c, $key, $build)
+        }
+    };
+}
+pub(crate) use memo_binding;
+
 /// A captured-class constructor called without `new` on a receiver that is not its instance:
 /// the class, for the caller to construct (`if (!(this instanceof C)) return new C(...)`).
 pub(crate) fn needs_new(c: &mut Context<'_>, this: RootId) -> Result<Option<RootId>, RootedError> {

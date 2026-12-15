@@ -191,9 +191,8 @@ fn build_symbols_binding(context: &mut NativeContext<'_>) -> Result<RootId, Root
     let owner = crate::modules::net_reference_shared_vm::owner_symbol(context)?;
     let key = context.string_rooted("owner_symbol");
     define_data(context, binding, &[(Key::Rooted(key), owner)], Attrs::ENUMERABLE)?;
-    let key = context.string_rooted("async_id_symbol");
     let async_id = context.symbol_rooted(Some("async_id_symbol"));
-    define_data(context, binding, &[(Key::Rooted(key), async_id)], Attrs::ENUMERABLE)?;
+    define_value(context, binding, "async_id_symbol", async_id, Attrs::ENUMERABLE)?;
     for name in [
         "messaging_deserialize_symbol",
         "messaging_transfer_symbol",

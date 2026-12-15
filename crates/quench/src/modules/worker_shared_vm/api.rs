@@ -7,7 +7,7 @@
 //! `EventEmitter` whose private slot holds its record: thread id, parent-side port and
 //! stdio streams.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData, Attr};
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::state;
@@ -147,13 +147,12 @@ fn methods(
 ) -> Result<(), RootedError> {
     for (name, op) in list {
         let function = c.host_function_named(op.id(), name)?;
-        let key = c.string_rooted(name);
         let attrs = if enumerable {
             Attrs::ENUMERABLE
         } else {
             Attrs::HIDDEN
         };
-        define_data(c, prototype, &[(Key::Rooted(key), function)], attrs)?;
+        define_value(c, prototype, name, function, attrs)?;
     }
     Ok(())
 }

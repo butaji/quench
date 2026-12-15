@@ -1,5 +1,5 @@
 //! The `--permission` gate on net listens: process.permission.has('net') or an audit flag.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 
@@ -79,9 +79,8 @@ fn throw_permission_denied(
     let value = context.string_rooted("Net");
     define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     if let Some(resource) = resource {
-        let key = context.string_rooted("resource");
         let value = context.string_rooted(resource);
-        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, error, "resource", value, Attrs::ENUMERABLE)?;
     }
     Err(context.throw(error))
 }

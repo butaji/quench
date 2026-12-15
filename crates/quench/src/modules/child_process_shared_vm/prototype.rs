@@ -1,7 +1,7 @@
 //! Spawning through the prototype: the child's options are validated and linked to the backend,
 //! the spawn is started, and its lifecycle and diagnostics are reported.
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use super::*;
 use crate::modules::child_process_stdio_shared_vm::Specification;
 
@@ -309,9 +309,8 @@ fn set_spawn_env(
         // Windows '=C:=...' entries require splitting after the initial '='.
         let offset = usize::from(pair.starts_with('='));
         if let Some(index) = pair[offset..].find('=').map(|i| i + offset) {
-            let key = context.string_rooted(&pair[..index]);
             let value = context.string_rooted(&pair[index + 1..]);
-            define_data(context, env, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+            define_value(context, env, &pair[..index], value, Attrs::ENUMERABLE)?;
         }
     }
     set_checked(context, backend, "env", env, CHILD_RESULT_OWNER)

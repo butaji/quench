@@ -2,8 +2,8 @@
 //! outcome, as Node's `ReqWrap::MakeCallback` does, and the guest values of an answer are built
 //! here.
 
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use super::answers::{self, Answer, Field, Item, Reply, Status};
 use super::requests::Pending;
 use crate::modules::js::Context;
@@ -98,9 +98,8 @@ fn field(c: &mut Context<'_>, field: Field) -> Result<RootId, RootedError> {
 fn object(c: &mut Context<'_>, properties: answers::Object) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
     for (name, value) in properties {
-        let key = c.string_rooted(&name);
         let value = field(c, value)?;
-        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, object, &name, value, Attrs::ENUMERABLE)?;
     }
     Ok(object)
 }

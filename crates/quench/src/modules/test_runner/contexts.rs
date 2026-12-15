@@ -81,8 +81,7 @@ fn class_prototype(
     let prototype = c.object_rooted()?;
     let key = c.string_rooted("constructor");
     define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
-    let key = c.string_rooted("prototype");
-    define_data(c, constructor, &[(Key::Rooted(key), prototype)], Attrs::of(&[]))?;
+    define_value(c, constructor, "prototype", prototype, Attrs::of(&[]))?;
     for (name, operation, tag) in members {
         let data = c.string_rooted(tag);
         if operation.id() == GETTER.id() {

@@ -4,9 +4,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::text_decoder_icu::Converter;
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
-use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, memo, node_state,
-};
+use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, node_state};
 use crate::modules::weak_entries;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinData, HostFunctionId, HostWeakRoot, RootId, RootedError, Runtime};
@@ -35,16 +33,13 @@ fn define_host_function(
     let key = c.string_rooted("name");
     let value = c.string_rooted(name);
     define_data(c, f, &[(Key::Rooted(key), value)], Attrs::CONFIGURABLE)?;
-    let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    define_data(c, f, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
+    define_value(c, f, "length", zero, Attrs::CONFIGURABLE)?;
     define_value(c, target, name, f, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    memo(c, "\0binding:icu", build_binding)
-}
+crate::modules::js::memo_binding!(Context, "\0binding:icu", build_binding);
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let result = c.object_rooted()?;

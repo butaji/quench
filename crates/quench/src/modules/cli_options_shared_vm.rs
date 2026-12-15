@@ -4,14 +4,12 @@ use crate::modules::cli_options::CliOptions;
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key, Member, install_members,
 };
-use crate::modules::js::{functions, memo, node_state};
+use crate::modules::js::{functions, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) mod internal;
 mod schema;
 const CACHE_KEY: &str = "\0native:options";
-pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    memo(context, CACHE_KEY, build_binding)
-}
+crate::modules::js::memo_binding!(NativeContext, CACHE_KEY, build_binding);
 
 fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
