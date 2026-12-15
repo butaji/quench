@@ -2,7 +2,7 @@
 //! `url` crate. A URL keeps its serialization in a private slot; a search-params object
 //! keeps its name/value list (alternating strings) and the URL it belongs to.
 use super::private_slots as slots;
-use crate::modules::js::{arg, get, node_state, Context};
+use crate::modules::js::{Context, arg, get, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{RootId, RootedError, ValueType};
 use url::Url;
@@ -74,22 +74,13 @@ type Pairs = Vec<(String, String)>;
 /// The elements of one query pair: its name, then its value.
 const NAME_VALUE: usize = 2;
 
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 
 /// `StringPrototypeToWellFormed(`${value}`)`.
 pub(crate) fn usv_string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
     let units = c.to_string_code_units(value)?;
     Ok(String::from_utf16_lossy(&units))
-}
-
-pub(crate) fn coded_type_error(
-    c: &mut Context<'_>,
-    message: &str,
-    code: Code,
-) -> Result<RootedError, RootedError> {
-    let error = c.type_error_rooted(message)?;
-    super::node_errors_shared_vm::decorate_type_error(c, error, code)?;
-    Ok(c.throw(error))
 }
 
 /// `ERR_INVALID_URL` with the input and, when given, the base.
@@ -123,11 +114,12 @@ fn missing_args(c: &mut Context<'_>, names: &[&str]) -> Result<RootedError, Root
         [first, second] => (format!("{first} and {second}"), "arguments"),
         _ => (quoted.join(", "), "arguments"),
     };
-    coded_type_error(
+    Ok(throw_coded(
         c,
-        &format!("The {list} {verb} must be specified"),
+        ErrorClass::TypeError,
         crate::modules::codes::MISSING_ARGS,
-    )
+        &format!("The {list} {verb} must be specified"),
+    ))
 }
 
 /// The URL `input` names against `base`; `None` when either does not parse.
@@ -305,10 +297,9 @@ fn quirks_text(url: &Url, component: Component) -> &str {
         Component::Port => quirks::port(url),
         Component::Pathname => quirks::pathname(url),
         Component::Search => quirks::search(url),
-        Component::Href
-        | Component::Origin
-        | Component::SearchParams
-        | Component::Hash => quirks::hash(url),
+        Component::Href | Component::Origin | Component::SearchParams | Component::Hash => {
+            quirks::hash(url)
+        }
     }
 }
 

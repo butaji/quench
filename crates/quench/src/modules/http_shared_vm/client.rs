@@ -26,17 +26,17 @@ pub(crate) use self::dispatch::member;
 pub(crate) use self::response::on_incoming;
 
 use super::outgoing;
-use super::parser::{is_informational, HeadOutcome, Kind};
+use super::parser::{HeadOutcome, Kind, is_informational};
 use super::parsing::{self, Executed};
 use super::{
-    captured, class, connection_reset, current, format, function, get_slot, put_slot, throw_coded,
-    Class, ErrorClass, Slot,
+    Class, Slot, captured, class, connection_reset, current, format, function, get_slot, put_slot,
 };
 use crate::modules::http_shared_vm::agent::DEFAULT_PORT;
 use crate::modules::js::{
-    THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_string, is_undefined, put, Context,
-    Outcome,
+    Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_string, is_undefined,
+    put,
 };
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::stream_shared_vm::{
     emit, listener_count, next_tick, number, on, once, put_bool, remove_listener, truthy_member,
 };
@@ -179,7 +179,9 @@ pub(crate) fn implicit_header(c: &mut Context<'_>, this: RootId) -> Result<(), R
 /// `http.request(url[, options][, callback])`.
 pub(crate) fn request(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     let class = class(c, Class::ClientRequest)?;
-    let values: Vec<RootId> = (0..=THIRD_ARGUMENT).map(|index| arg(c, args, index)).collect();
+    let values: Vec<RootId> = (0..=THIRD_ARGUMENT)
+        .map(|index| arg(c, args, index))
+        .collect();
     c.construct_rooted(class, class, &values)
 }
 

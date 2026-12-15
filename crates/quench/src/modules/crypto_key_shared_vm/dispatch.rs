@@ -1,8 +1,9 @@
 //! Native key operations: the source classes' calls into their key slots, routed by operation name.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::stored::stored_key_method;
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The index of `KeyObjectHandle.init`'s format argument.
 const INIT_FORMAT_ARGUMENT: usize = 2;
@@ -77,10 +78,28 @@ fn class_constructor(
     let base = function(c, call.state, base_name, true)?;
     let classes = c.call_rooted(call.arg, call.missing, &[base])?;
     if op == "keyClass" {
-        install_members(c, call.state, &[Member::Data(Key::Name("keyObjectClasses"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[classes])?;
+        install_members(
+            c,
+            call.state,
+            &[Member::Data(
+                Key::Name("keyObjectClasses"),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[classes],
+        )?;
     } else {
         let internal = get(c, classes, "1")?;
-        install_members(c, call.state, &[Member::Data(Key::Name("internalCryptoKeyConstructor"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[internal])?;
+        install_members(
+            c,
+            call.state,
+            &[Member::Data(
+                Key::Name("internalCryptoKeyConstructor"),
+                DataValue::Capture(0),
+            )],
+            Attrs::ENUMERABLE,
+            &[internal],
+        )?;
     }
     Ok(classes)
 }
@@ -113,7 +132,13 @@ fn init_handle(c: &mut Context<'_>, call: &Call<'_>) -> Result<RootId, RootedErr
         call.receiver,
         Arc::new(Material::new(bytes)),
     )?;
-    install_members(c, value, &[Member::Data(Key::Name("type"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[call.arg])?;
+    install_members(
+        c,
+        value,
+        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[call.arg],
+    )?;
     Ok(c.undefined())
 }
 
@@ -142,9 +167,7 @@ fn init_non_secret(
     install_members(
         c,
         value,
-        &[
-            Member::Data(Key::Name("type"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[kind],
     )?;
@@ -170,13 +193,17 @@ fn init_non_secret(
     install_members(
         c,
         value,
-        &[
-            Member::Data(Key::Name("bytes"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("bytes"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[bytes],
     )?;
-    install_members(c, value, &[Member::Data(Key::Name("type"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[call.arg])?;
+    install_members(
+        c,
+        value,
+        &[Member::Data(Key::Name("type"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[call.arg],
+    )?;
     Ok(c.boolean(true))
 }
 
@@ -298,7 +325,7 @@ fn invalid_this(c: &mut Context<'_>, op: &str) -> RootedError {
     let message = format!("Value of \"this\" must be of type {kind}");
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_THIS,
         &message,
     )
@@ -346,11 +373,23 @@ fn jwk_export(c: &mut Context<'_>, call: &Call<'_>) -> Result<RootId, RootedErro
     }
     let bytes = secret_bytes(c, call.receiver)?;
     let kty = c.string_rooted("oct");
-    install_members(c, call.arg, &[Member::Data(Key::Name("kty"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[kty])?;
+    install_members(
+        c,
+        call.arg,
+        &[Member::Data(Key::Name("kty"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[kty],
+    )?;
     let mut text = super::super::buffer_codec::base64_encode(&bytes, false, true);
     let encoded = c.string_rooted(&text);
     super::super::crypto_secret_material::cleanse(unsafe { text.as_bytes_mut() });
-    install_members(c, call.arg, &[Member::Data(Key::Name("k"), DataValue::Capture(0))], Attrs::ENUMERABLE, &[encoded])?;
+    install_members(
+        c,
+        call.arg,
+        &[Member::Data(Key::Name("k"), DataValue::Capture(0))],
+        Attrs::ENUMERABLE,
+        &[encoded],
+    )?;
     Ok(call.arg)
 }
 

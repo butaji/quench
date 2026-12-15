@@ -1,6 +1,6 @@
 //! Nonblocking child stdin owns each accepted byte until OS write completion.
 use crate::host::NodeHost;
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::collections::VecDeque;
 #[cfg(unix)]
@@ -207,7 +207,7 @@ pub(crate) fn write_error(
     errno: i32,
 ) -> Result<RootId, RootedError> {
     let code = super::util_system_error_shared_vm::system_error_name(-f64::from(errno));
-    let error = plain_text_coded(context, Plain::Error, &code, &format!("write {code}"))?;
+    let error = plain_text_coded(context, ErrorClass::Error, &code, &format!("write {code}"))?;
     for (name, value) in [
         ("errno", context.number(-f64::from(errno))),
         ("syscall", context.string_rooted("write")),

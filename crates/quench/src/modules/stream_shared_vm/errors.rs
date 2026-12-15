@@ -1,10 +1,11 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key as MemberKey, Member,
+    Attrs, DataValue, Key as MemberKey, Member, install_members,
 };
-use crate::modules::js::{call_method, get, is_nullish, put, Context, Outcome};
+use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// A stream error, by its Node code.
@@ -28,12 +29,6 @@ pub(crate) enum StreamError<'a> {
     UnknownEncoding(String),
     /// `ERR_INVALID_RETURN_VALUE`: what was expected, the function's name, what it returned.
     InvalidReturnValue(&'a str, String, RootId),
-}
-
-#[derive(Clone, Copy)]
-enum ErrorClass {
-    Error,
-    TypeError,
 }
 
 impl StreamError<'_> {
@@ -81,7 +76,11 @@ impl StreamError<'_> {
                     returned_type(c, *value)?
                 ),
             ),
-            Self::PushAfterEof => (Error, STREAM_PUSH_AFTER_EOF, "stream.push() after EOF".to_owned()),
+            Self::PushAfterEof => (
+                Error,
+                STREAM_PUSH_AFTER_EOF,
+                "stream.push() after EOF".to_owned(),
+            ),
             Self::UnshiftAfterEndEvent => (
                 Error,
                 STREAM_UNSHIFT_AFTER_END_EVENT,
@@ -92,7 +91,11 @@ impl StreamError<'_> {
                 MULTIPLE_CALLBACK,
                 "Callback called multiple times".to_owned(),
             ),
-            Self::CannotPipe => (Error, STREAM_CANNOT_PIPE, "Cannot pipe, not readable".to_owned()),
+            Self::CannotPipe => (
+                Error,
+                STREAM_CANNOT_PIPE,
+                "Cannot pipe, not readable".to_owned(),
+            ),
             Self::NullValues => (
                 TypeError,
                 STREAM_NULL_VALUES,
@@ -134,18 +137,7 @@ fn value_type_name(c: &mut Context<'_>, value: RootId) -> &'static str {
 /// The error, as Node's `new ERR_*()` makes it (not thrown).
 pub(crate) fn create(c: &mut Context<'_>, error: StreamError<'_>) -> Outcome {
     let (class, code, message) = error.describe(c)?;
-    match class {
-        ErrorClass::Error => {
-            let value = c.error_rooted(&message)?;
-            super::super::node_errors_shared_vm::decorate_error(c, value, code)?;
-            Ok(value)
-        }
-        ErrorClass::TypeError => {
-            let value = c.type_error_rooted(&message)?;
-            super::super::node_errors_shared_vm::decorate_type_error(c, value, code)?;
-            Ok(value)
-        }
-    }
+    build_coded(c, class, code, &message)
 }
 
 pub(crate) fn throw(c: &mut Context<'_>, error: StreamError<'_>) -> RootedError {

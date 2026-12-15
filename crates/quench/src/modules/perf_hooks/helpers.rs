@@ -1,10 +1,11 @@
 //! `perf_hooks`' shared helpers: the group's shared data, private-slot and receiver checks,
 //! the errors, the class, method and getter definers, and the monotonic clock.
+use super::*;
+use crate::host::shared_vm::MarkedOperation;
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, Key as TableKey, Member as TableMember, install_members,
 };
-use super::*;
-use crate::host::shared_vm::MarkedOperation;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The group's shared data, building the module on first use.
 pub(in crate::modules) fn shared_api(c: &mut Context<'_>) -> Outcome {
@@ -50,7 +51,10 @@ pub(in crate::modules) fn attach_slot(
     install_members(
         c,
         object,
-        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
+        &[TableMember::Data(
+            TableKey::Rooted(key),
+            DataValue::Capture(0),
+        )],
         Attrs::HIDDEN,
         &[value],
     )?;
@@ -86,7 +90,6 @@ pub(in crate::modules) fn illegal_constructor(c: &mut Context<'_>) -> RootedErro
     )
 }
 
-
 pub(in crate::modules) fn type_error_arg(
     c: &mut Context<'_>,
     value: RootId,
@@ -97,7 +100,6 @@ pub(in crate::modules) fn type_error_arg(
         Ok(error) | Err(error) => error,
     }
 }
-
 
 /// `${value}`, a symbol throwing.
 pub(in crate::modules) fn to_text(
@@ -148,7 +150,10 @@ pub(in crate::modules) fn define_inspect(
     install_members(
         c,
         holder,
-        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
+        &[TableMember::Data(
+            TableKey::Rooted(key),
+            DataValue::Capture(0),
+        )],
         Attrs::HIDDEN,
         &[function],
     )?;
@@ -169,7 +174,10 @@ pub(in crate::modules) fn class(
     install_members(
         c,
         class,
-        &[TableMember::Data(TableKey::Name("length"), DataValue::Capture(0))],
+        &[TableMember::Data(
+            TableKey::Name("length"),
+            DataValue::Capture(0),
+        )],
         Attrs::CONFIGURABLE,
         &[length],
     )?;
@@ -177,7 +185,10 @@ pub(in crate::modules) fn class(
     install_members(
         c,
         class,
-        &[TableMember::Data(TableKey::Name("prototype"), DataValue::Capture(0))],
+        &[TableMember::Data(
+            TableKey::Name("prototype"),
+            DataValue::Capture(0),
+        )],
         Attrs::of(&[]),
         &[prototype],
     )?;

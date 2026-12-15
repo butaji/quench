@@ -5,10 +5,11 @@ use super::timers::{clear_timeout_timer, socket_reset_timeout};
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey,
-    Member as TableMember,
+    Attrs as TableAttrs, DataValue as TableDataValue, Key as TableKey, Member as TableMember,
+    install_members,
 };
 use crate::modules::js::is_nullish;
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 
 const SOCKET_METHODS: &[Member] = &[
     table_method("_write", marked_operation!("netSocketWriteChunk")),
@@ -350,7 +351,12 @@ pub(crate) fn socket_get_type_of_service(
 pub(crate) fn socket_reset_and_destroy(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     let handle = get(c, this, "_handle")?;
     if !c.truthy_rooted(handle)? {
-        let error = coded(c, crate::modules::codes::SOCKET_CLOSED, "Socket is closed")?;
+        let error = build_coded(
+            c,
+            ErrorClass::Error,
+            crate::modules::codes::SOCKET_CLOSED,
+            "Socket is closed",
+        )?;
         call_method(c, this, "destroy", &[error])?;
     } else if truthy(c, this, "connecting")? {
         let table = c.host_function_data()?;

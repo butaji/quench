@@ -2,7 +2,8 @@
 //! handle, its categories, and the per-category buffers.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(crate) fn create(
     context: &mut NativeContext<'_>,
@@ -24,7 +25,7 @@ pub(crate) fn create(
     if !context.greater_than_rooted(length, zero)? {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::TRACE_EVENTS_CATEGORY_REQUIRED,
             "At least one category is required",
         ));

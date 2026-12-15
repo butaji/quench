@@ -1,7 +1,7 @@
 //! Wildcard TCP binds for net.Server listen, the connection key they record, and listen errors.
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 /// Node's `family` numbers in a `_connectionKey`.
@@ -122,7 +122,7 @@ fn listen_error_object(
         .to_lowercase();
     let object = plain_text_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         &code,
         &format!("listen {code}: {reason} {address}:{port}"),
     )?;

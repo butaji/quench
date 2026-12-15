@@ -2,6 +2,7 @@
 //! idle timeout follows the request's, and a `timeout` event reaches the request and response.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `getTimerDuration(msecs, name)`.
 pub(super) fn timer_duration(

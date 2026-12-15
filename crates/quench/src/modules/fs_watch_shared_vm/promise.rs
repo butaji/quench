@@ -1,7 +1,7 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
@@ -31,9 +31,7 @@ pub(super) fn abort_error(
     install_members(
         context,
         error,
-        &[
-            Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
         Attrs::HIDDEN,
         &[cause],
     )?;
@@ -80,8 +78,14 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
     };
     if let Some(rule) = max_queue_rule(number) {
         let received = crate::modules::util_shared_vm::range_error_received(context, value)?;
-        let message = format!("The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}");
-        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
+        let message = format!(
+            "The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}"
+        );
+        return Err(crate::modules::util_shared_vm::out_of_range_message(
+            context,
+            &message,
+            crate::modules::util_shared_vm::Decoration::Hidden,
+        ));
     }
     Ok(())
 }
@@ -111,9 +115,7 @@ pub(super) fn create(
     install_members(
         context,
         data,
-        &[
-            Member::Data(Key::Name("handle"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("handle"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[handle],
     )?;
@@ -152,7 +154,13 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
         }
         {
             let member_key = context.string_rooted(name);
-            install_members(context, saved, &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))], Attrs::ENUMERABLE, &[value])?;
+            install_members(
+                context,
+                saved,
+                &[Member::Data(Key::Rooted(member_key), DataValue::Capture(0))],
+                Attrs::ENUMERABLE,
+                &[value],
+            )?;
         }
     }
     Ok(saved)
@@ -229,9 +237,7 @@ fn watch_data(
     install_members(
         context,
         data,
-        &[
-            Member::Data(Key::Name("phase"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("phase"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[phase],
     )?;
@@ -251,9 +257,7 @@ fn cancel_on_abort(
     install_members(
         context,
         data,
-        &[
-            Member::Data(Key::Name("cancel"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("cancel"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[cancel],
     )?;
@@ -288,9 +292,7 @@ fn result(context: &mut NativeContext<'_>, item: Option<RootId>) -> Result<RootI
         install_members(
             context,
             result,
-            &[
-                Member::Data(Key::Name("value"), DataValue::Capture(0)),
-            ],
+            &[Member::Data(Key::Name("value"), DataValue::Capture(0))],
             Attrs::ENUMERABLE,
             &[item],
         )?;
@@ -299,9 +301,7 @@ fn result(context: &mut NativeContext<'_>, item: Option<RootId>) -> Result<RootI
     install_members(
         context,
         result,
-        &[
-            Member::Data(Key::Name("done"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("done"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[done],
     )?;
@@ -364,9 +364,7 @@ fn settle(context: &mut NativeContext<'_>, data: RootId) -> Result<(), RootedErr
         install_members(
             context,
             data,
-            &[
-                Member::Data(Key::Name("pending"), DataValue::Capture(0)),
-            ],
+            &[Member::Data(Key::Name("pending"), DataValue::Capture(0))],
             Attrs::ENUMERABLE,
             &[null],
         )?;
@@ -415,9 +413,7 @@ pub(crate) fn executor(
     install_members(
         context,
         data,
-        &[
-            Member::Data(Key::Name("pending"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("pending"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[pending],
     )?;
@@ -431,7 +427,10 @@ pub(crate) fn event(
 ) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
     let kind = args.get(1).copied().unwrap_or_else(|| context.undefined());
-    let filename = args.get(THIRD_ARGUMENT).copied().unwrap_or_else(|| context.undefined());
+    let filename = args
+        .get(THIRD_ARGUMENT)
+        .copied()
+        .unwrap_or_else(|| context.undefined());
     let matcher = get(context, data, "matcher")?;
     if is_ignored(context, matcher, filename)? {
         return Ok(context.undefined());
@@ -455,9 +454,7 @@ pub(crate) fn event(
         install_members(
             context,
             record,
-            &[
-                Member::Data(Key::Name("value"), DataValue::Capture(0)),
-            ],
+            &[Member::Data(Key::Name("value"), DataValue::Capture(0))],
             Attrs::ENUMERABLE,
             &[value],
         )?;
@@ -509,16 +506,14 @@ fn overflow(
     clear_queue(context, queue)?;
     let error = plain_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         crate::modules::codes::FS_WATCH_QUEUE_OVERFLOW,
         &format!("fs.watch() queued more than {capacity} events"),
     )?;
     install_members(
         context,
         record,
-        &[
-            Member::Data(Key::Name("error"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("error"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[error],
     )?;
@@ -557,9 +552,7 @@ pub(crate) fn finish(
         install_members(
             context,
             data,
-            &[
-                Member::Data(Key::Name("phase"), DataValue::Capture(0)),
-            ],
+            &[Member::Data(Key::Name("phase"), DataValue::Capture(0))],
             Attrs::ENUMERABLE,
             &[phase],
         )?;

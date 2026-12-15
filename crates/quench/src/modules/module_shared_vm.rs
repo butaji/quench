@@ -1,5 +1,5 @@
-use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::host_members::define_data;
 use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
@@ -19,6 +19,7 @@ mod resolution_errors;
 #[path = "module_shared_vm/search_paths.rs"]
 mod search_paths;
 
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use builtins::builtin_named;
 pub(crate) use builtins::{BUILTIN_MODULES, is_builtin};
 pub(crate) use compile_cache::{enable_compile_cache, flush_compile_cache, get_compile_cache_dir};
@@ -32,7 +33,7 @@ use package_lookup::{
     BasePathError, PackageBase, file_url_path, find_package_base, find_specifier_package,
     has_url_scheme, package_scope,
 };
-use resolution_errors::{coded_module_error, invalid_url, invalid_url_scheme, module_not_found};
+use resolution_errors::{invalid_url, invalid_url_scheme, module_not_found};
 pub(crate) use search_paths::{
     global_paths, init_paths, install_global_paths, node_module_paths, node_search_paths,
     resolve_lookup_paths,
@@ -50,7 +51,13 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     crate::host::shared_vm::commonjs::attach_module_cache(context, module)?;
     set_checked(context, module, "Module", module, "install module.")?;
     let module_extensions = extensions(context)?;
-    set_checked(context, module, "_extensions", module_extensions, "install module.")?;
+    set_checked(
+        context,
+        module,
+        "_extensions",
+        module_extensions,
+        "install module.",
+    )?;
     let prototype = get(context, module, "prototype")?;
     install_prototype_accessors(context, module, prototype, parents)?;
     install_prototype_methods(context, prototype)?;
@@ -61,10 +68,22 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     install_path_hooks(context, module)?;
     let resolve_filename =
         context.host_function(crate::host::shared_vm::operation!("_resolveFilename"))?;
-    set_checked(context, module, "_resolveFilename", resolve_filename, "install module.")?;
+    set_checked(
+        context,
+        module,
+        "_resolveFilename",
+        resolve_filename,
+        "install module.",
+    )?;
     let find_package_json =
         context.host_function(crate::host::shared_vm::operation!("findPackageJSON"))?;
-    set_checked(context, module, "findPackageJSON", find_package_json, "install module.")?;
+    set_checked(
+        context,
+        module,
+        "findPackageJSON",
+        find_package_json,
+        "install module.",
+    )?;
     super::source_map_shared_vm::install(context, module, true)?;
     Ok(module)
 }
@@ -76,7 +95,12 @@ fn name_function(
 ) -> Result<(), RootedError> {
     let key = context.string_rooted("name");
     let name = context.string_rooted(name);
-    define_data(context, function, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)
+    define_data(
+        context,
+        function,
+        &[(Key::Rooted(key), name)],
+        Attrs::CONFIGURABLE,
+    )
 }
 
 fn accessor(
@@ -120,7 +144,12 @@ pub(crate) fn construct(
     let exports = context.object_rooted()?;
     // Exports is an own data property even when a derived prototype defines a setter.
     let key = context.string_rooted("exports");
-    define_data(context, receiver, &[(Key::Rooted(key), exports)], Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        receiver,
+        &[(Key::Rooted(key), exports)],
+        Attrs::ENUMERABLE,
+    )?;
     let parent = args.get(1).copied().unwrap_or_else(|| context.undefined());
     let parents = context.host_function_data()?;
     call_method(context, parents, "set", &[receiver, parent])?;
@@ -207,12 +236,12 @@ pub(crate) fn find_package_json(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let Some(specifier_value) = args.first().copied() else {
-        return Err(coded_module_error(
+        return Err(throw_plain_coded(
             context,
-            true,
+            ErrorClass::TypeError,
             crate::modules::codes::MISSING_ARGS,
             "The \"specifier\" argument must be specified",
-        )?);
+        ));
     };
     let specifier = specifier_text(context, specifier_value)?;
     let base = base_text(context, args)?;

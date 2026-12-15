@@ -1,7 +1,7 @@
 //! Fork policy projects the shared spawn path; it never launches a second host.
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{get, is_nullish, node_state};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The `options` argument of `fork(modulePath, args, options)`.
@@ -27,7 +27,7 @@ fn null_check(
         let text = context.to_string(value)?;
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_VALUE,
             &format!(
                 "The argument '{name}' must be a string without null bytes. Received {}",
@@ -74,9 +74,7 @@ pub(crate) fn plan(
     install_members(
         context,
         options,
-        &[
-            Member::Data(Key::Name("stdio"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("stdio"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[stdio],
     )?;
@@ -170,9 +168,7 @@ fn fork_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Root
             install_members(
                 context,
                 copied,
-                &[
-                    Member::Data(Key::Rooted(key), DataValue::Capture(0)),
-                ],
+                &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
                 Attrs::ENUMERABLE,
                 &[value],
             )?;
@@ -182,9 +178,7 @@ fn fork_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Root
     install_members(
         context,
         copied,
-        &[
-            Member::Data(Key::Name("shell"), DataValue::Capture(0)),
-        ],
+        &[Member::Data(Key::Name("shell"), DataValue::Capture(0))],
         Attrs::ENUMERABLE,
         &[shell],
     )?;
@@ -213,9 +207,7 @@ fn fork_exec_path(
         install_members(
             context,
             options,
-            &[
-                Member::Data(Key::Name("execPath"), DataValue::Capture(0)),
-            ],
+            &[Member::Data(Key::Name("execPath"), DataValue::Capture(0))],
             Attrs::ENUMERABLE,
             &[file],
         )?;
@@ -297,7 +289,7 @@ fn stdio_mode(context: &mut NativeContext<'_>, value: String) -> Result<String, 
         "pipe" | "overlapped" | "inherit" | "ignore" => Ok(value),
         _ => Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_VALUE,
             &format!("The argument 'stdio' is invalid. Received '{value}'"),
         )),
@@ -314,7 +306,7 @@ fn require_ipc(context: &mut NativeContext<'_>, stdio: RootId) -> Result<(), Roo
     } else {
         Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CHILD_PROCESS_IPC_REQUIRED,
             "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio",
         ))

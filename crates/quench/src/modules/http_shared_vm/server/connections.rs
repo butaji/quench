@@ -3,6 +3,7 @@
 
 use super::socket::socket_error;
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 
 /// `httpServerPreClose(server)`.
 pub(crate) fn pre_close(c: &mut Context<'_>, server: RootId) -> Result<(), RootedError> {
@@ -113,7 +114,7 @@ fn check_connections(c: &mut Context<'_>, server: RootId) -> Result<(), RootedEr
     for socket in connections(c, server)? {
         let parser = get(c, socket, "parser")?;
         if parsing::expired(c, parser, headers_timeout, request_timeout)? {
-            let error = coded(
+            let error = build_coded(
                 c,
                 ErrorClass::Error,
                 crate::modules::codes::HTTP_REQUEST_TIMEOUT,

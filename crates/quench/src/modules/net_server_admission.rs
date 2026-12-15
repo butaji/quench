@@ -1,7 +1,7 @@
 //! Admission and connection counts follow the original net.Server callback.
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
-use crate::modules::js::{get, node_state, set, THIRD_ARGUMENT};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::js::{THIRD_ARGUMENT, get, node_state, set};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 fn emit(
     context: &mut NativeContext<'_>,
@@ -104,7 +104,7 @@ fn report_accept_error(
         .and_then(|value| value.as_number())
         .unwrap_or(0.0);
     let code = super::util_system_error_shared_vm::system_error_name(errno);
-    let exception = plain_text_coded(context, Plain::Error, &code, &format!("accept {code}"))?;
+    let exception = plain_text_coded(context, ErrorClass::Error, &code, &format!("accept {code}"))?;
     set(context, exception, "errno", error)?;
     let syscall = context.string_rooted("accept");
     set(context, exception, "syscall", syscall)?;

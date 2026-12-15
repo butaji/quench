@@ -2,6 +2,7 @@
 //! (`headers` as given, else the defaults `Host`, `Authorization` and `Expect` produce).
 
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The methods whose requests carry no body by default.
 const BODYLESS_METHODS: [&str; 6] = ["GET", "HEAD", "DELETE", "OPTIONS", "TRACE", "CONNECT"];

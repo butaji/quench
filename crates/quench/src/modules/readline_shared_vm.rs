@@ -61,8 +61,8 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{arg, first_args, get, get_slot, node_state, put, Context, Outcome};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, node_state, put};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:readline";
@@ -185,7 +185,7 @@ fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str) -> RootedError 
 
 /// `new AbortError(message)`.
 fn abort_error(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = plain_text_coded(c, Plain::Error, "ABORT_ERR", message)?;
+    let error = plain_text_coded(c, ErrorClass::Error, "ABORT_ERR", message)?;
     let name = text(c, "AbortError");
     put(c, error, "name", name)?;
     Ok(error)

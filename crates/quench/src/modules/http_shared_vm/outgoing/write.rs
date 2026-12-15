@@ -6,6 +6,7 @@ use super::flush::{flush_member, flush_output};
 use super::*;
 use crate::modules::js::WRITE_CALLBACK_ARG;
 use crate::modules::keys::CRLF;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::modules::stream_shared_vm::errors::{self, StreamError};
 use quench_runtime::BuiltinBrand;
 

@@ -6,7 +6,7 @@ use crate::modules::event_target_shared_vm::{
     install_members,
 };
 use crate::modules::js::{get, is_nullish, node_state, set};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) const DEFAULT_MAX_LISTENERS: f64 = 10.0;
@@ -39,7 +39,7 @@ fn validate(context: &mut NativeContext<'_>, value: RootId, name: &str) -> Resul
         let received = super::util_shared_vm::range_error_received(context, value)?;
         return Err(throw_plain_coded(
             context,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::OUT_OF_RANGE,
             &format!(
                 "The value of \"{name}\" is out of range. It must be >= 0. Received {received}"
@@ -69,10 +69,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         context,
         emitter,
         &[
-            Member::Data(
-                Key::Name("kMaxEventTargetListeners"),
-                DataValue::Capture(0),
-            ),
+            Member::Data(Key::Name("kMaxEventTargetListeners"), DataValue::Capture(0)),
             Member::Data(
                 Key::Name("kMaxEventTargetListenersWarned"),
                 DataValue::Capture(1),
@@ -104,7 +101,13 @@ fn define_max_listener_methods(
             MethodData::Capture(0),
         )),
     ];
-    install_members(context, prototype, &prototype_methods, Attrs::ENUMERABLE, &[data])?;
+    install_members(
+        context,
+        prototype,
+        &prototype_methods,
+        Attrs::ENUMERABLE,
+        &[data],
+    )?;
     let emitter_methods = [
         Member::Method(Method::named(
             "getMaxListeners",
@@ -120,7 +123,13 @@ fn define_max_listener_methods(
             .with_function_name(FunctionName::Empty),
         ),
     ];
-    install_members(context, emitter, &emitter_methods, Attrs::ENUMERABLE, &[data])
+    install_members(
+        context,
+        emitter,
+        &emitter_methods,
+        Attrs::ENUMERABLE,
+        &[data],
+    )
 }
 
 /// Defines the emitter's `defaultMaxListeners` accessor pair over the shared default.
@@ -137,7 +146,13 @@ fn define_default_max_listeners(
         setter_data: MethodData::Capture(0),
         naming: AccessorName::Bare,
     });
-    install_members(context, emitter, &[accessor], Attrs::of(&[Attr::Enumerable]), &[data])
+    install_members(
+        context,
+        emitter,
+        &[accessor],
+        Attrs::of(&[Attr::Enumerable]),
+        &[data],
+    )
 }
 
 pub(crate) fn default_get(

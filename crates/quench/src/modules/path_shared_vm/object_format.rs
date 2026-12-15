@@ -1,6 +1,7 @@
 //! `path.format(pathObject)`: the path a parsed object names, from its `dir` or `root`, and
 //! its `base`, or else its `name` and `ext`.
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use crate::modules::single_quote::single_quoted;
 
 pub(super) fn format_operation_result(
@@ -26,7 +27,7 @@ fn non_object_error(
     let received = received_description(context, object)?;
     Ok(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         &format!("The \"pathObject\" argument must be of type object. Received {received}"),
     ))

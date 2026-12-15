@@ -5,7 +5,7 @@ use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{Plain, plain_text_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// The system call an error names, with the paths it involved.
@@ -212,7 +212,12 @@ pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool)
 /// `new AbortError(undefined, { cause: signal.reason })`.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {
     let built = (|| -> Result<RootedError, RootedError> {
-        let error = plain_text_coded(c, Plain::Error, "ABORT_ERR", "The operation was aborted")?;
+        let error = plain_text_coded(
+            c,
+            ErrorClass::Error,
+            "ABORT_ERR",
+            "The operation was aborted",
+        )?;
         let name = c.string_rooted("AbortError");
         put(c, error, "name", name)?;
         let cause = c.get_named_property_rooted(signal, "reason")?;

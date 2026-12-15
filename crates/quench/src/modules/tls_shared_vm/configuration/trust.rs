@@ -1,5 +1,6 @@
 //! CA, root, CRL and partial-chain trust settings of a `SecureContext`.
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use foreign_types::{ForeignType, ForeignTypeRef};
 
 /// `addCACert`: adds the certificates of the PEM bundle to the context's trust store.
@@ -104,7 +105,7 @@ pub(super) fn add_crl(
     let crl = openssl::x509::X509Crl::from_pem(&bytes).map_err(|_| {
         throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,
             "Failed to parse CRL",
         )

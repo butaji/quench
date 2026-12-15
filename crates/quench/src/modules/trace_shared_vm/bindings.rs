@@ -2,6 +2,7 @@
 //! of its operations, and the table that resolves a binding's name to its builder.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(crate) fn internal_binding(
     context: &mut NativeContext<'_>,
@@ -42,7 +43,7 @@ pub(super) fn build_internal_binding(
         Some(binding) => Ok(binding),
         None => Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::INVALID_MODULE,
             &format!("No such binding: {name}"),
         )),

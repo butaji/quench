@@ -1,6 +1,7 @@
 //! The MIME grammar: HTTP token and quoted-string characters, the type and subtype split and
 //! the parameter list (`parseTypeAndSubtype` and `MIMEParams#parse`).
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `NOT_HTTP_TOKEN_CODE_POINT`'s complement.
 pub(super) fn token(character: char) -> bool {
@@ -35,11 +36,12 @@ pub(super) fn syntax_error(
         .map(|index| format!(" at {index}"))
         .unwrap_or_default();
     let message = format!("The MIME syntax for a {production} in \"{text}\" is invalid{at}");
-    crate::modules::url_whatwg_shared_vm::coded_type_error(
+    Ok(throw_coded(
         c,
-        &message,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_MIME_SYNTAX,
-    )
+        &message,
+    ))
 }
 
 /// `parseTypeAndSubtype`: the lowercase type and subtype and where the parameters start.

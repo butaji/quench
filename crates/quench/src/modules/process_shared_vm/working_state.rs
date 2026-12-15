@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::js::node_state;
 use crate::modules::node_errors_shared_vm::{
-    Plain, plain_text_coded, throw_plain_coded, throw_with_code,
+    ErrorClass, plain_text_coded, throw_plain_coded, throw_with_code,
 };
 
 pub(crate) fn cwd(
@@ -22,7 +22,7 @@ pub(crate) fn cwd(
             } else {
                 failure.message("uv_cwd")
             };
-            let error = plain_text_coded(context, Plain::Error, failure.code, &message)?;
+            let error = plain_text_coded(context, ErrorClass::Error, failure.code, &message)?;
             set_text(context, error, "syscall", "uv_cwd")?;
             let errno = context.number(failure.errno as f64);
             install(context, error, "errno", errno)?;
@@ -153,7 +153,8 @@ pub(crate) fn chdir(
     match process_state::change_directory_cwd(&cwd, &directory) {
         Ok(()) => Ok(context.undefined()),
         Err(error) => {
-            let exception = plain_text_coded(context, Plain::Error, error.code, &error.message)?;
+            let exception =
+                plain_text_coded(context, ErrorClass::Error, error.code, &error.message)?;
             set_text(context, exception, "syscall", "chdir")?;
             set_text(context, exception, "path", &error.path)?;
             set_text(context, exception, "dest", &error.destination)?;
@@ -167,7 +168,7 @@ pub(crate) fn chdir(
 fn chdir_type_error(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
     Ok(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         "The \"directory\" argument must be of type string",
     ))
@@ -199,7 +200,7 @@ pub(crate) fn umask(
     let Some(parsed) = parse_umask_mask(context, mask)? else {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "The \"mask\" argument must be of type number or string",
         ));

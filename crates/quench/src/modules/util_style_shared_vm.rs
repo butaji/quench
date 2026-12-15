@@ -1,6 +1,6 @@
 //! ANSI color facts and native util.styleText policy.
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, set};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::units::HEXADECIMAL_RADIX;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -448,7 +448,7 @@ fn invalid_format(
     };
     Err(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_VALUE,
         &format!("The argument 'format' {requirement}. Received {received}"),
     ))

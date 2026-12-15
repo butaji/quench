@@ -1,14 +1,14 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle. The channel's
 //! state and I/O, outbound sends, inbound polling, message delivery and handle transfer are
 //! child modules.
-use crate::modules::host_members::define_data;
+use crate::host::SharedNodeState;
+use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::host::SharedNodeState;
-use crate::host::shared_vm::marked_operation;
+use crate::modules::host_members::define_data;
 use crate::modules::js::{get, node_state, set};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use channel::Phase;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::cell::RefCell;
@@ -262,7 +262,12 @@ fn install_control(
         let data = context.array_rooted(&[owner, target, refed])?;
         let function = context.host_function_named_with_data(operation.id(), name, data)?;
         let key = context.string_rooted(name);
-        define_data(context, control, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
+        define_data(
+            context,
+            control,
+            &[(Key::Rooted(key), function)],
+            Attrs::HIDDEN,
+        )?;
     }
     define_fd_getter(context, control, data)?;
     Ok(control)
@@ -388,7 +393,7 @@ pub(crate) fn disconnect(
     if !connected {
         let error = plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::IPC_DISCONNECTED,
             "IPC channel is already disconnected",
         )?;
@@ -460,8 +465,8 @@ impl State {
         &self,
         writer: &mut quench_runtime::snapshot::Writer<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
         use crate::host::startup_snapshot::require_quiescent;
+        use quench_runtime::snapshot::Snap;
         let Self {
             channel,
             parse,

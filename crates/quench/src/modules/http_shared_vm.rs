@@ -20,58 +20,19 @@ pub(crate) use crate::modules::host_members::{
     accessors, captured, constructor, current, function, members, methods,
 };
 pub(crate) use exports::{build_module, internal_module};
-pub(crate) use slots::{class, set_class, slot, Class, Intrinsics, Slot};
+pub(crate) use slots::{Class, Intrinsics, Slot, class, set_class, slot};
 pub(crate) use state::State;
 
 use crate::modules::js::{
-    arg, call_method, first_args, get, is_nullish, is_undefined, node_state, Context, Outcome,
+    Context, Outcome, arg, call_method, first_args, get, is_nullish, is_undefined, node_state,
 };
-use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// `Number.MAX_SAFE_INTEGER`, the bound of Node's integer option validation.
 pub(crate) use quench_runtime::units::MAX_SAFE_INTEGER;
 
 pub(crate) use crate::modules::js::{get_slot, put_slot};
-
-#[derive(Clone, Copy)]
-pub(crate) enum ErrorClass {
-    Error,
-    TypeError,
-    RangeError,
-}
-
-/// A Node error of `class` with `code` and `message`, not thrown.
-pub(crate) fn coded(c: &mut Context<'_>, class: ErrorClass, code: Code, message: &str) -> Outcome {
-    let error = match class {
-        ErrorClass::Error => c.error_rooted(message)?,
-        ErrorClass::TypeError => c.type_error_rooted(message)?,
-        ErrorClass::RangeError => c.range_error_rooted(message)?,
-    };
-    match class {
-        ErrorClass::Error => crate::modules::node_errors_shared_vm::decorate_error(c, error, code)?,
-        ErrorClass::TypeError => {
-            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?
-        }
-        ErrorClass::RangeError => {
-            crate::modules::node_errors_shared_vm::decorate_range_error(c, error, code)?
-        }
-    }
-    Ok(error)
-}
-
-pub(crate) fn throw_coded(
-    c: &mut Context<'_>,
-    class: ErrorClass,
-    code: Code,
-    message: &str,
-) -> RootedError {
-    match coded(c, class, code, message) {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
 
 /// `util.format(template, ...values)`, as Node's error messages format their arguments.
 pub(crate) fn format(
@@ -89,7 +50,7 @@ pub(crate) fn format(
 
 /// Node's `ConnResetException(message)`: an `Error` with code `ECONNRESET`.
 pub(crate) fn connection_reset(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = plain_text_coded(c, Plain::Error, "ECONNRESET", message)?;
+    let error = plain_text_coded(c, ErrorClass::Error, "ECONNRESET", message)?;
     Ok(error)
 }
 
@@ -142,7 +103,12 @@ pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 }
 
 /// The module functions that serve connections, requests and the socket reads.
-fn entry_member(c: &mut Context<'_>, member: EntryMember, this: RootId, args: &[RootId]) -> Outcome {
+fn entry_member(
+    c: &mut Context<'_>,
+    member: EntryMember,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     match member {
         EntryMember::ConnectionListener => server::connection_listener(c, this, args),
         EntryMember::CreateServer => server::create_server(c, this, args),

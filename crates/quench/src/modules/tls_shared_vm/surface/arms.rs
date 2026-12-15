@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::modules::js::arg;
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 
 /// The argument position of the `socket` in a server's rejection handler call.
 const REJECTION_SOCKET_INDEX: usize = 2;
@@ -174,7 +174,7 @@ pub(super) fn connect_end(c: &mut Context<'_>, this: RootId) -> Outcome {
     set(c, this, "_hadError", yes)?;
     let error = plain_text_coded(
         c,
-        Plain::Error,
+        ErrorClass::Error,
         "ECONNRESET",
         "Client network socket disconnected before secure TLS connection was established",
     )?;

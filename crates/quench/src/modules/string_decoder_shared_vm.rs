@@ -4,7 +4,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{Context, memo, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     memo(c, "\0binding:string_decoder", build_binding)
@@ -45,7 +45,10 @@ fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError
         install_members(
             c,
             binding,
-            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            &[Member::Data(
+                Key::Rooted(install_key),
+                DataValue::Capture(0),
+            )],
             Attrs::ENUMERABLE,
             &[value],
         )?;
@@ -107,7 +110,7 @@ fn finish(
             );
             Err(throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::STRING_TOO_LONG,
                 &message,
             ))
@@ -238,7 +241,10 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     install_members(
         c,
         module,
-        &[Member::Data(Key::Name("StringDecoder"), DataValue::Capture(0))],
+        &[Member::Data(
+            Key::Name("StringDecoder"),
+            DataValue::Capture(0),
+        )],
         Attrs::ENUMERABLE,
         &[class],
     )?;

@@ -3,7 +3,7 @@
 //! Standard, and ada's component offsets are derived from the crate's.
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
-use crate::modules::node_errors_shared_vm::{Plain, plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{RootId, RootedError};
 use url::Url;
 
@@ -174,7 +174,10 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             install_members(
                 c,
                 binding,
-                &[Member::Data(Key::Name("urlComponents"), DataValue::Capture(0))],
+                &[Member::Data(
+                    Key::Name("urlComponents"),
+                    DataValue::Capture(0),
+                )],
                 Attrs::ENUMERABLE,
                 &[components],
             )?;
@@ -185,7 +188,10 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 install_members(
                     c,
                     binding,
-                    &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+                    &[Member::Data(
+                        Key::Rooted(install_key),
+                        DataValue::Capture(0),
+                    )],
                     Attrs::ENUMERABLE,
                     &[function],
                 )?;
@@ -233,7 +239,7 @@ fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> 
     let build = |c: &mut Context<'_>| -> Result<RootedError, RootedError> {
         let error = plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_URL,
             "Invalid URL",
         )?;
@@ -244,7 +250,10 @@ fn invalid_url(c: &mut Context<'_>, input: Option<&str>, base: Option<&str>) -> 
                 install_members(
                     c,
                     error,
-                    &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+                    &[Member::Data(
+                        Key::Rooted(install_key),
+                        DataValue::Capture(0),
+                    )],
                     Attrs::ENUMERABLE,
                     &[value],
                 )?;

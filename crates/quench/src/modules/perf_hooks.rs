@@ -6,14 +6,14 @@
 //! (`api`): private slot keys, the classes' prototypes and the intrinsics they use. The
 //! children hold the helpers, `Performance`, the timing entries and `timerify`.
 use super::event_target_shared_vm::missing_args;
-use super::node_errors_shared_vm::{ErrorClass, throw_coded};
-use crate::modules::js::node_state;
-use crate::modules::js::{
-    THIRD_ARGUMENT, Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put,
-};
+
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member, Method, MethodData,
     install_members,
+};
+use crate::modules::js::node_state;
+use crate::modules::js::{
+    Context, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, put,
 };
 use quench_runtime::{RootId, RootedError};
 
