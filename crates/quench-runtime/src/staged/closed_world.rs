@@ -63,7 +63,7 @@ pub struct ClosedWorld {
 pub fn solve(stage: Stage, set: &ProgramSet<'_>, roots: &[u32]) -> Result<ClosedWorld, String> {
     let mut stage = stage.0;
     let solved = solve_roots(&mut stage, set, roots);
-    let storage = StorageFacts::of(&stage, &solved)?;
+    let storage = StorageFacts::of(set, &stage, &solved)?;
     let placed = |site: Site, atom: u32| storage.word_held(site, atom);
     let plans = lifetime::plans(Some(set), &stage, &solved, &placed);
     Ok(ClosedWorld {

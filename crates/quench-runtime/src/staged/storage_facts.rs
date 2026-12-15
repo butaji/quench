@@ -8,8 +8,10 @@ use super::abstract_frame::{Access, Effect, Slot, Snapshot};
 use super::abstract_stage::{Abstract, Site};
 use super::closed_numbers::NumberHeld;
 use super::error_class::ErrorClass;
+use super::program_set::ProgramSet;
 use super::proofs::{RepProof, join_reps, rep_of_slot};
 use super::sealed::Held;
+use super::solved_fold::{RowAlgebra, RowAt, fold_forward};
 
 /// The storage of a closed program: the representation each environment slot keeps, and each site's fields and elements.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -101,16 +103,10 @@ impl SiteFacts {
 impl StorageFacts {
     /// The storage the solve of `solved` proves, or why it refuses: a field whose stores join no one representation, a
     /// property with no ordinary data slot, or a capture no word holds.
-    pub fn of(stage: &Abstract, solved: &[Option<Solved>]) -> Result<Self, String> {
-        let mut collect = Collect::default();
-        for (index, solve) in solved.iter().enumerate() {
-            let Some(solve) = solve else { continue };
-            for (pc, row) in solve.before.iter().enumerate() {
-                let Some(row) = row else { continue };
-                collect
-                    .row(stage, row)
-                    .map_err(|(kind, why)| format!("function {index}: pc {pc} {kind}: {why}"))?;
-            }
+    pub fn of(set: &ProgramSet<'_>, stage: &Abstract, solved: &[Option<Solved>]) -> Result<Self, String> {
+        let mut collect = fold_forward(set, solved, &mut Stores { stage }, Collect::default());
+        if let Some(why) = collect.error.take() {
+            return Err(why);
         }
         collect.seal(stage)
     }
@@ -200,18 +196,39 @@ struct Collect {
     elements: Vec<(Site, Option<RepProof>)>,
     /// The sites an element write names no representation for: their elements keep no place.
     unplaced: Vec<Site>,
+    /// The first refusal the rows name, with the row it is at (`None` while every row is admitted).
+    error: Option<String>,
+}
+
+/// The storage rules as an algebra over the fold's rows: each row's stores, captures and element writes are collected,
+/// and the first refusal is kept.
+struct Stores<'s> {
+    stage: &'s Abstract,
+}
+
+impl RowAlgebra for Stores<'_> {
+    type Acc = Collect;
+
+    fn row(&mut self, at: RowAt<'_>, mut collect: Collect) -> Collect {
+        if collect.error.is_none()
+            && let Err((kind, why)) = collect.row(self.stage, &at)
+        {
+            collect.error = Some(format!("function {}: pc {} {kind}: {why}", at.function, at.pc));
+        }
+        collect
+    }
 }
 
 impl Collect {
     /// Collects one row's storage facts. A refusal names its kind of access, for the message.
-    fn row(&mut self, stage: &Abstract, row: &Snapshot) -> Result<(), (&'static str, String)> {
-        match row.effect {
+    fn row(&mut self, stage: &Abstract, at: &RowAt<'_>) -> Result<(), (&'static str, String)> {
+        match at.effect {
             Some(Effect::Environment { slot, value, .. }) => {
                 let rep = representation(stage, value).map_err(|why| ("capture", why))?;
                 self.captures.push((usize::from(slot), rep));
             }
             Some(Effect::Field { base, atom, access }) if stage.host_value(base).is_none() => {
-                self.field(stage, row, (base, atom, access))?;
+                self.field(stage, at.before, (base, atom, access))?;
             }
             Some(Effect::Element { base, write: Some(value), .. }) if stage.host_value(base).is_none() => {
                 self.element(stage, base, value);

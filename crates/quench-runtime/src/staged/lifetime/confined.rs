@@ -13,13 +13,14 @@
 //! parameter therefore escapes nothing and keeps the site a region, and a pass to any other callee does not.
 
 use super::candidate;
-use crate::bytecode::{Function, Register, WideInstruction, unfold};
+use crate::bytecode::{Function, Register, unfold};
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
 use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_program::callees_of;
 use crate::staged::abstract_stage::{Abstract, Site};
 use crate::staged::program_set::ProgramSet;
+use crate::staged::solved_fold::{RowAlgebra, RowAt, fold_body};
 use crate::staged::{Invocation, Receiver};
 
 /// Per global function, per parameter index (`0` is `this`): whether the parameter is confined. `escaped` holds every
@@ -115,7 +116,7 @@ fn walk_all(
 }
 
 /// One body's walk: the indexes of its function's parameters an escape reaches, and the sites its escapes name. A body
-/// whose rows the walk cannot name (`Escapes::unknown`, or code that does not match its solve) escapes everything.
+/// whose rows the walk cannot name (`Found::unknown`, or code that does not match its solve) escapes everything.
 fn walk_body(
     set: &ProgramSet<'_>,
     stage: &Abstract,
@@ -127,27 +128,17 @@ fn walk_body(
     if record.wide.len() != body.before.len() {
         return unknown_body(record, stage, body);
     }
-    let mut escapes = Escapes {
-        stage,
-        solved,
-        bits,
-        function: body.source,
-        sites: stage.sites(body.returned.value).to_vec(),
-        unknown: false,
-    };
-    for (pc, snapshot) in body.before.iter().enumerate() {
-        if let Some(snapshot) = snapshot {
-            escapes.row(set, record.wide[pc], snapshot);
-        }
-    }
-    if escapes.unknown {
+    let start = Found { sites: stage.sites(body.returned.value).to_vec(), unknown: false };
+    let mut escapes = Escapes { set, stage, solved, bits };
+    let found = fold_body(set, body, &mut escapes, start);
+    if found.unknown {
         return unknown_body(record, stage, body);
     }
     let params = entry_sites(stage, record, body);
     let reached: Vec<usize> = (0..params.len())
-        .filter(|&index| params[index].iter().any(|site| escapes.sites.contains(site)))
+        .filter(|&index| params[index].iter().any(|site| found.sites.contains(site)))
         .collect();
-    (reached, escapes.sites)
+    (reached, found.sites)
 }
 
 /// The walk of a body the solve cannot name: every parameter is reached, and every site the body names escapes.
@@ -187,62 +178,76 @@ fn sites_of(stage: &Abstract, snapshot: &Snapshot, register: Register) -> Vec<Si
     snapshot.slots.get(usize::from(register)).map_or_else(Vec::new, |slot| stage.sites(slot.value).to_vec())
 }
 
-/// The escapes of one body, row by row.
-struct Escapes<'s> {
-    stage: &'s Abstract,
-    solved: &'s [Option<Solved>],
-    bits: &'s [Vec<bool>],
-    function: u32,
+/// What the escapes of the rows walked so far name: the sites they name, and whether some row's values are unnameable.
+struct Found {
     sites: Vec<Site>,
     /// A row whose values the walk cannot name: every parameter of the body is then taken to escape.
     unknown: bool,
 }
 
-impl Escapes<'_> {
-    /// Records the escapes of `snapshot`, the row whose instruction is `instruction`.
-    fn row(&mut self, set: &ProgramSet<'_>, instruction: WideInstruction, snapshot: &Snapshot) {
-        match Invocation::of(instruction, set.context(self.function)) {
-            Some(call) if call.forwards => self.unknown = true,
+/// The escape rules as an algebra over the fold's rows: each row adds the escapes its effect and its call make.
+struct Escapes<'a, 's> {
+    set: &'s ProgramSet<'a>,
+    stage: &'s Abstract,
+    solved: &'s [Option<Solved>],
+    bits: &'s [Vec<bool>],
+}
+
+impl RowAlgebra for Escapes<'_, '_> {
+    type Acc = Found;
+
+    fn row(&mut self, at: RowAt<'_>, mut found: Found) -> Found {
+        self.escapes(&at, &mut found);
+        found
+    }
+}
+
+impl Escapes<'_, '_> {
+    /// Records the escapes of one row into `found`.
+    fn escapes(&self, at: &RowAt<'_>, found: &mut Found) {
+        let snapshot = at.before;
+        match at.call {
+            Some(call) if call.forwards => found.unknown = true,
             // A parent entered with the derived `this` may keep it: every parameter then escapes.
-            Some(_) if matches!(snapshot.effect, Some(Effect::Super(_) | Effect::SuperError(_))) => self.unknown = true,
-            Some(call) => self.call(set, snapshot, &call),
-            None if matches!(snapshot.effect, Some(Effect::Direct(_) | Effect::Pack(_))) => self.unknown = true,
-            None => self.operation(snapshot),
+            Some(_) if matches!(snapshot.effect, Some(Effect::Super(_) | Effect::SuperError(_))) => found.unknown = true,
+            Some(call) => self.call(at.function, snapshot, &call, found),
+            None if matches!(snapshot.effect, Some(Effect::Direct(_) | Effect::Pack(_))) => found.unknown = true,
+            None => self.operation(at.function, snapshot, found),
         }
     }
 
     /// The escapes of a row that is no call: a store, a binding write, or an argument array packed for a call.
-    fn operation(&mut self, snapshot: &Snapshot) {
+    fn operation(&self, function: u32, snapshot: &Snapshot, found: &mut Found) {
         match snapshot.effect {
             Some(Effect::Field { base, access: Access::Store(value), .. }) => {
-                self.store(base, sites_of(self.stage, snapshot, value));
+                self.store(function, base, sites_of(self.stage, snapshot, value), found);
             }
             Some(Effect::Element { base, write: Some(slot), .. }) => {
-                self.store(base, self.stage.sites(slot.value).to_vec());
+                self.store(function, base, self.stage.sites(slot.value).to_vec(), found);
             }
             Some(Effect::Environment { value, write: true, .. }) => {
-                self.sites.extend_from_slice(self.stage.sites(value.value));
+                found.sites.extend_from_slice(self.stage.sites(value.value));
             }
             _ => {}
         }
     }
 
     /// A store of `value` into `home`: no escape where every site of the home is a region of this activation.
-    fn store(&mut self, home: Slot, value: Vec<Site>) {
-        if !self.region_home(self.stage.sites(home.value)) {
-            self.sites.extend(value);
+    fn store(&self, function: u32, home: Slot, value: Vec<Site>, found: &mut Found) {
+        if !self.region_home(function, self.stage.sites(home.value)) {
+            found.sites.extend(value);
         }
     }
 
-    /// Whether `homes` is a non-empty set of region candidates that this body's function allocates.
-    fn region_home(&self, homes: &[Site]) -> bool {
+    /// Whether `homes` is a non-empty set of region candidates that `function` allocates.
+    fn region_home(&self, function: u32, homes: &[Site]) -> bool {
         !homes.is_empty()
-            && homes.iter().all(|&home| owner(self.stage, home) == Some(self.function) && candidate(self.stage, home))
+            && homes.iter().all(|&home| owner(self.stage, home) == Some(function) && candidate(self.stage, home))
     }
 
     /// The escapes of a call row: each argument and the receiver pass to the parameter they bind.
-    fn call(&mut self, set: &ProgramSet<'_>, snapshot: &Snapshot, call: &Invocation) {
-        let (program, _) = set.function(self.function);
+    fn call(&self, function: u32, snapshot: &Snapshot, call: &Invocation, found: &mut Found) {
+        let (program, _) = self.set.function(function);
         let arguments: Vec<Register> = call.arguments.registers(&program.method_arguments).collect();
         let receiver = match call.receiver {
             Receiver::Register(register) => Some(register),
@@ -251,36 +256,49 @@ impl Escapes<'_> {
         match snapshot.effect {
             Some(Effect::Line | Effect::Clock) => {}
             effect => match callees_of(self.stage, self.solved, effect) {
-                Some(callees) => self.pass(snapshot, &callees, receiver, &arguments),
-                None => self.escape_registers(snapshot, receiver, &arguments),
+                Some(callees) => self.pass(snapshot, &callees, receiver, &arguments, found),
+                None => self.escape_registers(snapshot, receiver, &arguments, found),
             },
         }
     }
 
     /// A call of the closures `callees`: each value passed escapes unless, for some callee, the parameter it binds is
     /// not confined. That is the meet over the set; a set of one is a direct call.
-    fn pass(&mut self, snapshot: &Snapshot, callees: &[u32], receiver: Option<Register>, arguments: &[Register]) {
+    fn pass(
+        &self,
+        snapshot: &Snapshot,
+        callees: &[u32],
+        receiver: Option<Register>,
+        arguments: &[Register],
+        found: &mut Found,
+    ) {
         for &callee in callees {
             if let Some(register) = receiver {
-                self.pass_to(snapshot, register, (callee, 0));
+                self.pass_to(snapshot, register, (callee, 0), found);
             }
             for (position, &register) in arguments.iter().enumerate() {
-                self.pass_to(snapshot, register, (callee, position + 1));
+                self.pass_to(snapshot, register, (callee, position + 1), found);
             }
         }
     }
 
     /// A pass of the value `register` names to parameter `(function, index)`.
-    fn pass_to(&mut self, snapshot: &Snapshot, register: Register, (function, index): (u32, usize)) {
+    fn pass_to(&self, snapshot: &Snapshot, register: Register, (function, index): (u32, usize), found: &mut Found) {
         if !confined(self.bits, function, index) {
-            self.sites.extend(sites_of(self.stage, snapshot, register));
+            found.sites.extend(sites_of(self.stage, snapshot, register));
         }
     }
 
     /// Every value a call row passes escapes: its receiver and its arguments.
-    fn escape_registers(&mut self, snapshot: &Snapshot, receiver: Option<Register>, arguments: &[Register]) {
+    fn escape_registers(
+        &self,
+        snapshot: &Snapshot,
+        receiver: Option<Register>,
+        arguments: &[Register],
+        found: &mut Found,
+    ) {
         for register in receiver.into_iter().chain(arguments.iter().copied()) {
-            self.sites.extend(sites_of(self.stage, snapshot, register));
+            found.sites.extend(sites_of(self.stage, snapshot, register));
         }
     }
 }
