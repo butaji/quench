@@ -42,8 +42,14 @@ pub trait OpKind<W, P> {
     const KIND: u16;
     /// The variant's fields (`kind_types::VFields`).
     type Fields;
-    /// The variant's fields where `op` is that variant.
-    fn fields(op: Operation<W, P>) -> Option<Self::Fields>;
+    /// A successful route owns the fields. A miss returns every operand and its proof intact.
+    fn split(op: Operation<W, P>) -> Result<Self::Fields, Operation<W, P>>;
+
+    /// A terminal query can discard an unmatched operation.
+    #[inline(always)]
+    fn fields(op: Operation<W, P>) -> Option<Self::Fields> {
+        Self::split(op).ok()
+    }
 }
 
 /// The fields of `op` where `op` is variant `V` and a dispatcher instantiated for `KIND` admits `V`; else `None`. A
@@ -52,12 +58,32 @@ pub trait OpKind<W, P> {
 pub(crate) fn admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
     op: Operation<W, P>,
 ) -> Option<V::Fields> {
+    split_admitted::<KIND, V, _, _>(op).ok()
+}
+
+/// Partial row selection. Both a statically excluded kind and a different runtime variant
+/// pass the original operation to the next route without copying its proof.
+#[inline(always)]
+pub(crate) fn split_admitted<KIND: KindGroup, V: KindGroup + OpKind<W, P>, W, P>(
+    op: Operation<W, P>,
+) -> Result<V::Fields, Operation<W, P>> {
     if const { admits::<KIND, V>() } {
-        V::fields(op)
+        V::split(op)
     } else {
-        None
+        Err(op)
     }
 }
+
+/// A routing chain consumes an operation exactly once. Each miss binds it for the next arm.
+macro_rules! route {
+    ($group:ty, $op:ident, $variant:ty, $fields:pat => $answer:expr) => {
+        let $op = match $crate::staged::op_kind::split_admitted::<$group, $variant, _, _>($op) {
+            Ok($fields) => return $answer,
+            Err(rest) => rest,
+        };
+    };
+}
+pub(crate) use route;
 
 /// Whether a dispatcher instantiated for `KIND` runs a catch-all arm after the arms of group `G`: it has a kind
 /// outside `G`.
@@ -69,3 +95,7 @@ pub(crate) const fn outside<KIND: KindGroup, G: KindGroup>() -> bool {
 pub(crate) const fn admits<KIND: KindGroup, G: KindGroup>() -> bool {
     KIND::MASK & G::MASK != 0
 }
+
+#[cfg(all(test, not(stencil_build)))]
+#[path = "kind/route_tests.rs"]
+mod route_tests;

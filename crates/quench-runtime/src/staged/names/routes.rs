@@ -10,7 +10,7 @@ use super::locals::{
     iterator_cleanup_push, load_environment, store_environment,
 };
 use super::{CaptureKinds_, LocalStep, Protocol, SpreadKinds_, defining};
-use op_kind::{KindGroup, admitted, kind_types::*};
+use op_kind::{KindGroup, route, kind_types::*};
 
 /// Run a name, environment or iteration `operation` on `frame`; `Unresolved` where the frame
 /// has neither the row's own reading nor a host for its callout. The routes below hold each
@@ -25,33 +25,19 @@ pub(in crate::staged) fn step_of<
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(LoadEnvLocalFields { destination, slot }) =
-        admitted::<KIND, LoadEnvLocal_, _, _>(operation)
-    {
-        return load_environment(stage, frame, destination, slot);
-    }
-    if let Some(StoreEnvLocalFields {
+    route!(KIND, operation, LoadEnvLocal_, LoadEnvLocalFields { destination, slot } => load_environment(stage, frame, destination, slot));
+    route!(KIND, operation, StoreEnvLocal_, StoreEnvLocalFields {
         source,
         slot,
         result,
         initialize,
-    }) = admitted::<KIND, StoreEnvLocal_, _, _>(operation)
-    {
-        return store_environment(stage, frame, (source, slot, initialize), result);
-    }
-    if let Some(ArgumentsLengthFields { destination, slot }) =
-        admitted::<KIND, ArgumentsLength_, _, _>(operation)
-    {
-        return arguments_length(stage, frame, destination, slot);
-    }
-    if let Some(ArgumentGetFields {
+    } => store_environment(stage, frame, (source, slot, initialize), result));
+    route!(KIND, operation, ArgumentsLength_, ArgumentsLengthFields { destination, slot } => arguments_length(stage, frame, destination, slot));
+    route!(KIND, operation, ArgumentGet_, ArgumentGetFields {
         destination,
         index,
         slot,
-    }) = admitted::<KIND, ArgumentGet_, _, _>(operation)
-    {
-        return argument_get(stage, frame, destination, index, slot);
-    }
+    } => argument_get(stage, frame, destination, index, slot));
     global_step::<KIND, S, F>(stage, frame, operation)
 }
 
@@ -62,31 +48,22 @@ fn global_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(GlobalTypeofFields {
+    route!(KIND, operation, GlobalTypeof_, GlobalTypeofFields {
         destination,
         atom,
         site,
-    }) = admitted::<KIND, GlobalTypeof_, _, _>(operation)
-    {
-        return global_typeof(stage, frame, destination, (atom, site));
-    }
-    if let Some(SetFunctionNameFields {
+    } => global_typeof(stage, frame, destination, (atom, site)));
+    route!(KIND, operation, SetFunctionName_, SetFunctionNameFields {
         function,
         name,
         site,
-    }) = admitted::<KIND, SetFunctionName_, _, _>(operation)
-    {
-        return set_function_name(stage, frame, function, (name, site));
-    }
-    if let Some(GlobalWriteFields {
+    } => set_function_name(stage, frame, function, (name, site)));
+    route!(KIND, operation, GlobalWrite_, GlobalWriteFields {
         source,
         atom,
         site,
         initialize,
-    }) = admitted::<KIND, GlobalWrite_, _, _>(operation)
-    {
-        return global_write(stage, frame, source, (atom, site, initialize));
-    }
+    } => global_write(stage, frame, source, (atom, site, initialize)));
     lexical_step::<KIND, S, F>(stage, frame, operation)
 }
 
@@ -97,33 +74,24 @@ fn lexical_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(GlobalLexicalLoadFields {
+    route!(KIND, operation, GlobalLexicalLoad_, GlobalLexicalLoadFields {
         destination,
         declaration,
         site,
-    }) = admitted::<KIND, GlobalLexicalLoad_, _, _>(operation)
-    {
-        return global_lexical_load(stage, frame, destination, (declaration, site));
-    }
-    if let Some(GlobalLexicalStoreFields {
+    } => global_lexical_load(stage, frame, destination, (declaration, site)));
+    route!(KIND, operation, GlobalLexicalStore_, GlobalLexicalStoreFields {
         source,
         declaration,
         site,
         initialize,
-    }) = admitted::<KIND, GlobalLexicalStore_, _, _>(operation)
-    {
-        return global_lexical_store(stage, frame, source, (declaration, site, initialize));
-    }
-    if let Some(LoadNameFields {
+    } => global_lexical_store(stage, frame, source, (declaration, site, initialize)));
+    route!(KIND, operation, LoadName_, LoadNameFields {
         destination,
         atom,
         site,
         receiver,
         proof,
-    }) = admitted::<KIND, LoadName_, _, _>(operation)
-    {
-        return load_name(stage, frame, (destination, receiver), (atom, site), proof);
-    }
+    } => load_name(stage, frame, (destination, receiver), (atom, site), proof));
     protocol_step::<KIND, S, F>(stage, frame, operation)
 }
 
@@ -136,12 +104,11 @@ fn protocol_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
 ) -> Step<S::Word, F::Control> {
     // A frame's in-place rest read answers the value, which the row defines as every other
     // names row defines its own (`row_writes_result` holds for `RestLength` and `RestGet`).
-    if let Some(ProtocolFields {
+    route!(KIND, operation, Protocol_, ProtocolFields {
         step,
         destination,
         operands,
-    }) = admitted::<KIND, Protocol_, _, _>(operation)
-    {
+    } => {
         if let (Protocol::RestView { get, fixed, .. }, Some(dst)) = (step, destination) {
             stage.heap_read();
             if let Some((value, fact)) = frame.rest_view(stage, get, fixed, operands[0]) {
@@ -152,11 +119,9 @@ fn protocol_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
         stage.heap_read();
         stage.call(CallKind::Guest);
         let answer = frame.protocol(stage, step, operands);
-        return defining(stage, frame, answer, destination);
-    }
-    if let Some(CloneEnvFields { plan }) = admitted::<KIND, CloneEnv_, _, _>(operation) {
-        return by_host(stage, frame, LocalStep::Clone { plan }, (None, None));
-    }
+        defining(stage, frame, answer, destination)
+    });
+    route!(KIND, operation, CloneEnv_, CloneEnvFields { plan } => by_host(stage, frame, LocalStep::Clone { plan }, (None, None)));
     iteration_step::<KIND, S, F>(stage, frame, operation)
 }
 
@@ -167,20 +132,13 @@ fn iteration_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(ForInNextFields { destination, state }) =
-        admitted::<KIND, ForInNext_, _, _>(operation)
-    {
-        return for_in_next(stage, frame, destination, state);
-    }
-    if let Some(EnumeratedGetFields {
+    route!(KIND, operation, ForInNext_, ForInNextFields { destination, state } => for_in_next(stage, frame, destination, state));
+    route!(KIND, operation, EnumeratedGet_, EnumeratedGetFields {
         destination,
         state,
         base,
         key,
-    }) = admitted::<KIND, EnumeratedGet_, _, _>(operation)
-    {
-        return enumerated_get(stage, frame, destination, [state, base, key]);
-    }
+    } => enumerated_get(stage, frame, destination, [state, base, key]));
     cleanup_step::<KIND, S, F>(stage, frame, operation)
 }
 
@@ -192,14 +150,8 @@ fn cleanup_step<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(IteratorCleanupPushFields { iterator, done }) =
-        admitted::<KIND, IteratorCleanupPush_, _, _>(operation)
-    {
-        return iterator_cleanup_push(stage, frame, iterator, done);
-    }
-    if admitted::<KIND, IteratorCleanupPop_, _, _>(operation).is_some() {
-        return iterator_cleanup_pop(stage, frame);
-    }
+    route!(KIND, operation, IteratorCleanupPush_, IteratorCleanupPushFields { iterator, done } => iterator_cleanup_push(stage, frame, iterator, done));
+    route!(KIND, operation, IteratorCleanupPop_, _ => iterator_cleanup_pop(stage, frame));
     delegated_step_of::<KIND, S, F>(stage, frame, operation)
 }
 

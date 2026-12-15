@@ -13,15 +13,9 @@ pub(super) fn array_step_of<KIND: KindGroup, S: NumericStage + crate::staged::Ar
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(fields) = admitted::<KIND, DirectArray_, _, _>(operation) {
-        return direct_array_step(stage, frame, fields);
-    }
-    if let Some(fields) = admitted::<KIND, ArrayLength_, _, _>(operation) {
-        return array_length_step(stage, frame, fields);
-    }
-    if let Some(fields) = admitted::<KIND, TypedLength_, _, _>(operation) {
-        return typed_length_step(stage, frame, fields);
-    }
+    route!(KIND, operation, DirectArray_, fields => direct_array_step(stage, frame, fields));
+    route!(KIND, operation, ArrayLength_, fields => array_length_step(stage, frame, fields));
+    route!(KIND, operation, TypedLength_, fields => typed_length_step(stage, frame, fields));
     match admitted::<KIND, ArrayAppend_, _, _>(operation) {
         Some(fields) => array_append_step(stage, frame, fields),
         None => Step::Unresolved,

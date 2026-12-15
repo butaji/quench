@@ -4,7 +4,7 @@
 //! code), which the frame makes in place (`NumericFrame::general_binary`) or declines, so every tier shares
 //! the one rule and the one boundary.
 
-use crate::staged::op_kind::{KindGroup, admitted, kind_types::*};
+use crate::staged::op_kind::{KindGroup, route, kind_types::*};
 use super::value::{Kind, is_kind};
 use super::*;
 use crate::Value;
@@ -130,9 +130,7 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFra
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(PropertyKeyFields { destination, source }) = admitted::<KIND, PropertyKey_, _, _>(operation) {
-        return property_key(stage, frame, destination, source);
-    }
+    route!(KIND, operation, PropertyKey_, PropertyKeyFields { destination, source } => property_key(stage, frame, destination, source));
     operator_step_of::<KIND, S, F>(stage, frame, operation)
 }
 
@@ -144,20 +142,10 @@ pub(super) fn operator_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F:
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(VoidFields { destination }) = admitted::<KIND, Void_, _, _>(operation) {
-        return void(stage, frame, destination);
-    }
-    if let Some(EqualityFields { destination, left, right, strict, negated }) =
-        admitted::<KIND, Equality_, _, _>(operation)
-    {
-        return predicate::equality(stage, frame, destination, [left, right], (strict, negated));
-    }
-    if let Some(fields) = admitted::<KIND, Unary_, _, _>(operation) {
-        return unary_step(stage, frame, fields);
-    }
-    if let Some(fields) = admitted::<KIND, Binary_, _, _>(operation) {
-        return binary_row(stage, frame, fields);
-    }
+    route!(KIND, operation, Void_, VoidFields { destination } => void(stage, frame, destination));
+    route!(KIND, operation, Equality_, EqualityFields { destination, left, right, strict, negated } => predicate::equality(stage, frame, destination, [left, right], (strict, negated)));
+    route!(KIND, operation, Unary_, fields => unary_step(stage, frame, fields));
+    route!(KIND, operation, Binary_, fields => binary_row(stage, frame, fields));
     super::compare::step_of::<KIND, _, _>(stage, frame, operation)
 }
 

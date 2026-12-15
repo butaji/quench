@@ -19,7 +19,7 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::op_kind::{admitted, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
+use super::op_kind::{admitted, route, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -352,12 +352,8 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(fields) = admitted::<KIND, ElementRead_, _, _>(operation) {
-        return read_step(stage, frame, fields);
-    }
-    if let Some(fields) = admitted::<KIND, ElementReadOperand_, _, _>(operation) {
-        return load_operand_step(stage, frame, fields);
-    }
+    route!(KIND, operation, ElementRead_, fields => read_step(stage, frame, fields));
+    route!(KIND, operation, ElementReadOperand_, fields => load_operand_step(stage, frame, fields));
     if let Some(fields) = admitted::<KIND, ElementWrite_, _, _>(operation) {
         return write_step(stage, frame, fields);
     }
