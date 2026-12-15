@@ -6,7 +6,7 @@
 //! can add a field offset to an id or reach a table base around its family: reading an id as a
 //! pointer does not compile.
 
-use super::{ArenaStage, Stage, Table};
+use super::{Stage, Table};
 use super::super::region::Access;
 use std::marker::PhantomData;
 
@@ -14,6 +14,32 @@ use std::marker::PhantomData;
 /// nothing outside this module constructs.
 #[derive(Clone, Copy)]
 pub struct Resolve(());
+
+/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
+pub trait ArenaStage: Stage {
+    /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
+    /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
+    /// first are followed, in the object record table at `records`, and a link naming no object
+    /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
+    /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
+    /// specializer emits it; a stage that knows its words loops.
+    #[inline(always)]
+    fn walk_prototypes(
+        &mut self,
+        records: Self::Word,
+        object: Self::Word,
+        target: Self::Word,
+        max_depth: u32,
+    ) -> (Self::Cond, Self::Cond)
+    where
+        Self: Sized,
+    {
+        super::super::object::walk_prototypes(self, records, object, target, max_depth)
+    }
+    /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
+    /// code can make, so a table base is reached through a family's id and nowhere else.
+    fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;
+}
 
 /// A record family an arena id names: the table its ids index and the bytes one index step covers.
 pub trait Family: Copy {

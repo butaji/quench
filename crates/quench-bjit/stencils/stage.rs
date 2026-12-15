@@ -13,7 +13,7 @@ use crate::layout::{
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{ArenaStage, Passed, Resolve, Stage, StagedRecordSpace, Table};
+use crate::staged::{ArenaStage, LoadCell, Passed, Resolve, Stage, StoreCell, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
 use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
@@ -195,24 +195,19 @@ impl<A> Stage for StencilStage<A> {
         unsupported!(UNSUPPORTED_shape_in) != 0
     }
     #[inline(always)]
-    fn load_u32(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
+    fn load_cell(&mut self, cell: LoadCell, _at: Access, base: u64, offset: i32) -> u64 {
+        let addr = base.wrapping_add(offset as i64 as u64);
         // SAFETY: a staged operation loads only from a live record or table at a layout offset.
-        u64::from(unsafe { (base.wrapping_add(offset as i64 as u64) as *const u32).read() })
-    }
-    #[inline(always)]
-    fn load_u64(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: as `load_u32`.
-        unsafe { (base.wrapping_add(offset as i64 as u64) as *const u64).read() }
-    }
-    #[inline(always)]
-    fn load_u8(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: as `load_u32`.
-        u64::from(unsafe { (base.wrapping_add(offset as i64 as u64) as *const u8).read() })
-    }
-    #[inline(always)]
-    fn load_u16(&mut self, _at: Access, base: u64, offset: i32) -> u64 {
-        // SAFETY: as `load_u32`.
-        u64::from(unsafe { (base.wrapping_add(offset as i64 as u64) as *const u16).read() })
+        match cell {
+            LoadCell::U32 => u64::from(unsafe { (addr as *const u32).read() }),
+            LoadCell::U64 => unsafe { (addr as *const u64).read() },
+            LoadCell::U8 => u64::from(unsafe { (addr as *const u8).read() }),
+            LoadCell::U16 => u64::from(unsafe { (addr as *const u16).read() }),
+            LoadCell::I8 => u64::from(self.read::<i8>(base, offset) as i32 as u32),
+            LoadCell::I16 => u64::from(self.read::<i16>(base, offset) as i32 as u32),
+            LoadCell::I32 | LoadCell::F32 => u64::from(self.read::<u32>(base, offset)),
+            LoadCell::F64 => self.read::<u64>(base, offset),
+        }
     }
     crate::staged::word_ops::word_stage_ops!();
     /// A plain Rust loop: a stencil holds no call, and the body runs on the state until it says the loop ends.
@@ -232,14 +227,17 @@ impl<A> Stage for StencilStage<A> {
         a
     }
     #[inline(always)]
-    fn store_u32(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
+    fn store_cell(&mut self, cell: StoreCell, _at: Access, base: u64, offset: i32, value: u64) {
+        let addr = base.wrapping_add(offset as i64 as u64);
         // SAFETY: a staged operation stores only into a live record or backing at a layout offset.
-        unsafe { (base.wrapping_add(offset as i64 as u64) as *mut u32).write(value as u32) }
-    }
-    #[inline(always)]
-    fn store_u64(&mut self, _at: Access, base: u64, offset: i32, value: u64) {
-        // SAFETY: as `store_u32`.
-        unsafe { (base.wrapping_add(offset as i64 as u64) as *mut u64).write(value) }
+        match cell {
+            StoreCell::U32 => unsafe { (addr as *mut u32).write(value as u32) },
+            StoreCell::U64 => unsafe { (addr as *mut u64).write(value) },
+            StoreCell::U8 => self.write(base, offset, value as u8),
+            StoreCell::U16 => self.write(base, offset, value as u16),
+            StoreCell::F32 => self.write(base, offset, value as u32),
+            StoreCell::F64 => self.write(base, offset, value),
+        }
     }
     #[inline(always)]
     fn box_number(&mut self, number: crate::staged::Float64<u64>) -> u64 {
@@ -324,7 +322,6 @@ impl<A> Stage for StencilStage<A> {
         core::hint::cold_path();
         None
     }
-    #[inline(always)]
     #[inline(always)]
     fn effect_if_both(
         &mut self,

@@ -347,7 +347,7 @@ fn read_owned_by(
         cache_site: 0,
     };
     frame.registers = vec![0, object.to_bits()];
-    let word = match step(
+    let word = match property::property_step_of::<{ op_kind::GET_FIELD }, _, _>(
         &mut stage,
         &mut frame,
         Operation::GetField {
@@ -364,7 +364,8 @@ fn read_owned_by(
 
 /// `operation` run over `registers` under `plan`, by a frame that holds no proof: the word the
 /// row stored (none where it left) and the callouts it made.
-fn store_step(
+#[inline(never)]
+fn store_step<const KIND: u16>(
     heap: &mut Heap,
     plan: StorePlan<'static>,
     registers: Vec<u64>,
@@ -376,7 +377,7 @@ fn store_step(
     };
     let mut frame = Host::new(records(heap), &plans, registers);
     let mut stage = Concrete::storing(&*heap);
-    let word = match step(&mut stage, &mut frame, operation) {
+    let word = match property::property_step_of::<KIND, _, _>(&mut stage, &mut frame, operation) {
         Step::Value(word) => Some(Value::from_bits(word)),
         _ => None,
     };
@@ -397,7 +398,7 @@ fn store(
         site: 3,
         strict: false,
     };
-    store_step(
+    store_step::<{ op_kind::SET_FIELD }>(
         heap,
         plan,
         vec![0, object.to_bits(), value.to_bits()],

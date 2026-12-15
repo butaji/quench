@@ -34,7 +34,7 @@ pub enum Reentry {
 }
 
 mod binding;
-pub use binding::{BindingTime, Division, Proof};
+pub use binding::{BindingTime, Division, Proof, Provenance, SiteProof};
 
 impl Type {
     /// A function identity protected by a published weak binding and a
@@ -99,6 +99,69 @@ impl std::ops::Deref for VerifiedFact {
     }
 }
 
+impl VerifiedFact {
+    /// Returns the proven [`Provenance`] pairing verified for this fact.
+    pub const fn provenance(self) -> Provenance {
+        match Provenance::from_parts(self.0.binding, self.0.proof) {
+            Some(provenance) => provenance,
+            None => unreachable!(),
+        }
+    }
+
+    pub const fn canonical_location() -> Self {
+        Self::canonical(BindingTime::Location)
+    }
+
+    pub const fn canonical_site() -> Self {
+        Self::canonical(BindingTime::Site)
+    }
+
+    pub fn static_fact(ty: Type, representation: Representation) -> Option<Self> {
+        Self::with_provenance(ty, representation, Provenance::Static)
+    }
+
+    pub fn stable(ty: Type, representation: Representation) -> Option<Self> {
+        Self::with_provenance(ty, representation, Provenance::Stable)
+    }
+
+    pub fn dynamic(ty: Type, representation: Representation) -> Option<Self> {
+        Self::with_provenance(ty, representation, Provenance::Dynamic)
+    }
+
+    pub fn guarded_location(ty: Type, representation: Representation) -> Option<Self> {
+        Self::with_provenance(ty, representation, Provenance::Location(SiteProof::EntryGuard))
+    }
+
+    pub fn guarded_site(ty: Type, representation: Representation) -> Option<Self> {
+        Self::with_provenance(ty, representation, Provenance::Site(SiteProof::EntryGuard))
+    }
+
+    const fn canonical(binding: BindingTime) -> Self {
+        Self(Fact {
+            ty: Type::ANY,
+            representation: Representation::Tagged,
+            binding,
+            proof: Proof::CanonicalValue,
+            projection: Projection::Exact,
+        })
+    }
+
+    fn with_provenance(
+        ty: Type,
+        representation: Representation,
+        provenance: Provenance,
+    ) -> Option<Self> {
+        Fact {
+            ty,
+            representation,
+            binding: provenance.binding_time(),
+            proof: provenance.proof(),
+            projection: Projection::Exact,
+        }
+        .verified()
+    }
+}
+
 impl Fact {
     pub fn verified(self) -> Option<VerifiedFact> {
         self.verify().then_some(VerifiedFact(self))
@@ -122,22 +185,30 @@ impl Fact {
     }
 
     fn binding_proved(self) -> bool {
-        match self.binding {
-            BindingTime::Static => {
-                self.proof == Proof::Static
-                    && self.ty.without_object_shape() == self.ty
-                    && self.ty.function_identity().is_none()
-                    && self.ty.body_index().is_none()
-            }
-            BindingTime::Location | BindingTime::Site => {
-                self.proof == Proof::EntryGuard
-                    || (self.proof == Proof::CanonicalValue
-                        && self.ty == Type::ANY
-                        && self.representation == Representation::Tagged)
-            }
-            BindingTime::Stable => self.proof == Proof::Dependency,
-            BindingTime::Dynamic => self.proof == Proof::Definition,
+        match Provenance::from_parts(self.binding, self.proof) {
+            Some(Provenance::Static) => self.is_pure_static_type(),
+            Some(
+                Provenance::Location(SiteProof::CanonicalValue)
+                | Provenance::Site(SiteProof::CanonicalValue),
+            ) => self.is_canonical_tagged(),
+            Some(
+                Provenance::Location(SiteProof::EntryGuard)
+                | Provenance::Site(SiteProof::EntryGuard)
+                | Provenance::Stable
+                | Provenance::Dynamic,
+            ) => true,
+            None => false,
         }
+    }
+
+    fn is_pure_static_type(self) -> bool {
+        self.ty.without_object_shape() == self.ty
+            && self.ty.function_identity().is_none()
+            && self.ty.body_index().is_none()
+    }
+
+    fn is_canonical_tagged(self) -> bool {
+        self.ty == Type::ANY && self.representation == Representation::Tagged
     }
 
     #[cfg(test)]
