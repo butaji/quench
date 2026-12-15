@@ -1,5 +1,5 @@
 //! Legacy public binding policy over the configured SDK/native binding registry.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::{
     modules::js::node_state,
@@ -55,9 +55,8 @@ fn permission_denied_error(context: &mut NativeContext<'_>) -> Result<RootId, Ro
         "process.binding",
     )?;
     for (name, value) in [("permission", ""), ("resource", "")] {
-        let key = context.string_rooted(name);
         let value = context.string_rooted(value);
-        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, error, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(error)
 }

@@ -1,7 +1,7 @@
 //! Shared-VM bindings for the existing process state, extended as APIs migrate.
 
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs, Attr};
 use crate::host::node_host::PollSlot;
 use crate::modules::process_state::{self, ProcessFact, UnhandledRejectionMode};
 use crate::{host::node_host::NodeHost, modules::js::node_state};
@@ -178,9 +178,8 @@ fn install_umask_dlopen_and_getgroups(
     {
         let function =
             context.host_function(operation!("processGetgroups"))?;
-        let key = context.string_rooted("name");
         let name = context.string_rooted("getgroups");
-        define_data(context, function, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;
+        define_value(context, function, "name", name, Attrs::CONFIGURABLE)?;
         install(context, process, "getgroups", function)?;
     }
     Ok(())

@@ -1,6 +1,6 @@
 //! Socket option requests and their cached Node-visible transitions.
-use crate::modules::host_members::{define_data, define_value};
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use crate::host::shared_vm::operation;
 
@@ -97,13 +97,12 @@ pub(crate) fn install(
 ) -> Result<[RootId; 4], RootedError> {
     let data = context.object_rooted()?;
     for (name, description) in FIELDS {
-        let key = context.string_rooted(name);
         // The public net facade and internal/net consumers must observe the
         // same symbols. Creating new symbols with matching descriptions
         // breaks lookups such as tls.connect() option forwarding.
         let symbol_key = context.string_rooted(description);
         let symbol = context.get_property_rooted(internal_net, symbol_key)?;
-        define_data(context, data, &[(Key::Rooted(key), symbol)], Attrs::of(&[]))?;
+        define_value(context, data, name, symbol, Attrs::of(&[]))?;
     }
     let retained = context.retain(data)?;
     node_state(context).borrow_mut().net.socket_option_keys = Some(retained);

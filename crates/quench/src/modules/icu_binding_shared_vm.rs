@@ -35,9 +35,8 @@ fn define_host_function(
     let key = c.string_rooted("name");
     let value = c.string_rooted(name);
     define_data(c, f, &[(Key::Rooted(key), value)], Attrs::CONFIGURABLE)?;
-    let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    define_data(c, f, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
+    define_value(c, f, "length", zero, Attrs::CONFIGURABLE)?;
     define_value(c, target, name, f, Attrs::ENUMERABLE)?;
     Ok(())
 }
