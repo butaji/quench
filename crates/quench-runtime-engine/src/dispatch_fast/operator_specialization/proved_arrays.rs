@@ -8,21 +8,21 @@ use crate::dispatch_fast::rewrite::Why;
 /// The proved row of the element record running `handler` (`specialize_proved_arrays`): the row of
 /// the same opcode with `FLAG_SET`, which reads or replaces its base's element through the proof of
 /// the array's storage (`proof_span`) and leaves to the protocol row where that declines.
-pub(crate) fn proved_row(kind: RowKind) -> Option<LaneRow> {
+pub(crate) fn proved_row(typed: bool, kind: RowKind) -> Option<LaneRow> {
     if plain_row(kind, ELEMENT_READ) {
-        return Some(lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET));
+        return Some(lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET, typed));
     }
     // A keyed record keeps its protocol row (its miss the general step) until a proof names it: neither
     // the read nor the store has a plain row of its own in the lane, so this is where their proved rows
     // are installed.
     let proved: [(LaneRow, LaneRow); 2] = [
         (
-            element_protocol_row(true),
-            lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET),
+            element_protocol_row(true, typed),
+            lane_row!(generated_row; ELEMENT_READ, ACC_NONE, FLAG_SET, typed),
         ),
         (
-            element_protocol_row(false),
-            lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET),
+            element_protocol_row(false, typed),
+            lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET, typed),
         ),
     ];
     proved
@@ -93,9 +93,13 @@ unsafe fn proved_span(
 /// The proofs alone decide soundness, whatever control flow does: a base the loop
 /// redefines through a definition `defined_register` does not report only misses its
 /// proof, and its record takes the generic one.
-pub(crate) fn specialize_proved_arrays(decoded: &[WideInstruction], records: &mut [RecordDraft]) {
+pub(crate) fn specialize_proved_arrays(
+    decoded: &[WideInstruction],
+    records: &mut [RecordDraft],
+    typed: bool,
+) {
     let loops = loop_ranges(decoded);
-    let candidates = proved_candidates(decoded, records, &loops);
+    let candidates = proved_candidates(typed, decoded, records, &loops);
     for &(pc, proved, base, index) in &candidates {
         if let Some(proof) = prove_unshared_array(&candidates, base, index) {
             rewrite::draft(&mut records[pc], proved, Why::quicken(proof).rule());
@@ -118,6 +122,7 @@ fn loop_ranges(decoded: &[WideInstruction]) -> Vec<std::ops::RangeInclusive<usiz
 /// The candidates of `specialize_proved_arrays`: where no instruction of a record's innermost loop defines its
 /// base register.
 fn proved_candidates(
+    typed: bool,
     decoded: &[WideInstruction],
     records: &[RecordDraft],
     loops: &[std::ops::RangeInclusive<usize>],
@@ -125,7 +130,7 @@ fn proved_candidates(
     // Each candidate: its record, proved row, base register and innermost loop.
     (0..records.len())
         .filter_map(|pc| {
-            let proved = proved_row(records[pc].kind())?;
+            let proved = proved_row(typed, records[pc].kind())?;
             let base = records[pc].b;
             let (index, _) = loops
                 .iter()

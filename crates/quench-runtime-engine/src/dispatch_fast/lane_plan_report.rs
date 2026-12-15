@@ -105,7 +105,7 @@ impl Vm {
     )> {
         let proper_tail_calls = self.execution.proper_tail_calls;
         self.programs
-            .plan_lane_view(id, function, |code, constants, kind, live, sites| {
+            .plan_lane_view(id, function, |code, constants, kind, typed, live, sites| {
                 derive_lane_view(
                     function,
                     code,
@@ -116,6 +116,7 @@ impl Vm {
                     sites,
                     crate::compiled::admission::record_plan(self, kind),
                     proper_tail_calls,
+                    typed,
                     self.programs.tiers(),
                     &|_| quench_runtime::staged::lifetime::Placement::Collector,
                     &|_| {},

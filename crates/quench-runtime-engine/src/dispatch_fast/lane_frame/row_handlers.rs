@@ -101,7 +101,7 @@ pub(super) const fn name_miss_kind<const FLAG: u8, const KIND: u8>() -> LaneRow 
 
 /// The generated row of opcode `OP` at `ACC` and `FLAG` for a program whose key rule is `typed`
 /// (`KeyRule::TypedValue`): an install edge reads the program's key rule once and names the instance here.
-pub(crate) fn row_for_keys<const OP: u16, const ACC: u8, const FLAG: u8>(typed: bool) -> LaneRow {
+pub(crate) const fn row_for_keys<const OP: u16, const ACC: u8, const FLAG: u8>(typed: bool) -> LaneRow {
     if typed {
         lane_row!(generated_row; OP, ACC, FLAG, true)
     } else {

@@ -114,7 +114,7 @@ pub(super) const fn other_handler<const TYPED: bool>(opcode: Op) -> Option<LaneR
         // The lane's synthetic prologue records: their staged rows, which the lane's activations start at.
         quench_runtime::bytecode::TIER_PROLOGUE => Some(tier_prologue_row()),
         quench_runtime::bytecode::BODY_ENTRY => Some(body_entry_row()),
-        _ => match record_handler(opcode) {
+        _ => match record_handler::<TYPED>(opcode) {
             Some(handler) => Some(handler),
             None => match element_and_step_handler::<TYPED>(opcode) {
                 Some(handler) => Some(handler),

@@ -70,7 +70,7 @@ use super::quickening::{FieldSite, LAYOUT_FORMS, PROGRAM_TEXT};
 /// saw the kind's form (`requicken_typed`).
 pub(super) fn element_typed_row(at: FieldSite, read: bool, index: u32) -> LaneRow {
     TYPED_FORMS[index as usize][usize::from(!read)]
-        .project(at, PROGRAM_TEXT)
+        .project(at, PROGRAM_TEXT, at.typed())
         .expect("a typed element form")
 }
 
@@ -115,8 +115,8 @@ pub(super) const fn field_store_opcode(receiver: StoreReceiver, strict: bool) ->
 
 /// The generated own-field store (`generated_row` of the store opcode) of a store record whose
 /// receiver and strictness `store` names.
-pub(super) const fn field_store_row(store: FieldStore) -> LaneRow {
-    plain_field_row(field_store_opcode(store.receiver, store.strict))
+pub(super) const fn field_store_row(store: FieldStore, typed: bool) -> LaneRow {
+    plain_field_row(field_store_opcode(store.receiver, store.strict), typed)
 }
 
 /// Whether store opcode `op` takes `this` as its receiver (`THIS_FIELD_STORE`, `THIS_FIELD_STORE_STRICT`).
@@ -144,7 +144,7 @@ pub(super) fn store_formed_handler<const OP: u16>(
     at: FieldSite,
     form: usize,
 ) -> Option<LaneRow> {
-    store_form(OP, form)?.project(at, LAYOUT_FORMS)
+    store_form(OP, form)?.project(at, LAYOUT_FORMS, at.typed())
 }
 
 /// Requickens the plain own-field store of `script`'s record at `ip` to the instance of its hint's storage
@@ -251,7 +251,7 @@ pub(super) fn nested_formed_handler(at: FieldSite, first: usize, second: usize) 
         [read_form::<NESTED_FLAT_FLAT>(), read_form::<NESTED_FLAT_INLINE>()],
         [read_form::<NESTED_INLINE_FLAT>(), read_form::<NESTED_INLINE_INLINE>()],
     ];
-    ROWS[first][second].project(at, LAYOUT_FORMS).expect("a nested form")
+    ROWS[first][second].project(at, LAYOUT_FORMS, false).expect("a nested form")
 }
 
 const fn read_form<const SITE: u8>() -> FieldForm {
@@ -266,12 +266,12 @@ pub(crate) const fn general_site(site: u8) -> bool {
 /// `GENERAL_REGISTER` for a register, and `general_step_in_lane` for a nested or local base.
 pub(super) fn general_handler(at: FieldSite, base: u16) -> LaneRow {
     if base == quench_runtime::bytecode::FieldBase::THIS.0 {
-        read_form::<GENERAL_THIS>().project(at, PROGRAM_TEXT).expect("a general read")
+        read_form::<GENERAL_THIS>().project(at, PROGRAM_TEXT, false).expect("a general read")
     } else if quench_runtime::bytecode::FieldBase(base)
         .register_index()
         .is_some()
     {
-        read_form::<GENERAL_REGISTER>().project(at, PROGRAM_TEXT).expect("a general read")
+        read_form::<GENERAL_REGISTER>().project(at, PROGRAM_TEXT, false).expect("a general read")
     } else {
         lane_row!(general_step_in_lane)
     }

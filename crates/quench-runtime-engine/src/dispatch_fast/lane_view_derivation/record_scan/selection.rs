@@ -139,7 +139,7 @@ fn selected_group_1(sel: Selection<'_, '_>) -> Option<Pick> {
     } else if quench_runtime::staged::wasm_f64_unary(op)
         && F64UnaryOperator::from_tag(instruction.imm()) == Some(F64UnaryOperator::SquareRoot)
     {
-        handler_in_lane(backward_jump, acc, op as usize)
+        handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize)
             .and_then(|_| LaneHandler::producer(f64_sqrt_row(acc)))
             .map(Pick::Specialized)
     } else {
@@ -207,7 +207,7 @@ fn selected_group_2(sel: Selection<'_, '_>) -> Option<Pick> {
             .is_some()
     {
         // The count of the function's kept arguments: its row with that fact (`row_near`).
-        let row = handler_in_lane(backward_jump, acc, op as usize);
+        let row = handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize);
         row.map(
             |row| match row_near::<ARGUMENTS_COUNT>(row.handler.kind()) {
                 Some(handler) => Pick::Specialized(LaneHandler { handler, ..row }),
@@ -246,7 +246,7 @@ fn kept_local_read_row(
             && next.call_window().last() == Some(instruction.result_register())
     });
     let object = kept == quench_runtime::bytecode::KeptArguments::Passes && !forwards;
-    handler_in_lane(backward_jump, acc, op as usize).and_then(|row| {
+    handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize).and_then(|row| {
         lane_frame::kept_row(row.handler.kind(), object)
             .map(|handler| Pick::Specialized(LaneHandler { handler, ..row }))
     })
@@ -372,5 +372,5 @@ fn selected_group_6(sel: Selection<'_, '_>) -> Option<Pick> {
         backward_jump,
         ..
     } = sel;
-    handler_in_lane(backward_jump, acc, op as usize).map(Pick::Row)
+    handler_in_lane(sel.scan.typed, backward_jump, acc, op as usize).map(Pick::Row)
 }

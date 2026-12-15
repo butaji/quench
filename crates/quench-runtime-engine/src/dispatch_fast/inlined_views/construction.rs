@@ -111,7 +111,7 @@ fn store_inlined_view(
     let (heap, tiers, specializations) = (vm.heap_reads(), vm.programs.tiers(), vm.specializations());
     let view =
         vm.programs
-            .store_extra_lane_view(program, function, |_, constants, kind, sites| {
+            .store_extra_lane_view(program, function, |_, constants, kind, typed, sites| {
                 Some(super::derive_lane_view(
                     function,
                     &synthetic,
@@ -122,6 +122,7 @@ fn store_inlined_view(
                     sites,
                     crate::compiled::admission::record_plan(vm, kind),
                     proper_tail_calls,
+                    typed,
                     tiers,
                     &|_| quench_runtime::staged::lifetime::Placement::Collector,
                     // A unit's columns name its own pcs, not the function's: nothing is published.

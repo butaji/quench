@@ -119,6 +119,12 @@ pub(super) struct FieldSite {
 }
 
 impl FieldSite {
+    /// Whether the site's program keys its tables by value (`KeyRule::TypedValue`), read from the running context.
+    pub(super) fn typed(self) -> bool {
+        // SAFETY: the running context's program is live for the run.
+        unsafe { (*(*self.cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
+    }
+
     /// A leaf runs without pushing a frame. Its caller still tops the stack, and a nested
     /// activation can itself run while the leaf is set. Only publish a hint if retirement can reach
     /// the record through its owning function. Extra inlined views have no such address.

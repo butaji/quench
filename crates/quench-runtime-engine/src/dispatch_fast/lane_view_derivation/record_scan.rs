@@ -40,6 +40,7 @@ pub(super) struct Scan<'a, 'live> {
     pub(super) entries: &'a InstructionSet,
     pub(super) wasm: bool,
     pub(super) resolves_names: bool,
+    pub(super) typed: bool,
     pub(super) kept_arguments:
         &'a std::cell::OnceCell<Option<quench_runtime::bytecode::KeptArguments>>,
 }

@@ -48,8 +48,9 @@ impl<'a, 'live> Lane<'a, 'live> {
         kind: quench_runtime::bytecode::ProgramKind,
         plan: crate::compiled::admission::RecordPlan,
         proper_tail_calls: bool,
+        typed: bool,
     ) -> Self {
-        let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls);
+        let facts = FunctionFacts::of(function, constants, live, kind, plan, proper_tail_calls, typed);
         // One function-wide fact, consulted per local load; it scans the whole body.
         let kept_arguments = std::cell::OnceCell::new();
         let scanned = scan_records(facts.scan(&kept_arguments));
@@ -187,7 +188,7 @@ impl<'a, 'live> Lane<'a, 'live> {
                 self.facts.function.undefined_register,
                 self.facts.admits_returns,
             );
-            specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records);
+            specialize_proved_arrays(&self.facts.decoded, &mut self.scanned.records, self.facts.typed);
         }
     }
 
@@ -265,13 +266,14 @@ impl<'a, 'live> Lane<'a, 'live> {
             }
             let op = self.facts.decoded[pc].op() as u16;
             let Some((backward, _)) = plain_served(
+                self.facts.typed,
                 self.scanned.records[pc].kind(),
                 op,
                 &[ACC_A, ACC_B, ACC_C, ACC_PAIR],
             ) else {
                 continue;
             };
-            if let Some(plain) = handler_in_lane(backward, ACC_NONE, usize::from(op)) {
+            if let Some(plain) = handler_in_lane(self.facts.typed, backward, ACC_NONE, usize::from(op)) {
                 rewrite::draft(&mut self.scanned.records[pc], plain.handler, Why::INSTALL.rule());
             }
         }

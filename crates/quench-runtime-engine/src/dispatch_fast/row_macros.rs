@@ -4,7 +4,7 @@
 /// (`quench_runtime::vm::engine_types::RowKind::of`), the row's name and the values of its const
 /// parameters. The one way a record takes a handler (`set_row`, `set_record_row`).
 ///
-/// - `lane_row!(generated_row; OP, ACC, FLAG)`: an instance of a sharded family macro.
+/// - `lane_row!(generated_row; OP, ACC, FLAG, TYPED)`: an instance of a sharded family macro.
 /// - `lane_row!(exit_lane)`, `lane_row!(path::jump_row_impl::<OP, TAKEN>; OP, TAKEN)`: a handler
 ///   function, its name the kind's, its const parameters listed after `;`.
 macro_rules! lane_row {

@@ -4,7 +4,7 @@ use super::*;
 
 /// The handlers of field and property records and of private elements, and of a raising record
 /// and a derived constructor's `this` binding.
-pub(super) const fn record_handler(opcode: Op) -> Option<LaneRow> {
+pub(super) const fn record_handler<const TYPED: bool>(opcode: Op) -> Option<LaneRow> {
     match opcode {
         // A raising record unwinds in the lane where a handler takes it (`handler_edges::throw_record`).
         _ if opcode.raises() => Some(lane_row!(handler_edges::throw_record)),
@@ -14,7 +14,7 @@ pub(super) const fn record_handler(opcode: Op) -> Option<LaneRow> {
             Some(lane_row!(row_get_field_first))
         }
         _ if opcode.field_store().is_some() => match opcode.field_store() {
-            Some(store) => Some(field_store_row(store)),
+            Some(store) => Some(field_store_row(store, TYPED)),
             None => None,
         },
         _ if quench_runtime::staged::property_record_family(opcode) => Some(
@@ -49,14 +49,11 @@ pub(super) const fn element_and_step_handler<const TYPED: bool>(opcode: Op) -> O
 /// The protocol row a keyed read (`read`) or write record is installed with, until a loop's proof of
 /// its base's storage gives it the proved row (`proved_row`).
 pub(crate) const fn element_protocol_row(read: bool, typed: bool) -> LaneRow {
-    if read {
-        lane_row!(protocol_row; ELEMENT_READ, ACC_NONE, {
-           protocol_family::ELEMENT | (if typed { protocol_misses::element::GET_INDEX_TYPED } else { protocol_misses::element::GET_INDEX }) as u16
-        })
-    } else {
-        lane_row!(protocol_row; ELEMENT_WRITE, ACC_NONE, {
-           protocol_family::ELEMENT | (if typed { protocol_misses::element::SET_INDEX_TYPED } else { protocol_misses::element::SET_INDEX }) as u16
-        })
+    match (read, typed) {
+        (true, false) => lane_row!(protocol_row; ELEMENT_READ, ACC_NONE, protocol_family::ELEMENT | protocol_misses::element::GET_INDEX as u16),
+        (true, true) => lane_row!(protocol_row; ELEMENT_READ, ACC_NONE, protocol_family::ELEMENT | protocol_misses::element::GET_INDEX_TYPED as u16),
+        (false, false) => lane_row!(protocol_row; ELEMENT_WRITE, ACC_NONE, protocol_family::ELEMENT | protocol_misses::element::SET_INDEX as u16),
+        (false, true) => lane_row!(protocol_row; ELEMENT_WRITE, ACC_NONE, protocol_family::ELEMENT | protocol_misses::element::SET_INDEX_TYPED as u16),
     }
 }
 
