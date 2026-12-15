@@ -296,12 +296,14 @@ fn ip_blocked(c: &mut Context<'_>, ip: RootId) -> Outcome {
     super::net_block_list::ip_blocked(c, &ip)
 }
 
-/// Node's `validatePort(port, 'Port', allowZero)`.
-fn validate_port(
+/// Node's `validatePort(port, label, allowZero)`: the port as a number, or the RangeError
+/// naming `label` when it is not an integer in range.
+pub(crate) fn checked_port(
     c: &mut Context<'_>,
     port: RootId,
+    label: &str,
     allow_zero: bool,
-) -> Result<RootId, RootedError> {
+) -> Result<f64, RootedError> {
     let candidate = match number_option(c, port) {
         Some(value) => Some(value),
         None => match c.string_text(port)? {
@@ -315,14 +317,14 @@ fn validate_port(
                 && (0.0..=MAX_PORT).contains(&value)
                 && (allow_zero || value != 0.0) =>
         {
-            Ok(c.number(value))
+            Ok(value)
         }
         _ => {
             let received = super::util_shared_vm::argument_type_description(c, port)?;
             let relation = if allow_zero { ">=" } else { ">" };
             let limit = u32::from(u16::MAX) + 1;
             let error = c.range_error_rooted(&format!(
-                "Port should be {relation} 0 and < {limit}. Received {received}."
+                "{label} should be {relation} 0 and < {limit}. Received {received}."
             ))?;
             super::node_errors_shared_vm::decorate_range_error(
                 c,
@@ -332,4 +334,14 @@ fn validate_port(
             Err(c.throw(error))
         }
     }
+}
+
+/// A datagram port argument as a number value; see `checked_port`.
+fn validate_port(
+    c: &mut Context<'_>,
+    port: RootId,
+    allow_zero: bool,
+) -> Result<RootId, RootedError> {
+    let value = checked_port(c, port, "Port", allow_zero)?;
+    Ok(c.number(value))
 }
