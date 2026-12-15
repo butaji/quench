@@ -5,12 +5,8 @@ use super::scope::{LoopFrame, ScopeKind, VarStorage};
 use crate::ast::{Block, Expr};
 use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
-use quench_runtime::bytecode::{Operand, Pc};
+use quench_runtime::bytecode::{IteratorWindow, Operand, Pc};
 use quench_runtime::vm::operations::BINARY_OP_VALUE_NOT_EQUAL;
-
-/// `IteratorCall` at A reads the iterator at A, its state at A+1 and its control at A+2, and writes
-/// the loop variables from A+4 (A+3 is unused).
-const ITER_RESULT_OFFSET: u16 = 4;
 
 impl Compiler {
     pub(super) fn compile_for_in(&mut self, vars: &[String], iters: &[Expr], body: &Block) {
@@ -66,15 +62,21 @@ impl Compiler {
         var_storages: &[VarStorage],
     ) {
         let saved = self.fn_mut().next_reg;
-        let base = self.fn_mut().alloc_regs(ITER_RESULT_OFFSET + var_storages.len() as u16);
-        self.move_storage_into(base, state.0);
-        self.move_storage_into(base.offset(1), state.1);
-        self.move_storage_into(base.offset(2), state.2);
-        self.fn_mut()
-            .code
-            .emit_iterator_call(base, var_storages.len() as u16);
-        for (offset, &st) in var_storages.iter().enumerate() {
-            self.store_reg_to_storage(st, base.offset(ITER_RESULT_OFFSET + offset as u16));
+        let Some(window) = IteratorWindow::checked(saved, var_storages.len(), u16::MAX) else {
+            self.error = Some(LuaError::unlocated(LuaErrorKind::InvalidProgram(
+                "iterator window exceeds the register domain".into(),
+            )));
+            return;
+        };
+        self.fn_mut().alloc_regs(window.width());
+        let [next, receiver, control] = window.inputs();
+        self.move_storage_into(next, state.0);
+        self.move_storage_into(receiver, state.1);
+        self.move_storage_into(control, state.2);
+        let results = window.results();
+        self.fn_mut().code.emit_iterator_call(next, results.count);
+        for (&storage, result) in var_storages.iter().zip(results.registers()) {
+            self.store_reg_to_storage(storage, result);
         }
         self.fn_mut().next_reg = saved;
     }

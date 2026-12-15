@@ -6,10 +6,6 @@ use crate::staged::numeric::{
     BitwiseNotOperation, IncDecOperation, ToNumericOperation, UnaryOperation,
 };
 
-#[path = "value_decoding/unnamed.rs"]
-mod unnamed;
-use unnamed::unnamed_ops;
-
 impl<W, P> Operation<W, P> {
     /// The value-level operations of `decode`.
     #[inline(always)]
@@ -38,8 +34,7 @@ impl<W, P> Operation<W, P> {
                 source: instruction.register_b(),
             })),
             Op::IncDec => Self::decode_inc_dec(instruction)?,
-            Op::LoadLocalPlain { .. } | Op::StoreLocalPlain { .. } | Op::LoadLocal { .. } |
-            Op::StoreLocal { .. } | Op::InitializeTdz { .. } | unnamed_ops!() => return Self::decode_capture(instruction),
+            _ => return Self::decode_capture(instruction),
         })
     }
 
@@ -217,9 +212,7 @@ impl<W, P> Operation<W, P> {
             Op::InitializeTdz => Self::InitializeLocal {
                 slot: window_slot(instruction.imm()),
             },
-            Op::LoadThis { .. } | Op::LoadCallee { .. } | Op::RequireObjectCoercible { .. } |
-            Op::RequireIteratorResult { .. } | Op::StoreCapture { .. } | Op::Unary { .. } |
-            Op::ToNumeric { .. } | Op::IncDec { .. } | unnamed_ops!() => return None,
+            _ => return None,
         })
     }
 }

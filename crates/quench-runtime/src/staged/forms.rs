@@ -337,15 +337,10 @@ impl CallForm {
             Op::CallArray => Self::Array,
             Op::CallSpread => Self::Spread,
             Op::CallRest => Self::Rest,
-            inert_ops!() => return None,
+            _ => return None,
         })
     }
 }
-
-#[cfg(not(stencil_build))]
-mod inert;
-#[cfg(not(stencil_build))]
-use inert::inert_ops;
 
 #[cfg(test)]
 mod tests;

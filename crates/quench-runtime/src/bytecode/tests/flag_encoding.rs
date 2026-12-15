@@ -68,3 +68,13 @@ fn optional_fields_preserve_zero_absence_and_the_full_register_domain() {
         assert_eq!(code.0, Some((Op::CreateRegExpLiteral, [7, encoded, 0], 42)));
     }
 }
+
+#[test]
+fn iterator_calls_and_close_scopes_encode_distinct_windows() {
+    let mut code = Capture::default();
+    let [error, base] = [5, 11].map(Register::from_raw);
+    code.emit_iterator_call(base, 9);
+    assert_eq!(code.0, Some((Op::IteratorCall, [11, 9, 0], 0)));
+    code.emit_close_scope(error, base, 9);
+    assert_eq!(code.0, Some((Op::CloseScope, [5, 11, 9], 0)));
+}

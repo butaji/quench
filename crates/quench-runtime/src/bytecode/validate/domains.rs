@@ -142,11 +142,11 @@ pub(super) fn iterator_call_window_in_bounds(
     bounds: ValidationBounds,
 ) -> bool {
     instruction.op() != crate::bytecode::Op::IteratorCall
-        || register_window_in_bounds(
+        || crate::bytecode::IteratorWindow::checked(
             instruction.register_a(),
-            4 + u32::from(instruction.element_count()),
+            usize::from(instruction.element_count()),
             bounds.registers,
-        )
+        ).is_some()
 }
 
 pub(super) fn optional_register_in_bounds(

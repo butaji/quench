@@ -10,7 +10,7 @@ use quench_rows::binding::spaces;
 use quench_rows::lifecycle::{self, AffectedFrames, Change};
 use quench_rows::depth_state::Full;
 use quench_rows::memo::Memo;
-use quench_rows::registry::{FrameId, Registry};
+use quench_rows::registry::FrameId;
 use quench_rows::residual::{Certificate, Installed};
 use quench_rows::cost::DependencyClass;
 use quench_rows::{Dep, Dependencies, Space, Stamp};

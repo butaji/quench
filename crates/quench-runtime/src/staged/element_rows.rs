@@ -33,9 +33,6 @@ use host_steps::read_host;
 #[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
-mod rows;
-#[cfg(not(stencil_build))]
-use rows::non_element_ops;
 
 /// An array's elements as an access reads them, once proved: a dense array's backing or a
 /// typed array's elements, whose kind the proof carries.
@@ -75,7 +72,7 @@ impl<W, P> Operation<W, P> {
                 key: instruction.register_c(),
                 strict: instruction.boolean_flag()?,
             },
-            non_element_ops!() => return None,
+            _ => return None,
         })
     }
 }

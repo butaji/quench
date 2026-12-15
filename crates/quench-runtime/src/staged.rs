@@ -444,10 +444,6 @@ pub use fused_index::*;
 mod fused_settings;
 pub use fused_settings::*;
 
-#[path = "staged/row_consts.rs"]
-mod row_consts;
-pub use row_consts::*;
-
 #[path = "staged/row_predicates.rs"]
 mod row_predicates;
 pub use row_predicates::*;

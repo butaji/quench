@@ -37,7 +37,6 @@ macro_rules! non_return_rows {
     };
 }
 
-pub(super) use non_return_rows;
 
 use super::*;
 

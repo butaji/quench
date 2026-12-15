@@ -177,7 +177,7 @@ pub(crate) use op_routes::{
     WasmAtomicRoute, WasmCompareRoute, WasmExceptionRoute, WasmFloatRoute, WasmJumpRoute, WasmMemoryRoute, WasmOperandRoute,
 };
 pub(crate) use op_roles::{
-    CALL_INVOKE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
+    CALL_INVOKE, JUMP_IF_FALSE, OpSet, REGISTER_MOVE, RETURN_OP,
     SLOPPY_ELEMENT_STORE, env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
 };
 
@@ -353,6 +353,8 @@ mod disassemble;
 mod flow_view;
 pub(crate) use flow_view::used_registers;
 mod operands;
+mod iterator_window;
+pub use iterator_window::IteratorWindow;
 mod validate;
 pub use operands::{
     ConstructArguments, FieldBase, FieldLookup, Operand, OperandKind, OperandRef, REGISTER_MASK,
