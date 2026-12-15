@@ -10,7 +10,7 @@ use super::abstract_stage::{Abstract, Site};
 use super::demand;
 use super::lifetime::{self, Plans};
 use super::program_set::ProgramSet;
-use super::proofs::Proofs;
+use super::proofs::{Proofs, RowFacts};
 use super::storage_facts::StorageFacts;
 use std::cell::RefCell;
 
@@ -101,6 +101,12 @@ fn solve_roots<R: Reduction>(stage: &mut Abstract, set: &ProgramSet<'_>, roots: 
 }
 
 impl ClosedWorld {
+    /// Borrow only the immutable solve. Guided emission may still mutate the facts stage while reading the row.
+    pub fn row(&self, function: u32, pc: usize) -> Option<RowFacts<'_>> {
+        let body = self.solved.get(function as usize)?.as_ref()?;
+        body.before.get(pc)?.as_ref().map(RowFacts::of)
+    }
+
     /// One query of the solve's sealed facts. The view borrows the stage for the query alone, so the answer is an owned
     /// decision, never a borrow of the solve.
     pub fn proven<T>(&self, query: impl FnOnce(&Proofs<'_>) -> T) -> T {

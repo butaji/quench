@@ -1,7 +1,8 @@
 //! One register's decided facts before one row, answered by the solve once. The lowering reads a register through its
 //! home, its absent word and its object test; each of those is a question of the same slot, so `Proofs::register_facts`
 //! asks them together, and the lowering keeps the record for the whole read instead of asking the solve again.
-use super::{HeldClass, Proofs, RepResult};
+use super::{ClosedRep, HeldClass, Proofs, Type, ValueType, held_class_of, rep_of_slot};
+use quench_edge::Lattice;
 use crate::bytecode::Register;
 use crate::staged::closed_numbers::Absent;
 
@@ -13,32 +14,25 @@ pub struct RegisterFacts {
     unproven: bool,
     absent: Option<Absent>,
     object: bool,
-    rep: RepResult,
 }
 
 impl RegisterFacts {
-    /// The representation the register holds before the row (`Proofs::rep_at`): the proof a read or an edge test takes,
-    /// `Ok(None)` where no path reaches the row.
-    pub fn rep(&self) -> RepResult {
-        self.rep
-    }
-
     /// The class of the value the register holds; `None` where no path reaches the row.
     pub fn class(&self) -> Option<HeldClass> {
         self.class
     }
 
-    /// Whether the register may lack an address while no representation proof gives it a word (`Proofs::word_unproven`).
+    /// Whether the register may lack an address while no representation proof gives it a word.
     pub fn unproven(&self) -> bool {
         self.unproven
     }
 
-    /// The absent word the register holds whole: `undefined`'s or `null`'s (`Proofs::held_absent`).
+    /// The absent word the register holds whole: `undefined`'s or `null`'s.
     pub fn absent(&self) -> Option<Absent> {
         self.absent
     }
 
-    /// Whether the register holds an object or function value (`Proofs::object_valued`).
+    /// Whether the register holds an object or function value.
     pub fn object(&self) -> bool {
         self.object
     }
@@ -47,12 +41,20 @@ impl RegisterFacts {
 impl Proofs<'_> {
     /// The facts register `register` holds before row `pc` of `function`, each asked of the solve once.
     pub fn register_facts(&self, function: u32, pc: usize, register: Register) -> RegisterFacts {
+        let Some(slot) = self.slot(function, pc, register) else {
+            return RegisterFacts { class: None, unproven: false, absent: None, object: false };
+        };
+        let absent = match slot.value.word.as_constant() {
+            Some(_) if slot.ty == Type::language(ValueType::Undefined) => Some(Absent::Undefined),
+            Some(_) if slot.ty == Type::language(ValueType::Null) => Some(Absent::Null),
+            _ => None,
+        };
+        let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
         RegisterFacts {
-            class: self.held_class(function, pc, register),
-            unproven: self.word_unproven(function, pc, register),
-            absent: self.held_absent(function, pc, register),
-            object: self.object_valued(function, pc, register),
-            rep: self.rep_at(function, pc, register),
+            class: Some(held_class_of(slot)),
+            unproven: self.stage.may_lack_address(slot) && !matches!(rep_of_slot(self.stage, slot), Ok(Some(ClosedRep::Word))),
+            absent,
+            object: slot.ty != Type::NEVER && slot.ty.is_subtype(objects),
         }
     }
 }
