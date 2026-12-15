@@ -5,14 +5,13 @@ Interpreter and default modes require both Lua 5.4 and LuaJIT (respectively -jof
 Every run must match the expected output. Quench must meet the speed, peak RSS and startup
 targets against each rival. AOT retains the native AWFY comparison and the original Lua suite targets.
 """
-import argparse, glob, importlib.util, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, glob, os, shutil, statistics, subprocess, sys, tempfile, time
 from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-from board import CLEAN_ENV
+from board import CLEAN_ENV, launcher, run
 from tiers import TIERS
-BENCH_BOARD = os.path.join(ROOT, "tools", "bench-board.py")
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
 AWFY_CPP_DIR = os.path.join(ROOT, "quench-bench", "c-analogues", "awfy")
@@ -61,14 +60,7 @@ HELLO_SOURCE = '#include <stdio.h>\nint main(void) { puts("hi"); return 0; }\n'
 ONE_ITERATION = " 1\n"  # the tail of an awfy .expected file: '<Name> ok 1'
 REASON_CHARS = 120
 KIB_PER_MB, MS_PER_S = 1024, 1000
-WORK = BB = None  # the run's work dir and bench-board module, set by main
-
-
-def load_bench_board():
-    spec = importlib.util.spec_from_file_location("bench_board", BENCH_BOARD)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+WORK = None  # the run's work dir, set by main
 
 
 def cold_env():
@@ -175,7 +167,7 @@ def measure(engine, runs, startup=False):
     for _ in range(runs):
         argv, env = invocation(engine)
         began = time.perf_counter()
-        out, status, peak = BB.run(argv, env)
+        out, status, peak = run(argv, env)
         wall = time.perf_counter() - began
         if reason := engine.check(out, status):
             return failed(reason)
@@ -303,7 +295,7 @@ def run_startup(a, suite, hello):
 
 
 def main():
-    global WORK, BB
+    global WORK
     ap = argparse.ArgumentParser()
     ap.add_argument("quench")
     ap.add_argument("--suite", choices=list(SUITES), default="lua",
@@ -329,8 +321,7 @@ def main():
     unknown = [n for n in names if n not in available]
     if unknown:
         ap.error("no such bench: " + ", ".join(unknown))
-    BB = load_bench_board()
-    BB.launcher(WORK)
+    launcher(WORK)
     cpp = build_cpp(WORK) if CPP in suite.columns else None
     hello = build_hello(WORK) if CPP in suite.columns else None
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()

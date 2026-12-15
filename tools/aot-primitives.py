@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """AOT vs C on every primitive pair of quench-bench/primitives (a `pN_*.js` with its `pN_*.c` twin), cell by cell:
 
-- pure: the AOT build is a pure residual image (`bench-board.compile_image`), else the decline reason.
+- pure: the AOT build is a pure residual image (`board.compile_image`), else the decline reason.
 - Ir/op: (Ir(N=HI) - Ir(N=LO)) / (HI - LO) / OPS_PER_ITER under callgrind (ASLR off), so startup cancels; a fixture
   with OPS_PER_ITER=0 (startup) reads total Ir at N=LO.
-- RSS: peak resident KB at N=HI (`bench-board.run`'s launcher).
+- RSS: peak resident KB at N=HI (lib/board.py's launcher).
 - size: bytes of the image against the C twin built `cc -O2` and stripped of its symbols, as the image is.
 - compile: wall seconds of `quench compile` against `cc -O2`.
 - checksum: the last stdout line at N=HI is the C twin's.
@@ -13,18 +13,16 @@ A cell passes where AOT <= C. A fixture wins where every cell passes; each V8 v7
 where every primitive it exercises wins. Prints a Markdown table and writes it to WORK/primitives.md.
 
 Usage: tools/aot-primitives.py QUENCH_BINARY [fixture ...] [--work DIR] [--jobs N]"""
-import argparse, importlib.util, os, re, subprocess, sys, tempfile, time
+import argparse, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PRIMS = os.path.join(ROOT, "quench-bench", "primitives")
-spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
-board = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(board)
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-from board import CLEAN_ENV, fresh_copy
+import board
 import callgrind
+from board import CLEAN_ENV, compile_image, launcher, profile_env
 LO, HI = 2, 6
 CELLS = ("Ir/op", "RSS KB", "size B", "compile s")
 
@@ -43,10 +41,8 @@ def ops_per_iter(name):
 
 def callgrind_ir(argv, work):
     """Total Ir and last stdout line of one run under callgrind, or None where the run is not clean."""
-    env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/"), "QUENCH_STARTUP_SNAPSHOT": "off",
-           "XDG_CACHE_HOME": tempfile.mkdtemp(dir=work)}
     try:
-        done = callgrind.profile(argv, env=env)
+        done = callgrind.profile(argv, env=profile_env(work))
     except callgrind.CallgrindError:
         return None
     return (done.ir, done.stdout.strip().splitlines()[-1:]) if done.returncode == 0 else None
@@ -78,7 +74,7 @@ def build_c(name, work):
 def build_aot(name, quench, work):
     image = os.path.join(work, name + ".aot")
     env = dict(CLEAN_ENV, QUENCH_STARTUP_SNAPSHOT="off", XDG_CACHE_HOME=tempfile.mkdtemp(dir=work))
-    compiled, seconds, _, reason = board.compile_image(quench, os.path.join(PRIMS, name + ".js"), image, env)
+    compiled, seconds, _, reason = compile_image(quench, os.path.join(PRIMS, name + ".js"), image, env)
     return (image if compiled else None), seconds, reason
 
 
@@ -141,8 +137,7 @@ def main():
     a = ap.parse_args()
     work = os.path.abspath(a.work or tempfile.mkdtemp(prefix="aot-primitives-"))
     os.makedirs(work, exist_ok=True)
-    board.WORK = work
-    board.launcher(work)
+    launcher(work)
     quench = os.path.abspath(a.quench)
     with ThreadPoolExecutor(max_workers=a.jobs) as pool:
         rows = list(pool.map(lambda name: measure(name, quench, work), fixtures(a.fixture)))

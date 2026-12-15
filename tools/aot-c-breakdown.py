@@ -7,43 +7,20 @@ Ir per run = (Ir(hi) - Ir(lo)) / (hi - lo) for the image (K runs), and / ((hi - 
 (iterations, each with its inner loop), so setup and startup cancel. Writes WORK/BENCH-breakdown.md and prints it.
 It ends with the typed Jones verdict; --strict exits 3 when that verdict fails (the exit is 0 otherwise).
 """
-import argparse, importlib.util, os, re, subprocess, sys, tempfile, time
+import argparse, os, re, subprocess, sys, tempfile, time
 from collections import namedtuple
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SUITE = os.path.join(ROOT, "quench-bench", "js-engine-benchmark", "v8-v7")
-C_DIR = os.path.join(ROOT, "quench-bench", "c-analogues")
 sys.dont_write_bytecode = True
-spec = importlib.util.spec_from_file_location("bench_board", os.path.join(ROOT, "tools", "bench-board.py"))
-board = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(board)
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
-from board import CLEAN_ENV, fresh_copy
 import callgrind
+from board import C_DIR, CLEAN_ENV, fresh_copy, js_program, profile_run
 from callgrind import CallgrindError
 PROFILE_JOBS = 2
 OTHER = "other"
-Profile = namedtuple("Profile", "collected cg")
 Verdict = namedtuple("Verdict", "residue typing j failures")
 JONES_BUCKETS = ("residue", "typing")  # the buckets that must be specialized away
-
-# Runs every benchmark of every suite K times; K is the last argv element (as the primitives fixtures read N), 1 if absent.
-RUNNER = """
-var __quenchK = +process.argv[process.argv.length - 1];
-if (!(__quenchK >= 1)) __quenchK = 1;
-var __quenchSuites = BenchmarkSuite.suites;
-for (var __quenchS = 0; __quenchS < __quenchSuites.length; __quenchS++) {
-  var __quenchBenches = __quenchSuites[__quenchS].benchmarks;
-  for (var __quenchB = 0; __quenchB < __quenchBenches.length; __quenchB++) {
-    var __quenchBench = __quenchBenches[__quenchB];
-    __quenchBench.Setup();
-    for (var __quenchI = 0; __quenchI < __quenchK; __quenchI++) __quenchBench.run();
-    __quenchBench.TearDown();
-  }
-}
-console.log("done " + __quenchK);
-"""
 
 # Ordered: the first matching bucket wins (case-insensitive).
 BUCKETS = [
@@ -94,10 +71,6 @@ def bucket_of(name):
     return next((bucket for bucket, rx in BUCKET_RES if rx.search(name)), OTHER)
 
 
-def js_program(bench):
-    return read(os.path.join(SUITE, "base.js")) + read(os.path.join(SUITE, bench + ".js")) + RUNNER
-
-
 def c_inner(text):
     """Inner-loop count of the analogue's main, 1 when there is none."""
     main = text[max(text.find("int main"), 0):]
@@ -134,15 +107,10 @@ def profile_jobs(work, image, exe, lo, hi):
 
 def profile_one(work, job):
     label, argv, cg, expect = job
-    env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", "/"), "QUENCH_STARTUP_SNAPSHOT": "off",
-           "XDG_CACHE_HOME": tempfile.mkdtemp(dir=work)}
     try:
-        done = callgrind.profile(argv, env=env, cg_out=cg)
+        return label, profile_run(label, argv, work, cg, expect)
     except CallgrindError as error:
-        fail(f"{label} run not clean", str(error))
-    if done.returncode or (expect and expect not in done.stdout.splitlines()):
-        fail(f"{label} run not clean (exit {done.returncode})", done.stdout + done.stderr)
-    return label, Profile(done.ir, cg)
+        fail(str(error))
 
 
 def run_profiles(work, jobs):
