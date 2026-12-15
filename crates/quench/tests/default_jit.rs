@@ -327,3 +327,16 @@ fn recursive_side_effects_survive_an_unproductive_entry_trial() {
     // A body that never completes must stop retrying before every outer call pays for it.
     assert!(completed > 0 || entered < 20_000, "{entered} fruitless entries");
 }
+
+/// Exercise both polarities and a materialized negation in the same loop.
+/// Zero and the empty string take the same edge as the table.
+#[test]
+fn truth_rule_survives_loop_entry_and_negation() {
+    let (expected, _) = fixture_events(Some("--no-jit"), "branch_truth.lua");
+    assert_eq!(expected, b"2200000\n");
+    for flag in [None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, [_, entered, osr, _, _]) = fixture_events(flag, "branch_truth.lua");
+        assert_eq!(actual, expected, "{flag:?}");
+        assert!(entered + osr > 0, "no native entry for {flag:?}");
+    }
+}

@@ -172,7 +172,8 @@ fn neg_row(mut frame: Places) -> Out {
 #[inline(always)]
 fn unary_row<const K: u8>(frame: Places) -> Out {
     match K {
-        NOT => not_row(frame),
+        NOT => not_row(frame, TruthRule::Coercive),
+        NOT_NF => not_row(frame, TruthRule::NullishOrFalse),
         _ => neg_row(frame),
     }
 }
@@ -189,7 +190,7 @@ pub(super) fn math_run<const K: u8, const D: u8, const A: u8, const B: u8, const
         IMUL => imul_row::<SPEC>(frame),
         CLZ32 => leading_zeros_row(frame),
         INT_CASE => int_case_row(frame),
-        NOT | NEG => unary_row::<K>(frame),
+        NOT | NOT_NF | NEG => unary_row::<K>(frame),
         _ => control_run::<K, D, A, B>(frame),
     }
 }
