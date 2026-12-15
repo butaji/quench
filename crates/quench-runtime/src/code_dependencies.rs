@@ -373,11 +373,6 @@ pub fn subscribe_argument_observation(dependency: quench_rows::Dep, code: &Rc<dy
     subscribe(dependency.space(), dependency.index(), code)
 }
 
-/// Subscribes `code` to a site's operand feedback: its gained bit retires `code` (`retire_site_feedback`).
-pub fn subscribe_site_feedback(site: u32, code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::SITE_FEEDBACK, site, code)
-}
-
 /// Subscribes `code` to an intact-intrinsic fuse's proof: a pop, drop or re-proof for another holder retires it
 /// (`retire_fuse`).
 pub(crate) fn subscribe_fuse(fuse: IntactFuse, code: &Rc<dyn DependentCode>) -> bool {
@@ -397,11 +392,6 @@ pub(crate) fn retire_fuses(broken: u32) {
             retire(space::FUSE, index as u32);
         }
     }
-}
-
-/// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).
-pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::FIELD_CACHE, site, code)
 }
 
 #[cfg(test)]
