@@ -189,6 +189,9 @@ pub struct Decoded {
     /// What the call row's callee may do to the proofs a caller holds (`Callees::call_effects`). `UNKNOWN` on every
     /// other row, which runs no call.
     pub call: CallEffects,
+    /// What the call row's callees' bodies prove of the value the call returns (`Callees::call_returns`): the destination of
+    /// the call takes it as its proof (`proofs::returns::called`). `UNKNOWN` on every other row.
+    pub returns: quench_rows::call_facts::ReturnFact,
 }
 
 impl Decoded {
@@ -234,6 +237,7 @@ impl Decoded {
         own_step: None,
         arg_facts: ArgFacts::UNKNOWN,
         call: CallEffects::UNKNOWN,
+        returns: quench_rows::call_facts::ReturnFact::UNKNOWN,
     };
 
     pub fn number(

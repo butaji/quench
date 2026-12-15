@@ -96,25 +96,13 @@ pub struct Body {
     /// The feedback owners of the PCs whose operand feedback the body's plan read (`StableFacts::sites`), a gained
     /// bit retiring it.
     pub sites: Box<[u32]>,
+    /// What its completing rows prove of the value it returns (`proofs::returns`), which its publication carries
+    /// (`LaneMethod::returns`).
+    pub returns: quench_rows::call_facts::ReturnFact,
 }
 
-impl Body {
-    /// The Stable facts a base body folded, taken out of the body, which its publication subscribes.
-    pub(crate) fn take_stable(&mut self) -> quench_runtime::vm::engine_types::StableFacts {
-        use quench_runtime::vm::engine_types::StableFacts;
-        StableFacts {
-            globals: std::mem::take(&mut self.stable),
-            holders: std::mem::take(&mut self.holders),
-            chains: std::mem::take(&mut self.chains),
-            instanceofs: std::mem::take(&mut self.instanceofs),
-            layouts: std::mem::take(&mut self.layouts),
-            slots: std::mem::take(&mut self.slot_types),
-            shapes: std::mem::take(&mut self.shapes),
-            sites: std::mem::take(&mut self.sites),
-            ..Default::default()
-        }
-    }
-}
+#[path = "function/body_facts.rs"]
+mod body_facts;
 
 /// What a stitch decides its call sites by: the callees they recorded and the stitch's budget, the
 /// program facts its rows read, and what it stitches (`Ending`), with, for a region, whether its

@@ -3,6 +3,7 @@
 
 use super::*;
 use super::super::arg_facts::ExactShape;
+use quench_rows::call_facts::ReturnFact;
 use super::super::declared::EntryGuard;
 
 /// The rows of a body once the analysis has proved them (`analyse`), with the layout they are placed by.
@@ -13,6 +14,7 @@ pub(super) struct Analysed {
     pub(super) homes: Homes,
     pub(super) webs: Webs,
     pub(super) stores: bool,
+    pub(super) returns: ReturnFact,
     pub(super) facts: EntryFacts,
 }
 
@@ -40,7 +42,7 @@ pub(super) struct Proofs<'a> {
 }
 
 /// Decodes the stitched rows, and proves the operand types, receiver shapes and stores of the decoded rows over the span
-/// (`analyze`, `proofs::prove`); a region that interprets a row in its loop is an error.
+/// (`analyze`, `proofs::prove`), with what the body returns; a region that interprets a row in its loop is an error.
 pub(super) fn analyse(
     ctx: &Proofs<'_>,
     rows: Vec<Decoded>,
@@ -48,7 +50,7 @@ pub(super) fn analyse(
     helpers: LaneHelpers,
 ) -> Result<Analysed, Refusal> {
     let (kinds, reprs, homes, webs, mut decoded) = decode_rows(ctx, rows);
-    let stores = prove(ctx, (prototypes, shapes, guards), &homes, &mut decoded);
+    let (stores, returns) = prove(ctx, (prototypes, shapes, guards), &homes, &mut decoded);
     // Ahead images cover every function, including ones the live tiers would decline.
     if helpers != LaneHelpers::Ahead {
         check_interpreted(ctx, &decoded)?;
@@ -61,6 +63,7 @@ pub(super) fn analyse(
         homes,
         webs,
         stores,
+        returns,
         facts,
     })
 }
@@ -95,13 +98,13 @@ pub(super) fn decode_rows(
 }
 
 /// The second phase of `analyse`: the receiver shapes and the stores the decoded rows prove over the span.
-/// Returns whether a store is admitted on the run's stores word.
+/// Returns whether a store is admitted on the run's stores word, and what the body returns (`proofs::prove`).
 pub(super) fn prove(
     ctx: &Proofs<'_>,
     (prototypes, shapes, guards): (&[ClassProto], &[ShapeProto], &[EntryGuard]),
     homes: &Homes,
     decoded: &mut [Decoded],
-) -> bool {
+) -> (bool, ReturnFact) {
     let shaped: Vec<Register> = prototypes.iter().map(|proto| proto.register).collect();
     // The entry seeds the direct objects the caller guarantees: the declared ones, and each shape-checked receiver (`Heap::Shape`).
     let objects: Vec<Register> = super::super::declared::exact_objects(guards, prototypes)
@@ -114,7 +117,7 @@ pub(super) fn prove(
     // The slot-type proofs a row keeps (`Decoded::typed`) are settled before the receiver proofs, which an object read's
     // destination joins (`proofs::typed_object`).
     super::super::repr::keep_typed_reads(homes, decoded);
-    proofs::prove(
+    let returns = proofs::prove(
         ctx.span,
         decoded,
         ctx.reached,
@@ -126,7 +129,7 @@ pub(super) fn prove(
     );
     // The run's stores word is checked at the entry where a store is admitted on it (`Heap::Stores`); a store that re-reads
     // the word itself (`Decoded::recheck`) needs no entry test, and the stores after it are admitted by that test.
-    decoded.iter().any(|row| row.admitted && !row.recheck)
+    (decoded.iter().any(|row| row.admitted && !row.recheck), returns)
 }
 
 /// The exact shape each receiver the entry checks holds (`proofs::settle`): a class-typed receiver's with its link, a loop

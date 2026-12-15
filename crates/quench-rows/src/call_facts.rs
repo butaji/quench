@@ -96,6 +96,34 @@ impl ArgFacts {
     }
 }
 
+/// What a body's completing rows prove of the value it returns (`LaneMethod::returns`): whether it is a direct object, and
+/// the layout that object holds where the body's proofs name one (a layout is only ever named of an object). A call's
+/// destination takes it as its proof; `UNKNOWN` where nothing is proved.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct ReturnFact {
+    pub object: bool,
+    pub layout: Option<u32>,
+}
+
+impl ReturnFact {
+    /// Nothing proved of the returned value.
+    pub const UNKNOWN: Self = Self {
+        object: false,
+        layout: None,
+    };
+
+    /// The fact every one of `facts` holds: an object where all are, and the layout they all share. `UNKNOWN` for none.
+    pub fn meet_all(mut facts: impl Iterator<Item = ReturnFact>) -> Self {
+        let Some(first) = facts.next() else {
+            return Self::UNKNOWN;
+        };
+        facts.fold(first, |meet, fact| Self {
+            object: meet.object && fact.object,
+            layout: meet.layout.filter(|layout| fact.layout == Some(*layout)),
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

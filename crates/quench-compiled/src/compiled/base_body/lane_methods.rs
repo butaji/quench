@@ -3,6 +3,7 @@
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
 use quench_runtime::vm::engine_types::EntryFacts;
+use quench_rows::call_facts::ReturnFact;
 
 #[path = "lane_methods/data.rs"]
 mod data;
@@ -11,6 +12,10 @@ use self::data::*;
 #[path = "lane_methods/class_protos.rs"]
 mod class_protos;
 use self::class_protos::*;
+
+#[path = "lane_methods/linked.rs"]
+mod linked;
+pub use self::linked::LaneMethodOps3;
 
 #[cfg(feature = "jit")]
 #[path = "lane_methods/folded.rs"]
@@ -75,6 +80,7 @@ fn base_lane_method(
         dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &direct),
         stable: body.take_stable(),
         invalidation,
+        returns: body.returns,
         _code: Some(memory),
         entry,
         resumes: body.resumes,
@@ -156,56 +162,7 @@ fn base_fault_poll(direct: &[DirectCallee]) -> bool {
         .any(|callee| callee.body.as_ref().is_some_and(|body| body.fault_poll))
 }
 
-#[quench_macros::ext(LaneMethodOps3)]
-impl LaneMethod {
-    /// The base body of an AOT image the system linker placed at `entry` (`aot_image::object`), of
-    /// the lane body ABI as a b-jit body's (`base_region::function`), for a function of `registers`
-    /// registers whose rows reach `scratch` past them. It inlines nothing and folds no Stable fact;
-    /// its proven calls read the image's records (`BoundCalls`), and `invalidation` is the image's word.
-    pub fn of_linked_base(
-        entry: usize,
-        registers: u16,
-        scratch: usize,
-        invalidation: Invalidation,
-    ) -> Self {
-        let entry = Self::linked_entry(entry);
-        Self {
-            entry_facts: EntryFacts::of(true),
-            dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &[]),
-            stable: StableFacts::default(),
-            invalidation,
-            _code: None,
-            entry,
-            resumes: crate::compiled::base_region::ResumeTable::empty(),
-            recovery_space: crate::compiled::lane_interface::recovery_space_reaching(crate::compiled::lane_interface::recovery_space_inlined(&[]), scratch),
-            fault_poll: false,
-            names_shapes: false,
-            exits: ExitTable::default(),
-            scratch_width: 0,
-            framed: true,
-            caller_registers: registers,
-            frame_reach: scratch,
-            amortizes: true,
-            calls: quench_runtime::vm::engine_types::BodyCalls::None,
-            closed: false,
-            _records: Vec::new(),
-            constructors: Box::default(),
-            inlined: Vec::new(),
-            scalar: None,
-            rows: None,
-            realm_bound: false,
-            proven: None,
-            summary: None,
-            withdrawn: Default::default(),
-        }
-    }
 
-    /// The lane body entry of a base body placed behind `entry_body` in the object image.
-    fn linked_entry(entry: usize) -> BodyEntry {
-        // SAFETY: the object linker places the base body behind `entry_body`, of the lane body ABI.
-        unsafe { std::mem::transmute::<usize, BodyEntry>(entry) }
-    }
-}
 
 /// The facts of a program's sites that its code folds (`Vm::site_facts`).
 pub(super) struct SiteFacts {
@@ -270,7 +227,11 @@ impl Vm {
             self.inlinable_callee(program, callee.callee, callee.target.function)
         };
         let effects_of = |callee: &DirectCallee| program.call_effects(callee.target.function);
-        Callees::of(code, candidates, &inline_body, &effects_of, stable, natives)
+        // A callee's return facts are its published body's: none until it publishes one (`DirectCallee::method`).
+        let returns_of = |callee: &DirectCallee| {
+            callee.method.as_ref().and_then(|method| method.lease()).map_or(ReturnFact::UNKNOWN, |lane| lane.returns)
+        };
+        Callees::of(code, candidates, &inline_body, &effects_of, &returns_of, stable, natives)
     }
 
     /// The realm a stitch finds its inlined callees in: the active one, which its entry proves active.

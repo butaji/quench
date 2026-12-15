@@ -55,6 +55,7 @@ pub fn call(
 pub fn called_row(sites: &Sites, pc: u32, shape: CallShape) -> Decoded {
     Decoded {
         call: sites.callees.call_effects(pc as usize),
+        returns: sites.callees.call_returns(pc as usize),
         ..Decoded::step(Step::Call(shape), Some(shape.result))
     }
 }

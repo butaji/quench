@@ -13,6 +13,12 @@ use super::*;
 use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape};
 use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
+use quench_runtime::staged::Form;
+use quench_rows::call_facts::ReturnFact;
+
+mod returns;
+mod witness;
+use witness::*;
 
 /// What one row runs knowing: the registers whose value was proved a direct object, by the register that
 /// defined the value (a copy's proof is its source's), the subset an access in the body proved (`established`,
@@ -25,8 +31,9 @@ use quench_runtime::bitset::BitSet;
 /// specialized (`guard::stores`), and no row since has run code that could rewrite that word (`runs_code`): a store the
 /// proofs admit needs no test of its own. `released`: a call on some path cleared `stores`, and no store re-read the word
 /// since (`Decoded::recheck`).
-/// `layouts`: the direct objects whose layout a typed read of a slot whose every value has one proved (keyed by the
-/// register that holds the value, read through `layout`), which a site's expected layout (`Decoded::formed`) can match.
+/// `layouts`: the direct objects whose layout a typed read of a slot whose every value has one proved, a call's return
+/// (`returns::called`) or an arena store's after layout (`relaid`) names (keyed by the register that holds the value, read
+/// through `layout`), which a site's expected layout (`Decoded::formed`) can match.
 #[derive(Clone, Default, PartialEq)]
 struct Proved {
     objects: Vec<Register>,
@@ -173,6 +180,7 @@ fn after(row: &Decoded, before: &Proved) -> Proved {
     }
     allocated(&mut proved, row);
     typed_object(&mut proved, row);
+    returns::called(&mut proved, row);
     if let (Some(dst), Some(source)) = (row.dst, source)
         && dst != source
     {
@@ -191,8 +199,33 @@ fn reshape(row: &Decoded, before: &Proved, proved: &mut Proved) {
         proved.flats.clear();
         proved.loop_held.clear();
         proved.layouts.clear();
+        if let Some((object, layout)) = relaid(row, before) {
+            proved_object(proved, object);
+            proved.layouts.push((object, layout));
+        }
     } else if matches!(row.heap, Some(Heap::SiteStore)) {
         proved.shapes.clear();
+    }
+}
+
+/// The layout an add row leaves its receiver of: where the row is a store with no helper step behind it (`Step::Guard`, so
+/// its hit is the only way on) into arena form, the transition's after layout (`Add::site`), which a typed read of the
+/// receiver's layout proves as it would (`Proved::layouts`).
+fn relaid(row: &Decoded, before: &Proved) -> Option<(Register, u32)> {
+    let Some(Step::Guard(Heap::Add { .. })) = row.step else {
+        return None;
+    };
+    let add = row.add.filter(|add| add.form == Form::Arena)?;
+    Some((before.root(row.base?), add.site.transition.layouts[1]))
+}
+
+/// A register the body proved holds a direct object, by an access, an allocation or a typed read the body established.
+fn proved_object(proved: &mut Proved, register: Register) {
+    if !proved.objects.contains(&register) {
+        proved.objects.push(register);
+    }
+    if !proved.established.contains(&register) {
+        proved.established.push(register);
     }
 }
 
@@ -229,12 +262,7 @@ fn typed_object(proved: &mut Proved, row: &Decoded) {
     }) else {
         return;
     };
-    if !proved.objects.contains(&dst) {
-        proved.objects.push(dst);
-    }
-    if !proved.established.contains(&dst) {
-        proved.established.push(dst);
-    }
+    proved_object(proved, dst);
     if let Some(layout) = row.typed.and_then(|dependency| dependency.layout) {
         proved.layouts.push((dst, layout));
     }
@@ -350,12 +378,12 @@ pub fn prove(
     loops: &[Register],
     flat: &[Register],
     exact: &[(Register, ExactShape)],
-) {
+) -> ReturnFact {
     let count = rows.len();
     // `None`: no path reaches the row yet (the top of the meet).
     let mut before: Vec<Option<Proved>> = vec![None; count];
     if count == 0 {
-        return;
+        return ReturnFact::UNKNOWN;
     }
     // The entry tests the run's stores (`Heap::Stores`) wherever a row is admitted, so the seed holds it.
     before[0] = Some(Proved {
@@ -367,7 +395,9 @@ pub fn prove(
         ..Proved::default()
     });
     propagate(rows, span, &mut before);
+    let returns = returns::fact(rows, reached, &before);
     settle(rows, span, reached, &mut before, exact);
+    returns
 }
 
 /// Propagates the proofs of the rows from the row at `before[0]`, to a fixpoint: each row's `before` is the
@@ -464,37 +494,4 @@ fn object_fact(
 ) -> Option<Option<ExactShape>> {
     held.holds(register)
         .then(|| exact_shape(held, exact, register))
-}
-
-/// A receiver's shape at a site, as the proofs settle it: `Proved` where the residual assumes the shape (`Proved::shapes`),
-/// so the held read's shape check is not emitted; `Unproved` where nothing assumes it, so the check is emitted with the
-/// token `Assumes::check` mints.
-enum ShapeWitness {
-    Proved(Assumes<Cons<Shape, Nil>>),
-    Unproved(Assumes<Nil>),
-}
-
-impl ShapeWitness {
-    fn of(proven: bool) -> Self {
-        if proven {
-            Self::Proved(Assumes::NONE.assume::<Shape>())
-        } else {
-            Self::Unproved(Assumes::NONE)
-        }
-    }
-}
-
-/// A class receiver's held read whose shape and link hold at the row (`Proved::shapes`): the prototype's value as a
-/// constant load of its tagged word. The residual assumes the shape there (`Assumes<Cons<Shape, Nil>>`), so the held
-/// read's shape check (`Assumes::check`, which the held read needs `Lacks<Shape>` for) is not emitted. A Number value keeps
-/// the held read, a constant Number being no tagged word a row writes as it is.
-fn constant_read(row: &mut Decoded, _shape: Assumes<Cons<Shape, Nil>>) {
-    if Value::from_bits(row.hole).as_number().is_some() {
-        return;
-    }
-    let value = std::mem::take(&mut row.hole);
-    row.heap = None;
-    row.kind = Kind::Move;
-    row.a = Some(Source::Value(value));
-    row.class_read = false;
 }

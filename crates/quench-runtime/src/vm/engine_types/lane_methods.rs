@@ -83,6 +83,9 @@ pub struct LaneMethod {
     pub stable: StableFacts,
     /// The word its code reads at its invalidation points, set when it retires.
     pub invalidation: crate::code_dependencies::Invalidation,
+    /// What its completing rows prove of the value it returns (`base_region::proofs::returns`): a caller's call row takes it
+    /// as the destination's proof, and the body's retirement retires the caller (`DirectCallee::method`).
+    pub returns: quench_rows::call_facts::ReturnFact,
     /// Its code, none for a body the system linker placed in the executable (`of_linked_base`).
     pub _code: Option<CodeMemory>,
     pub entry: BodyEntry,

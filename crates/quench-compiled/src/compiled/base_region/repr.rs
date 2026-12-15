@@ -138,7 +138,8 @@ fn read_doubles(row: &Decoded) -> bool {
 /// Keeps each site read's slot-type proof (`Decoded::typed`) only where a row drops a check on it: an inline-cache
 /// read (`Decoded::takes_ic_row`) whose slot holds a Number and whose destination is a pinned double, which delivers
 /// the word untested (`plan::ic_plan`); or whose slot holds direct objects and whose destination is a frame slot, which
-/// the destination's proof after the read relies on (`proofs::typed_object`). Code that makes a call or a helper step
+/// the destination's proof after the read relies on (`proofs::typed_object`). A global object's slot read keeps its
+/// direct-object proof the same way (`globals::slot_row`). Code that makes a call or a helper step
 /// keeps them too: each such row is a `holds_stable` row, so the first typed read after one tests the body's
 /// invalidation word before it (`numbers::facts_fresh`, `planning::preludes`).
 ///
@@ -158,7 +159,12 @@ pub fn keep_typed_reads(homes: &Homes, decoded: &mut [Decoded]) {
             Some(_) => matches!(place, Some(Place::Mem)),
             None => false,
         };
-        if !row.takes_ic_row() || row.heap != Some(Heap::Site) || !kept {
+        let reads = match row.heap {
+            Some(Heap::Site) => row.takes_ic_row(),
+            Some(Heap::GlobalRead) => row.typed.is_some_and(|dependency| dependency.ty.is_direct_object_family()),
+            _ => false,
+        };
+        if !reads || !kept {
             row.typed = None;
         }
     }
