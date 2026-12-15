@@ -236,6 +236,11 @@ pub enum StorePlan<'a> {
     /// A store the build already made (a Static fact of a closed program, a method a prototype
     /// holds): no code.
     Folded,
+    /// A field of a record the frame keeps in variables (`Placement::Register`): the frame's callout
+    /// writes the variable from the value's register, with the proof its lifetime carries
+    /// (`PropertyFrame::variable_store`). Only a frame that keeps such variables plans it; every
+    /// other frame declines it, as it declines a sealed store with no register.
+    Variable,
 }
 
 impl<'a> StorePlan<'a> {

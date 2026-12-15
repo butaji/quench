@@ -6,11 +6,11 @@ use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::{Definer, source_of};
 use quench_layers::engine::closed::{
-    ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, convert, held_rep, initial_word,
+    ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, held_rep, initial_word,
 };
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::{Operand, Register, WideInstruction};
+use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::lifetime::{ConstantKind, Placed, StoredProof, StoredValue};
 use quench_runtime::staged::proofs::{Access, RowFacts, Site};
 use quench_runtime::staged::proofs::Constructed;
@@ -50,6 +50,15 @@ impl Definer<'_, '_, '_> {
             }
         }
         self.refuse_error_name(access, atom, sites)?;
+        // A store to a field of a record kept in variables defines the variable (`StorePlan::Variable`), under the
+        // proof its lifetime gave the store (`Proofs::store_proof`).
+        if let Access::Store(_) = access
+            && let Some((site, _, _)) = self.register_access(pc)
+        {
+            let (variable, rep) = self.field_variable(site, atom)?;
+            let proof = self.stored(pc, atom)?;
+            return Ok((None, Some(StoreAt::Variable { variable, rep, proof })));
+        }
         let place = module
             .storage
             .place(sites, atom)
@@ -190,7 +199,7 @@ impl Definer<'_, '_, '_> {
 
     /// The variables of a record `Placed::Register` keeps, in place of its memory: each named field's, declared here
     /// and given the word its memory would start with (`initial_word`). The record's own word is a constant no row
-    /// reads, since every use of the record is a field access (`register_field`) or a copy of the word.
+    /// reads, since every use of the record is a field access (`field_plans`) or a copy of the word.
     pub(super) fn declare_fields(&mut self, site: Site) -> ir::Value {
         for (atom, place) in self.module.storage.field_places(site) {
             let rep = held_rep(place.held);
@@ -214,27 +223,6 @@ impl Definer<'_, '_, '_> {
         let register = |site: &Site| matches!(module.world.proven(|proofs| proofs.placed(*site)), Placed::Register(_));
         let site = field.sole_site().filter(register)?;
         Some((site, field.atom(), field.access()))
-    }
-
-    /// A store to a field of a record kept in variables writes the variable from its value's home. Whether the row at
-    /// `pc` was one. The proof of `Placed::Register` makes every use of such a record one of these, a row's read of the
-    /// variable (`field_plans`), or a copy, so no store of it reaches memory. A read is the row's, not this one's.
-    pub(super) fn register_field(&mut self, pc: usize, before: &RowFacts) -> Result<bool, Missing> {
-        let Some((site, atom, Access::Store(source))) = self.register_access(pc) else {
-            return Ok(false);
-        };
-        let (variable, rep) = self.field_variable(site, atom)?;
-        // The field's variable takes the value only with the proof that its lifetime may live in a register home.
-        let proof = self.stored(pc, atom)?;
-        let converted = {
-            let (builder, mut homes) = self.registers(before);
-            let (word, held) = homes
-                .read(builder, Operand::register(source))
-                .ok_or(Missing::NoWordOperand)?;
-            convert(builder, word, held, rep).map_err(|held| Missing::Conversion { held, rep })?
-        };
-        self.define_field(variable, StoredValue::with(converted, proof));
-        Ok(true)
     }
 
     /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof

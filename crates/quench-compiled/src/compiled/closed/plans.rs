@@ -17,6 +17,13 @@ pub enum FieldAt {
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt {
     Sealed(staged::sealed::Place, staged::lifetime::StoredProof),
+    /// A field a register keeps in `variable`, of representation `rep`: the store defines the variable from the value's
+    /// word converted to `rep`, under `proof` (`ClosedFrame::variable_store`).
+    Variable {
+        variable: quench_emit::Variable,
+        rep: Rep,
+        proof: staged::lifetime::StoredProof,
+    },
     Folded,
 }
 
@@ -285,12 +292,13 @@ impl staged::property::PlanSource for ClosedPlans {
     fn store_plan(&self, _site: u16) -> Option<staged::property::StorePlan<'_>> {
         Some(match self.store? {
             StoreAt::Sealed(place, _proof) => staged::property::StorePlan::Sealed(place),
+            StoreAt::Variable { .. } => staged::property::StorePlan::Variable,
             StoreAt::Folded => staged::property::StorePlan::Folded,
         })
     }
     fn stored_proof(&self, _site: u16) -> Option<staged::lifetime::StoredProof> {
         match self.store? {
-            StoreAt::Sealed(_, proof) => Some(proof),
+            StoreAt::Sealed(_, proof) | StoreAt::Variable { proof, .. } => Some(proof),
             StoreAt::Folded => None,
         }
     }

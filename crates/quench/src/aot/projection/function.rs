@@ -380,9 +380,6 @@ impl<'f> Definer<'_, '_, 'f> {
         if self.static_fold(pc, instruction)? {
             return Ok(falls_into_next(pc, instruction));
         }
-        if self.register_field(pc, before)? {
-            return Ok(falls_into_next(pc, instruction));
-        }
         let plans = self.plans(pc, instruction, before)?;
         let stepped = self.emit(pc, instruction, before, plans)?;
         match stepped {
