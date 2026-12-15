@@ -4,10 +4,12 @@
 //! The value encoding is mounted from its one source file, the same mount the stencil crate and
 //! the AOT replay make, so the bits this crate tests are the bits the runtime writes.
 
+mod family;
 mod fact;
 mod immediate;
 mod predicate;
 mod prove;
+mod read;
 
 #[allow(dead_code)]
 #[path = "../../quench-runtime/src/float_layout.rs"]
@@ -16,9 +18,11 @@ mod float_layout;
 #[path = "../../quench-runtime/src/staged/value_encoding.rs"]
 mod encoding;
 
+pub use family::{Family, direct_index, is_object_family};
 pub use fact::{Function, Int32, Number, Object, Str};
 pub use immediate::{Immediate, immediate_kind};
 pub use prove::{prove_function, prove_int32, prove_number, prove_object, prove_string};
+pub use read::{as_bool, is_double};
 
 use quench_rows::binding::{EdgeMint, __edge};
 

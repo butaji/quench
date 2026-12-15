@@ -98,7 +98,7 @@ impl Value {
     /// Whether the value is a Number stored as a double: no tag claims its bits.
     #[inline(always)]
     pub fn is_double(self) -> bool {
-        is_double_bits(self.0)
+        quench_edge::is_double(self.0)
     }
 
     /// The bits of a slot whose Wasm type is statically f64, for an operator
@@ -197,6 +197,6 @@ impl Value {
 
     #[inline]
     pub fn as_bool(self) -> Option<bool> {
-        ((self.0 & TAG_MASK) == TAG_BOOL).then_some(self.0 & 1 != 0)
+        quench_edge::as_bool(self.0)
     }
 }
