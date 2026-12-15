@@ -12,31 +12,6 @@ use super::{AllocKind, ArenaStage, CallKind, Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
-const fn load_cell_name(cell: LoadCell) -> &'static str {
-    match cell {
-        LoadCell::U8 => "load_u8",
-        LoadCell::U16 => "load_u16",
-        LoadCell::U32 => "load_u32",
-        LoadCell::U64 => "load_u64",
-        LoadCell::I8 => "load_i8",
-        LoadCell::I16 => "load_i16",
-        LoadCell::I32 => "load_i32",
-        LoadCell::F32 => "load_f32",
-        LoadCell::F64 => "load_f64",
-    }
-}
-
-const fn store_cell_name(cell: StoreCell) -> &'static str {
-    match cell {
-        StoreCell::U8 => "store_u8",
-        StoreCell::U16 => "store_u16",
-        StoreCell::U32 => "store_u32",
-        StoreCell::U64 => "store_u64",
-        StoreCell::F32 => "store_f32",
-        StoreCell::F64 => "store_f64",
-    }
-}
-
 /// An operand: a fixed constant, or the numbered hole a `site` call made.
 #[derive(Clone, Copy)]
 pub(crate) struct Imm {
@@ -61,6 +36,11 @@ pub(crate) struct Trace {
     pub(crate) ops: Vec<String>,
     pub(crate) holes: Vec<u64>,
     words: u32,
+}
+
+/// `name` followed by each of `words` as a word reference (`w{n}`), in order.
+fn op(name: &str, words: &[u32]) -> String {
+    words.iter().fold(name.to_owned(), |text, word| format!("{text} w{word}"))
 }
 
 impl Trace {
@@ -94,7 +74,7 @@ impl Machine for Trace {
     type Word = u32;
 
     fn operate(&mut self, operator: IntegerBinary, width: Width, a: u32, b: u32) -> u32 {
-        self.word(format!("{} w{a} w{b}", operator_name(operator, width)))
+        self.word(op(&operator_name(operator, width), &[a, b]))
     }
 
     fn convert(&mut self, operator: ScalarConversionOperator, value: u32) -> u32 {
@@ -103,7 +83,7 @@ impl Machine for Trace {
             ScalarConversionOperator::DemoteF64 => "f64_to_f32".to_owned(),
             other => format!("{other:?}"),
         };
-        self.word(format!("{name} w{value}"))
+        self.word(op(&name, &[value]))
     }
 }
 
@@ -136,13 +116,13 @@ impl Stage for Trace {
         self.word(format!("constant {bits:#x}"))
     }
     fn load_cell(&mut self, cell: LoadCell, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("{} w{base}+{offset}", load_cell_name(cell)))
+        self.word(format!("{} w{base}+{offset}", cell.name()))
     }
     fn load_site(&mut self, _at: Access, base: u32, offset: Imm) -> u32 {
         self.word(format!("load_site w{base}+{}", Self::operand(offset)))
     }
     fn load_table(&mut self, _at: Access, address: u32) -> u32 {
-        self.word(format!("load_table w{address}"))
+        self.word(op("load_table", &[address]))
     }
     fn imm_word(&mut self, imm: Imm) -> u32 {
         self.word(format!("imm {}", Self::operand(imm)))
@@ -160,10 +140,10 @@ impl Stage for Trace {
         self.word("immediate_store_open".to_string())
     }
     fn ult(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("ult w{a} w{b}"))
+        self.word(op("ult", &[a, b]))
     }
     fn eq(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("eq w{a} w{b}"))
+        self.word(op("eq", &[a, b]))
     }
     /// The body is recorded once, over fresh carried words, and its exits are fresh words too.
     fn loop_words<const N: usize>(
@@ -171,45 +151,45 @@ impl Stage for Trace {
         init: [u32; N],
         mut body: impl FnMut(&mut Self, [u32; N]) -> (u32, [u32; N]),
     ) -> [u32; N] {
-        let carried = init.map(|word| self.word(format!("loop_carried w{word}")));
+        let carried = init.map(|word| self.word(op("loop_carried", &[word])));
         self.ops.push(format!("loop {carried:?}"));
         let (go_on, next) = body(self, carried);
         self.ops.push(format!("loop_back w{go_on} {next:?}"));
         std::array::from_fn(|index| self.word(format!("loop_exit {index} of {carried:?}")))
     }
     fn uextend32(&mut self, a: u32) -> u32 {
-        self.word(format!("uextend32 w{a}"))
+        self.word(op("uextend32", &[a]))
     }
     fn select(&mut self, cond: u32, then: u32, otherwise: u32) -> u32 {
-        self.word(format!("select w{cond} w{then} w{otherwise}"))
+        self.word(op("select", &[cond, then, otherwise]))
     }
     fn store_cell(&mut self, cell: StoreCell, _at: Access, base: u32, offset: i32, value: u32) {
         self.ops
-            .push(format!("{} w{base}+{offset} w{value}", store_cell_name(cell)));
+            .push(format!("{} w{base}+{offset} w{value}", cell.name()));
     }
     fn f64_from_bits(&mut self, bits: u32) -> u32 {
-        self.word(format!("f64_from_bits w{bits}"))
+        self.word(op("f64_from_bits", &[bits]))
     }
     fn box_number(&mut self, number: super::Float64<u32>) -> u32 {
-        self.word(format!("box_number w{}", number.word()))
+        self.word(op("box_number", &[number.word()]))
     }
     fn box_float(&mut self, number: super::Float64<u32>) -> u32 {
-        self.word(format!("box_float w{}", number.word()))
+        self.word(op("box_float", &[number.word()]))
     }
     fn clamp_u8(&mut self, a: u32) -> u32 {
-        self.word(format!("clamp_u8 w{a}"))
+        self.word(op("clamp_u8", &[a]))
     }
     fn not(&mut self, cond: u32) -> u32 {
-        self.word(format!("not w{cond}"))
+        self.word(op("not", &[cond]))
     }
     fn any(&mut self, a: u32, b: u32) -> u32 {
-        self.word(format!("any w{a} w{b}"))
+        self.word(op("any", &[a, b]))
     }
     fn pick(&mut self, cond: u32, then: u32, otherwise: u32) -> u32 {
-        self.word(format!("pick w{cond} w{then} w{otherwise}"))
+        self.word(op("pick", &[cond, then, otherwise]))
     }
     fn number_truthy(&mut self, bits: u32) -> u32 {
-        self.word(format!("number_truthy w{bits}"))
+        self.word(op("number_truthy", &[bits]))
     }
     fn shape_in(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
         self.word(format!("shape_in w{shape} {shapes:?}"))
@@ -229,12 +209,12 @@ impl Stage for Trace {
         then: impl FnOnce(&mut Self) -> u32,
         otherwise: impl FnOnce(&mut Self) -> u32,
     ) -> u32 {
-        self.ops.push(format!("choose w{cond}"));
+        self.ops.push(op("choose", &[cond]));
         let (a, b) = (then(self), otherwise(self));
-        self.word(format!("join w{a} w{b}"))
+        self.word(op("join", &[a, b]))
     }
     fn guard(&mut self, cond: u32, _miss: ()) -> Option<()> {
-        self.ops.push(format!("guard w{cond}"));
+        self.ops.push(op("guard", &[cond]));
         Some(())
     }
     fn known(&self, _cond: u32) -> Option<bool> {

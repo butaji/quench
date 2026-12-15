@@ -294,7 +294,7 @@ fn int32_word(
         }
         (word, Rep::Float64) => quench_runtime::staged::int32::int32_of_double(stage.machine(), word),
         // ToInt32 of `undefined` and `null` is 0, the low half of their word (`ValueLayout::ABSENT_INT32`).
-        (word, Rep::Optional) => staged::closed_access::narrow_int32(stage.machine(), word),
+        (word, Rep::Optional) => staged::emitted_words::narrow(stage.machine(), word),
         (word, Rep::MaybeNumber) => {
             let number = closed_code::maybe_number(stage.builder, word);
             return int32_word(stage, truncated, (number, Rep::Float64));
@@ -360,10 +360,10 @@ pub fn branch(
     on: ir::Block,
 ) {
     if let Some(word) = zero_test(&builder.func().dfg, condition) {
-        staged::closed_access::branch_if(builder, word, on, taken);
+        staged::emitted_words::branch_if(builder, word, (on, &[]), (taken, &[]));
         return;
     }
-    staged::closed_access::branch_if(builder, condition, taken, on);
+    staged::emitted_words::branch_if(builder, condition, (taken, &[]), (on, &[]));
 }
 
 /// The word `condition` tests for zero (`icmp eq word, 0`), if it is such a test.

@@ -366,31 +366,24 @@ impl<A: Copy> Stage for Concrete<A> {
         // An immediate store needs no barrier log: old records keep no counts to update.
         true
     }
-    /// The tuned forward search of `vm::wtf16::search` (memchr, the block filter, memmem).
+    /// The tuned search of `vm::wtf16::search` (memchr, the block filter, memmem; memrchr or memmem's
+    /// reverse search backward for ASCII, `Units::rfind` otherwise).
     #[inline(always)]
-    fn find_span(
+    fn search_span(
         &mut self,
+        direction: super::spans::Direction,
         text: super::spans::UnitSpan<u64>,
         needle: super::spans::UnitSpan<u64>,
         from: u64,
     ) -> (bool, u64) {
-        let found = super::spans::concrete_units(text)
-            .find(super::spans::concrete_units(needle), from as usize);
-        (
-            found.is_some(),
-            found.map_or(u64::MAX, |index| index as u64),
-        )
-    }
-    /// The tuned reverse search: memrchr or memmem's reverse search for ASCII, `Units::rfind` otherwise.
-    #[inline(always)]
-    fn rfind_span(
-        &mut self,
-        text: super::spans::UnitSpan<u64>,
-        needle: super::spans::UnitSpan<u64>,
-        from: u64,
-    ) -> (bool, u64) {
-        let found = super::spans::concrete_units(text)
-            .rfind(super::spans::concrete_units(needle), from as usize);
+        let found = match direction {
+            super::spans::Direction::Forward => {
+                super::spans::concrete_units(text).find(super::spans::concrete_units(needle), from as usize)
+            }
+            super::spans::Direction::Backward => {
+                super::spans::concrete_units(text).rfind(super::spans::concrete_units(needle), from as usize)
+            }
+        };
         (
             found.is_some(),
             found.map_or(u64::MAX, |index| index as u64),
