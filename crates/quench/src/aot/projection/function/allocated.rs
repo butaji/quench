@@ -14,8 +14,8 @@ use super::Definer;
 use quench_layers::engine::closed::{Rep, AllocatedRecord};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::Register;
-use quench_runtime::staged::abstract_frame::Snapshot;
 use quench_runtime::staged::lifetime::{self, Heap, HeldLifetime, Holds, Lifetime, Placed, Region, Static};
+use quench_runtime::staged::proofs::RowFacts;
 use std::marker::PhantomData;
 
 /// A record the lowering emitted at lifetime `L`: the word its site's records are addressed by, and the lifetime the
@@ -108,7 +108,7 @@ impl Definer<'_, '_, '_> {
 
     /// Stores `value` into `dest`, a home of lifetime `D`. The bound `V: Holds<D>` is the rule: a value may be held only
     /// by a home that does not outlive it.
-    fn store<V, D>(&mut self, dest: Dest<D>, value: Allocated<V>, before: &Snapshot) -> Result<(), Missing>
+    fn store<V, D>(&mut self, dest: Dest<D>, value: Allocated<V>, before: &RowFacts) -> Result<(), Missing>
     where
         V: Holds<D>,
         D: Lifetime,
@@ -117,7 +117,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Binds the record `value` a row defines to `register`: a typed store into the register's home.
-    pub(super) fn bind(&mut self, register: Register, value: Emitted, before: &Snapshot) -> Result<(), Missing> {
+    pub(super) fn bind(&mut self, register: Register, value: Emitted, before: &RowFacts) -> Result<(), Missing> {
         let home = Dest::<lifetime::Register>::register(register);
         match value {
             Emitted::Static(record) => self.store(home, record, before),

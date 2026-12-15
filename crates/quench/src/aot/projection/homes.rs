@@ -2,14 +2,12 @@
 //! representation the solve's facts name for it over the whole function (`Reps`: a register the bytecode reuses for
 //! a Number here and a string there keeps both), read with the solve's slot before the step (so the rows fold every
 //! guard the facts decide, and the slot's class picks the home), written in the home of the value's class.
-use quench_layers::engine::closed::{Homes, Rep, rep_slot};
+use quench_layers::engine::closed::{Homes, Rep, fit_of};
 use quench_layers::engine::closed_code::frontend::{Builder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
-use quench_runtime::staged::abstract_frame::{Snapshot, Slot};
-use quench_runtime::staged::proofs::{HeldClass, Proofs, RepResult};
-use quench_runtime::typed_ir::{Reals, Type};
+use quench_runtime::staged::proofs::{Fit, HeldClass, Proofs, RepResult, RowFacts};
 
 use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
@@ -173,18 +171,6 @@ pub(super) fn machine(rep: Rep) -> Option<ir::Type> {
     }
 }
 
-/// `slot` as a register of representation `rep` holds it: an int32 a binary64 home keeps is that Number.
-fn fitted(slot: Slot, rep: Rep) -> Slot {
-    match (rep, slot.ty.int_range()) {
-        (Rep::Float64, Some(range)) => Slot::of_reals(Reals::of_ints(range)),
-        // An int32 is what both its type and its word prove: a branch's refinement may narrow one alone.
-        (Rep::Int32, Some(range)) => Slot::of_ints(range.intersect(slot.value.ints).unwrap_or(range)),
-        // A Number the solve proved integral within int32 is the int32 its home holds.
-        (Rep::Int32, None) => slot.value.reals().int32().map_or(slot, Slot::of_ints),
-        _ => slot,
-    }
-}
-
 /// The registers of the function being defined, before one step.
 pub(super) struct Registers<'a> {
     pub(super) locals: &'a mut quench_layers::engine::closed::Locals,
@@ -197,8 +183,8 @@ pub(super) struct Registers<'a> {
     pub(super) vars: &'a [Vars],
     /// Each register's representations.
     pub(super) reps: &'a [Reps],
-    /// The solve's frame before the step.
-    pub(super) before: &'a Snapshot,
+    /// The solve's decided facts of the row before the step.
+    pub(super) before: &'a RowFacts,
     /// Why a write found no home for its value, if one did.
     pub(super) refused: Option<Missing>,
     /// The function's `this`, a record's address, where it takes one.
@@ -264,7 +250,7 @@ impl Registers<'_> {
 }
 
 impl Homes for Registers<'_> {
-    fn snapshot(&self) -> Option<&Snapshot> {
+    fn row(&self) -> Option<&RowFacts> {
         Some(self.before)
     }
 
@@ -278,10 +264,6 @@ impl Homes for Registers<'_> {
 
     fn text_contents_equal(&self, builder: &mut Builder<'_>, words: [ir::Value; 2]) -> Option<ir::Value> {
         Some(self.module.image.call_edge(builder, super::module::Edge::StringsEqual, &words)[0])
-    }
-
-    fn proven_type(&self, register: Register) -> Option<Type> {
-        self.before.slots.get(usize::from(register)).map(|slot| slot.ty)
     }
 
     fn int32_home(&self, operand: Operand) -> bool {
@@ -299,16 +281,12 @@ impl Homes for Registers<'_> {
         self.home(register).map_or(Rep::Static, |(_, rep)| rep)
     }
 
-    fn slot(&self, register: Register) -> Slot {
+    fn fit(&self, register: Register) -> Fit {
         // A wrapped sum is the int32 of the exact sum's low 32 bits, which its readers alone read.
         if self.wraps(register) {
-            return Slot::of_ints(quench_runtime::typed_ir::IntRange::FULL);
+            return Fit::Wrapped;
         }
-        let rep = self.fact(register);
-        match self.before.slots.get(usize::from(register)) {
-            Some(&slot) if slot != Slot::UNSET => fitted(slot, rep),
-            _ => rep_slot(rep, None),
-        }
+        fit_of(self.fact(register))
     }
 
     fn read(

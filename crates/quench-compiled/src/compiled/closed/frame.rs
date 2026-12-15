@@ -197,23 +197,25 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         if !self.plans.call {
             return None;
         }
-        use staged::abstract_frame::Effect;
-        match self.homes.snapshot().and_then(|row| row.effect) {
-            Some(Effect::Math { call, first, second }) => {
-                let (word, rep) = staged::call_native::math_from_frame(stage, self, call, first, second)?;
-                self.homes.write(stage.builder, site.result, word, rep);
-                return Some(word);
-            }
-            Some(Effect::Choice(choice)) => return self.select_literal(stage, site.result, choice),
-            Some(Effect::Recognize { source, grammar, .. }) => {
-                let (text, Rep::Word) = self.operand(stage, Operand::register(source))? else {
-                    return None;
-                };
-                let present = grammar.recognizes(stage, text);
-                self.homes.write(stage.builder, site.result, present, Rep::Byte);
-                return Some(present);
-            }
-            _ => {}
+        let (math, choice, recognize) = match self.homes.row() {
+            Some(row) => (row.math(), row.choice(), row.recognize()),
+            None => (None, None, None),
+        };
+        if let Some((call, first, second)) = math {
+            let (word, rep) = staged::call_native::math_from_frame(stage, self, call, first, second)?;
+            self.homes.write(stage.builder, site.result, word, rep);
+            return Some(word);
+        }
+        if let Some(choice) = choice {
+            return self.select_literal(stage, site.result, choice);
+        }
+        if let Some((source, grammar)) = recognize {
+            let (text, Rep::Word) = self.operand(stage, Operand::register(source))? else {
+                return None;
+            };
+            let present = grammar.recognizes(stage, text);
+            self.homes.write(stage.builder, site.result, present, Rep::Byte);
+            return Some(present);
         }
         self.called = Some(*site);
         Some(stage.constant(0))
@@ -226,7 +228,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         result: Register,
-        choice: staged::abstract_frame::LiteralChoice,
+        choice: staged::proofs::LiteralChoice,
     ) -> Option<ir::Value> {
         let (input, Rep::Word) = self.operand(stage, Operand::register(choice.source))? else {
             return None;

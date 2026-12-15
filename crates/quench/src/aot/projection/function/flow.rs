@@ -9,12 +9,12 @@ use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::ir;
 use quench_layers::engine::closed_code::ir::types;
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::lifetime::Returnable;
 
 impl Definer<'_, '_, '_> {
     /// The control a row ends in that the driver realizes: a return, or a refusal for a raise or branch table.
-    pub(super) fn flow(&mut self, flow: Flow, before: &Snapshot) -> Result<bool, Missing> {
+    pub(super) fn flow(&mut self, flow: Flow, before: &RowFacts) -> Result<bool, Missing> {
         match flow {
             Flow::Return(register) => {
                 let returnable = self.returnable_at(register)?;
@@ -41,7 +41,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Returns `register` as the signature returns it; the entry returns status 0.
-    pub(super) fn ret(&mut self, register: Register, returnable: Returnable, before: &Snapshot) -> Result<(), Missing> {
+    pub(super) fn ret(&mut self, register: Register, returnable: Returnable, before: &RowFacts) -> Result<(), Missing> {
         if self.module.is_root(self.index) {
             let status = code::constant(self.builder, types::I32, 0);
             code::ret(self.builder, &[status]);

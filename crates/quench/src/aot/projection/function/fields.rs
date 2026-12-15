@@ -11,9 +11,8 @@ use quench_layers::engine::closed::{
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
-use quench_runtime::staged::abstract_frame::{Access, Snapshot};
-use quench_runtime::staged::abstract_stage::Site;
 use quench_runtime::staged::lifetime::{Placed, Placement, StoreProof};
+use quench_runtime::staged::proofs::{Access, RowFacts, Site};
 use quench_runtime::staged::proofs::{Constructed, Proofs};
 use quench_runtime::staged::sealed::Held;
 
@@ -100,7 +99,7 @@ impl Definer<'_, '_, '_> {
         register: Register,
         value: ir::Value,
         rep: Rep,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<(), Missing> {
         let (builder, mut homes) = self.registers(before);
         homes.write(builder, register, value, rep);
@@ -190,7 +189,7 @@ impl Definer<'_, '_, '_> {
     /// A field access of a record kept in variables: a read defines its result from the field's variable, a store writes
     /// the variable from its value's home. Whether the row at `pc` was one. The proof of `Placed::Register` makes every
     /// use of such a record one of these or a copy, so no row of it reaches memory.
-    pub(super) fn register_field(&mut self, pc: usize, before: &Snapshot) -> Result<bool, Missing> {
+    pub(super) fn register_field(&mut self, pc: usize, before: &RowFacts) -> Result<bool, Missing> {
         let module = self.module;
         let stage = module.stage();
         let Some(field) = Proofs::of(&stage, &module.solved, &module.plans).field_at(self.index, pc) else {

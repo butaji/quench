@@ -5,13 +5,13 @@
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
-use super::{Definer, solved};
+use super::Definer;
 use super::Signature;
 use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::abstract_frame::Snapshot;
 use quench_runtime::staged::lifetime::Passable;
+use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::proofs::{Exit, Target};
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -32,7 +32,7 @@ impl Definer<'_, '_, '_> {
         &mut self,
         pc: usize,
         site: Invocation,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<bool, Missing> {
         if site.forwards {
             return Err(Missing::Forwarding);
@@ -63,7 +63,7 @@ impl Definer<'_, '_, '_> {
         site: Invocation,
         callee: u32,
         arguments: impl Iterator<Item = Register> + Clone,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<bool, Missing> {
         let exit = self.lowerable_exit(callee)?;
         self.edge_tests(pc)?;
@@ -78,8 +78,7 @@ impl Definer<'_, '_, '_> {
     /// Refuses a call at `pc` the closed solve tests (`EdgeCheck`). The test raises a TypeError on mismatch,
     /// which no lowered row does, so no test is emitted: the function keeps the interpreter's checks.
     fn edge_tests(&self, pc: usize) -> Result<(), Missing> {
-        let solved = solved(self.module, self.index)?;
-        match solved.edge_checks.iter().find(|check| check.pc() as usize == pc) {
+        match self.proven(|proofs| proofs.edge_check_at(self.index, pc)) {
             Some(check) => Err(Missing::EdgeTest { argument: check.argument() }),
             None => Ok(()),
         }
@@ -92,7 +91,7 @@ impl Definer<'_, '_, '_> {
         site: Invocation,
         declared: Declared,
         arguments: &[Passed],
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<bool, Missing> {
         let Declared { number, signature, exit } = declared;
         let constructed = match site.receiver {
@@ -126,7 +125,7 @@ impl Definer<'_, '_, '_> {
         site: Invocation,
         constructed: Option<Emitted>,
         returned: Option<(ir::Value, Rep)>,
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<bool, Missing> {
         match (constructed, returned) {
             (Some(record), _) => self.bind(site.result, record, before)?,
@@ -163,7 +162,7 @@ impl Definer<'_, '_, '_> {
         signature: &Signature,
         (receiver, constructed): (Receiver, Option<AllocatedRecord>),
         arguments: &[Passed],
-        before: &Snapshot,
+        before: &RowFacts,
     ) -> Result<Vec<ir::Value>, Missing> {
         let mut passed = Vec::with_capacity(signature.params.len());
         if signature.this {

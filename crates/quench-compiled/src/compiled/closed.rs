@@ -13,6 +13,7 @@ use crate::compiled::object_slots::Emit;
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::DecodeContext;
 use quench_runtime::staged::abstract_frame::Slot;
+use quench_runtime::staged::proofs::{Fit, RowFacts};
 use quench_runtime::typed_ir::{IntRange, Reals, Type};
 use quench_runtime::staged::NumericStage as _;
 use quench_runtime::staged::{
@@ -71,8 +72,8 @@ pub enum Rep {
 /// Where the caller keeps a closed function's registers and constants: each a value of the
 /// representation its fact names.
 pub trait Homes {
-    /// Facts proved by the abstract execution of this row, when available.
-    fn snapshot(&self) -> Option<&staged::abstract_frame::Snapshot> {
+    /// The decided facts of the row being defined, when the caller has them (`RowFacts`, sealed by the solve).
+    fn row(&self) -> Option<&RowFacts> {
         None
     }
 
@@ -105,8 +106,8 @@ pub trait Homes {
     fn fact(&self, register: Register) -> Rep;
     /// The type `register`'s value is proven to have where its representation does not name it (an object's
     /// address, a string the build holds whole), `None` where nothing finer than the representation is known.
-    fn proven_type(&self, _register: Register) -> Option<quench_runtime::typed_ir::Type> {
-        None
+    fn proven_type(&self, register: Register) -> Option<quench_runtime::typed_ir::Type> {
+        self.row()?.proven_type(register)
     }
     /// `operand`'s value and representation (a register's, or a constant's), `None` where no word holds it.
     fn read(
@@ -135,7 +136,14 @@ pub trait Homes {
     /// What the facts know of `register` before the step, as the product stage's facts half reads it
     /// (`staged::guided::GuidedFrame`): by default what its representation and proven type name.
     fn slot(&self, register: Register) -> Slot {
-        rep_slot(self.fact(register), self.proven_type(register))
+        match self.row() {
+            Some(row) => row.guided(register, self.fit(register)),
+            None => rep_slot(self.fact(register), self.proven_type(register)),
+        }
+    }
+    /// The home class `register`'s slot is read as (`RowFacts::guided`): by its representation.
+    fn fit(&self, register: Register) -> Fit {
+        fit_of(self.fact(register))
     }
     /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
     fn this(&mut self, _builder: &mut Builder<'_>) -> Option<ir::Value> {
@@ -190,6 +198,15 @@ pub fn rep_slot(rep: Rep, proven: Option<Type>) -> Slot {
         Rep::Int32 => Slot::of_ints(IntRange::FULL),
         Rep::Float64 => Slot::of_reals(Reals::ANY),
         _ => Slot::of_type(proven.unwrap_or(Type::ANY)),
+    }
+}
+
+/// The home class of a register of representation `rep`, which its slot is read as (`RowFacts::guided`).
+pub fn fit_of(rep: Rep) -> Fit {
+    match rep {
+        Rep::Int32 => Fit::Int32,
+        Rep::Float64 => Fit::Float64,
+        _ => Fit::Other,
     }
 }
 

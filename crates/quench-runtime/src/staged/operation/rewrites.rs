@@ -7,9 +7,9 @@ impl<W, P> Operation<W, P> {
     /// Substitute an applied register window before specializing the call
     /// itself. The callee, receiver and destination belong to the original row.
     #[cfg(not(stencil_build))]
-    pub fn projected(self, before: Option<&crate::staged::abstract_frame::Snapshot>) -> Self {
+    pub fn projected(self, before: Option<&crate::staged::proofs::RowFacts>) -> Self {
         let Some(before) = before else { return self };
-        let operation = match (before.arguments, self.gathered_call()) {
+        let operation = match (before.arguments(), self.gathered_call()) {
             (Some(arguments), Some((call, destination))) => {
                 let Some((mut site, _)) = call.applied(destination) else { return self };
                 site.arguments = arguments;
@@ -17,7 +17,7 @@ impl<W, P> Operation<W, P> {
             }
             _ => self,
         };
-        operation.specialized(before.effect)
+        operation.specialized(before.effect())
     }
 
     /// Reuse the ordinary constant and control rows for effects that the

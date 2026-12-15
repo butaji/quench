@@ -4,17 +4,24 @@
 //! Every answer is a value only this module builds from the solve, and no answer carries a fact the solve did not
 //! prove. The view has no mutable access and no public fields, so the lowering cannot widen a fact it was given.
 use super::abstract_flow::Solved;
-use super::abstract_frame::{Access, Effect, Slot, Snapshot, TextPart, text_word};
-use super::abstract_host::Input;
-use super::abstract_stage::{Abstract, Site};
+use super::abstract_frame::{Effect, Slot, Snapshot, text_word};
+use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
 use super::lifetime::{HeldLifetime, Placed, StoreProof};
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
+use crate::staged::demand::{self, Wraps};
+use crate::staged::edge_checks::EdgeCheck;
 use crate::typed_ir::Type;
 use crate::ValueType;
 
+pub use super::abstract_frame::{Access, LiteralChoice, TextPart};
+pub use super::abstract_host::Input;
+pub use super::abstract_stage::Site;
+
 mod rep;
+mod row;
 pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, rep_of_slot};
+pub use row::{EnvironmentCell, Fit, RowFacts};
 use rep::held_class_of;
 
 /// The solve of a program: its stage's facts, each reached body's solve by global function id, and the placement
@@ -260,6 +267,35 @@ impl<'a> Proofs<'a> {
     /// Whether some path reaches row `pc` of `function`.
     pub fn reached(&self, function: u32, pc: usize) -> bool {
         self.before(function, pc).is_some()
+    }
+
+    /// The row `pc` of `function` as its decided facts; `None` where no path reaches the row.
+    pub fn row(&self, function: u32, pc: usize) -> Option<RowFacts> {
+        self.before(function, pc).map(RowFacts::of)
+    }
+
+    /// The call edge test the solve proves at `pc` of `function`, if it tests one (`Solved::edge_checks`).
+    pub fn edge_check_at(&self, function: u32, pc: usize) -> Option<EdgeCheck> {
+        self.body(function)?.edge_checks.iter().find(|check| check.pc() as usize == pc).copied()
+    }
+
+    /// The global function whose rows `function` is defined by (`Solved::source`).
+    pub fn source_of(&self, function: u32) -> Option<u32> {
+        Some(self.body(function)?.source)
+    }
+
+    /// The wrapping int32 sums of `code`, the rows of `function` (`demand::wraps`): `int32` is the solve's proof
+    /// that an operand holds an int32 before its pc.
+    pub fn wraps_of(
+        &self,
+        function: u32,
+        code: &[WideInstruction],
+        registers: usize,
+        int32: impl Fn(usize, Operand) -> bool,
+    ) -> Option<Wraps> {
+        let solved = self.body(function)?;
+        let operation = |pc: usize| crate::staged::Operation::number_of(code[pc]);
+        Some(demand::wraps(code, registers, operation, int32, &solved.demand))
     }
 
     /// The slot register `register` holds before row `pc` of `function`; `None` where no path reaches the row.

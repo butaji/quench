@@ -3,7 +3,7 @@
 //! Captured slots and fields share the same packing rule.
 use quench_runtime::staged::closed_numbers::{Absent, NumberHeld, absent_bytes, absent_number_bits};
 use super::representation::join;
-use quench_runtime::staged::proofs::rep_of_slot;
+use quench_runtime::staged::proofs::{EnvironmentCell, rep_of_slot};
 use super::{Rep, SlotAt, closed_code, ir};
 use quench_runtime::staged::abstract_flow::Solved;
 use quench_runtime::staged::abstract_frame::{Access, Effect, Slot, Snapshot};
@@ -281,12 +281,13 @@ impl Storage {
     pub fn cell(
         &self,
         stage: &Abstract,
-        effect: Option<Effect>,
+        cell: Option<EnvironmentCell>,
         address: impl FnOnce() -> Option<ir::Value>,
     ) -> Result<Option<SlotAt>, String> {
-        let Some(Effect::Environment { slot, value, write }) = effect else {
+        let Some(cell) = cell else {
             return Ok(None);
         };
+        let (slot, value, write) = (cell.slot(), cell.value(), cell.write());
         let Some(place) = self.cells[usize::from(slot)] else {
             return Ok(Some(SlotAt::Known));
         };
