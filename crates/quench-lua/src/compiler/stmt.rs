@@ -120,8 +120,8 @@ impl Compiler {
         let mut all_ends = else_block.is_some();
         for (i, (cond, body)) in branches.iter().enumerate() {
             let j_false = self.condition_exits(cond, false);
-            let branch_term = self.compile_scoped_block(body)?;
-            all_terminated &= branch_term;
+            let branch_term = self.compile_scoped_block(body)? == Flow::Ends;
+            all_ends &= branch_term;
             if !branch_term && (else_block.is_some() || i + 1 < branches.len()) {
                 exit_jumps.push(self.fn_mut().code.jump(Pc::UNPATCHED));
             }

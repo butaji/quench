@@ -235,7 +235,7 @@ impl Compiler {
                     for (offset, &r) in regs[1..].iter().enumerate() {
                         let ci = self.prog.const_exact_int(offset as i64);
                         self.fn_mut().code.emit_load_const(idx_r, ci);
-                        self.fn_mut().code.emit_get_index(r, extra, idx_r);
+                        self.fn_mut().code.emit_get_index(r, extra.raw(), idx_r.raw());
                     }
                 }
                 self.fn_mut().next_reg = saved;

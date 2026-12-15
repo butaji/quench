@@ -99,7 +99,7 @@ impl LexScope {
             vars: Vec::new(),
             close_slots: Vec::new(),
             close_try_starts: Vec::new(),
-            loop_scope: false,
+            kind: ScopeKind::Block,
             saved_next_reg: Register::from_raw(promoted + 1),
         }
     }
@@ -110,7 +110,7 @@ pub(super) struct LoopFrame {
     /// A bounded numeric counter, live only within this loop's lexical scope.
     pub(super) counter: Option<(Register, quench_runtime::typed_ir::IntRange)>,
     pub(super) scope_depth: usize,
-    pub(super) break_jumps: Vec<usize>,
+    pub(super) break_jumps: Vec<Pc>,
 }
 
 #[derive(Clone, Debug)]

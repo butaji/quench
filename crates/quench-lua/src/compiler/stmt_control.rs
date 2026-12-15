@@ -69,7 +69,7 @@ impl Compiler {
             self.fn_mut().push_catch_handler(
                 start,
                 usize::from(cur_end.max(Pc::from(start as usize))) as u32,
-                target as u32,
+                usize::from(target) as u32,
                 err_reg,
             );
             self.fn_mut().next_reg = err_reg;

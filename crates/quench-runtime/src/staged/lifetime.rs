@@ -23,6 +23,7 @@ pub use confined::{Confined, Evidence};
 pub use held::{Passable, Proven, Returnable, held_of, passable, returnable};
 pub use ticket::{ProofTable, Ticket};
 
+use crate::bytecode::Atom;
 use super::Allocation;
 use quench_facts::held::HeldLifetime;
 use super::abstract_flow::Solved;

@@ -385,7 +385,7 @@ impl Compiler {
         let saved = self.fn_mut().next_reg;
         let tbl = self.compile_expr_to_reg(table);
         let key_reg = self.compile_expr_to_reg(key);
-        self.fn_mut().code.emit_get_index(dst, tbl, key_reg);
+        self.fn_mut().code.emit_get_index(dst, tbl.raw(), key_reg.raw());
         self.fn_mut().next_reg = saved;
     }
 }
