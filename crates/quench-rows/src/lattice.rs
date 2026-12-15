@@ -53,11 +53,78 @@ fn assert_associative<L: Lattice + Debug>(a: &L, b: &L, c: &L) {
     assert_eq!(meet(&meet(a, b), c), meet(a, &meet(b, c)), "meet associates at {a:?}, {b:?}, {c:?}");
 }
 
+/// What joining an observed fact did to the fact a site holds (`rise`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rise {
+    /// The observed fact adds nothing the held fact lacks: the held fact stands.
+    Unchanged,
+    /// The join gained the observed fact, and the held fact is now the join.
+    Rose,
+    /// The join gained the observed fact, but admission turned the join down: the held fact is now `TOP`.
+    Refused,
+}
+
+impl Rise {
+    /// Whether the held fact moved, so what rests on it retires.
+    pub const fn moved(self) -> bool {
+        !matches!(self, Rise::Unchanged)
+    }
+}
+
+/// Joins `seen` into `held`, a site's monotone fact. A join that adds nothing changes nothing. A gain is kept where
+/// `admit(held, joined)` admits it, and otherwise the held fact goes to `TOP`. A held fact only climbs, so a site
+/// moves at most the lattice's height times. The caller retires what rests on the site when the rise `moved`.
+#[inline]
+pub fn rise<L: Lattice>(held: &mut L, seen: L, admit: impl FnOnce(&L, &L) -> bool) -> Rise {
+    let joined = (*held).clone().join(seen);
+    if joined == *held {
+        return Rise::Unchanged;
+    }
+    if admit(&*held, &joined) {
+        *held = joined;
+        Rise::Rose
+    } else {
+        *held = L::TOP;
+        Rise::Refused
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use super::assert_laws;
+    use super::{Lattice, Rise, assert_laws, rise};
     use crate::call_facts::{ArgFact, ExactShape, NUMBER_LANGUAGE, OBJECT_LANGUAGE};
     use quench_edge::ShapeId;
+
+    /// A three-rung chain, the shape of the field and operand lattices.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct Chain(u8);
+
+    impl Lattice for Chain {
+        const TOP: Self = Chain(3);
+        const BOTTOM: Self = Chain(0);
+
+        fn join(self, other: Self) -> Self {
+            Chain(self.0.max(other.0))
+        }
+
+        fn meet(self, other: Self) -> Self {
+            Chain(self.0.min(other.0))
+        }
+    }
+
+    #[test]
+    fn a_rise_climbs_or_refuses_to_top() {
+        let mut held = Chain(1);
+        assert_eq!(rise(&mut held, Chain(1), |_, _| true), Rise::Unchanged);
+        assert_eq!(rise(&mut held, Chain(0), |_, _| true), Rise::Unchanged);
+        assert_eq!(rise(&mut held, Chain(2), |_, _| true), Rise::Rose);
+        assert_eq!(held, Chain(2));
+        assert_eq!(
+            rise(&mut held, Chain(3), |held, _| held.0 < 2),
+            Rise::Refused
+        );
+        assert_eq!(held, Chain(3));
+    }
 
     #[test]
     fn argument_facts_are_a_bounded_lattice() {
