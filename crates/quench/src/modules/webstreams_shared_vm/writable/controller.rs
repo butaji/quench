@@ -54,10 +54,6 @@ pub(super) fn process_close(c: &mut Context<'_>, controller: RootId) -> Done {
     .map(drop)
 }
 
-pub(super) fn desired_size(c: &mut Context<'_>, controller: RootId) -> Result<f64, RootedError> {
-    Ok(num(c, controller, HIGH_WATER_MARK)? - num(c, controller, QUEUE_SIZE)?)
-}
-
 pub(super) fn chunk_size(c: &mut Context<'_>, controller: RootId, chunk: RootId) -> Outcome {
     let size = get(c, controller, SIZE)?;
     if !c.is_callable_rooted(size)? {
@@ -114,7 +110,7 @@ pub(super) fn clear_algorithms(c: &mut Context<'_>, controller: RootId) -> Done 
 }
 
 pub(super) fn backpressure(c: &mut Context<'_>, controller: RootId) -> Result<bool, RootedError> {
-    Ok(desired_size(c, controller)? <= 0.0)
+    Ok(desired(c, controller)? <= 0.0)
 }
 
 pub(super) fn advance_queue_if_needed(c: &mut Context<'_>, controller: RootId) -> Done {

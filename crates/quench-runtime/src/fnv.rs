@@ -54,6 +54,12 @@ pub const fn fnv128_bytes(mut hash: u128, mut bytes: &[u8]) -> u128 {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Fnv128(pub u128);
 
+impl Default for Fnv128 {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[allow(dead_code)] // The engine's build script hashes 64 bits only.
 impl Fnv128 {
     pub const fn new() -> Self {

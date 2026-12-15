@@ -5,7 +5,7 @@ use super::readable::field::{
     CLOSED, CLOSED_PROMISE, CONTROLLER, HIGH_WATER_MARK, QUEUE, QUEUE_SIZE, SELF, SIZE, STARTED,
     STATE, STORED_ERROR, STREAM,
 };
-use super::readable::{dequeue, enqueue_with_size, peek, queue_length, reset_queue};
+use super::queue_sizes::{desired, dequeue, enqueue_with_size, peek, queue_length, reset_queue};
 use super::{
     Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
     callback, clear, custom_inspect, deferred, dictionary, expose_closed_promise, fail, flag, get,

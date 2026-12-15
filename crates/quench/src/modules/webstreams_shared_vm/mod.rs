@@ -28,6 +28,8 @@ mod errors;
 pub(crate) mod list;
 #[path = "promises.rs"]
 mod promises;
+#[path = "queue_sizes.rs"]
+mod queue_sizes;
 #[path = "validation.rs"]
 mod validation;
 

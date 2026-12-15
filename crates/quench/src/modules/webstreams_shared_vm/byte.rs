@@ -8,8 +8,9 @@ use super::readable::field::{
 use super::readable::{
     self, Fulfillment, ReadSteps, State, add_request, cancel, desired_size_value,
     fulfill_request, has_byob_reader, has_default_reader, new_request, queued_requests,
-    reset_queue, state,
+    state,
 };
+use super::queue_sizes::reset_queue;
 use super::readable::{request, tee};
 use super::{
     Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg,
