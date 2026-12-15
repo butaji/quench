@@ -219,5 +219,5 @@ impl Vm {
 /// empty shape does not: every object without properties starts there, whatever its prototype (an
 /// array, a fresh `Object.create(p)`), so a holder entry on it would answer for any of them.
 fn proves_holder(cache: FieldCache) -> bool {
-    cache.holder == NO_FIELD_HOLDER || cache.receiver != EMPTY_SHAPE.word()
+    cache.holder == NO_FIELD_HOLDER || cache.receiver != EMPTY_SHAPE.raw()
 }
