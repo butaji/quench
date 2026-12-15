@@ -10,48 +10,21 @@ engine_shim!(quench_engine_vm_wasm_instance_address(this: &Vm, env: Value, progr
 engine_shim!(quench_engine_vm_running_owner(this: &mut Vm) -> VarOwner => <Vm as DispatchFastWindowOwnerVm>::running_owner(this));
 engine_shim!(quench_engine_vm_offer_compiled(this: &mut Vm, caller: usize, id: u32) -> Option<std::rc::Rc<CompiledProgram>> => <Vm as WasmOffersVm>::offer_compiled(this, caller, id));
 engine_shim!(quench_engine_vm_run_offered(this: &mut Vm, compiled: std::rc::Rc<CompiledProgram>, caller: usize, id: u32, window: quench_runtime::bytecode::RegisterWindow) -> Option<Result<Value, JsError>> => <Vm as WasmOffersVm>::run_offered(this, compiled, caller, id, window));
-#[unsafe(no_mangle)]
-fn quench_engine_vm_admits_in_lane(this: &Vm, program: ProgramId, code: &ResidualProgram) -> bool {
-    <Vm as DispatchFastVm2>::admits_in_lane(this, program, code)
-}
-#[unsafe(no_mangle)]
-fn quench_engine_vm_may_run_in_lane(this: &Vm, program: ProgramId, code: &ResidualProgram) -> bool {
-    <Vm as DispatchFastVm2>::may_run_in_lane(this, program, code)
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_admits_in_lane =
-    quench_engine_vm_admits_in_lane;
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_may_run_in_lane =
-    quench_engine_vm_may_run_in_lane;
+engine_shim!(quench_engine_vm_admits_in_lane(this: &Vm, program: ProgramId, code: &ResidualProgram) -> bool => <Vm as DispatchFastVm2>::admits_in_lane(this, program, code));
+engine_shim!(quench_engine_vm_may_run_in_lane(this: &Vm, program: ProgramId, code: &ResidualProgram) -> bool => <Vm as DispatchFastVm2>::may_run_in_lane(this, program, code));
 engine_shim!(quench_engine_vm_entry_lane_view(this: &Vm, program: ProgramId, function: u32) -> *const LaneView => <Vm as DispatchFastVm6>::entry_lane_view(this, program, function));
 engine_shim!(quench_engine_vm_hot_loop_lane_view(this: &Vm, program: ProgramId, function: u32) -> *const LaneView => <Vm as DispatchFastVm2>::hot_loop_lane_view(this, program, function));
-#[unsafe(no_mangle)]
-unsafe fn quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool {
+engine_shim!(unsafe quench_engine_vm_runs_call_in_lane(view: *const LaneView) -> bool => {
     // SAFETY: the core passes the view its entry took (`runs_call_in_lane`).
     unsafe { <Vm as DispatchFastVm6>::runs_call_in_lane(view) }
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_runs_call_in_lane =
-    quench_engine_vm_runs_call_in_lane;
+});
 engine_shim!(quench_engine_vm_tier_may_run(this: &Vm, tiers: &[crate::compiled::admission::Tier]) -> bool => <Vm as CompiledJsTierInline>::tier_may_run(this, tiers));
 engine_shim!(quench_engine_vm_view_any_in_lane(this: &Vm, program: ProgramId, function: u32) -> Option<*const LaneView> => <Vm as DispatchFastVm2>::view_any_in_lane(this, program, function));
-#[unsafe(no_mangle)]
-unsafe fn quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool {
+engine_shim!(unsafe quench_engine_vm_runs_in_lane(view: *const LaneView, pc: usize) -> bool => {
     // SAFETY: the core passes the view its entry took (`runs_in_lane`).
     unsafe { <Vm as DispatchFastVm6>::runs_in_lane(view, pc) }
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_runs_in_lane =
-    quench_engine_vm_runs_in_lane;
-#[unsafe(no_mangle)]
-unsafe fn quench_engine_vm_run_fast_lane(
-    this: &mut Vm,
-    code: &ResidualProgram,
-    program: ProgramId,
-    view: *const LaneView,
-    frame: &mut usize,
-    pc: usize,
-    pending: &mut Vec<PendingGeneralCall>,
-    executing: &mut quench_runtime::vm::dispatch_frame::ExecutingProgram,
-    inline_calls: bool,
-) -> usize {
+});
+engine_shim!(unsafe quench_engine_vm_run_fast_lane(this: &mut Vm, code: &ResidualProgram, program: ProgramId, view: *const LaneView, frame: &mut usize, pc: usize, pending: &mut Vec<PendingGeneralCall>, executing: &mut quench_runtime::vm::dispatch_frame::ExecutingProgram, inline_calls: bool) -> usize => {
     #[cfg(feature = "lane")]
     let run = <Vm as DispatchFastVm6>::run_fast_lane;
     // An execution-only build runs the image's body at the entry, not the records (`run_ahead_frame`).
@@ -71,18 +44,9 @@ unsafe fn quench_engine_vm_run_fast_lane(
             inline_calls,
         )
     }
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_fast_lane =
-    quench_engine_vm_run_fast_lane;
+});
 engine_shim!(quench_engine_vm_trap_result_error(this: &mut Vm, p: &ResidualProgram, pending: &quench_runtime::vm::dispatch_frame::CallRecord, frame: usize, value: Value) -> Option<(u32, JsError)> => <Vm as DispatchFastProxyTrapsVm>::trap_result_error(this, p, pending, frame, value));
-#[unsafe(no_mangle)]
-fn quench_engine_vm_completed_call_value(
-    this: &Vm,
-    completion: &CallCompletion,
-    caller: usize,
-    destination: quench_runtime::bytecode::Register,
-    value: Value,
-) -> Value {
+engine_shim!(quench_engine_vm_completed_call_value(this: &Vm, completion: &CallCompletion, caller: usize, destination: quench_runtime::bytecode::Register, value: Value) -> Value => {
     <Vm as DispatchFastSettersVm>::completed_call_value(
         this,
         completion,
@@ -90,16 +54,8 @@ fn quench_engine_vm_completed_call_value(
         destination,
         value,
     )
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_completed_call_value =
-    quench_engine_vm_completed_call_value;
-#[unsafe(no_mangle)]
-fn quench_engine_vm_record_native_execution_rejection(this: &mut Vm) {
-    <Vm as CompiledJsTierVm>::record_native_execution_rejection(this)
-}
-const _:
-    quench_runtime::vm::engine_calls::signatures::quench_engine_vm_record_native_execution_rejection =
-    quench_engine_vm_record_native_execution_rejection;
+});
+engine_shim!(quench_engine_vm_record_native_execution_rejection(this: &mut Vm) -> () => <Vm as CompiledJsTierVm>::record_native_execution_rejection(this));
 engine_shim!(quench_engine_vm_runs_windows_in_lane(this: &Vm) -> bool => <Vm as DispatchFastVm2>::runs_windows_in_lane(this));
 engine_shim!(quench_engine_vm_wasm_table_step(this: &mut Vm, f: usize, i: WideInstruction) -> Result<(), JsError> => <Vm as CompiledWasmTableOpsStageVm>::wasm_table_step(this, f, i));
 engine_shim!(quench_engine_vm_lane_stack_sites(this: &mut Vm) -> Option<LaneSites> => <Vm as DispatchFastLaneStackTraceVm>::stack_sites_in_lane(this));
