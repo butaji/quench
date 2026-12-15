@@ -4,7 +4,7 @@
 //! link is its `Objects::links` entry, the one place the solve keeps a record's prototype.
 use super::super::abstract_frame::Slot;
 use super::super::abstract_program::Location;
-use super::super::abstract_stage::{Abstract, Site};
+use super::super::abstract_stage::Abstract;
 use super::Passed;
 use crate::heap::Native;
 use crate::staged::Allocation;
@@ -59,21 +59,4 @@ fn get_prototype(stage: &mut Abstract, passed: &Passed) -> Option<Slot> {
     };
     stage.watch(Location::Object(site));
     stage.objects.links.get(&site).copied()
-}
-
-impl Abstract {
-    /// Joins `parent` into the prototype link of `site`, and re-runs its readers where the link grew.
-    fn inherit_link(&mut self, site: Site, parent: Slot) {
-        let old = self
-            .objects
-            .links
-            .get(&site)
-            .copied()
-            .unwrap_or(Slot::UNSET);
-        let new = old.join(self, parent);
-        if new != old || !self.objects.links.contains_key(&site) {
-            self.objects.links.insert(site, new);
-            self.changed(Location::Object(site));
-        }
-    }
 }
