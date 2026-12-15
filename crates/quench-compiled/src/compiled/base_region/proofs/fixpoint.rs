@@ -29,8 +29,22 @@ pub fn prove(
     if rows.is_empty() {
         return ReturnFact::forget(Forget::Unreached);
     }
+    let seed = entry_seed(entry, shaped, loops, layouts);
+    let mut before = dataflow::solve(&mut Proofs::new(rows, span, seed));
+    let returns = returns::fact(rows, reached, &before, exact);
+    settle(rows, span, reached, &mut before, exact);
+    returns
+}
+
+/// The proofs the entry holds before its first row: the objects, shapes, loop receivers and layouts it proves.
+fn entry_seed(
+    entry: &[Register],
+    shaped: &[Register],
+    loops: &[Register],
+    layouts: &[(Register, quench_edge::LayoutId)],
+) -> Proved {
     // The entry tests the run's stores (`Heap::Stores`) wherever a row is admitted, so the seed holds it.
-    let seed = Proved {
+    Proved {
         objects: entry.to_vec(),
         shapes: shaped.to_vec(),
         loop_held: loops.to_vec(),
@@ -40,11 +54,7 @@ pub fn prove(
             .collect(),
         stores: true,
         ..Proved::default()
-    };
-    let mut before = dataflow::solve(&mut Proofs::new(rows, span, seed));
-    let returns = returns::fact(rows, reached, &before, exact);
-    settle(rows, span, reached, &mut before, exact);
-    returns
+    }
 }
 
 /// The proofs of the rows as a dataflow problem: a row's input is the meet of its predecessors' outputs, and the

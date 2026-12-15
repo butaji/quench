@@ -27,13 +27,6 @@ pub(super) fn deliver_event(
         TransportEvent::Accepted { listener, socket } => {
             deliver_accepted(runtime, program, shared_state, listener, socket)
         }
-        TransportEvent::Secure { socket } => deliver_secure(runtime, shared_state, socket),
-        TransportEvent::Session { socket, session } => {
-            queue_tls_announcement(runtime, shared_state, socket, "session", &session)
-        }
-        TransportEvent::Keylog { socket, line } => {
-            queue_tls_announcement(runtime, shared_state, socket, "keylog", &line)
-        }
         TransportEvent::NativeConnectComplete { request, status } => {
             complete_native_request(runtime, program, shared_state, request, status)
         }
@@ -54,6 +47,26 @@ pub(super) fn deliver_event(
             error,
             path,
         } => deliver_local_connect_error(runtime, shared_state, socket, &error, &path),
+        _ => deliver_stream_event(runtime, program, shared_state, event),
+    }
+}
+
+/// Delivers a socket's TLS, stream and close events: the TLS announcements, data, end, errors
+/// and the close of a socket or datagram handle.
+fn deliver_stream_event(
+    runtime: &mut Runtime<NodeHost>,
+    program: &quench_runtime::ResidualProgram,
+    shared_state: &Rc<RefCell<SharedNodeState>>,
+    event: TransportEvent,
+) -> Result<bool, String> {
+    match event {
+        TransportEvent::Secure { socket } => deliver_secure(runtime, shared_state, socket),
+        TransportEvent::Session { socket, session } => {
+            queue_tls_announcement(runtime, shared_state, socket, "session", &session)
+        }
+        TransportEvent::Keylog { socket, line } => {
+            queue_tls_announcement(runtime, shared_state, socket, "keylog", &line)
+        }
         TransportEvent::Data { socket, bytes } => {
             deliver_data(runtime, shared_state, socket, bytes)
         }
@@ -69,6 +82,7 @@ pub(super) fn deliver_event(
             error,
             syscall,
         } => deliver_error(runtime, program, shared_state, socket, error, syscall),
+        _ => unreachable!("deliver_event routes the connection and write events itself"),
     }
 }
 

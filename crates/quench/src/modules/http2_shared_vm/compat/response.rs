@@ -14,13 +14,31 @@ pub(super) fn response_state(
     args: &[RootId],
     member: ResponseState,
 ) -> Outcome {
+    match member {
+        ResponseState::Header | ResponseState::HeadersSent => forward(c, this, "headersSent"),
+        ResponseState::WritableCorked => forward(c, this, "writableCorked"),
+        ResponseState::WritableHighWaterMark => forward(c, this, "writableHighWaterMark"),
+        ResponseState::WritableFinished => forward(c, this, "writableFinished"),
+        ResponseState::WritableLength => forward(c, this, "writableLength"),
+        ResponseState::WritableObjectMode => forward(c, this, "writableObjectMode"),
+        ResponseState::WritableNeedDrain => forward(c, this, "writableNeedDrain"),
+        _ => response_record(c, this, args, member),
+    }
+}
+
+/// The response's own state: its construction, status, send date, socket and ending.
+fn response_record(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: ResponseState,
+) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
         ResponseState::ResponseConstruct => {
             undefined_on_ok(construct_response(c, this, at(0), at(1)), undefined)
         }
-        ResponseState::Header | ResponseState::HeadersSent => forward(c, this, "headersSent"),
         ResponseState::WritableEnded => state_read(c, this, "ending"),
         ResponseState::SendDate => state_read(c, this, "sendDate"),
         ResponseState::SetSendDate => undefined_on_ok(set_send_date(c, this, at(0)), undefined),
@@ -29,12 +47,7 @@ pub(super) fn response_state(
             undefined_on_ok(set_status_code(c, this, at(0)), undefined)
         }
         ResponseState::ResponseSocket => response_socket(c, this),
-        ResponseState::WritableCorked => forward(c, this, "writableCorked"),
-        ResponseState::WritableHighWaterMark => forward(c, this, "writableHighWaterMark"),
-        ResponseState::WritableFinished => forward(c, this, "writableFinished"),
-        ResponseState::WritableLength => forward(c, this, "writableLength"),
-        ResponseState::WritableObjectMode => forward(c, this, "writableObjectMode"),
-        ResponseState::WritableNeedDrain => forward(c, this, "writableNeedDrain"),
+        _ => unreachable!("response_state forwards the stream properties"),
     }
 }
 

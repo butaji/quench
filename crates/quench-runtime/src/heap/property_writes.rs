@@ -318,12 +318,38 @@ impl Heap {
         slot: u16,
         value: Value,
     ) -> bool {
+        // SAFETY: the caller's contract; the barrier admitted the store.
+        if let Some(stored) = unsafe { self.packed_inline_store(record_id, hint, slot, value) } {
+            return stored;
+        }
+        // SAFETY: as above.
+        unsafe {
+            self.record_property_set_unlogged(
+                record_id,
+                usize::from(slot),
+                value,
+                PropertyStoreLayout::Preserve,
+            )
+        }
+    }
+
+    /// The packed inline arm of `hinted_store_fallback`: where the slot's owner already holds
+    /// the value's class, the store widens nothing, so it is the value's narrow form into its
+    /// half of the payload word (`store_exact_slot`'s packed arm, without the join). `None` when
+    /// the store is a widening or unnarrowable one, or a marked object, and takes the joining
+    /// store instead.
+    ///
+    /// # Safety
+    /// As `hinted_store_fallback`.
+    unsafe fn packed_inline_store(
+        &mut self,
+        record_id: u32,
+        hint: LayoutId,
+        slot: u16,
+        value: Value,
+    ) -> Option<bool> {
         // SAFETY: the caller's contract.
         let record = unsafe { &*self.unlogged_object_record(record_id) };
-        // Packed inline values: where the slot's owner already holds the value's class, the store
-        // widens nothing, so it is the value's narrow form into its half of the payload word
-        // (`store_exact_slot`'s packed arm, without the join). A widening or
-        // unnarrowable store, or a marked object, takes the joining store below.
         if crate::staged::ic::layout_form(hint) == NATIVE_OBJECT_LAYOUT.inline_form && !record.holds_constant_mark()
             // SAFETY: the matched layout's shape holds `slot`.
             && unsafe {
@@ -342,17 +368,9 @@ impl Heap {
         {
             // SAFETY: the caller's contract; the layout's form is packed inline storage; the barrier admitted the store.
             let data = unsafe { self.object_records.get_live_mut_unbarriered(record_id) };
-            return data.store_packed_narrow(usize::from(slot), Some(narrow));
+            return Some(data.store_packed_narrow(usize::from(slot), Some(narrow)));
         }
-        // SAFETY: as above; the barrier admitted the store.
-        unsafe {
-            self.record_property_set_unlogged(
-                record_id,
-                usize::from(slot),
-                value,
-                PropertyStoreLayout::Preserve,
-            )
-        }
+        None
     }
 
     /// The store of `value` at `slot` of the arena-form record `record_id` of exact `shape`

@@ -131,9 +131,12 @@ pub fn fold_backward<'a, S: Semantics<Event = RowAt<'a>>>(
     }
 }
 
+/// The bit at which a function index's high half begins: the `RowRef` splits the index in two.
+const FUNCTION_HALF_SHIFT: u32 = u32::BITS / 2;
+
 /// The function's row, split over the two halves of a `RowRef`: the function's index.
 fn function_row(function: u32) -> RowRef {
-    RowRef::new((function >> 16) as u16, function as u16)
+    RowRef::new((function >> FUNCTION_HALF_SHIFT) as u16, function as u16)
 }
 
 /// Decodes every row of `body` once, by pc: `None` where the solve did not reach the row.

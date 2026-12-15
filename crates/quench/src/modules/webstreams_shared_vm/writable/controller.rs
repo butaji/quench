@@ -358,37 +358,49 @@ pub(super) fn controller_reaction(
     member: ControllerReactionMember,
 ) -> Outcome {
     match member {
-        ControllerReactionMember::StartFulfilled => {
-            let [controller] = captured(c)?;
-            put_flag(c, controller, STARTED, true)?;
-            advance_queue_if_needed(c, controller)?;
-            Ok(c.undefined())
-        }
-        ControllerReactionMember::StartRejected => {
-            let [controller, stream] = captured(c)?;
-            put_flag(c, controller, STARTED, true)?;
-            let error = arg(c, args, 0);
-            deal_with_rejection(c, stream, error)?;
-            Ok(c.undefined())
-        }
-        ControllerReactionMember::WriteFulfilled => {
-            let [controller] = captured(c)?;
-            let stream = get(c, controller, STREAM)?;
-            finish_in_flight_write(c, stream)?;
-            dequeue(c, controller)?;
-            update_writable_backpressure(c, controller)?;
-            advance_queue_if_needed(c, controller)?;
-            Ok(c.undefined())
-        }
-        ControllerReactionMember::WriteRejected => {
-            let [controller] = captured(c)?;
-            let stream = get(c, controller, STREAM)?;
-            if state(c, stream)? == State::Writable {
-                clear_algorithms(c, controller)?;
-            }
-            let error = arg(c, args, 0);
-            finish_in_flight_write_with_error(c, stream, error)?;
-            Ok(c.undefined())
-        }
+        ControllerReactionMember::StartFulfilled => start_fulfilled(c),
+        ControllerReactionMember::StartRejected => start_rejected(c, args),
+        ControllerReactionMember::WriteFulfilled => write_fulfilled(c),
+        ControllerReactionMember::WriteRejected => write_rejected(c, args),
     }
+}
+
+/// The start algorithm resolved: the queue of writes may now advance.
+fn start_fulfilled(c: &mut Context<'_>) -> Outcome {
+    let [controller] = captured(c)?;
+    put_flag(c, controller, STARTED, true)?;
+    advance_queue_if_needed(c, controller)?;
+    Ok(c.undefined())
+}
+
+/// The start algorithm rejected with the argument: the stream errors.
+fn start_rejected(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [controller, stream] = captured(c)?;
+    put_flag(c, controller, STARTED, true)?;
+    let error = arg(c, args, 0);
+    deal_with_rejection(c, stream, error)?;
+    Ok(c.undefined())
+}
+
+/// The in-flight write completed: its chunk leaves the queue and the queue advances.
+fn write_fulfilled(c: &mut Context<'_>) -> Outcome {
+    let [controller] = captured(c)?;
+    let stream = get(c, controller, STREAM)?;
+    finish_in_flight_write(c, stream)?;
+    dequeue(c, controller)?;
+    update_writable_backpressure(c, controller)?;
+    advance_queue_if_needed(c, controller)?;
+    Ok(c.undefined())
+}
+
+/// The in-flight write rejected with the argument: the stream errors with it.
+fn write_rejected(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let [controller] = captured(c)?;
+    let stream = get(c, controller, STREAM)?;
+    if state(c, stream)? == State::Writable {
+        clear_algorithms(c, controller)?;
+    }
+    let error = arg(c, args, 0);
+    finish_in_flight_write_with_error(c, stream, error)?;
+    Ok(c.undefined())
 }

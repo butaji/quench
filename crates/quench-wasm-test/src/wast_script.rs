@@ -42,12 +42,20 @@ impl DirectiveKind {
             Self::AssertTrap => "assert_trap",
             Self::AssertExhaustion => "assert_exhaustion",
             Self::AssertException => "assert_exception",
+            _ => self.as_str_later(),
+        }
+    }
+
+    /// The name of the kinds `as_str` does not spell: the suspension, the commands and the wait.
+    fn as_str_later(self) -> &'static str {
+        match self {
             Self::AssertSuspension => "assert_suspension",
             Self::Register => "register",
             Self::Invoke => "invoke",
             Self::Thread => "thread",
             Self::Wait => "wait",
             Self::File => "wast",
+            _ => unreachable!("`as_str` names every directive kind"),
         }
     }
 
@@ -56,24 +64,32 @@ impl DirectiveKind {
         match directive {
             WastDirective::Module(_) | WastDirective::ModuleDefinition(_) => Self::Module,
             WastDirective::ModuleInstance { .. } => Self::ModuleInstance,
-            WastDirective::AssertMalformed { .. } | WastDirective::AssertMalformedCustom { .. } => {
-                Self::AssertMalformed
-            }
-            WastDirective::AssertInvalid { .. } | WastDirective::AssertInvalidCustom { .. } => {
-                Self::AssertInvalid
-            }
-            WastDirective::AssertUnlinkable { .. } => Self::AssertUnlinkable,
-            WastDirective::AssertReturn { .. } => Self::AssertReturn,
-            WastDirective::AssertTrap { .. } => Self::AssertTrap,
-            WastDirective::AssertExhaustion { .. } => Self::AssertExhaustion,
-            WastDirective::AssertException { .. } => Self::AssertException,
-            WastDirective::AssertSuspension { .. } => Self::AssertSuspension,
             WastDirective::Register { .. } => Self::Register,
             WastDirective::Invoke(_) => Self::Invoke,
             WastDirective::Thread(_) => Self::Thread,
-            _ => Self::Wait,
+            _ => assertion_kind(directive).unwrap_or(Self::Wait),
         }
     }
+}
+
+/// The kind of an assertion directive, if `directive` is one.
+fn assertion_kind(directive: &WastDirective<'_>) -> Option<DirectiveKind> {
+    let kind = match directive {
+        WastDirective::AssertMalformed { .. } | WastDirective::AssertMalformedCustom { .. } => {
+            DirectiveKind::AssertMalformed
+        }
+        WastDirective::AssertInvalid { .. } | WastDirective::AssertInvalidCustom { .. } => {
+            DirectiveKind::AssertInvalid
+        }
+        WastDirective::AssertUnlinkable { .. } => DirectiveKind::AssertUnlinkable,
+        WastDirective::AssertReturn { .. } => DirectiveKind::AssertReturn,
+        WastDirective::AssertTrap { .. } => DirectiveKind::AssertTrap,
+        WastDirective::AssertExhaustion { .. } => DirectiveKind::AssertExhaustion,
+        WastDirective::AssertException { .. } => DirectiveKind::AssertException,
+        WastDirective::AssertSuspension { .. } => DirectiveKind::AssertSuspension,
+        _ => return None,
+    };
+    Some(kind)
 }
 
 /// One scored wast directive.

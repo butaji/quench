@@ -231,21 +231,6 @@ fn clone(c: &mut Context<'_>, this: RootId) -> Outcome {
 /// The value of the getter `member` on a request with `state`.
 fn getter(c: &mut Context<'_>, state: RootId, member: Getter) -> Outcome {
     match member {
-        Getter::Method => get(c, state, METHOD),
-        Getter::Url => get(c, state, URL),
-        Getter::Headers => get(c, state, HEADERS),
-        Getter::ReferrerPolicy => get(c, state, REFERRER_POLICY),
-        Getter::Mode => get(c, state, MODE),
-        Getter::Credentials => get(c, state, CREDENTIALS),
-        Getter::Cache => get(c, state, CACHE),
-        Getter::Redirect => get(c, state, REDIRECT),
-        Getter::Integrity => get(c, state, INTEGRITY),
-        Getter::Keepalive => get(c, state, KEEPALIVE),
-        Getter::Signal => get(c, state, SIGNAL),
-        Getter::Duplex => get(c, state, DUPLEX),
-        Getter::Destination => Ok(c.string_rooted("")),
-        Getter::Referrer => get(c, state, REFERRER),
-        Getter::IsReloadNavigation | Getter::IsHistoryNavigation => Ok(c.boolean(false)),
         Getter::Body => {
             let body = get(c, state, BODY)?;
             if is_nullish(c, body) {
@@ -258,7 +243,44 @@ fn getter(c: &mut Context<'_>, state: RootId, member: Getter) -> Outcome {
             let used = body::used(c, body)?;
             Ok(c.boolean(used))
         }
+        Getter::Destination => Ok(c.string_rooted("")),
+        Getter::IsReloadNavigation | Getter::IsHistoryNavigation => Ok(c.boolean(false)),
+        stored => get(c, state, stored_key(stored)),
     }
+}
+
+/// The request field a stored getter reads: each getter's key is named by a `field` constant.
+fn stored_key(member: Getter) -> &'static str {
+    request_key(member)
+        .or_else(|| init_key(member))
+        .expect("every stored request getter names its field")
+}
+
+/// The keys of the getters for the request's method, URL, headers and fetch options.
+fn request_key(member: Getter) -> Option<&'static str> {
+    Some(match member {
+        Getter::Method => METHOD,
+        Getter::Url => URL,
+        Getter::Headers => HEADERS,
+        Getter::ReferrerPolicy => REFERRER_POLICY,
+        Getter::Mode => MODE,
+        Getter::Credentials => CREDENTIALS,
+        Getter::Cache => CACHE,
+        _ => return None,
+    })
+}
+
+/// The keys of the getters for the request's redirect, integrity, signal and referrer fields.
+fn init_key(member: Getter) -> Option<&'static str> {
+    Some(match member {
+        Getter::Redirect => REDIRECT,
+        Getter::Integrity => INTEGRITY,
+        Getter::Keepalive => KEEPALIVE,
+        Getter::Signal => SIGNAL,
+        Getter::Duplex => DUPLEX,
+        Getter::Referrer => REFERRER,
+        _ => return None,
+    })
 }
 
 fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {

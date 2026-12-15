@@ -1,9 +1,19 @@
 //! The coded errors the stream family raises, with Node's codes, classes and messages.
 
+use crate::modules::codes::{
+    INVALID_RETURN_VALUE, METHOD_NOT_IMPLEMENTED, MISSING_ARGS, MULTIPLE_CALLBACK,
+    STREAM_ALREADY_FINISHED, STREAM_CANNOT_PIPE, STREAM_DESTROYED, STREAM_NULL_VALUES,
+    STREAM_PREMATURE_CLOSE, STREAM_PUSH_AFTER_EOF, STREAM_UNSHIFT_AFTER_END_EVENT,
+    STREAM_WRITE_AFTER_END, UNKNOWN_ENCODING,
+};
 use crate::modules::js::{Context, Outcome, call_method, get, is_nullish, put};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 use quench_runtime::{RootId, RootedError};
+use ErrorClass::{Error, TypeError};
+
+/// An error's class, Node code and message.
+type Described = (ErrorClass, Code, String);
 
 /// A stream error, by its Node code.
 pub(crate) enum StreamError<'a> {
@@ -31,14 +41,42 @@ pub(crate) enum StreamError<'a> {
 impl StreamError<'_> {
     /// The error's class, Node code and message. The payload errors format their message from
     /// their payload.
-    fn describe(&self, c: &mut Context<'_>) -> Result<(ErrorClass, Code, String), RootedError> {
-        use crate::modules::codes::{
-            INVALID_RETURN_VALUE, METHOD_NOT_IMPLEMENTED, MISSING_ARGS, MULTIPLE_CALLBACK,
-            STREAM_ALREADY_FINISHED, STREAM_CANNOT_PIPE, STREAM_DESTROYED, STREAM_NULL_VALUES,
-            STREAM_PREMATURE_CLOSE, STREAM_PUSH_AFTER_EOF, STREAM_UNSHIFT_AFTER_END_EVENT,
-            STREAM_WRITE_AFTER_END, UNKNOWN_ENCODING,
-        };
-        use ErrorClass::{Error, TypeError};
+    fn describe(&self, c: &mut Context<'_>) -> Result<Described, RootedError> {
+        match self.plain_message() {
+            Some((class, code, message)) => Ok((class, code, message.to_owned())),
+            None => self.describe_payload(c),
+        }
+    }
+
+    /// The class, code and fixed message of an error that carries no payload.
+    fn plain_message(&self) -> Option<(ErrorClass, Code, &'static str)> {
+        Some(match self {
+            Self::PushAfterEof => (Error, STREAM_PUSH_AFTER_EOF, "stream.push() after EOF"),
+            Self::UnshiftAfterEndEvent => (
+                Error,
+                STREAM_UNSHIFT_AFTER_END_EVENT,
+                "stream.unshift() after end event",
+            ),
+            Self::MultipleCallback => (Error, MULTIPLE_CALLBACK, "Callback called multiple times"),
+            Self::CannotPipe => (Error, STREAM_CANNOT_PIPE, "Cannot pipe, not readable"),
+            Self::NullValues => (
+                TypeError,
+                STREAM_NULL_VALUES,
+                "May not write null values to stream",
+            ),
+            Self::WriteAfterEnd => (Error, STREAM_WRITE_AFTER_END, "write after end"),
+            Self::PrematureClose => (Error, STREAM_PREMATURE_CLOSE, "Premature close"),
+            Self::MethodNotImplemented(_)
+            | Self::Destroyed(_)
+            | Self::AlreadyFinished(_)
+            | Self::MissingArgs(_)
+            | Self::UnknownEncoding(_)
+            | Self::InvalidReturnValue(..) => return None,
+        })
+    }
+
+    /// The message of an error that formats its payload into it.
+    fn describe_payload(&self, c: &mut Context<'_>) -> Result<Described, RootedError> {
         Ok(match self {
             Self::MethodNotImplemented(method) => (
                 Error,
@@ -73,33 +111,7 @@ impl StreamError<'_> {
                     returned_type(c, *value)?
                 ),
             ),
-            Self::PushAfterEof => (
-                Error,
-                STREAM_PUSH_AFTER_EOF,
-                "stream.push() after EOF".to_owned(),
-            ),
-            Self::UnshiftAfterEndEvent => (
-                Error,
-                STREAM_UNSHIFT_AFTER_END_EVENT,
-                "stream.unshift() after end event".to_owned(),
-            ),
-            Self::MultipleCallback => (
-                Error,
-                MULTIPLE_CALLBACK,
-                "Callback called multiple times".to_owned(),
-            ),
-            Self::CannotPipe => (
-                Error,
-                STREAM_CANNOT_PIPE,
-                "Cannot pipe, not readable".to_owned(),
-            ),
-            Self::NullValues => (
-                TypeError,
-                STREAM_NULL_VALUES,
-                "May not write null values to stream".to_owned(),
-            ),
-            Self::WriteAfterEnd => (Error, STREAM_WRITE_AFTER_END, "write after end".to_owned()),
-            Self::PrematureClose => (Error, STREAM_PREMATURE_CLOSE, "Premature close".to_owned()),
+            _ => unreachable!("plain stream errors are described by `plain_message`"),
         })
     }
 }

@@ -146,6 +146,17 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
     let tag = get(c, symbol, "toStringTag")?;
     let value = c.string_rooted(name);
     define_data(c, prototype, &[(Key::Rooted(tag), value)], Attrs::CONFIGURABLE)?;
+    install_inspect_custom(c, prototype, symbol, inspect)?;
+    Ok(constructor)
+}
+
+/// Defines `prototype[Symbol.for('nodejs.util.inspect.custom')]` as the `inspect` method.
+fn install_inspect_custom(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    symbol: RootId,
+    inspect: Member,
+) -> Result<(), RootedError> {
     let registry = get(c, symbol, "for")?;
     let description = c.string_rooted("nodejs.util.inspect.custom");
     let key = c.call_rooted(registry, symbol, &[description])?;
@@ -155,8 +166,7 @@ fn class(c: &mut Context<'_>, member: Member, name: &str, length: u32, inspect: 
         "[nodejs.util.inspect.custom]",
         INSPECT_CUSTOM_LENGTH,
     )?;
-    define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
-    Ok(constructor)
+    define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)
 }
 
 use crate::modules::keys::SLOT;

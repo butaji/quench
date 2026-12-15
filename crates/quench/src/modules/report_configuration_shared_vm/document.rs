@@ -45,6 +45,14 @@ pub(super) fn document(
     define_data(context, report, &[(Key::Name("javascriptHeap"), heap)], Attrs::ENUMERABLE)?;
     let native_stack = context.array_rooted(&[])?;
     define_data(context, report, &[(Key::Name("nativeStack"), native_stack)], Attrs::ENUMERABLE)?;
+    define_resource_members(context, report)?;
+    define_environment_members(context, report)?;
+    Ok(report)
+}
+
+/// The resource members: the process's resource usage, the thread's CPU usage, and the empty
+/// `libuv` and `workers` lists.
+fn define_resource_members(context: &mut Context<'_>, report: RootId) -> Result<(), RootedError> {
     let usage = resource_usage(context)?;
     define_data(context, report, &[(Key::Name("resourceUsage"), usage)], Attrs::ENUMERABLE)?;
     let thread = rusage(crate::modules::process_metrics_shared_vm::thread_rusage())?;
@@ -65,6 +73,14 @@ pub(super) fn document(
             Attrs::ENUMERABLE,
         )?;
     }
+    Ok(())
+}
+
+/// The environment, user limits and shared objects members.
+fn define_environment_members(
+    context: &mut Context<'_>,
+    report: RootId,
+) -> Result<(), RootedError> {
     if !flag(context, Flag::ExcludeEnv) {
         let environment = environment(context)?;
         define_data(
@@ -81,8 +97,7 @@ pub(super) fn document(
         .map(|name| context.string_rooted(name))
         .collect();
     let objects = context.array_rooted(&names)?;
-    define_data(context, report, &[(Key::Name("sharedObjects"), objects)], Attrs::ENUMERABLE)?;
-    Ok(report)
+    define_data(context, report, &[(Key::Name("sharedObjects"), objects)], Attrs::ENUMERABLE)
 }
 
 /// The report's description of `error`'s stack: its first line, the following lines but
@@ -117,39 +132,42 @@ fn stack_members(
     result: RootId,
     stack: Option<String>,
 ) -> Result<(), RootedError> {
-    match stack {
-        None => {
-            string(context, result, "message", "No stack.")?;
-            let unavailable = context.string_rooted("Unavailable.");
-            let lines = context.array_rooted(&[unavailable])?;
-            define_data(
-                context,
-                result,
-                &[(Key::Name("stack"), lines)],
-                Attrs::ENUMERABLE,
-            )?;
-        }
-        Some(stack) => match stack.split_once('\n') {
-            None => string(context, result, "message", &stack)?,
-            Some((message, rest)) => {
-                string(context, result, "message", message)?;
-                let mut lines = Vec::new();
-                let mut rest = rest;
-                while let Some((line, next)) = rest.split_once('\n') {
-                    lines.push(context.string_rooted(line.trim_start()));
-                    rest = next;
-                }
-                let lines = context.array_rooted(&lines)?;
-                define_data(
-                    context,
-                    result,
-                    &[(Key::Name("stack"), lines)],
-                    Attrs::ENUMERABLE,
-                )?;
-            }
-        },
+    let Some(stack) = stack else {
+        string(context, result, "message", "No stack.")?;
+        let unavailable = context.string_rooted("Unavailable.");
+        return define_stack(context, result, &[unavailable]);
+    };
+    let Some((message, rest)) = stack.split_once('\n') else {
+        return string(context, result, "message", &stack);
+    };
+    string(context, result, "message", message)?;
+    let frames = stack_frames(context, rest);
+    define_stack(context, result, &frames)
+}
+
+/// Defines the `stack` member as the array of `lines`.
+fn define_stack(
+    context: &mut Context<'_>,
+    result: RootId,
+    lines: &[RootId],
+) -> Result<(), RootedError> {
+    let lines = context.array_rooted(lines)?;
+    define_data(
+        context,
+        result,
+        &[(Key::Name("stack"), lines)],
+        Attrs::ENUMERABLE,
+    )
+}
+
+/// The frame strings of a stack, every line after the first but the last.
+fn stack_frames(context: &mut Context<'_>, mut rest: &str) -> Vec<RootId> {
+    let mut lines = Vec::new();
+    while let Some((line, next)) = rest.split_once('\n') {
+        lines.push(context.string_rooted(line.trim_start()));
+        rest = next;
     }
-    Ok(())
+    lines
 }
 
 /// The error's own enumerable properties other than `stack` and `message`, as strings.
@@ -176,36 +194,32 @@ fn javascript_heap(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     let statistics = crate::modules::v8_shared_vm::get_heap_statistics(context, undefined, &[])?;
     let heap = context.object_rooted()?;
+    define_heap_statistics(context, heap, statistics)?;
+    let spaces = crate::modules::v8_shared_vm::get_heap_space_statistics(context, undefined, &[])?;
+    let report_spaces = heap_spaces(context, spaces)?;
+    define_data(context, heap, &[(Key::Name("heapSpaces"), report_spaces)], Attrs::ENUMERABLE)?;
+    Ok(heap)
+}
+
+/// Defines each of `HEAP_MEMBERS` on `heap`, read from the heap `statistics`.
+fn define_heap_statistics(
+    context: &mut Context<'_>,
+    heap: RootId,
+    statistics: RootId,
+) -> Result<(), RootedError> {
     for (member, statistic) in HEAP_MEMBERS {
         let value = context.get_named_property_rooted(statistics, statistic)?;
         let install_key = context.string_rooted(member);
         define_data(context, heap, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
-    let spaces = crate::modules::v8_shared_vm::get_heap_space_statistics(context, undefined, &[])?;
+    Ok(())
+}
+
+/// The report's heap spaces, by space name, from the per-space `spaces` statistics.
+fn heap_spaces(context: &mut Context<'_>, spaces: RootId) -> Result<RootId, RootedError> {
     let report_spaces = context.object_rooted()?;
     for space in context.array_like_values_rooted(spaces)? {
-        let read = |context: &mut Context<'_>, name: &str| -> Result<f64, RootedError> {
-            let value = context.get_named_property_rooted(space, name)?;
-            context.to_number(value)
-        };
-        let [size, used, available, physical] = [
-            "space_size",
-            "space_used_size",
-            "space_available_size",
-            "physical_space_size",
-        ]
-        .map(|name| read(context, name));
-        let (used, available) = (used?, available?);
-        let record = context.object_rooted()?;
-        for (name, value) in [
-            ("memorySize", size?),
-            ("committedMemory", physical?),
-            ("capacity", used + available),
-            ("used", used),
-            ("available", available),
-        ] {
-            number(context, record, name, value)?;
-        }
+        let record = heap_space_record(context, space)?;
         let name = context.get_named_property_rooted(space, "space_name")?;
         let name = context.to_string(name)?;
         let install_key = context.string_rooted(&name);
@@ -216,6 +230,32 @@ fn javascript_heap(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             Attrs::ENUMERABLE,
         )?;
     }
-    define_data(context, heap, &[(Key::Name("heapSpaces"), report_spaces)], Attrs::ENUMERABLE)?;
-    Ok(heap)
+    Ok(report_spaces)
+}
+
+/// One heap space's report: its size, committed memory, capacity, used and available bytes.
+fn heap_space_record(context: &mut Context<'_>, space: RootId) -> Result<RootId, RootedError> {
+    let read = |context: &mut Context<'_>, name: &str| -> Result<f64, RootedError> {
+        let value = context.get_named_property_rooted(space, name)?;
+        context.to_number(value)
+    };
+    let [size, used, available, physical] = [
+        "space_size",
+        "space_used_size",
+        "space_available_size",
+        "physical_space_size",
+    ]
+    .map(|name| read(context, name));
+    let (used, available) = (used?, available?);
+    let record = context.object_rooted()?;
+    for (name, value) in [
+        ("memorySize", size?),
+        ("committedMemory", physical?),
+        ("capacity", used + available),
+        ("used", used),
+        ("available", available),
+    ] {
+        number(context, record, name, value)?;
+    }
+    Ok(record)
 }

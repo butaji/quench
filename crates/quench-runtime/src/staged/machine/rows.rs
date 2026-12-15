@@ -122,25 +122,42 @@ pub enum Order {
 impl Relation {
     /// The order the relation tests, and whether it reads its operands as floats.
     pub const fn order(self) -> (Order, bool) {
+        (self.comparison(), self.is_float())
+    }
+
+    /// Whether the relation reads its operands as floats.
+    const fn is_float(self) -> bool {
+        matches!(
+            self,
+            Self::FloatEqual
+                | Self::FloatNotEqual
+                | Self::FloatLess
+                | Self::FloatLessEqual
+                | Self::FloatGreater
+                | Self::FloatGreaterEqual
+                | Self::FloatUnordered
+                | Self::FloatUnorderedEqual
+        )
+    }
+
+    /// The order the relation tests, whatever domain its operands are read in.
+    const fn comparison(self) -> Order {
         match self {
-            Self::Equal => (Order::Equal, false),
-            Self::NotEqual => (Order::NotEqual, false),
-            Self::SignedLess | Self::UnsignedLess => (Order::Less, false),
-            Self::SignedLessEqual | Self::UnsignedLessEqual => (Order::LessEqual, false),
-            Self::SignedGreater | Self::UnsignedGreater => (Order::Greater, false),
-            Self::SignedGreaterEqual | Self::UnsignedGreaterEqual => (Order::GreaterEqual, false),
-            Self::FloatEqual => (Order::Equal, true),
-            Self::FloatNotEqual => (Order::NotEqual, true),
-            Self::FloatLess => (Order::Less, true),
-            Self::FloatLessEqual => (Order::LessEqual, true),
-            Self::FloatGreater => (Order::Greater, true),
-            Self::FloatGreaterEqual => (Order::GreaterEqual, true),
-            Self::FloatUnordered => (Order::Unordered, true),
-            Self::FloatUnorderedEqual => (Order::UnorderedEqual, true),
+            Self::Equal | Self::FloatEqual => Order::Equal,
+            Self::NotEqual | Self::FloatNotEqual => Order::NotEqual,
+            Self::SignedLess | Self::UnsignedLess | Self::FloatLess => Order::Less,
+            Self::SignedLessEqual | Self::UnsignedLessEqual | Self::FloatLessEqual => {
+                Order::LessEqual
+            }
+            Self::SignedGreater | Self::UnsignedGreater | Self::FloatGreater => Order::Greater,
+            Self::SignedGreaterEqual | Self::UnsignedGreaterEqual | Self::FloatGreaterEqual => {
+                Order::GreaterEqual
+            }
+            Self::FloatUnordered => Order::Unordered,
+            Self::FloatUnorderedEqual => Order::UnorderedEqual,
         }
     }
 
-    /// Whether the integer relation reads its operands as signed.
     pub const fn is_signed(self) -> bool {
         matches!(
             self,

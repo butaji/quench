@@ -7,6 +7,10 @@ use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
+/// The captured-value slots of a promise consumer's record: its queue, options and matcher.
+const QUEUE_SLOT: usize = 0;
+const OPTIONS_SLOT: usize = 1;
+const MATCHER_SLOT: usize = 2;
 use crate::modules::util_shared_vm::MAX_SAFE_INTEGER;
 fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     super::sub_api(context, "promise")
@@ -196,9 +200,9 @@ fn watch_data(
         context,
         data,
         &[
-            Member::Data(Key::Name("queue"), DataValue::Capture(0)),
-            Member::Data(Key::Name("options"), DataValue::Capture(1)),
-            Member::Data(Key::Name("matcher"), DataValue::Capture(2)),
+            Member::Data(Key::Name("queue"), DataValue::Capture(QUEUE_SLOT)),
+            Member::Data(Key::Name("options"), DataValue::Capture(OPTIONS_SLOT)),
+            Member::Data(Key::Name("matcher"), DataValue::Capture(MATCHER_SLOT)),
         ],
         Attrs::ENUMERABLE,
         &[queue, saved, matcher],

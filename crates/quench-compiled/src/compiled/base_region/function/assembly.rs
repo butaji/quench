@@ -264,6 +264,21 @@ fn row_labels(decoded: &[Decoded]) -> Vec<String> {
     }
 }
 
+/// The Stable facts a body holds: those its rows fold, the globals its region holds, and its callees' held facts.
+fn stable_of(
+    facts: Vec<GlobalFact>,
+    spec: &BodySpec,
+    region: &LoopRegion,
+    callees: &Callees,
+) -> Box<[GlobalFact]> {
+    distinct(
+        facts
+            .into_iter()
+            .chain(held_stores(spec.known, region))
+            .chain(callees.held_facts()),
+    )
+}
+
 /// The body the placed rows make: its code and tables, and what its rows fold and hold (`Body`).
 fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &BodySpec) -> Body {
     let region = layout.span.region;
@@ -275,12 +290,7 @@ fn body_of(layout: &Layout, placed: Placed, rows: Rows, sites: &Sites, spec: &Bo
         loops: placed.loops,
         records: placed.records,
         frames: rows.frames,
-        stable: distinct(
-            rows.facts
-                .into_iter()
-                .chain(held_stores(spec.known, region))
-                .chain(sites.callees.held_facts()),
-        ),
+        stable: stable_of(rows.facts, spec, region, sites.callees),
         holders: body_holders(layout, &rows.decoded),
         chains: held_chains(&rows.decoded),
         instanceofs: held_instanceofs(&rows.decoded),

@@ -58,7 +58,6 @@ pub(crate) fn hmr_replace(context: &mut Context<'_>, path: &Path) -> Result<bool
 /// What a hot replacement of one CommonJS module is planned from, read before anything runs.
 struct HotSwap {
     key: String,
-    cache: RootId,
     old_module: RootId,
     old_hot: RootId,
     old_main: RootId,
@@ -92,7 +91,6 @@ fn plan_hot_swap(context: &mut Context<'_>, path: &Path) -> Result<Option<HotSwa
     let (process, old_main, old_parent) = old_record_links(context, old_module)?;
     Ok(Some(HotSwap {
         key,
-        cache,
         old_module,
         old_hot,
         old_main,
@@ -225,7 +223,8 @@ fn swap_in(
     *new_module = Some(module);
     let hot = get(context, module, "hot")?;
     crate::host::hmr::set_data(context, hot, data)?;
-    context.assign_named_property_rooted(swap.cache, &swap.key, module)?;
+    let cache = commonjs_cache(context)?;
+    context.assign_named_property_rooted(cache, &swap.key, module)?;
     let source = ModuleSource {
         key: &swap.key,
         module,
@@ -280,7 +279,8 @@ fn restore_old_record(
         transition_child(context, parent, swap.old_module, ChildTransition::Attach)?;
     }
     set(context, swap.process, "mainModule", swap.old_main)?;
-    context.assign_named_property_rooted(swap.cache, &swap.key, swap.old_module)?;
+    let cache = commonjs_cache(context)?;
+    context.assign_named_property_rooted(cache, &swap.key, swap.old_module)?;
     crate::host::hmr::set_active(context, swap.old_hot, true)?;
     Ok(())
 }

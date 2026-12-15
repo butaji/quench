@@ -270,6 +270,13 @@ fn ownership_of(target: &ScriptCallTarget, function: u32) -> crate::compiled::la
     }
 }
 
+/// The native storage of `target`'s captured slots: their first slot and their count (none without captures).
+fn capture_storage(target: &ScriptCallTarget) -> (*const Value, usize) {
+    // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
+    unsafe { EnvironmentRuns::native_storage_view(capture_reads(target.capture)) }
+        .unwrap_or((std::ptr::null(), 0))
+}
+
 /// The `compiled::DirectCallee` of `target` at `pc` of `view`, once the lane activates it: its pinned method and body,
 /// its captures' storage and its bound closure words, with the receiver binding `(sloppy, lexical)`.
 fn admitted_callee(
@@ -285,10 +292,7 @@ fn admitted_callee(
         view_of,
         ownership_of(&target, function),
     );
-    // SAFETY: a live environment's slots never move (`ScriptCallTarget::capture`).
-    let (capture_values, capture_len) =
-        unsafe { EnvironmentRuns::native_storage_view(capture_reads(target.capture)) }
-            .unwrap_or((std::ptr::null(), 0));
+    let (capture_values, capture_len) = capture_storage(&target);
     let stores = capture_stores(target.capture).is_some();
     crate::compiled::DirectCallee {
         target,

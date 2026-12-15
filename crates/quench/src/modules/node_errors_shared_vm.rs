@@ -1,6 +1,14 @@
 //! Node's coded error prototypes and shared private brand.
 
 pub(crate) mod codes;
+mod abort;
+mod plain;
+mod snapshot;
+
+pub(crate) use abort::{ABORTED, AbortLayout, Cause, abort_error};
+pub(crate) use plain::{
+    plain_coded, plain_text_coded, throw_out_of_range, throw_plain_coded, throw_plain_text_coded,
+};
 
 use crate::modules::host_members::define_data;
 use crate::host::shared_vm::marked_operation;
@@ -398,54 +406,6 @@ const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
     ErrorPresentation::HiddenStackFrames,
 ];
 
-impl quench_runtime::snapshot::Snap for NodeErrorApi {
-    fn snap(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        let Self { brand, prototypes } = self;
-        writer.root(*brand)?;
-        writer.len(prototypes.len());
-        for (&(code, class, presentation), prototype) in prototypes {
-            writer.len(
-                Code::ALL
-                    .iter()
-                    .position(|candidate| *candidate == code)
-                    .expect("listed code"),
-            );
-            writer.u8(ERROR_CLASSES
-                .iter()
-                .position(|candidate| *candidate == class)
-                .expect("listed class") as u8);
-            writer.u8(ERROR_PRESENTATIONS
-                .iter()
-                .position(|candidate| *candidate == presentation)
-                .expect("listed presentation") as u8);
-            writer.root(*prototype)?;
-        }
-        Ok(())
-    }
-    fn unsnap(
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<Self> {
-        let brand = reader.root()?;
-        let mut prototypes = std::collections::HashMap::new();
-        for _ in 0..reader.len()? {
-            let code = *Code::ALL
-                .get(reader.len()?)
-                .ok_or("invalid snapshot error code")?;
-            let class = *ERROR_CLASSES
-                .get(usize::from(reader.u8()?))
-                .ok_or("invalid snapshot error class")?;
-            let presentation = *ERROR_PRESENTATIONS
-                .get(usize::from(reader.u8()?))
-                .ok_or("invalid snapshot error presentation")?;
-            prototypes.insert((code, class, presentation), reader.root()?);
-        }
-        Ok(Self { brand, prototypes })
-    }
-}
-
 /// Node's source-map cache calls this internal engine hook after validating
 /// the boolean option. Quench has no V8 source-map toggle, so the native hook
 /// is intentionally inert while the JavaScript stack formatter remains in
@@ -476,139 +436,6 @@ pub(crate) fn brand(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     Ok(context.boolean(true))
-}
-
-/// An error of `class` saying `message` whose own enumerable `code` is `code`, the shape
-/// `Object.assign(new class(message), { code })` makes; further fields may follow.
-pub(crate) fn plain_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: Code,
-    message: &str,
-) -> Result<RootId, RootedError> {
-    plain_text_coded(context, class, code.as_str(), message)
-}
-
-/// `plain_coded` for a code that is not a Node `Code`, such as an errno name.
-pub(crate) fn plain_text_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: &str,
-    message: &str,
-) -> Result<RootId, RootedError> {
-    let error = class.create(context, message)?;
-    let code = context.string_rooted(code);
-    define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
-    Ok(error)
-}
-
-/// The message of an `AbortError` with no text of its own.
-pub(crate) const ABORTED: &str = "The operation was aborted";
-
-/// The own-property order of an `AbortError`.
-#[derive(Clone, Copy)]
-pub(crate) enum AbortLayout {
-    /// `code`, `name`, then `cause`.
-    CodeName,
-    /// `name`, `code`, then `cause`.
-    NameCode,
-    /// `cause`, `code`, `name`.
-    CauseFirst,
-}
-
-/// The `cause` an `AbortError` is given, and how it is installed.
-#[derive(Clone, Copy)]
-pub(crate) enum Cause {
-    /// This value, non-enumerable.
-    Value(RootId),
-    /// `signal.reason`, non-enumerable.
-    Reason(RootId),
-    /// `signal.reason`, enumerable, and left out when it is `undefined`.
-    EnumerableReason(RootId),
-}
-
-/// Node's `AbortError`: `message`, `code` `ABORT_ERR` and `name` `AbortError`, in `layout`'s order,
-/// with `cause` when given and `prototype` in place of `Error.prototype` when given.
-pub(crate) fn abort_error(
-    context: &mut NativeContext<'_>,
-    message: &str,
-    layout: AbortLayout,
-    cause: Option<Cause>,
-    prototype: Option<RootId>,
-) -> Result<RootId, RootedError> {
-    let error = context.error_rooted(message)?;
-    if let Some(prototype) = prototype {
-        context.set_prototype_rooted(error, prototype)?;
-    }
-    let cause = match cause {
-        None => None,
-        Some(Cause::Value(value)) => Some((value, Attrs::HIDDEN)),
-        Some(Cause::Reason(signal)) => Some((get(context, signal, "reason")?, Attrs::HIDDEN)),
-        Some(Cause::EnumerableReason(signal)) => {
-            let reason = get(context, signal, "reason")?;
-            (!is_undefined(context, reason)).then_some((reason, Attrs::ENUMERABLE))
-        }
-    };
-    let code = context.string_rooted("ABORT_ERR");
-    let name = context.string_rooted("AbortError");
-    let (first, second) = match layout {
-        AbortLayout::NameCode => ((Key::Name("name"), name), (Key::Name("code"), code)),
-        AbortLayout::CodeName | AbortLayout::CauseFirst => {
-            ((Key::Name("code"), code), (Key::Name("name"), name))
-        }
-    };
-    let cause_first = matches!(layout, AbortLayout::CauseFirst);
-    if cause_first {
-        define_cause(context, error, cause)?;
-    }
-    define_data(context, error, &[first, second], Attrs::ENUMERABLE)?;
-    if !cause_first {
-        define_cause(context, error, cause)?;
-    }
-    Ok(error)
-}
-
-/// Installs `cause`, if any, as `cause` with its attributes.
-fn define_cause(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    cause: Option<(RootId, Attrs)>,
-) -> Result<(), RootedError> {
-    match cause {
-        Some((value, attrs)) => define_data(context, error, &[(Key::Name("cause"), value)], attrs),
-        None => Ok(()),
-    }
-}
-
-/// `plain_coded`, thrown.
-pub(crate) fn throw_plain_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: Code,
-    message: &str,
-) -> RootedError {
-    throw_plain_text_coded(context, class, code.as_str(), message)
-}
-
-/// A plain `RangeError` carrying `ERR_OUT_OF_RANGE`, thrown.
-pub(crate) fn throw_out_of_range(context: &mut NativeContext<'_>, message: &str) -> RootedError {
-    throw_plain_coded(
-        context,
-        ErrorClass::RangeError,
-        crate::modules::codes::OUT_OF_RANGE,
-        message,
-    )
-}
-
-/// `plain_text_coded`, thrown.
-pub(crate) fn throw_plain_text_coded(
-    context: &mut NativeContext<'_>,
-    class: ErrorClass,
-    code: &str,
-    message: &str,
-) -> RootedError {
-    plain_text_coded(context, class, code, message)
-        .map_or_else(|failure| failure, |error| context.throw(error))
 }
 
 /// Gives `error` its own enumerable `code` and throws it.

@@ -293,13 +293,7 @@ fn module_member(
         .find(|(constant, _)| *constant == name)
     {
         let value = c.number(f64::from(value));
-        let key = c.string_rooted(name);
-        return define_data(
-            c,
-            module,
-            &[(Key::Rooted(key), value)],
-            Attrs::of(&[Attr::Enumerable]),
-        );
+        return define_enumerable(c, module, name, value);
     }
     if let Some(&(_, index)) = STREAM_ACCESSORS.iter().find(|(stream, _)| *stream == name) {
         return stream_accessor(c, module, name, index);
@@ -307,28 +301,31 @@ fn module_member(
     match name {
         "constants" => {
             let constants = fs_constants(c)?;
-            let key = c.string_rooted(name);
-            define_data(
-                c,
-                module,
-                &[(Key::Rooted(key), constants)],
-                Attrs::of(&[Attr::Enumerable]),
-            )
+            define_enumerable(c, module, name, constants)
         }
-        "promises" => {
-            let getter = c.host_function_named_with_data(
-                crate::host::shared_vm::operation!("fsPromisesGet"),
-                "get promises",
-                promises,
-            )?;
-            classes::accessor(c, module, name, getter, None)
-        }
+        "promises" => promises_accessor(c, module, promises, name),
         _ => {
             let value = builtin_member(c, name)?;
             let key = c.string_rooted(name);
             define_data(c, module, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)
         }
     }
+}
+
+/// Defines the enumerable data member `name` on `module`.
+fn define_enumerable(c: &mut Context<'_>, module: RootId, name: &str, value: RootId) -> Result<(), RootedError> {
+    let key = c.string_rooted(name);
+    define_data(c, module, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))
+}
+
+/// The `fs.promises` accessor, whose getter returns the promises object.
+fn promises_accessor(c: &mut Context<'_>, module: RootId, promises: RootId, name: &str) -> Result<(), RootedError> {
+    let getter = c.host_function_named_with_data(
+        crate::host::shared_vm::operation!("fsPromisesGet"),
+        "get promises",
+        promises,
+    )?;
+    classes::accessor(c, module, name, getter, None)
 }
 
 /// The accessor of a stream class on `fs`: its getter and setter read and write the class at

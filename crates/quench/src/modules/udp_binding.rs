@@ -271,14 +271,16 @@ pub(crate) fn deliver_message(
         let bytes = units.iter().map(|x| *x as u8).collect::<Vec<_>>();
         let buffer = super::buffer_shared_vm::from_bytes(c, &bytes)?;
         let address = c.object_rooted()?;
+        const ADDRESS_FIELDS: [&str; 3] = ["address", "port", "family"];
+        let members: Vec<Member> = ADDRESS_FIELDS
+            .iter()
+            .enumerate()
+            .map(|(slot, &name)| Member::Data(Key::Name(name), DataValue::Capture(slot)))
+            .collect();
         install_members(
             c,
             address,
-            &[
-                Member::Data(Key::Name("address"), DataValue::Capture(0)),
-                Member::Data(Key::Name("port"), DataValue::Capture(1)),
-                Member::Data(Key::Name("family"), DataValue::Capture(2)),
-            ],
+            &members,
             Attrs::ENUMERABLE,
             &[
                 args[MESSAGE_ADDRESS_ARGUMENT],

@@ -2,12 +2,14 @@ use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members
 use crate::modules::host_members::define_data;
 use crate::modules::js::{call_method, get, node_state, set_checked};
 use quench_runtime::{NativeContext, RootId, RootedError};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 #[path = "module_shared_vm/builtins.rs"]
 mod builtins;
 #[path = "module_shared_vm/compile_cache.rs"]
 mod compile_cache;
+#[path = "module_shared_vm/create_require.rs"]
+mod create_require;
 #[path = "module_shared_vm/extension_handlers.rs"]
 mod extension_handlers;
 #[path = "module_shared_vm/install.rs"]
@@ -34,6 +36,7 @@ use package_lookup::{
     has_url_scheme, package_scope,
 };
 use resolution_errors::{invalid_url, invalid_url_scheme, module_not_found};
+pub(crate) use create_require::create_require;
 pub(crate) use search_paths::{
     global_paths, init_paths, install_global_paths, node_module_paths, node_search_paths,
     resolve_lookup_paths,
@@ -66,6 +69,16 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     install_constants(context, module)?;
     install_compile_cache_functions(context, module)?;
     install_path_hooks(context, module)?;
+    install_resolution_functions(context, module)?;
+    super::source_map_shared_vm::install(context, module, true)?;
+    Ok(module)
+}
+
+/// The resolution entry points `Module` exposes: `_resolveFilename` and `findPackageJSON`.
+fn install_resolution_functions(
+    context: &mut NativeContext<'_>,
+    module: RootId,
+) -> Result<(), RootedError> {
     let resolve_filename =
         context.host_function(crate::host::shared_vm::operation!("_resolveFilename"))?;
     set_checked(
@@ -83,9 +96,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
         "findPackageJSON",
         find_package_json,
         "install module.",
-    )?;
-    super::source_map_shared_vm::install(context, module, true)?;
-    Ok(module)
+    )
 }
 
 fn name_function(
@@ -348,71 +359,6 @@ fn package_json_path(
         };
     }
     find_specifier_package(context, specifier, base_path)
-}
-
-/// The file name `createRequire` receives: a file URL or an absolute path, as Node requires.
-fn require_filename(context: &mut NativeContext<'_>, input: RootId) -> Result<String, RootedError> {
-    // Node deliberately tests this URL-like shape before string coercion.
-    // Getter order and exceptions here are outside the conversion catch.
-    let url_like = super::url_shared_vm::is_url_like(context, input)?;
-    let text = context.string_text(input)?;
-    let relative = text
-        .as_ref()
-        .is_some_and(|text| !Path::new(text).is_absolute());
-    if url_like || relative {
-        return file_url_filename(context, input);
-    }
-    text.ok_or_else(|| invalid_filename(context, input))
-}
-
-/// Converts a file URL input to its path, mapping any failure to the Node argument error.
-fn file_url_filename(
-    context: &mut NativeContext<'_>,
-    input: RootId,
-) -> Result<String, RootedError> {
-    let conversion = (|| {
-        let text = context.to_string(input)?;
-        let text = context.string_rooted(&text);
-        let undefined = context.undefined();
-        let filename = super::url_shared_vm::file_url_to_path(context, undefined, &[text])?;
-        context.to_string(filename)
-    })();
-    match conversion {
-        Ok(filename) => Ok(filename),
-        Err(error) => {
-            if let Some(exception) = error.exception {
-                context.release_root(exception);
-            }
-            Err(invalid_filename(context, input))
-        }
-    }
-}
-
-/// The `ERR_INVALID_ARG_VALUE` error for a `createRequire` filename.
-fn invalid_filename(context: &mut NativeContext<'_>, input: RootId) -> RootedError {
-    super::util_shared_vm::argument_value_error(
-        context,
-        input,
-        "filename",
-        "must be a file URL object, file URL string, or absolute path string",
-    ).unwrap_or_else(|error| error)
-}
-
-pub(crate) fn create_require(
-    context: &mut NativeContext<'_>,
-    _: RootId,
-    args: &[RootId],
-) -> Result<RootId, RootedError> {
-    let input = args.first().copied().unwrap_or_else(|| context.undefined());
-    let filename = require_filename(context, input)?;
-    // A trailing separator gives the require a directory, rather than its parent.
-    let trailing_separator = filename.ends_with('/') || (cfg!(windows) && filename.ends_with('\\'));
-    let filename = if trailing_separator {
-        PathBuf::from(filename).join("noop.js")
-    } else {
-        PathBuf::from(filename)
-    };
-    crate::host::shared_vm::commonjs::create_require(context, &filename)
 }
 
 fn process_env(context: &mut NativeContext<'_>, name: &str) -> Result<Option<String>, RootedError> {

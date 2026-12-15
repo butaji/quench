@@ -128,23 +128,30 @@ fn socket_address(item: &libc::addrinfo) -> Option<IpAddr> {
     }
 }
 
+/// The named `getaddrinfo` codes and the classification each one takes.
+const NAMED_GAI_CODES: [(i32, GaiCode); 11] = [
+    (native::EAI_ADDRFAMILY, GaiCode::AddrFamily),
+    (native::EAI_AGAIN, GaiCode::Again),
+    (native::EAI_BADFLAGS, GaiCode::BadFlags),
+    (native::EAI_CANCELED, GaiCode::Canceled),
+    (native::EAI_FAIL, GaiCode::Fail),
+    (native::EAI_FAMILY, GaiCode::Family),
+    (native::EAI_MEMORY, GaiCode::Memory),
+    (native::EAI_NONAME, GaiCode::NoName),
+    (native::EAI_OVERFLOW, GaiCode::Overflow),
+    (native::EAI_SERVICE, GaiCode::Service),
+    (native::EAI_SOCKTYPE, GaiCode::SockType),
+];
+
 /// Classifies a nonzero `getaddrinfo` return code.
 pub fn gai_error(code: i32) -> ResolveError {
     match code {
-        native::EAI_ADDRFAMILY => ResolveError::Gai(GaiCode::AddrFamily),
-        native::EAI_AGAIN => ResolveError::Gai(GaiCode::Again),
-        native::EAI_BADFLAGS => ResolveError::Gai(GaiCode::BadFlags),
-        native::EAI_CANCELED => ResolveError::Gai(GaiCode::Canceled),
-        native::EAI_FAIL => ResolveError::Gai(GaiCode::Fail),
-        native::EAI_FAMILY => ResolveError::Gai(GaiCode::Family),
-        native::EAI_MEMORY => ResolveError::Gai(GaiCode::Memory),
         native::EAI_NODATA => ResolveError::NoData,
-        native::EAI_NONAME => ResolveError::Gai(GaiCode::NoName),
-        native::EAI_OVERFLOW => ResolveError::Gai(GaiCode::Overflow),
-        native::EAI_SERVICE => ResolveError::Gai(GaiCode::Service),
-        native::EAI_SOCKTYPE => ResolveError::Gai(GaiCode::SockType),
         // Preserve errno before another system call can overwrite it.
         libc::EAI_SYSTEM => ResolveError::System(io::Error::last_os_error().raw_os_error()),
-        _ => ResolveError::Unrecognized,
+        _ => NAMED_GAI_CODES
+            .iter()
+            .find(|(named, _)| *named == code)
+            .map_or(ResolveError::Unrecognized, |&(_, named)| ResolveError::Gai(named)),
     }
 }

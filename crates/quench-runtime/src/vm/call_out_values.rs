@@ -17,6 +17,7 @@ impl Vm {
         second: Option<Value>,
     ) -> Result<Option<Value>, JsError> {
         let operand = second.unwrap_or(Value::UNDEFINED);
+        let first = first.unwrap_or(Value::UNDEFINED);
         match step {
             ValueStep::ResolveName { .. } | ValueStep::DeleteName { .. } => {
                 self.name_binding_step(p, site, step).map(Some)
@@ -28,19 +29,11 @@ impl Vm {
                 self.load_resolved_name(p, operand, atom, strict).map(Some)
             }
             ValueStep::StoreResolvedName { atom, strict } => {
-                let value = first.unwrap_or(Value::UNDEFINED);
-                match strict {
-                    true => self.store_resolved_name::<Strict>(p, operand, atom, value)?,
-                    false => self.store_resolved_name::<Sloppy>(p, operand, atom, value)?,
-                }
-                Ok(None)
+                self.store_resolved_step(p, operand, atom, first, strict).map(|()| None)
             }
             ValueStep::CloneEnv { plan } => self.clone_env_step(p, plan).map(|()| None),
             ValueStep::GetAsyncIterator => self.get_async_iterator(p, operand).map(Some),
-            ValueStep::RequireIteratorResult => {
-                self.require_iterator_result(p, operand)?;
-                Ok(None)
-            }
+            ValueStep::RequireIteratorResult => self.require_iterator_result(p, operand).map(|()| None),
             ValueStep::StringConcat { .. } | ValueStep::StringCaseIndex { .. } => {
                 self.string_value_step(p, step, operand).map(Some)
             }
@@ -48,9 +41,24 @@ impl Vm {
                 self.iterator_call_step(p, base, count).map(|()| None)
             }
             ValueStep::CloseScope { window } => {
-                let err = first.unwrap_or(Value::UNDEFINED);
-                self.close_scope_step(p, window, err).map(|()| None)
+                self.close_scope_step(p, window, first).map(|()| None)
             }
+        }
+    }
+
+    /// The store of `value` to the resolved name `atom` of the object `object`, by the strictness
+    /// of the store.
+    fn store_resolved_step(
+        &mut self,
+        p: &ResidualProgram,
+        object: Value,
+        atom: Atom,
+        value: Value,
+        strict: bool,
+    ) -> Result<(), JsError> {
+        match strict {
+            true => self.store_resolved_name::<Strict>(p, object, atom, value),
+            false => self.store_resolved_name::<Sloppy>(p, object, atom, value),
         }
     }
 

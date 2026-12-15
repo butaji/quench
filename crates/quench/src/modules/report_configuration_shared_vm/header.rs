@@ -259,36 +259,45 @@ fn network_interfaces(context: &mut Context<'_>) -> Result<RootId, RootedError> 
     )?;
     let fields = context.array_like_values_rooted(fields)?;
     let mut records = Vec::new();
-    for [name, address, netmask, family, mac, internal, scope] in fields
+    for interface in fields
         .as_chunks::<{ crate::modules::os_shared_vm::INTERFACE_FIELDS }>()
         .0
     {
-        let record = context.object_rooted()?;
-        for (key, value) in [
-            ("name", *name),
-            ("internal", *internal),
-            ("mac", *mac),
-            ("address", *address),
-            ("netmask", *netmask),
-            ("family", *family),
-        ] {
-            let install_key = context.string_rooted(key);
-            define_data(
-                context,
-                record,
-                &[(Key::Rooted(install_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
-        }
-        if context.to_number(*scope)? != crate::modules::os_shared_vm::NO_SCOPE {
-            define_data(
-                context,
-                record,
-                &[(Key::Name("scopeid"), *scope)],
-                Attrs::ENUMERABLE,
-            )?;
-        }
-        records.push(record);
+        records.push(interface_record(context, interface)?);
     }
     context.array_rooted(&records)
+}
+
+/// One interface address's record, from its fields in the order `interfaces` reports them.
+fn interface_record(
+    context: &mut Context<'_>,
+    interface: &[RootId; crate::modules::os_shared_vm::INTERFACE_FIELDS],
+) -> Result<RootId, RootedError> {
+    let [name, address, netmask, family, mac, internal, scope] = *interface;
+    let record = context.object_rooted()?;
+    for (key, value) in [
+        ("name", name),
+        ("internal", internal),
+        ("mac", mac),
+        ("address", address),
+        ("netmask", netmask),
+        ("family", family),
+    ] {
+        let install_key = context.string_rooted(key);
+        define_data(
+            context,
+            record,
+            &[(Key::Rooted(install_key), value)],
+            Attrs::ENUMERABLE,
+        )?;
+    }
+    if context.to_number(scope)? != crate::modules::os_shared_vm::NO_SCOPE {
+        define_data(
+            context,
+            record,
+            &[(Key::Name("scopeid"), scope)],
+            Attrs::ENUMERABLE,
+        )?;
+    }
+    Ok(record)
 }

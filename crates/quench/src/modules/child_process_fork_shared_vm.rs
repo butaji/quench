@@ -7,6 +7,8 @@ use quench_runtime::{NativeContext, RootId, RootedError};
 
 /// The `options` argument of `fork(modulePath, args, options)`.
 const FORK_OPTIONS_ARG: usize = 2;
+/// The capture slot of the `options` member in the plan object, after `file` and `args`.
+const PLAN_OPTIONS_CAPTURE: usize = 2;
 
 fn invalid(
     context: &mut NativeContext<'_>,
@@ -80,7 +82,7 @@ pub(crate) fn plan(
         &[
             Member::Data(Key::Name("file"), DataValue::Capture(0)),
             Member::Data(Key::Name("args"), DataValue::Capture(1)),
-            Member::Data(Key::Name("options"), DataValue::Capture(2)),
+            Member::Data(Key::Name("options"), DataValue::Capture(PLAN_OPTIONS_CAPTURE)),
         ],
         Attrs::ENUMERABLE,
         &[file, arguments, options],

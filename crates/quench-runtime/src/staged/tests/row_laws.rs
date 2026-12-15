@@ -36,38 +36,45 @@ fn specializing_a_counted_row_preserves_edges_and_registers() {
     let mut stage = Concrete::reading(&heap);
     for (first, limit, stride) in [(1, 4, 1), (4, 1, -2), (4, 1, 1), (1, 4, 0)] {
         let words = [first, limit, stride, 0, 0, 0].map(|n| Value::integer(n).to_bits());
-        let mut general = frame(&words);
-        let mut specialized = frame(&words);
-        let prep = LoopPhase::Prep;
-        let advance = LoopPhase::Step { register: Register::from_raw(5) };
-        for phase in [prep, advance, advance] {
-            let op = Operation::CountedLoop(CountedLoop {
-                phase,
-                window: crate::bytecode::LoopWindow::from_base(Register::from_raw(0)),
-                target: 15,
-                trips: None,
-            });
-            let expected = step(&mut stage, &mut general, op);
-            let actual =
-                step_of::<op_kind::kind_types::CountedLoop_, _, _>(&mut stage, &mut specialized, op);
-            let flow_result = step_flow(&mut stage, &mut flow, op);
-            assert_eq!(general.registers, specialized.registers);
-            assert_eq!(flow.registers, general.registers);
-            match (expected, actual, flow_result) {
-                (Step::Unresolved, Step::Unresolved, Step::Unresolved) => {
-                    assert_eq!(stride, 0);
-                    assert_eq!(specialized.registers, words);
+        assert_counted_phases_agree(&mut stage, words, stride);
+    }
+}
+
+/// Runs the phases of one counted loop over `words` through the general and the specialized
+/// dispatchers, and the flow dispatcher, asserting that they agree on the registers and on each
+/// phase's outcome until the loop's edge.
+fn assert_counted_phases_agree(stage: &mut Concrete, words: [u64; 6], stride: i32) {
+    let mut general = frame(&words);
+    let mut specialized = frame(&words);
+    let prep = LoopPhase::Prep;
+    let advance = LoopPhase::Step { register: Register::from_raw(5) };
+    for phase in [prep, advance, advance] {
+        let op = Operation::CountedLoop(CountedLoop {
+            phase,
+            window: crate::bytecode::LoopWindow::from_base(Register::from_raw(0)),
+            target: 15,
+            trips: None,
+        });
+        let expected = step(&mut *stage, &mut general, op);
+        let actual =
+            step_of::<op_kind::kind_types::CountedLoop_, _, _>(&mut *stage, &mut specialized, op);
+        let flow_result = step_flow(&mut *stage, &mut flow, op);
+        assert_eq!(general.registers, specialized.registers);
+        assert_eq!(flow.registers, general.registers);
+        match (expected, actual, flow_result) {
+            (Step::Unresolved, Step::Unresolved, Step::Unresolved) => {
+                assert_eq!(stride, 0);
+                assert_eq!(specialized.registers, words);
+                break;
+            }
+            (Step::Control(a), Step::Control(b), Step::Control(c)) => {
+                assert_eq!(a, c);
+                assert_eq!(a, b);
+                if (phase == prep) == (a == Edge::Target) {
                     break;
                 }
-                (Step::Control(a), Step::Control(b), Step::Control(c)) => {
-                    assert_eq!(a, c);
-                    assert_eq!(a, b);
-                    if (phase == prep) == (a == Edge::Target) {
-                        break;
-                    }
-                }
-                _ => panic!("specialized loop changed the outcome"),
             }
+            _ => panic!("specialized loop changed the outcome"),
         }
     }
 }

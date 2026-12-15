@@ -5,8 +5,9 @@ use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::{Definer, Signature};
 use quench_facts::thrown::Thrown;
-use quench_layers::engine::closed::{AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, Made, Receiving};
-use quench_runtime::bytecode::{Register, WideInstruction};
+use super::fields::ElementPlans;
+use quench_layers::engine::closed::{AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, FieldAt, Made, Receiving, StoreAt};
+use quench_runtime::bytecode::{Atom, Register, WideInstruction};
 use quench_runtime::staged::lifetime::{Passable, ProofTable, passable as held_passable};
 use quench_runtime::staged::proofs::{BodyExit, Making, Property, RowFacts, Target};
 use quench_runtime::staged::{CallOperation, Invocation, Operation, Receiver};
@@ -26,34 +27,16 @@ impl Definer<'_, '_, '_> {
         let static_result = self
             .proven(|proofs| proofs.static_result(self.module.set, self.index, pc, instruction))
             .map_err(|why| Missing::Representation(why.to_string()))?;
-        let index = self.index;
         let (named, field, store, (element_read, element_store, element_write)) =
-            self.module.world.proven(|proofs| match proofs.property_at(index, pc) {
-                Some(Property::Field(access)) => {
-                    let (field, store) = self.field_plans(pc, static_result.is_some(), &access, &mut tickets)?;
-                    Ok((Some(access.atom()), field, store, (None, None, None)))
-                }
-                Some(Property::Element(access)) => {
-                    let plans = self.element_plans(pc, &access, &mut tickets).map_err(Missing::Storage)?;
-                    Ok((None, None, None, plans))
-                }
-                None => Ok::<_, Missing>((None, None, None, (None, None, None))),
-            })?;
+            self.property_plans(pc, static_result.is_some(), &mut tickets)?;
         let made = self.making(pc)?;
         let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
         let truncated_sum = self.signature.wraps.proof_at(pc);
         let error_message = self.error_message_plan(pc, instruction, &target, &mut tickets)?;
         Ok(ClosedPlans {
             allocated: made.as_ref().map(Emitted::record),
-            text: self.text_host(pc),
             named,
-            clock: matches!(target, Target::Clock),
-            line: matches!(target, Target::Line),
             slot: environment,
-            environment: true,
-            generic: true,
-            call: true,
-            unobserved_return_count: self.proven(|proofs| proofs.unobserved_return_count(self.source)),
             truncated_sum,
             host,
             error_message,
@@ -63,13 +46,51 @@ impl Definer<'_, '_, '_> {
             element_read,
             element_store,
             element_write,
-            this: self.this.is_some(),
-            successors: self.successors(pc, instruction),
             static_result,
             proofs: tickets,
             passable,
-            ..ClosedPlans::default()
+            ..self.row_marks(pc, instruction, &target)
         })
+    }
+
+    /// The plans of the row at `pc` that come from its position alone: its text, its target's
+    /// marks, the emitted call and element flags, and its successors.
+    fn row_marks(&self, pc: usize, instruction: WideInstruction, target: &Target) -> ClosedPlans {
+        ClosedPlans {
+            text: self.text_host(pc),
+            clock: matches!(target, Target::Clock),
+            line: matches!(target, Target::Line),
+            environment: true,
+            generic: true,
+            call: true,
+            unobserved_return_count: self.proven(|proofs| proofs.unobserved_return_count(self.source)),
+            this: self.this.is_some(),
+            successors: self.successors(pc, instruction),
+            ..ClosedPlans::default()
+        }
+    }
+
+    /// The property plans of the row at `pc`: a named field's, or an element's, with the field's atom
+    /// (`Property::Field`, `Property::Element`).
+    fn property_plans(
+        &mut self,
+        pc: usize,
+        static_result: bool,
+        tickets: &mut ClosedProofs,
+    ) -> Result<(Option<Atom>, Option<FieldAt>, Option<StoreAt>, ElementPlans), Missing> {
+        let index = self.index;
+        let plans = self.module.world.proven(|proofs| match proofs.property_at(index, pc) {
+            Some(Property::Field(access)) => {
+                let (field, store) = self.field_plans(pc, static_result, &access, tickets)?;
+                Ok((Some(access.atom()), field, store, (None, None, None)))
+            }
+            Some(Property::Element(access)) => {
+                let plans = self.element_plans(pc, &access, tickets).map_err(Missing::Storage)?;
+                Ok((None, None, None, plans))
+            }
+            None => Ok::<_, Missing>((None, None, None, (None, None, None))),
+        })?;
+        Ok(plans)
     }
 
     /// The call the row at `pc` realizes where its target is one the closed row emits: a direct or super call (its callee

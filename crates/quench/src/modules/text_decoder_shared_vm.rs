@@ -38,6 +38,18 @@ pub(crate) fn initialize(
             crate::host::shared_vm::operation!("textDecoderDecodeMethod"),
         )],
     )?;
+    define_decoder_getters(context, decoder_prototype)?;
+    to_string_tag(context, decoder_prototype, "TextDecoder")?;
+    let global = context.global_root()?;
+    define_data(context, global, &[(Key::Name("TextDecoder"), decoder)], Attrs::HIDDEN)?;
+    Ok(context.undefined())
+}
+
+/// The read-only `encoding`, `fatal` and `ignoreBOM` accessors of a TextDecoder.
+fn define_decoder_getters(
+    context: &mut NativeContext<'_>,
+    decoder_prototype: RootId,
+) -> Result<(), RootedError> {
     for (name, getter) in [
         (
             "encoding",
@@ -62,10 +74,7 @@ pub(crate) fn initialize(
             ENUMERABLE_CONFIGURABLE,
         )?;
     }
-    to_string_tag(context, decoder_prototype, "TextDecoder")?;
-    let global = context.global_root()?;
-    define_data(context, global, &[(Key::Name("TextDecoder"), decoder)], Attrs::HIDDEN)?;
-    Ok(context.undefined())
+    Ok(())
 }
 
 /// The private slot holding a TextDecoder's `[encoding, fatal, ignoreBOM, pending, bomSeen]`:

@@ -3,6 +3,7 @@
 //! dictionary, whose output Node's compound-dictionary decoder rejects, so encoding with
 //! a dictionary reports Node's dictionary load failure instead.
 use super::{Failure, FailureCode, Step};
+use crate::modules::codes;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::zlib_constants::Mode;
 use brotli::enc::encode::{
@@ -20,40 +21,52 @@ pub(crate) const PARAM_UNSET: u32 = u32::MAX;
 const FINISH: i32 = BrotliEncoderOperation::BROTLI_OPERATION_FINISH as i32;
 /// `BROTLI_DECODER_PARAM_LARGE_WINDOW`.
 const DECODER_PARAM_LARGE_WINDOW: usize = 1;
-/// The Node code for a Brotli decoder error: `ERR_` and the name `BrotliDecoderErrorString`
-/// gives, such as `ERR__ERROR_FORMAT_PADDING_2`.
+/// The Node code for each Brotli decoder error, by its negated errno: the `ERR_` name
+/// `BrotliDecoderErrorString` gives, such as `ERR__ERROR_FORMAT_PADDING_2`. Errnos that no
+/// code names are `INVALID`.
+const DECODER_ERROR_CODES: [Code; 32] = [
+    codes::INVALID,
+    codes::_ERROR_FORMAT_EXUBERANT_NIBBLE,
+    codes::_ERROR_FORMAT_RESERVED,
+    codes::_ERROR_FORMAT_EXUBERANT_META_NIBBLE,
+    codes::_ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET,
+    codes::_ERROR_FORMAT_SIMPLE_HUFFMAN_SAME,
+    codes::_ERROR_FORMAT_CL_SPACE,
+    codes::_ERROR_FORMAT_HUFFMAN_SPACE,
+    codes::_ERROR_FORMAT_CONTEXT_MAP_REPEAT,
+    codes::_ERROR_FORMAT_BLOCK_LENGTH_1,
+    codes::_ERROR_FORMAT_BLOCK_LENGTH_2,
+    codes::_ERROR_FORMAT_TRANSFORM,
+    codes::_ERROR_FORMAT_DICTIONARY,
+    codes::_ERROR_FORMAT_WINDOW_BITS,
+    codes::_ERROR_FORMAT_PADDING_1,
+    codes::_ERROR_FORMAT_PADDING_2,
+    codes::_ERROR_FORMAT_DISTANCE,
+    codes::_ERROR_FORMAT_BLOCK_SWITCH,
+    codes::INVALID,
+    codes::_ERROR_DICTIONARY_NOT_SET,
+    codes::_ERROR_INVALID_ARGUMENTS,
+    codes::_ERROR_ALLOC_CONTEXT_MODES,
+    codes::_ERROR_ALLOC_TREE_GROUPS,
+    codes::INVALID,
+    codes::INVALID,
+    codes::_ERROR_ALLOC_CONTEXT_MAP,
+    codes::_ERROR_ALLOC_RING_BUFFER_1,
+    codes::_ERROR_ALLOC_RING_BUFFER_2,
+    codes::INVALID,
+    codes::INVALID,
+    codes::_ERROR_ALLOC_BLOCK_TYPE_TREES,
+    codes::_ERROR_UNREACHABLE,
+];
+
 fn decoder_error_code(errno: i32) -> Code {
-    use crate::modules::codes;
-    match errno {
-        -1 => codes::_ERROR_FORMAT_EXUBERANT_NIBBLE,
-        -2 => codes::_ERROR_FORMAT_RESERVED,
-        -3 => codes::_ERROR_FORMAT_EXUBERANT_META_NIBBLE,
-        -4 => codes::_ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET,
-        -5 => codes::_ERROR_FORMAT_SIMPLE_HUFFMAN_SAME,
-        -6 => codes::_ERROR_FORMAT_CL_SPACE,
-        -7 => codes::_ERROR_FORMAT_HUFFMAN_SPACE,
-        -8 => codes::_ERROR_FORMAT_CONTEXT_MAP_REPEAT,
-        -9 => codes::_ERROR_FORMAT_BLOCK_LENGTH_1,
-        -10 => codes::_ERROR_FORMAT_BLOCK_LENGTH_2,
-        -11 => codes::_ERROR_FORMAT_TRANSFORM,
-        -12 => codes::_ERROR_FORMAT_DICTIONARY,
-        -13 => codes::_ERROR_FORMAT_WINDOW_BITS,
-        -14 => codes::_ERROR_FORMAT_PADDING_1,
-        -15 => codes::_ERROR_FORMAT_PADDING_2,
-        -16 => codes::_ERROR_FORMAT_DISTANCE,
-        -17 => codes::_ERROR_FORMAT_BLOCK_SWITCH,
-        -19 => codes::_ERROR_DICTIONARY_NOT_SET,
-        -20 => codes::_ERROR_INVALID_ARGUMENTS,
-        -21 => codes::_ERROR_ALLOC_CONTEXT_MODES,
-        -22 => codes::_ERROR_ALLOC_TREE_GROUPS,
-        -25 => codes::_ERROR_ALLOC_CONTEXT_MAP,
-        -26 => codes::_ERROR_ALLOC_RING_BUFFER_1,
-        -27 => codes::_ERROR_ALLOC_RING_BUFFER_2,
-        -30 => codes::_ERROR_ALLOC_BLOCK_TYPE_TREES,
-        -31 => codes::_ERROR_UNREACHABLE,
-        _ => codes::INVALID,
-    }
+    errno
+        .checked_neg()
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| DECODER_ERROR_CODES.get(index).copied())
+        .unwrap_or(codes::INVALID)
 }
+
 /// Node reports a truncated stream as zlib's `Z_BUF_ERROR`.
 const Z_BUF_ERROR: i32 = -5;
 /// The encoder parameters, by the index Node's parameter array uses.

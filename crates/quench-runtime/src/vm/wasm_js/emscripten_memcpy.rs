@@ -85,38 +85,47 @@ impl Vm {
         current_memory: Value,
         memory_length: usize,
     ) -> bool {
-        let (view_buffer, view_offset) = match self.heap.get(view) {
-            Some(Cell::TypedArray { buffer, object, .. })
-                if object.native.kind() == crate::heap::TypedArrayKind::Uint8 =>
-            {
-                (*buffer, object.offset)
-            }
-            _ => return false,
-        };
-        if view_offset != 0 {
+        let Some(view_buffer) = self.zero_offset_uint8_buffer(view) else {
             return false;
-        }
+        };
+        self.typed_array_length(view) == Some(memory_length)
+            && self.wasm_buffer_length(current_memory, view_buffer) == Some(memory_length)
+    }
 
+    /// The buffer of a Uint8 view at offset zero, if `view` is one.
+    fn zero_offset_uint8_buffer(&self, view: Value) -> Option<Value> {
+        match self.heap.get(view) {
+            Some(Cell::TypedArray { buffer, object, .. })
+                if object.native.kind() == crate::heap::TypedArrayKind::Uint8
+                    && object.offset == 0 =>
+            {
+                Some(*buffer)
+            }
+            _ => None,
+        }
+    }
+
+    /// The length of `view_buffer` when it is the unshared, live buffer of the Wasm memory
+    /// `current_memory`, a view of the memory's own bytes.
+    fn wasm_buffer_length(&self, current_memory: Value, view_buffer: Value) -> Option<usize> {
         let (memory_bytes, memory_buffer) = match self.heap.get(current_memory) {
             Some(Cell::WasmMemory { bytes, buffer, .. }) => (bytes, *buffer),
-            _ => return false,
+            _ => return None,
         };
         if memory_buffer.is_undefined() || view_buffer != memory_buffer {
-            return false;
+            return None;
         }
-
-        let buffer_bytes = match self.heap.get(view_buffer) {
+        match self.heap.get(view_buffer) {
             Some(Cell::ArrayBuffer { bytes, state, .. })
                 if !state.shared()
                     && !state.detached()
                     && !state.immutable()
                     && bytes.is_wasm_view_of(memory_bytes) =>
             {
-                bytes
+                Some(bytes.len())
             }
-            _ => return false,
-        };
-        self.typed_array_length(view) == Some(memory_length) && buffer_bytes.len() == memory_length
+            _ => None,
+        }
     }
 
     /// Whether the exact Emscripten helper call can be inlined without running any

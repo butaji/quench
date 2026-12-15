@@ -211,43 +211,17 @@ fn base_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedEr
 /// empty string.
 fn base_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     let members: Vec<Member> = [
-        (
-            "reset",
-            crate::host::shared_vm::marked_operation!("zlibReset"),
-        ),
-        (
-            "_flush",
-            crate::host::shared_vm::marked_operation!("zlibFlushLast"),
-        ),
-        (
-            "_final",
-            crate::host::shared_vm::marked_operation!("zlibFinal"),
-        ),
-        (
-            "flush",
-            crate::host::shared_vm::marked_operation!("zlibFlush"),
-        ),
-        (
-            "close",
-            crate::host::shared_vm::marked_operation!("zlibClose"),
-        ),
-        (
-            "_destroy",
-            crate::host::shared_vm::marked_operation!("zlibDestroy"),
-        ),
-        (
-            "_transform",
-            crate::host::shared_vm::marked_operation!("zlibTransform"),
-        ),
-        (
-            "_processChunk",
-            crate::host::shared_vm::marked_operation!("zlibProcessChunk"),
-        ),
+        ("reset", crate::host::shared_vm::marked_operation!("zlibReset")),
+        ("_flush", crate::host::shared_vm::marked_operation!("zlibFlushLast")),
+        ("_final", crate::host::shared_vm::marked_operation!("zlibFinal")),
+        ("flush", crate::host::shared_vm::marked_operation!("zlibFlush")),
+        ("close", crate::host::shared_vm::marked_operation!("zlibClose")),
+        ("_destroy", crate::host::shared_vm::marked_operation!("zlibDestroy")),
+        ("_transform", crate::host::shared_vm::marked_operation!("zlibTransform")),
+        ("_processChunk", crate::host::shared_vm::marked_operation!("zlibProcessChunk")),
     ]
     .into_iter()
-    .map(|(name, operation)| {
-        plain_method(name, operation, FunctionName::Empty)
-    })
+    .map(|(name, operation)| plain_method(name, operation, FunctionName::Empty))
     .collect();
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
 }

@@ -1,386 +1,22 @@
 //! The class half of the DOM classes: members installed on prototypes, the `Event`,
 //! `CustomEvent` and `EventTarget` constructors (`install`), and the custom inspection they share.
-use super::event::EventView;
 use super::*;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::host_members;
 
+mod events;
+mod inspect;
+mod model;
+pub(crate) use events::install;
+pub(in crate::modules) use inspect::{Shallow, custom_inspect};
+pub(crate) use model::{Attrs, Key, WellKnown};
+pub(in crate::modules) use model::{
+    Accessor, AccessorName, Attr, AttrUpdate, DataValue, DescriptorSlots, FunctionName, Member,
+    Method, MethodData, plain_method, plain_method_keyed,
+};
+
 /// The argument position of a custom inspection's `inspect` function.
 const INSPECT_FN_ARG: usize = 2;
-
-/// The attributes of a defined property: whether it is writable, enumerable and configurable.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Attrs(u8);
-
-/// One attribute of an `Attrs` set.
-#[derive(Clone, Copy)]
-pub(in crate::modules) enum Attr {
-    Writable,
-    Enumerable,
-    Configurable,
-}
-
-impl Attrs {
-    /// Configurable only: a constructor's `length`.
-    pub(in crate::modules) const CONFIGURABLE: Self = Self::of(&[Attr::Configurable]);
-    /// Writable and configurable, not enumerable: a class method.
-    pub(in crate::modules) const HIDDEN: Self = Self::of(&[Attr::Writable, Attr::Configurable]);
-    /// Writable, enumerable and configurable: a method Node assigns to its prototype.
-    pub(in crate::modules) const ENUMERABLE: Self =
-        Self::of(&[Attr::Writable, Attr::Enumerable, Attr::Configurable]);
-
-    /// The set holding `attrs`.
-    pub(in crate::modules) const fn of(attrs: &[Attr]) -> Self {
-        let mut bits = 0;
-        let mut index = 0;
-        while index < attrs.len() {
-            let bit: u8 = 1 << (attrs[index] as u8);
-            bits |= bit;
-            index += 1;
-        }
-        Self(bits)
-    }
-
-    /// Whether `attr` is in the set.
-    pub(in crate::modules) const fn has(self, attr: Attr) -> bool {
-        self.0 & (1 << (attr as u8)) != 0
-    }
-}
-
-/// Which attributes a descriptor sets: `present` names the ones it sets and `values` their
-/// state. An attribute outside `present` keeps its current state.
-#[derive(Clone, Copy)]
-pub(in crate::modules) struct AttrUpdate {
-    pub(in crate::modules) present: Attrs,
-    pub(in crate::modules) values: Attrs,
-}
-
-impl AttrUpdate {
-    /// Sets no attribute.
-    pub(in crate::modules) const NONE: Self = Self {
-        present: Attrs::of(&[]),
-        values: Attrs::of(&[]),
-    };
-
-    /// Sets the attributes in `only` to their state in `values`.
-    pub(in crate::modules) const fn only(only: Attrs, values: Attrs) -> Self {
-        Self {
-            present: only,
-            values,
-        }
-    }
-
-    /// The state `attr` is set to, or `None` when this update leaves it.
-    fn field(self, attr: Attr) -> Option<bool> {
-        self.present.has(attr).then(|| self.values.has(attr))
-    }
-}
-
-/// The fields of a `Descriptor` member: a value and accessor functions, each read from a
-/// capture slot, and the attributes it sets. A field left `None` is not set.
-#[derive(Clone, Copy)]
-pub(in crate::modules) struct DescriptorSlots {
-    pub(in crate::modules) value: Option<usize>,
-    pub(in crate::modules) get: Option<usize>,
-    pub(in crate::modules) set: Option<usize>,
-    pub(in crate::modules) attrs: AttrUpdate,
-}
-
-impl DescriptorSlots {
-    /// Attributes only: no value, getter or setter.
-    pub(in crate::modules) const fn attributes(attrs: AttrUpdate) -> Self {
-        Self {
-            value: None,
-            get: None,
-            set: None,
-            attrs,
-        }
-    }
-
-    /// The value at capture `slot`, with the attributes of `attrs`.
-    pub(in crate::modules) const fn value(slot: usize, attrs: AttrUpdate) -> Self {
-        Self {
-            value: Some(slot),
-            get: None,
-            set: None,
-            attrs,
-        }
-    }
-
-    /// The descriptor these slots describe, with each slot read from `captures`.
-    fn to_fields(self, captures: &[RootId]) -> Result<DescriptorFields, RootedError> {
-        Ok(DescriptorFields {
-            value: optional_capture(captures, self.value)?,
-            get: optional_capture(captures, self.get)?,
-            set: optional_capture(captures, self.set)?,
-            writable: self.attrs.field(Attr::Writable),
-            enumerable: self.attrs.field(Attr::Enumerable),
-            configurable: self.attrs.field(Attr::Configurable),
-        })
-    }
-}
-
-/// The capture at `slot`, or `None` when no slot is given.
-fn optional_capture(
-    captures: &[RootId],
-    slot: Option<usize>,
-) -> Result<Option<RootId>, RootedError> {
-    slot.map(|slot| capture(captures, slot)).transpose()
-}
-
-/// The capture at `slot`.
-fn capture(captures: &[RootId], slot: usize) -> Result<RootId, RootedError> {
-    captures
-        .get(slot)
-        .copied()
-        .ok_or_else(|| RootedError::host("missing captured value"))
-}
-
-/// A well-known symbol a member is keyed by.
-#[derive(Clone, Copy)]
-pub(crate) enum WellKnown {
-    Iterator,
-    ToStringTag,
-    HasInstance,
-    /// `Symbol.for("nodejs.util.inspect.custom")`, Node's custom inspection key.
-    InspectCustom,
-}
-
-impl WellKnown {
-    /// The `Symbol` property this symbol is read from, or `None` for the registry symbol.
-    const fn property(self) -> Option<&'static str> {
-        match self {
-            Self::Iterator => Some("iterator"),
-            Self::ToStringTag => Some("toStringTag"),
-            Self::HasInstance => Some("hasInstance"),
-            Self::InspectCustom => None,
-        }
-    }
-
-    /// The name a method keyed by this symbol gets.
-    fn function_name(self) -> &'static str {
-        match self {
-            Self::Iterator => "[Symbol.iterator]",
-            Self::ToStringTag => "[Symbol.toStringTag]",
-            Self::HasInstance => "[Symbol.hasInstance]",
-            Self::InspectCustom => "[nodejs.util.inspect.custom]",
-        }
-    }
-}
-
-/// The key of a member: a string name, a well-known symbol, or a property key the installer
-/// holds as a value.
-#[derive(Clone, Copy)]
-pub(crate) enum Key {
-    Name(&'static str),
-    Symbol(WellKnown),
-    /// A rooted key, such as one of another object's own keys. Its function name is its text.
-    Rooted(RootId),
-}
-
-impl Key {
-    /// The name a function defined under this key carries.
-    fn function_name(self, c: &mut Context<'_>) -> Result<String, RootedError> {
-        match self {
-            Self::Name(name) => Ok(name.to_owned()),
-            Self::Symbol(symbol) => Ok(symbol.function_name().to_owned()),
-            Self::Rooted(key) => c
-                .string_text(key)?
-                .ok_or_else(|| RootedError::host("a method key is not a string")),
-        }
-    }
-}
-
-/// The name a method's function carries.
-#[derive(Clone, Copy)]
-pub(in crate::modules) enum FunctionName {
-    /// The name of the member's key.
-    Key,
-    /// The empty name.
-    Empty,
-    /// This name, whatever the key is.
-    Exact(&'static str),
-    /// The string at this position of the `captures` the installer is given.
-    Runtime(usize),
-}
-
-/// The names an accessor's getter and setter carry.
-#[derive(Clone, Copy)]
-pub(in crate::modules) enum AccessorName {
-    /// `get key` and `set key`, as class accessors are named.
-    Keyed,
-    /// `get` and `set`, with no key.
-    Bare,
-    /// This name for both the getter and the setter.
-    Exact(&'static str),
-    /// Each side's own name.
-    Split {
-        get: &'static str,
-        set: &'static str,
-    },
-}
-
-/// The function data of a method member.
-#[derive(Clone, Copy)]
-pub(in crate::modules) enum MethodData {
-    /// No data: the function is a plain host function.
-    Plain,
-    /// The member index the operation dispatches on.
-    Index(f64),
-    /// A string the operation reads from its data.
-    Text(&'static str),
-    /// The value at this position of the `captures` the installer is given.
-    Capture(usize),
-    /// The member index the host dispatches on, leading an array of function data whose other
-    /// entries are the installer's `captures`.
-    Members(usize),
-}
-
-/// A method member: its key, function name, operation, function data and, when given, the
-/// `length` its function reports in place of the operation's own.
-#[derive(Clone, Copy)]
-pub(in crate::modules) struct Method {
-    key: Key,
-    name: FunctionName,
-    op: MarkedOperation,
-    data: MethodData,
-    length: Option<u8>,
-}
-
-impl Method {
-    /// A method under `key` that runs `op` with `data`.
-    pub(in crate::modules) const fn keyed(key: Key, op: MarkedOperation, data: MethodData) -> Self {
-        Self {
-            key,
-            name: FunctionName::Key,
-            op,
-            data,
-            length: None,
-        }
-    }
-
-    /// A method named after `name` that runs `op` with `data`.
-    pub(in crate::modules) const fn named(
-        name: &'static str,
-        op: MarkedOperation,
-        data: MethodData,
-    ) -> Self {
-        Self::keyed(Key::Name(name), op, data)
-    }
-
-    /// The same method with `length` as its function's `length`.
-    pub(in crate::modules) const fn with_length(self, length: u8) -> Self {
-        Self {
-            length: Some(length),
-            ..self
-        }
-    }
-
-    /// The same method with its function named by `name`.
-    pub(in crate::modules) const fn with_function_name(self, name: FunctionName) -> Self {
-        Self { name, ..self }
-    }
-}
-
-/// An accessor member: its key, getter and optional setter operations, each with its own function data.
-#[derive(Clone, Copy)]
-pub(in crate::modules) struct Accessor {
-    pub(in crate::modules) key: Key,
-    pub(in crate::modules) getter: MarkedOperation,
-    pub(in crate::modules) setter: Option<MarkedOperation>,
-    /// The data the getter's function carries.
-    pub(in crate::modules) getter_data: MethodData,
-    /// The data the setter's function carries; unused when there is no setter.
-    pub(in crate::modules) setter_data: MethodData,
-    pub(in crate::modules) naming: AccessorName,
-}
-
-/// The value of a data member, computed when the installer runs.
-#[derive(Clone, Copy)]
-pub(in crate::modules) enum DataValue {
-    /// A number constant.
-    Number(f64),
-    /// A string constant.
-    Text(&'static str),
-    /// A boolean constant.
-    Boolean(bool),
-    /// A value the installer builds.
-    Computed(fn(&mut Context<'_>) -> Result<RootId, RootedError>),
-    /// The value at this position of the `captures` the installer is given.
-    Capture(usize),
-}
-
-/// A class member the installer defines on a prototype or constructor.
-#[derive(Clone, Copy)]
-pub(in crate::modules) enum Member {
-    /// A method, defined under its key.
-    Method(Method),
-    /// An accessor pair, or a getter alone.
-    Accessor(Accessor),
-    /// The function of the member at position `of` in the same table, under `key` with its own
-    /// attributes.
-    Alias(Key, usize, Attrs),
-    /// A data property with a value computed at install time.
-    Data(Key, DataValue),
-    /// The own property at `key` of the object at position `from` of the `captures`, copied
-    /// with its whole descriptor.
-    Copy { from: usize, key: Key },
-    /// An accessor whose getter and setter are functions already built, read from the
-    /// `captures`. A missing side is `undefined`.
-    AccessorValues {
-        key: Key,
-        get: Option<usize>,
-        set: Option<usize>,
-    },
-    /// A property defined from a descriptor, its fields read from the `captures`.
-    Descriptor { key: Key, fields: DescriptorSlots },
-}
-
-/// A plain method under `key` that runs `op`, its function named by `function`.
-pub(in crate::modules) const fn plain_method_keyed(
-    key: Key,
-    op: MarkedOperation,
-    function: FunctionName,
-) -> Member {
-    Member::Method(Method::keyed(key, op, MethodData::Plain).with_function_name(function))
-}
-
-/// A plain method named `name` that runs `op`, its function named by `function`.
-pub(in crate::modules) const fn plain_method(
-    name: &'static str,
-    op: MarkedOperation,
-    function: FunctionName,
-) -> Member {
-    plain_method_keyed(Key::Name(name), op, function)
-}
-
-impl Member {
-    /// A method member named `name`, with `data`.
-    pub(in crate::modules) const fn method(
-        name: &'static str,
-        op: MarkedOperation,
-        data: MethodData,
-    ) -> Self {
-        Self::Method(Method::named(name, op, data))
-    }
-
-    /// An accessor member named `name`.
-    pub(in crate::modules) const fn accessor(
-        name: &'static str,
-        getter: MarkedOperation,
-        setter: Option<MarkedOperation>,
-        index: f64,
-    ) -> Self {
-        Self::Accessor(Accessor {
-            key: Key::Name(name),
-            getter,
-            setter,
-            getter_data: MethodData::Index(index),
-            setter_data: MethodData::Index(index),
-            naming: AccessorName::Keyed,
-        })
-    }
-}
 
 /// Defines `members` on `holder` with `attrs` for each member, as Node's classes define them
 /// (`Attrs` gives writability, enumerability and configurability). `captures` are the values
@@ -394,62 +30,195 @@ pub(in crate::modules) fn install_members(
     captures: &[RootId],
 ) -> Result<(), RootedError> {
     let mut functions: Vec<Option<RootId>> = Vec::with_capacity(members.len());
-    for member in members {
-        let function = match *member {
-            Member::Method(method) => Some(install_method(c, holder, method, attrs, captures)?),
-            Member::Accessor(accessor) => {
-                install_accessor(c, holder, accessor, attrs, captures)?;
-                None
-            }
-            Member::Alias(key, of, alias_attrs) => {
-                let function = functions
-                    .get(of)
-                    .copied()
-                    .flatten()
-                    .ok_or_else(|| RootedError::host("alias target is not a method"))?;
-                define_member(c, holder, key, function, alias_attrs)?;
-                None
-            }
-            Member::Copy { from, key } => {
-                let source = *captures
-                    .get(from)
-                    .ok_or_else(|| RootedError::host("missing captured copy source"))?;
-                let key = key_value(c, key)?;
-                let fields = c
-                    .own_property_fields_rooted(source, key)?
-                    .ok_or_else(|| RootedError::host("a copied member is not an own property"))?;
-                check_defined(c.define_property_fields_rooted(holder, key, fields)?)?;
-                None
-            }
-            Member::AccessorValues { key, get, set } => {
-                let get = accessor_side(c, captures, get)?;
-                let set = accessor_side(c, captures, set)?;
-                define_accessor(c, holder, key, get, set, attrs)?;
-                None
-            }
-            Member::Descriptor { key, fields } => {
-                let key = key_value(c, key)?;
-                let fields = fields.to_fields(captures)?;
-                check_defined(c.define_property_fields_rooted(holder, key, fields)?)?;
-                None
-            }
-            Member::Data(key, value) => {
-                let value = match value {
-                    DataValue::Number(number) => c.number(number),
-                    DataValue::Text(text) => c.string_rooted(text),
-                    DataValue::Boolean(boolean) => c.boolean(boolean),
-                    DataValue::Computed(build) => build(c)?,
-                    DataValue::Capture(slot) => *captures
-                        .get(slot)
-                        .ok_or_else(|| RootedError::host("missing captured data value"))?,
-                };
-                define_member(c, holder, key, value, attrs)?;
-                None
-            }
-        };
+    for &member in members {
+        let function = install_member(c, holder, &functions, member, attrs, captures)?;
         functions.push(function);
     }
     Ok(())
+}
+
+/// Defines one member, returning the function it defines when it is a method.
+fn install_member(
+    c: &mut Context<'_>,
+    holder: RootId,
+    functions: &[Option<RootId>],
+    member: Member,
+    attrs: Attrs,
+    captures: &[RootId],
+) -> Result<Option<RootId>, RootedError> {
+    match member {
+        Member::Method(method) => install_method(c, holder, method, attrs, captures).map(Some),
+        Member::Accessor(accessor) => {
+            install_accessor(c, holder, accessor, attrs, captures).map(|()| None)
+        }
+        Member::Alias(key, of, alias_attrs) => {
+            install_alias(c, holder, functions, key, of, alias_attrs).map(|()| None)
+        }
+        Member::Copy { from, key } => install_copy(c, holder, captures, from, key).map(|()| None),
+        Member::AccessorValues { key, get, set } => {
+            install_accessor_values(c, holder, captures, key, get, set, attrs).map(|()| None)
+        }
+        Member::Descriptor { key, fields } => {
+            install_descriptor(c, holder, captures, key, fields).map(|()| None)
+        }
+        Member::Data(key, value) => {
+            install_data(c, holder, captures, key, value, attrs).map(|()| None)
+        }
+    }
+}
+
+/// Defines an accessor pair from the captured functions named by `get` and `set`.
+fn install_accessor_values(
+    c: &mut Context<'_>,
+    holder: RootId,
+    captures: &[RootId],
+    key: Key,
+    get: Option<usize>,
+    set: Option<usize>,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let get = accessor_side(c, captures, get)?;
+    let set = accessor_side(c, captures, set)?;
+    define_accessor(c, holder, key, get, set, attrs)
+}
+
+/// Defines a data member whose value is built, a constant, or a capture.
+fn install_data(
+    c: &mut Context<'_>,
+    holder: RootId,
+    captures: &[RootId],
+    key: Key,
+    value: DataValue,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let value = data_value(c, captures, value)?;
+    define_member(c, holder, key, value, attrs)
+}
+
+/// Defines an alias of the function at position `of` of the same table under `key`.
+fn install_alias(
+    c: &mut Context<'_>,
+    holder: RootId,
+    functions: &[Option<RootId>],
+    key: Key,
+    of: usize,
+    alias_attrs: Attrs,
+) -> Result<(), RootedError> {
+    let function = functions
+        .get(of)
+        .copied()
+        .flatten()
+        .ok_or_else(|| RootedError::host("alias target is not a method"))?;
+    define_member(c, holder, key, function, alias_attrs)
+}
+
+/// Copies the own property of the object at capture `from` under `key`, with its whole descriptor.
+fn install_copy(
+    c: &mut Context<'_>,
+    holder: RootId,
+    captures: &[RootId],
+    from: usize,
+    key: Key,
+) -> Result<(), RootedError> {
+    let source = *captures
+        .get(from)
+        .ok_or_else(|| RootedError::host("missing captured copy source"))?;
+    let key = key_value(c, key)?;
+    let fields = c
+        .own_property_fields_rooted(source, key)?
+        .ok_or_else(|| RootedError::host("a copied member is not an own property"))?;
+    check_defined(c.define_property_fields_rooted(holder, key, fields)?)
+}
+
+/// Defines `key` from a descriptor whose fields are read from the captures.
+fn install_descriptor(
+    c: &mut Context<'_>,
+    holder: RootId,
+    captures: &[RootId],
+    key: Key,
+    fields: DescriptorSlots,
+) -> Result<(), RootedError> {
+    let key = key_value(c, key)?;
+    let fields = fields.to_fields(captures)?;
+    check_defined(c.define_property_fields_rooted(holder, key, fields)?)
+}
+
+/// The value of a data member: a constant, a value built at install time, or a capture.
+fn data_value(
+    c: &mut Context<'_>,
+    captures: &[RootId],
+    value: DataValue,
+) -> Result<RootId, RootedError> {
+    Ok(match value {
+        DataValue::Number(number) => c.number(number),
+        DataValue::Text(text) => c.string_rooted(text),
+        DataValue::Boolean(boolean) => c.boolean(boolean),
+        DataValue::Computed(build) => build(c)?,
+        DataValue::Capture(slot) => *captures
+            .get(slot)
+            .ok_or_else(|| RootedError::host("missing captured data value"))?,
+    })
+}
+
+/// Defines an alias of the function at position `of` of the same table under `key`.
+fn install_alias(
+    c: &mut Context<'_>,
+    holder: RootId,
+    functions: &[Option<RootId>],
+    key: Key,
+    of: usize,
+    alias_attrs: Attrs,
+) -> Result<(), RootedError> {
+    let function = functions
+        .get(of)
+        .copied()
+        .flatten()
+        .ok_or_else(|| RootedError::host("alias target is not a method"))?;
+    define_member(c, holder, key, function, alias_attrs)
+}
+
+/// Copies the own property of the object at capture `from` under `key`, with its whole descriptor.
+fn install_copy(
+    c: &mut Context<'_>,
+    holder: RootId,
+    captures: &[RootId],
+    from: usize,
+    key: Key,
+) -> Result<(), RootedError> {
+    let source = *captures
+        .get(from)
+        .ok_or_else(|| RootedError::host("missing captured copy source"))?;
+    let key = key_value(c, key)?;
+    let fields = c
+        .own_property_fields_rooted(source, key)?
+        .ok_or_else(|| RootedError::host("a copied member is not an own property"))?;
+    check_defined(c.define_property_fields_rooted(holder, key, fields)?)
+}
+
+/// Defines `key` from a descriptor whose fields are read from the captures.
+fn install_descriptor(
+    c: &mut Context<'_>,
+    holder: RootId,
+    captures: &[RootId],
+    key: Key,
+    fields: DescriptorSlots,
+) -> Result<(), RootedError> {
+    let key = key_value(c, key)?;
+    let fields = fields.to_fields(captures)?;
+    check_defined(c.define_property_fields_rooted(holder, key, fields)?)
+}
+
+/// The value of a data member: a constant, a value built at install time, or a capture.
+fn data_value(c: &mut Context<'_>, captures: &[RootId], value: DataValue) -> Result<RootId, RootedError> {
+    Ok(match value {
+        DataValue::Number(number) => c.number(number),
+        DataValue::Text(text) => c.string_rooted(text),
+        DataValue::Boolean(boolean) => c.boolean(boolean),
+        DataValue::Computed(build) => build(c)?,
+        DataValue::Capture(slot) => *captures
+            .get(slot)
+            .ok_or_else(|| RootedError::host("missing captured data value"))?,
+    })
 }
 
 /// One side of an accessor: the capture at `slot`, or `undefined` when there is none.
@@ -634,6 +403,24 @@ fn define_accessor(
     check_defined(defined)
 }
 
+/// Defines `prototype[Symbol.for('nodejs.util.inspect.custom')]` as the `operation` method.
+fn install_inspect_custom(
+    c: &mut Context<'_>,
+    prototype: RootId,
+    symbol: RootId,
+    operation: MarkedOperation,
+) -> Result<(), RootedError> {
+    let registry = get(c, symbol, "for")?;
+    let description = c.string_rooted("nodejs.util.inspect.custom");
+    let key = c.call_rooted(registry, symbol, &[description])?;
+    let inspect = plain_method_keyed(
+        Key::Rooted(key),
+        operation,
+        FunctionName::Exact("[nodejs.util.inspect.custom]"),
+    );
+    install_members(c, prototype, &[inspect], Attrs::HIDDEN, &[])
+}
+
 /// `Symbol.toStringTag` and `util.inspect.custom` on a class prototype, whose constructor's
 /// `prototype` then becomes read-only, as a class declaration's is.
 pub(in crate::modules) fn install_tag_and_inspect(
@@ -653,15 +440,7 @@ pub(in crate::modules) fn install_tag_and_inspect(
     let global = c.global_root()?;
     let symbol = get(c, global, "Symbol")?;
     if let Some(operation) = inspect_operation {
-        let registry = get(c, symbol, "for")?;
-        let description = c.string_rooted("nodejs.util.inspect.custom");
-        let key = c.call_rooted(registry, symbol, &[description])?;
-        let inspect = plain_method_keyed(
-            Key::Rooted(key),
-            operation,
-            FunctionName::Exact("[nodejs.util.inspect.custom]"),
-        );
-        install_members(c, prototype, &[inspect], Attrs::HIDDEN, &[])?;
+        install_inspect_custom(c, prototype, symbol, operation)?;
     }
     let key = get(c, symbol, "toStringTag")?;
     let value = c.string_rooted(tag);
@@ -675,269 +454,3 @@ pub(in crate::modules) fn install_tag_and_inspect(
     )?;
     Ok(())
 }
-
-/// How a class's custom inspection writes an instance below the depth limit.
-pub(in crate::modules) enum Shallow {
-    /// Its constructor's name.
-    Name,
-    /// Itself, which `inspect` then writes as `[Name]`.
-    Receiver,
-}
-
-/// Node's custom inspection of a DOM class instance: `${constructor.name} ${inspect(body)}`
-/// one level deeper, or `shallow` past the depth limit. `args` are `(depth, options, inspect)`.
-pub(in crate::modules) fn custom_inspect(
-    c: &mut Context<'_>,
-    receiver: RootId,
-    body: RootId,
-    args: &[RootId],
-    shallow: Shallow,
-) -> Result<RootId, RootedError> {
-    let name = inspected_name(c, receiver)?;
-    let depth = arg(c, args, 0);
-    if past_depth(c, depth) {
-        return Ok(match shallow {
-            Shallow::Name => c.string_rooted(&name),
-            Shallow::Receiver => receiver,
-        });
-    }
-    let options = arg(c, args, 1);
-    let copy = inspect_options(c, options)?;
-    let inspect = arg(c, args, INSPECT_FN_ARG);
-    let inspect = if c.is_callable_rooted(inspect)? {
-        inspect
-    } else {
-        crate::modules::util_shared_vm::internal_inspect(c)?
-    };
-    let undefined = c.undefined();
-    let text = c.call_rooted(inspect, undefined, &[body, copy])?;
-    let text = c.to_string(text)?;
-    Ok(c.string_rooted(&format!("{name} {text}")))
-}
-
-/// The receiver's constructor `name`, the prefix of its custom inspection.
-fn inspected_name(c: &mut Context<'_>, receiver: RootId) -> Result<String, RootedError> {
-    let constructor = get(c, receiver, "constructor")?;
-    let name = if is_object_like(c, constructor)? {
-        get(c, constructor, "name")?
-    } else {
-        c.undefined()
-    };
-    c.to_string(name)
-}
-
-/// Whether `depth` is below zero: the inspection has reached its depth limit.
-fn past_depth(c: &mut Context<'_>, depth: RootId) -> bool {
-    c.rooted_value(depth)
-        .and_then(|value| value.as_number())
-        .is_some_and(|depth| depth < 0.0)
-}
-
-/// The options copy an inspection passes on, with its `depth` one level shallower.
-fn inspect_options(c: &mut Context<'_>, options: RootId) -> Result<RootId, RootedError> {
-    let copy = c.object_rooted()?;
-    if is_object_like(c, options)? {
-        for (key, value) in c
-            .plain_enumerable_entries_rooted(options)
-            .unwrap_or_default()
-        {
-            put(c, copy, &key, value)?;
-        }
-        let depth = get(c, options, "depth")?;
-        let next = match c.rooted_value(depth).and_then(|value| value.as_number()) {
-            Some(depth) if depth.fract() == 0.0 => c.number(depth - 1.0),
-            _ => depth,
-        };
-        put(c, copy, "depth", next)?;
-    }
-    Ok(copy)
-}
-
-/// Builds the classes and defines `Event`, `CustomEvent` and `EventTarget` on `api`.
-pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    let (event, prototype, length) = install_event(c, data)?;
-    install_custom_event(c, data, event, prototype, length)?;
-    install_event_target(c, data)
-}
-
-/// `Event` with its constants, members, `isTrusted` and tag. Returns the constructor, its
-/// prototype and the `length` value the other classes share.
-fn install_event(
-    c: &mut Context<'_>,
-    data: RootId,
-) -> Result<(RootId, RootId, RootId), RootedError> {
-    let event = c.host_constructor_named(
-        crate::host::shared_vm::operation!("eventConstructor"),
-        "Event",
-    )?;
-    let length = c.number(1.0);
-    install_members(
-        c,
-        event,
-        &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[length],
-    )?;
-    let phases = PHASES.map(|(name, phase)| Member::Data(Key::Name(name), DataValue::Number(phase)));
-    install_members(c, event, &phases, Attrs::of(&[Attr::Enumerable]), &[])?;
-    let prototype = get(c, event, "prototype")?;
-    install_members(c, prototype, &EVENT_MEMBERS, Attrs::ENUMERABLE, &[])?;
-    install_is_trusted(c, prototype)?;
-    install_tag_and_inspect(
-        c,
-        prototype,
-        "Event",
-        Some(crate::host::shared_vm::marked_operation!("eventInspect")),
-    )?;
-    put(c, data, "eventCtor", event)?;
-    Ok((event, prototype, length))
-}
-
-/// `Event.prototype.isTrusted`: a read-only accessor.
-fn install_is_trusted(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let trusted = c.host_function_named(
-        crate::host::shared_vm::operation!("eventIsTrusted"),
-        "isTrusted",
-    )?;
-    install_members(
-        c,
-        prototype,
-        &[Member::AccessorValues {
-            key: Key::Name("isTrusted"),
-            get: Some(0),
-            set: None,
-        }],
-        Attrs::of(&[Attr::Enumerable]),
-        &[trusted],
-    )
-}
-
-/// `CustomEvent`, inheriting from `Event` and carrying `detail`.
-fn install_custom_event(
-    c: &mut Context<'_>,
-    data: RootId,
-    event: RootId,
-    prototype: RootId,
-    length: RootId,
-) -> Result<(), RootedError> {
-    let custom = c.host_constructor_named(
-        crate::host::shared_vm::operation!("customEventConstructor"),
-        "CustomEvent",
-    )?;
-    install_members(
-        c,
-        custom,
-        &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[length],
-    )?;
-    c.set_prototype_rooted(custom, event)?;
-    let custom_prototype = get(c, custom, "prototype")?;
-    c.set_prototype_rooted(custom_prototype, prototype)?;
-    install_members(
-        c,
-        custom_prototype,
-        &[Member::accessor(
-            "detail",
-            crate::host::shared_vm::marked_operation!("customEventDetail"),
-            None,
-            0.0,
-        )],
-        Attrs::ENUMERABLE,
-        &[],
-    )?;
-    install_tag_and_inspect(c, custom_prototype, "CustomEvent", None)?;
-    put(c, data, "customEventCtor", custom)
-}
-
-/// `EventTarget` with its three methods, its tag and inspection, and the brand its
-/// `isEventTarget` reads.
-fn install_event_target(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
-    let target = c.host_constructor_named(
-        crate::host::shared_vm::operation!("eventTargetConstructor"),
-        "EventTarget",
-    )?;
-    let target_prototype = get(c, target, "prototype")?;
-    install_members(c, target_prototype, &TARGET_MEMBERS, Attrs::ENUMERABLE, &[])?;
-    install_tag_and_inspect(
-        c,
-        target_prototype,
-        "EventTarget",
-        Some(crate::host::shared_vm::marked_operation!(
-            "eventTargetInspect"
-        )),
-    )?;
-    let brand = get(c, data, "brandKey")?;
-    let yes = c.boolean(true);
-    let brand_member = Member::Data(Key::Rooted(brand), DataValue::Capture(0));
-    install_members(c, target, &[brand_member], Attrs::ENUMERABLE, &[yes])?;
-    put(c, data, "eventTargetCtor", target)
-}
-
-/// A method on `Event.prototype` or `EventTarget.prototype` that reads its operation's data
-/// from the member index `0`.
-const fn event_method(name: &'static str, op: MarkedOperation) -> Member {
-    Member::method(name, op, MethodData::Index(0.0))
-}
-
-/// A getter on `Event.prototype` reading `view`, with `setter` when the property is writable.
-const fn event_view(
-    name: &'static str,
-    view: EventView,
-    setter: Option<MarkedOperation>,
-) -> Member {
-    Member::accessor(
-        name,
-        marked_operation!("eventGet"),
-        setter,
-        view as u8 as f64,
-    )
-}
-
-/// `Event.prototype`'s members in Node's order; accessor data indexes `EventView`.
-const EVENT_MEMBERS: [Member; 17] = [
-    event_method("initEvent", marked_operation!("eventInitEvent")),
-    event_method(
-        "stopImmediatePropagation",
-        marked_operation!("eventStopImmediatePropagation"),
-    ),
-    event_method("preventDefault", marked_operation!("eventPreventDefault")),
-    event_view("target", EventView::Target, None),
-    event_view("currentTarget", EventView::CurrentTarget, None),
-    event_view("srcElement", EventView::Target, None),
-    event_view("type", EventView::Type, None),
-    event_view("cancelable", EventView::Cancelable, None),
-    event_view("defaultPrevented", EventView::DefaultPrevented, None),
-    event_view("timeStamp", EventView::TimeStamp, None),
-    event_method("composedPath", marked_operation!("eventComposedPath")),
-    event_view(
-        "returnValue",
-        EventView::ReturnValue,
-        Some(marked_operation!("eventSetReturnValue")),
-    ),
-    event_view("bubbles", EventView::Bubbles, None),
-    event_view("composed", EventView::Composed, None),
-    event_view("eventPhase", EventView::EventPhase, None),
-    event_view(
-        "cancelBubble",
-        EventView::CancelBubble,
-        Some(marked_operation!("eventSetCancelBubble")),
-    ),
-    event_method("stopPropagation", marked_operation!("eventStopPropagation")),
-];
-
-/// `EventTarget.prototype`'s methods in Node's order.
-const TARGET_MEMBERS: [Member; 3] = [
-    event_method(
-        "addEventListener",
-        marked_operation!("eventTargetAddEventListener"),
-    ),
-    event_method(
-        "removeEventListener",
-        marked_operation!("eventTargetRemoveEventListener"),
-    ),
-    event_method(
-        "dispatchEvent",
-        marked_operation!("eventTargetDispatchEvent"),
-    ),
-];

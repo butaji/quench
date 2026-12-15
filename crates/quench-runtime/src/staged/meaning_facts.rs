@@ -179,7 +179,7 @@ pub enum FrameEffect {
     GeneralLoop,
 }
 
-/// The frame effect category of `operation`.
+/// The frame effect category of `operation`: a register row, a frame row, else a general loop row.
 pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
     match operation {
         Operation::Move { .. }
@@ -208,37 +208,7 @@ pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
             kind: crate::staged::Suspension::Await | crate::staged::Suspension::Yield { .. },
             ..
         } => FrameEffect::FrameRow,
-        Operation::InitializeLocal { .. } | Operation::LoadThis { .. } |
-        Operation::LoadCallee { .. } | Operation::RequireObjectCoercible { .. } |
-        Operation::RequireIteratorResult { .. } | Operation::LogicalNot { .. } |
-        Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
-        Operation::TypeofString { .. } | Operation::IndexWrite { .. } |
-        Operation::AddSite { .. } | Operation::InstanceOf { .. } |
-        Operation::DirectArray { .. } | Operation::ArrayLength { .. } |
-        Operation::TypedLength { .. } | Operation::ArrayAppend { .. } |
-        Operation::Allocate { .. } | Operation::SuperConstArrayObject2 { .. } |
-        Operation::DefineElement { .. } | Operation::Safepoint { .. } |
-        Operation::GuardIdentity { .. } | Operation::GuardRealm { .. } |
-        Operation::GuardDeclared { .. } | Operation::GuardPrototype { .. } |
-        Operation::GuardShape { .. } | Operation::GuardStores { .. } |
-        Operation::BackEdge { .. } | Operation::IndexSetHelper { .. } | Operation::Unary { .. } |
-        Operation::PropertyKey { .. } | Operation::Equality { .. } | Operation::Binary { .. } |
-        Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
-        Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
-        Operation::CloneEnv { .. } | Operation::SetFunctionName { .. } |
-        Operation::GlobalWrite { .. } | Operation::GlobalLexicalLoad { .. } |
-        Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
-        Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
-        Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop | Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } | Operation::Nop | Operation::StoreField { .. } |
-        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
-        Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
-        Operation::SuperCall { .. } | Operation::ElementReadOperand { .. } |
-        Operation::IncDecLocal { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
-        Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
-        Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => FrameEffect::GeneralLoop,
+        _ => FrameEffect::GeneralLoop,
     }
 }
 

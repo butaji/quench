@@ -227,14 +227,10 @@ impl ProgramStore {
     /// The entry of a freshly inserted shared program: no tiers or compiled code yet, and the
     /// current reclaim pass.
     fn fresh_shared_entry(&self, program: Rc<ResidualProgram>) -> Box<ProgramEntry> {
-        // Sized by the sites the program has: a chunk's sites, appended later, grow it.
-        let regexp_literals = vec![None; program.regexp_literal_sites.len()];
-        let unit_runs = unit_run_counts(program.functions.capacity());
-        let loop_flags = zeroed_counts(program.functions.capacity());
+        let (regexp_literals, unit_runs, loop_flags) = fresh_site_tables(&program);
         let origin = Self::shared_origin(&program);
         let residual = Residual::decoded(program);
-        let heads = loop_heads(&residual);
-        let loop_runs = unit_run_counts(heads.len());
+        let (heads, loop_runs) = fresh_loop_tables(&residual);
         Box::new(ProgramEntry {
             residual,
             wasm_signatures: None,
@@ -268,6 +264,29 @@ impl ProgramStore {
             minor_root_traces: PromotionAge::OLDEST.minors(),
         })
     }
+}
+
+/// The per-site tables of a fresh shared program, sized by the sites it has: a chunk's sites,
+/// appended later, grow them.
+fn fresh_site_tables(
+    program: &ResidualProgram,
+) -> (
+    Vec<Option<Rc<crate::heap::RegExpMeta>>>,
+    Vec<std::cell::Cell<u32>>,
+    Vec<std::cell::Cell<u8>>,
+) {
+    (
+        vec![None; program.regexp_literal_sites.len()],
+        unit_run_counts(program.functions.capacity()),
+        zeroed_counts(program.functions.capacity()),
+    )
+}
+
+/// The loop heads of a fresh residual, and the run counts sized by them.
+fn fresh_loop_tables(residual: &Residual) -> (Box<[(u32, u32)]>, Vec<std::cell::Cell<u32>>) {
+    let heads = loop_heads(residual);
+    let runs = unit_run_counts(heads.len());
+    (heads, runs)
 }
 
 /// What one reclaim pass dropped: the JIT tiers and code it released, the bytes its settled

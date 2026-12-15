@@ -9,6 +9,9 @@ use crate::modules::js::{call_method, get, Context, Outcome};
 use super::utils;
 use crate::modules::event_target_shared_vm::{install_members, plain_method, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key as MemberKey, Member, MethodData};
 
+/// The names of the stream classes, in the order their captured constructors are passed.
+const CLASS_NAMES: [&str; 5] = ["Readable", "Writable", "Duplex", "Transform", "PassThrough"];
+
 /// Fills the `stream` export object, in Node's order of definition.
 pub(super) fn exports(
     c: &mut Context<'_>,
@@ -20,13 +23,11 @@ pub(super) fn exports(
     pass_through: RootId,
 ) -> Result<(), RootedError> {
     utils::define_predicates(c, stream, utils::PUBLIC_PREDICATES)?;
-    let classes = [
-        Member::Data(MemberKey::Name("Readable"), DataValue::Capture(0)),
-        Member::Data(MemberKey::Name("Writable"), DataValue::Capture(1)),
-        Member::Data(MemberKey::Name("Duplex"), DataValue::Capture(2)),
-        Member::Data(MemberKey::Name("Transform"), DataValue::Capture(3)),
-        Member::Data(MemberKey::Name("PassThrough"), DataValue::Capture(4)),
-    ];
+    let classes: Vec<Member> = CLASS_NAMES
+        .iter()
+        .enumerate()
+        .map(|(slot, &name)| Member::Data(MemberKey::Name(name), DataValue::Capture(slot)))
+        .collect();
     install_members(
         c,
         stream,

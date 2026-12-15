@@ -78,11 +78,7 @@ impl Vm {
         environment: Value,
         binding_site_pc: u32,
     ) -> Result<crate::heap::EnvironmentRecord, JsError> {
-        let plan = self
-            .heap
-            .clone_environment_slots(environment, &[], crate::bytecode::Resets::listed(&[]))
-            .ok_or_else(|| JsError("invalid eval scope slots".into()))?;
-        let slots = self.heap.environment_runs.commit(plan);
+        let slots = self.copy_environment_slots(environment)?;
         let owner = self
             .heap
             .environment_binding_owner(environment)
@@ -97,7 +93,36 @@ impl Vm {
             return Err(JsError("invalid eval scope environment".into()));
         };
         let (parent, function, source_scope) = (*parent, *function, *scope);
-        // The copy's scope is its own (a handle names one record's scope), built from the source's.
+        let scope = self.copy_site_scope(source_scope, owner, binding_site_pc);
+        Ok(crate::heap::EnvironmentRecord {
+            parent,
+            function,
+            slots,
+            scope,
+        })
+    }
+
+    /// The slots of a fresh copy of `environment`'s slots, committed to the environment runs.
+    fn copy_environment_slots(
+        &mut self,
+        environment: Value,
+    ) -> Result<crate::heap::EnvironmentRun, JsError> {
+        let plan = self
+            .heap
+            .clone_environment_slots(environment, &[], crate::bytecode::Resets::listed(&[]))
+            .ok_or_else(|| JsError("invalid eval scope slots".into()))?;
+        Ok(self.heap.environment_runs.commit(plan))
+    }
+
+    /// The scope of a copy made at `binding_site_pc`: the source scope's program and eval flags,
+    /// with the copy's dynamic bindings shared with `owner`. The copy's scope is its own (a handle
+    /// names one record's scope), built from the source's.
+    fn copy_site_scope(
+        &mut self,
+        source_scope: crate::heap::EnvironmentScopeRef,
+        owner: Value,
+        binding_site_pc: u32,
+    ) -> crate::heap::EnvironmentScopeRef {
         let view = self.heap.scope_view(source_scope);
         let copied = crate::heap::EnvironmentScope {
             program: view.program(),
@@ -106,13 +131,7 @@ impl Vm {
             dynamic_bindings: crate::heap::EnvironmentBindings::Shared(owner),
             with_objects: view.with_objects().into(),
         };
-        let scope = self.heap.intern_scope(copied);
-        Ok(crate::heap::EnvironmentRecord {
-            parent,
-            function,
-            slots,
-            scope,
-        })
+        self.heap.intern_scope(copied)
     }
 
     pub(super) fn validate_eval_arguments_context(

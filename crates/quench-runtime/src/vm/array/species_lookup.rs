@@ -1,5 +1,7 @@
 //! Array builtins: species lookup.
 
+use std::rc::Rc;
+
 use crate::code_dependencies::IntactFuse;
 use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
 use super::*;
@@ -150,15 +152,9 @@ impl Vm {
         if !self.fuse_intact_at(IntactFuse::ArraySpecies, constructor) {
             return false;
         }
-        // The proof rests on both fuses: a pop of either retires it (`hold_fuse`).
-        let dependent = ClearOnRetire::clearing(&self.proof.array_species, |slot| {
-            slot.take();
-        });
-        let held = hold_fuse(&dependent, IntactFuse::ArrayConstructor)
-            && hold_fuse(&dependent, IntactFuse::ArraySpecies);
-        if !held {
+        let Some(dependent) = self.hold_species_fuses() else {
             return false;
-        }
+        };
         let mut slot = self.proof.array_species.borrow_mut();
         if let Some(proof) = slot
             .as_mut()
@@ -167,6 +163,17 @@ impl Vm {
             proof.constructor = Some((constructor, dependent));
         }
         true
+    }
+
+    /// The dependent of the species proof, held on both fuses: a pop of either retires it
+    /// (`hold_fuse`), and the proof's slot is then cleared. `None` when either fuse is not held.
+    fn hold_species_fuses(&self) -> Option<Rc<ClearOnRetire>> {
+        let dependent = ClearOnRetire::clearing(&self.proof.array_species, |slot| {
+            slot.take();
+        });
+        let held = hold_fuse(&dependent, IntactFuse::ArrayConstructor)
+            && hold_fuse(&dependent, IntactFuse::ArraySpecies);
+        held.then_some(dependent)
     }
 
     /// `prototype.constructor` while the `ArrayConstructor` fuse proves it intact there, read

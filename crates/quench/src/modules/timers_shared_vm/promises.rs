@@ -59,6 +59,15 @@ fn scheduler_object(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
         Attrs::ENUMERABLE,
         &[wait, yield_function],
     )?;
+    define_scheduler_constructor(context, scheduler)?;
+    Ok(scheduler)
+}
+
+/// The scheduler's `constructor`: a Proxy over `Object` whose traps refuse to construct.
+fn define_scheduler_constructor(
+    context: &mut NativeContext<'_>,
+    scheduler: RootId,
+) -> Result<(), RootedError> {
     let global = context.global_root()?;
     let proxy_key = context.string_rooted("Proxy");
     let proxy = context.get_property_rooted(global, proxy_key)?;
@@ -86,8 +95,7 @@ fn scheduler_object(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
         scheduler,
         &[(Key::Name("constructor"), constructor)],
         Attrs::ENUMERABLE,
-    )?;
-    Ok(scheduler)
+    )
 }
 
 pub(crate) fn promise_set_immediate(

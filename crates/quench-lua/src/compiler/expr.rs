@@ -369,20 +369,44 @@ enum BinaryForm {
 
 // One operator list projects both the eager form and the comparison-only form.
 macro_rules! binary_forms {
-    (values { $($op:ident => $code:expr,)* } comparisons { $($cmp:ident => $test:expr,)* }) => {
+    (
+        first { $($op:ident => $code:expr,)* }
+        second { $($op2:ident => $code2:expr,)* }
+        comparisons { $($cmp:ident => $test:expr,)* }
+    ) => {
         fn binary_form(op: BinOp) -> BinaryForm {
             match op {
                 BinOp::And => BinaryForm::And,
                 BinOp::Or => BinaryForm::Or,
-                $(BinOp::$op => BinaryForm::Apply(Eager($code)),)*
-                $(BinOp::$cmp => BinaryForm::Apply(Eager($test)),)*
+                _ => BinaryForm::Apply(eager_form(op)),
+            }
+        }
+
+        fn eager_form(op: BinOp) -> Eager {
+            match op {
+                $(BinOp::$op => Eager($code),)*
+                _ => eager_form_second(op),
+            }
+        }
+
+        fn eager_form_second(op: BinOp) -> Eager {
+            match op {
+                $(BinOp::$op2 => Eager($code2),)*
+                _ => comparison_form(op),
+            }
+        }
+
+        fn comparison_form(op: BinOp) -> Eager {
+            match op {
+                $(BinOp::$cmp => Eager($test),)*
+                _ => unreachable!("only an eager operator or a comparison has an eager form"),
             }
         }
     };
 }
 
 binary_forms! {
-    values {
+    first {
         Add => BINARY_OP_EXACT_ADD,
         Sub => BINARY_OP_EXACT_SUB,
         Mul => BINARY_OP_EXACT_MUL,
@@ -390,6 +414,8 @@ binary_forms! {
         IDiv => BINARY_OP_FLOOR_DIVIDE,
         Mod => BINARY_OP_FLOOR_REMAINDER,
         Pow => BINARY_OP_FLOAT_POW,
+    }
+    second {
         Concat => BINARY_OP_CONCAT,
         Band => BINARY_OP_INT64_AND,
         Bor => BINARY_OP_INT64_OR,

@@ -2,25 +2,15 @@
 //! the key's OpenSSL key.
 
 use super::*;
+use crate::modules::crypto_asymmetric_operations::SignatureOptions;
 
 /// The digest and signature options of a signing algorithm over a key.
 fn signature_settings(
     c: &mut Context<'_>,
     normalized: &Normalized,
     algorithm: &KeyAlgorithm,
-) -> Result<
-    (
-        Option<Hash>,
-        crate::modules::crypto_asymmetric_operations::SignatureOptions,
-    ),
-    RootedError,
-> {
-    use crate::modules::crypto_asymmetric_operations::SignatureOptions;
-    let mut options = SignatureOptions {
-        padding: None,
-        salt_length: None,
-        ieee_p1363: false,
-    };
+) -> Result<(Option<Hash>, SignatureOptions), RootedError> {
+    let mut options = SignatureOptions { padding: None, salt_length: None, ieee_p1363: false };
     let hash = match normalized.algorithm {
         Algorithm::Ecdsa => {
             options.ieee_p1363 = true;

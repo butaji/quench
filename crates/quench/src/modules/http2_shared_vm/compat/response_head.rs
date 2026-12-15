@@ -30,6 +30,20 @@ pub(super) fn response_writes(
         }
         ResponseWrites::WriteInformation => write_information(c, this, at(0), at(1)),
         ResponseWrites::WriteEarlyHints => write_early_hints(c, this, at(0)),
+        _ => response_stream_control(c, this, args, member),
+    }
+}
+
+/// The response members that control its stream: cork, uncork, destroy, timeout and push.
+fn response_stream_control(
+    c: &mut Context<'_>,
+    this: RootId,
+    args: &[RootId],
+    member: ResponseWrites,
+) -> Outcome {
+    let undefined = c.undefined();
+    let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
+    match member {
         ResponseWrites::Cork => call_stream_method(c, this, "cork"),
         ResponseWrites::Uncork => call_stream_method(c, this, "uncork"),
         ResponseWrites::Destroy => destroy_response(c, this, at(0), undefined),
@@ -37,6 +51,7 @@ pub(super) fn response_writes(
             undefined_on_ok(set_stream_timeout(c, this, at(0), at(1)), undefined)
         }
         ResponseWrites::CreatePushResponse => create_push_response(c, this, at(0), at(1)),
+        _ => unreachable!("response_writes routes the head and body writes"),
     }
 }
 

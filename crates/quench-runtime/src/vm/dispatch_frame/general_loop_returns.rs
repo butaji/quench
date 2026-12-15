@@ -39,22 +39,12 @@ impl Vm {
                 callee,
                 call_guard,
                 completion,
-            }) => {
-                let call = PendingGeneralCall {
-                    callee,
-                    record: CallRecord {
-                        caller: s.frame,
-                        caller_cursor: Some(s.cursor),
-                        call_pc: instruction_pc as u32,
-                        destination,
-                        completion,
-                        returns: ins.returns_from_frame(),
-                        call_guard: Some(call_guard),
-                        caller_program: None,
-                    },
-                };
-                self.enter_pushed_callee(s, call)
-            }
+            }) => self.push_step_frame(
+                s,
+                ins,
+                instruction_pc,
+                (destination, callee, call_guard, completion),
+            ),
             Ok(StepResult::ResumeFrames(recovered)) => self.adopt_recovered_calls(s, *recovered),
             Ok(StepResult::TailCall) => self.adopt_tail_call(s),
             Ok(StepResult::Suspend(suspended)) => self.suspend_step(s, suspended),
@@ -62,6 +52,36 @@ impl Vm {
                 .unwind_loop_at(s, instruction_pc as u32, error)
                 .map(|()| Flow::Proceed),
         }
+    }
+
+    /// Enters the callee a step pushed at `instruction_pc`: its call record names the active frame
+    /// as the caller, resuming at the instruction's cursor.
+    fn push_step_frame(
+        &mut self,
+        s: &mut GeneralLoop<'_>,
+        ins: WideInstruction,
+        instruction_pc: usize,
+        (destination, callee, call_guard, completion): (
+            Register,
+            FrameHandle<Live>,
+            crate::stack::GuestCallGuard,
+            CallCompletion,
+        ),
+    ) -> Result<Flow, JsError> {
+        let call = PendingGeneralCall {
+            callee,
+            record: CallRecord {
+                caller: s.frame,
+                caller_cursor: Some(s.cursor),
+                call_pc: instruction_pc as u32,
+                destination,
+                completion,
+                returns: ins.returns_from_frame(),
+                call_guard: Some(call_guard),
+                caller_program: None,
+            },
+        };
+        self.enter_pushed_callee(s, call)
     }
 
     /// A suspension point of the active frame: an `await` suspends into an in-place caller or

@@ -8,7 +8,9 @@ use quench_runtime::{BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedEr
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 
+mod abort;
 mod events;
+mod failures;
 pub(crate) mod facade;
 mod filters;
 mod handles;
@@ -25,6 +27,8 @@ use kernel::{EventKind, WatchDescriptor};
 use matcher::ignore_matcher;
 use options::{clone_options, watch_encoding};
 use registration::register;
+use abort::attach_signal;
+use failures::watch_error;
 
 /// The position of `watch`'s listener argument.
 pub(crate) const LISTENER_ARGUMENT: usize = 2;
@@ -233,38 +237,6 @@ pub(super) fn path_argument(
     Ok((pathname, value))
 }
 
-fn watch_error(
-    context: &mut NativeContext<'_>,
-    error: std::io::Error,
-    filename: RootId,
-) -> Result<RootedError, RootedError> {
-    let errno = error.raw_os_error().map(|errno| -f64::from(errno));
-    let code = errno
-        .map(super::util_system_error_shared_vm::system_error_name)
-        .unwrap_or_else(|| "UNKNOWN".to_owned());
-    let message = super::fs_error_codes::strerror(&code);
-    let display = context.to_string(filename)?;
-    let exception = context.error_rooted(&format!("{code}: {message}, watch '{display}'"))?;
-    if let Some(errno) = errno {
-        let errno = context.number(errno);
-        define_data(context, exception, &[(Key::Name("errno"), errno)], Attrs::ENUMERABLE)?;
-    }
-    let syscall = context.string_rooted("watch");
-    define_data(context, exception, &[(Key::Name("syscall"), syscall)], Attrs::ENUMERABLE)?;
-    let code = context.string_rooted(&code);
-    install_members(
-        context,
-        exception,
-        &[
-            Member::Data(Key::Name("code"), DataValue::Capture(0)),
-            Member::Data(Key::Name("path"), DataValue::Capture(1)),
-            Member::Data(Key::Name("filename"), DataValue::Capture(2)),
-        ],
-        Attrs::ENUMERABLE,
-        &[code, filename, filename],
-    )?;
-    Ok(context.throw(exception))
-}
 
 pub(crate) fn watch(
     context: &mut NativeContext<'_>,
@@ -421,59 +393,6 @@ pub(super) fn raw_watch(
     Ok(handle)
 }
 
-fn attach_signal(
-    context: &mut NativeContext<'_>,
-    watcher: RootId,
-    signal: RootId,
-) -> Result<(), RootedError> {
-    let undefined = context.undefined();
-    if !is_nullish(context, signal) && context.truthy_rooted(signal)? {
-        let aborted = get(context, signal, "aborted")?;
-        let abort = context
-            .host_function_with_data(crate::host::shared_vm::operation!("fsWatchAbort"), watcher)?;
-        if context.truthy_rooted(aborted)? {
-            super::shared_event_loop::queue_next_tick(context, abort, undefined, &[])?;
-        } else {
-            let add = get(context, signal, "addEventListener")?;
-            let event = context.string_rooted("abort");
-            let state = node_state(context);
-            let events = state
-                .borrow()
-                .apis
-                .event_targets_api
-                .ok_or_else(|| RootedError::host("event API missing"))?;
-            let resist = get(context, events, "resistKey")?;
-            let options = context.null_object_rooted()?;
-            let yes = context.boolean(true);
-            define_data(
-                context,
-                options,
-                &[(Key::Rooted(resist), yes)],
-                Attrs::ENUMERABLE,
-            )?;
-            context.call_rooted(add, signal, &[event, abort, options])?;
-            let data = context.object_rooted()?;
-            install_members(
-                context,
-                data,
-                &[
-                    Member::Data(Key::Name("signal"), DataValue::Capture(0)),
-                    Member::Data(Key::Name("listener"), DataValue::Capture(1)),
-                ],
-                Attrs::ENUMERABLE,
-                &[signal, abort],
-            )?;
-            let detach = context.host_function_with_data(
-                crate::host::shared_vm::operation!("fsWatchDetachAbort"),
-                data,
-            )?;
-            let once = get(context, watcher, "once")?;
-            let close = context.string_rooted("close");
-            context.call_rooted(once, watcher, &[close, detach])?;
-        }
-    }
-    Ok(())
-}
 
 impl State {
     pub(crate) fn write_snapshot(

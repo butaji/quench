@@ -2,6 +2,7 @@
 
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::*;
+use crate::modules::codes;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
 use crate::modules::util_shared_vm::{argument_type_error, argument_value_error};
@@ -34,34 +35,25 @@ pub(crate) enum WebError<'a> {
 /// The error value, as `new ERR_*()` makes it.
 pub(crate) fn create_error(c: &mut Context<'_>, error: WebError<'_>) -> Outcome {
     match error {
-        WebError::InvalidState(message) => coded(
+        WebError::InvalidState(message) | WebError::InvalidStateRange(message) => coded(
             c,
             &format!("Invalid state: {message}"),
-            crate::modules::codes::INVALID_STATE,
-            false,
-        ),
-        WebError::InvalidStateRange(message) => coded(
-            c,
-            &format!("Invalid state: {message}"),
-            crate::modules::codes::INVALID_STATE,
-            true,
+            codes::INVALID_STATE,
+            matches!(error, WebError::InvalidStateRange(_)),
         ),
         WebError::InvalidThis(name) => coded(
             c,
             &format!("Value of \"this\" must be of type {name}"),
-            crate::modules::codes::INVALID_THIS,
+            codes::INVALID_THIS,
             false,
         ),
-        WebError::IllegalConstructor => coded(
-            c,
-            "Illegal constructor",
-            crate::modules::codes::ILLEGAL_CONSTRUCTOR,
-            false,
-        ),
+        WebError::IllegalConstructor => {
+            coded(c, "Illegal constructor", codes::ILLEGAL_CONSTRUCTOR, false)
+        }
         WebError::MissingOption(name) => coded(
             c,
             &format!("{name} is required"),
-            crate::modules::codes::MISSING_OPTION,
+            codes::MISSING_OPTION,
             false,
         ),
         WebError::ArgValue(name, value) => {
@@ -86,7 +78,7 @@ fn arg_value_range(c: &mut Context<'_>, name: &str, value: RootId) -> Outcome {
     let thrown = caught(argument_value_error(c, value, name, "is invalid")?)?;
     let message = get(c, thrown, "message")?;
     let message = c.to_string(message)?;
-    coded(c, &message, crate::modules::codes::INVALID_ARG_VALUE, true)
+    coded(c, &message, codes::INVALID_ARG_VALUE, true)
 }
 
 
@@ -96,7 +88,7 @@ fn not_iterable(c: &mut Context<'_>, value: RootId) -> Outcome {
     coded(
         c,
         &format!("{text} must be iterable"),
-        crate::modules::codes::ARG_NOT_ITERABLE,
+        codes::ARG_NOT_ITERABLE,
         false,
     )
 }

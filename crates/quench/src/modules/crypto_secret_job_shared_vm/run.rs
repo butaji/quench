@@ -205,19 +205,25 @@ pub(crate) fn complete(
         settle_async(c, job, result, undefined)?;
     } else {
         settle_webcrypto(c, record, result, undefined)?;
-        install_members(
-            c,
-            record,
-            &[
-                Member::Data(Key::Name("resolve"), DataValue::Capture(0)),
-                Member::Data(Key::Name("reject"), DataValue::Capture(1)),
-            ],
-            Attrs::ENUMERABLE,
-            &[undefined, undefined],
-        )?;
+        install_webcrypto_callbacks(c, record, undefined)?;
     }
     Ok(undefined)
 }
+
+/// Defines the `resolve` and `reject` members a WebCrypto job's record carries once settled.
+fn install_webcrypto_callbacks(c: &mut Context<'_>, record: RootId, undefined: RootId) -> Result<(), RootedError> {
+    install_members(
+        c,
+        record,
+        &[
+            Member::Data(Key::Name("resolve"), DataValue::Capture(0)),
+            Member::Data(Key::Name("reject"), DataValue::Capture(1)),
+        ],
+        Attrs::ENUMERABLE,
+        &[undefined, undefined],
+    )
+}
+
 fn settle_async(
     c: &mut Context<'_>,
     job: RootId,

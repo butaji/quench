@@ -103,27 +103,22 @@ fn ahead_lane_view(
         activation: ActivationShape::of(function),
         this_rows: true,
         target_body: std::cell::OnceCell::new(),
-        _string_case_filters: Box::new([]),
-        environment_window: None,
+        _string_case_filters: Box::new([]), environment_window: None,
         returns_from_entry: false,
-        loops: Box::new([]),
-        loop_at_backedge: Box::new([]),
+        loops: Box::new([]), loop_at_backedge: Box::new([]),
         vector_regions: Box::new([]),
         prologue: SpecializedRegion::fresh_prologue(),
         tier: std::cell::OnceCell::new(),
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers: vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice(),
         plain_backward_jump_sites: 0,
-        field_records: Box::new([]),
-        name_records: Box::new([]),
+        field_records: Box::new([]), name_records: Box::new([]),
         int_speculating: Box::new([]),
         allocations: Box::new([]),
         placements: Default::default(),
         speculative_registers: Box::new([]),
-        keyed: Default::default(),
-        keyed_retired: Default::default(),
-        keyed_demands: Default::default(),
-        keyed_calls: Default::default(),
+        keyed: Default::default(), keyed_retired: Default::default(),
+        keyed_demands: Default::default(), keyed_calls: Default::default(),
     }
 }
 
@@ -195,15 +190,7 @@ impl Vm {
         let function = self.frames[*frame].function;
         let entered = self.enter_lane_floor(code, program);
         let start = frame_start(
-            self,
-            code,
-            program,
-            *frame,
-            view,
-            pending,
-            executing,
-            inline_calls,
-            entered.cell,
+            self, code, program, *frame, view, pending, executing, inline_calls, entered.cell,
         );
         let conditions = start.conditions;
         let mut context = self.context_for_start(start);

@@ -120,6 +120,11 @@ fn joined(first: &Planned, second: &Planned, first_roles: u8) -> [u64; HOLES] {
     })
 }
 
+/// Whether a planned row is a single stencil with no rows, leaves, stops or owned values around it.
+fn is_bare_row(row: &Planned) -> bool {
+    row.pre.is_empty() && row.post.is_empty() && row.stop.is_none() && row.owned.is_empty()
+}
+
 /// The tile of the two planned rows at row `pc`, or `None` where the library has no stencil for
 /// their places (a general row, an operand in a frame slot, a pin shared by the tile) or either is
 /// more than a stencil (a chain, a leave, a row with rows before or after it).
@@ -131,9 +136,7 @@ fn fuse(
     fed: Operand,
     supernode: &Supernode,
 ) -> Option<Planned> {
-    if [first, second].iter().any(|row| {
-        !row.pre.is_empty() || !row.post.is_empty() || row.stop.is_some() || !row.owned.is_empty()
-    }) {
+    if !(is_bare_row(first) && is_bare_row(second)) {
         return None;
     }
     let (head, tail) = (first.node?, second.node?);

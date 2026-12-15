@@ -21,6 +21,26 @@ use quench_runtime::staged::sealed::Held;
 pub(super) type ElementPlans = (Option<ElementAt>, Option<ElementStore>, Option<ElementWrite>);
 
 impl Definer<'_, '_, '_> {
+    /// The plan of a field read that needs no place: the value of the register that holds the
+    /// field's one site, or the static result. `None` where neither applies.
+    fn held_field_read(
+        &mut self,
+        field: &Field<'_>,
+        register: Option<Site>,
+        static_result: bool,
+    ) -> Result<Option<FieldAt>, Missing> {
+        let access = field.access();
+        if let (Access::Read(..), Some(site)) = (access, register) {
+            let (variable, rep) = self.field_variable(site, field.atom())?;
+            let value = self.builder.use_var(variable);
+            return Ok(Some(FieldAt::Known(Some((value, rep)))));
+        }
+        if static_result && matches!(access, Access::Read(..)) {
+            return Ok(Some(FieldAt::Known(None)));
+        }
+        Ok(None)
+    }
+
     /// Supply the shared property row with a sealed place or a value held by the solve.
     pub(super) fn field_plans(
         &mut self,
@@ -34,13 +54,8 @@ impl Definer<'_, '_, '_> {
         // The receiver must be a record even when its field has no residual word.
         let sites = field.record_sites().map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
         let register = field.sole_site().filter(|&site| matches!(self.proof_of(site), Placed::Register(_)));
-        if let (Access::Read(..), Some(site)) = (access, register) {
-            let (variable, rep) = self.field_variable(site, atom)?;
-            let value = self.builder.use_var(variable);
-            return Ok((Some(FieldAt::Known(Some((value, rep)))), None));
-        }
-        if static_result && matches!(access, Access::Read(..)) {
-            return Ok((Some(FieldAt::Known(None)), None));
+        if let Some(read) = self.held_field_read(field, register, static_result)? {
+            return Ok((Some(read), None));
         }
         self.refuse_error_name(access, atom, sites)?;
         if let (Access::Store(_), Some(site)) = (access, register) {

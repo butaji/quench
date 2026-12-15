@@ -220,6 +220,11 @@ fn parse_options(c: &mut Context<'_>, options: RootId) -> Result<Options, Rooted
             c, options, "options", "object",
         )?);
     }
+    read_options(c, options, &defaults)
+}
+
+/// Reads each option the object carries, falling back to `defaults`.
+fn read_options(c: &mut Context<'_>, options: RootId, defaults: &Options) -> Result<Options, RootedError> {
     Ok(Options {
         opening: if flag(c, options, "open", true)? {
             Opening::OnConstruct

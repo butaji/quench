@@ -312,6 +312,28 @@ pub(crate) fn compile_function(
     function_result(c, function, &source, cache)
 }
 
+/// The record a context keeps: its realm's `global`, its `sandbox`, the intrinsics the realm
+/// starts with, and the empty forwarded and depth state.
+fn new_context_record(c: &mut Context<'_>, global: RootId, sandbox: RootId) -> Result<RootId, RootedError> {
+    let record = c.null_object_rooted()?;
+    c.assign_named_property_rooted(record, record::GLOBAL, global)?;
+    c.assign_named_property_rooted(record, record::SANDBOX, sandbox)?;
+    let intrinsic = c.null_object_rooted()?;
+    let yes = c.boolean(true);
+    let entries: Vec<(Key, RootId)> = c
+        .own_keys_rooted(global)?
+        .into_iter()
+        .map(|key| (Key::Rooted(key), yes))
+        .collect();
+    define_data(c, intrinsic, &entries, Attrs::ENUMERABLE)?;
+    c.assign_named_property_rooted(record, record::INTRINSIC, intrinsic)?;
+    let forwarded = c.null_object_rooted()?;
+    c.assign_named_property_rooted(record, record::FORWARDED, forwarded)?;
+    let depth = c.number(0.0);
+    c.assign_named_property_rooted(record, record::DEPTH, depth)?;
+    Ok(record)
+}
+
 /// `makeContext(sandbox, name, origin, allowStrings, allowWasm, ownMicrotaskQueue,
 /// importModuleDynamically)`: a new realm standing for `sandbox`, or for itself when
 /// `sandbox` is a symbol (`vm.constants.DONT_CONTEXTIFY`). Returns the context object.
@@ -329,22 +351,7 @@ pub(crate) fn make_context(
     }
     let contextified = c.is_object_rooted(sandbox)?;
     let sandbox = if contextified { sandbox } else { global };
-    let record = c.null_object_rooted()?;
-    c.assign_named_property_rooted(record, record::GLOBAL, global)?;
-    c.assign_named_property_rooted(record, record::SANDBOX, sandbox)?;
-    let intrinsic = c.null_object_rooted()?;
-    let yes = c.boolean(true);
-    let entries: Vec<(Key, RootId)> = c
-        .own_keys_rooted(global)?
-        .into_iter()
-        .map(|key| (Key::Rooted(key), yes))
-        .collect();
-    define_data(c, intrinsic, &entries, Attrs::ENUMERABLE)?;
-    c.assign_named_property_rooted(record, record::INTRINSIC, intrinsic)?;
-    let forwarded = c.null_object_rooted()?;
-    c.assign_named_property_rooted(record, record::FORWARDED, forwarded)?;
-    let depth = c.number(0.0);
-    c.assign_named_property_rooted(record, record::DEPTH, depth)?;
+    let record = new_context_record(c, global, sandbox)?;
     if contextified {
         let scope = sandbox_scope(c, record, global)?;
         c.set_prototype_rooted(global, scope)?;
