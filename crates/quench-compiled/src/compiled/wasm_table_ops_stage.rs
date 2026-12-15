@@ -160,16 +160,6 @@ impl Emitter<'_, '_> {
     /// Lowers a table or segment step as the VM callout `table_op_callout`, whose status
     /// propagates. `first` is the request's first binding, its environment slot. Returns the
     /// callout's result word, read back from its out word.
-    /// The address of a one-word stack slot, where a table callout writes its result.
-    fn result_slot(&mut self) -> ir::Value {
-        let slot = self.body.core.builder.create_sized_stack_slot(ir::StackSlotData::new(
-            ir::StackSlotKind::ExplicitSlot,
-            WORD,
-            WORD.trailing_zeros() as u8,
-        ));
-        wasm_table_rules::slot_address(self.machine(), slot, 0)
-    }
-
     fn table_callout(
         &mut self,
         pc: usize,

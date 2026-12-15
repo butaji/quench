@@ -12,7 +12,7 @@ use super::{Planned, Rows, codes, plan, row, slot};
 use crate::compiled_prelude::Register;
 use crate::compiled::wasm_memory_walk::MemorySink;
 use crate::compiled::wasm_stitch::EXTRA_HOLE;
-use quench_runtime::bytecode::{Register, WideInstruction};
+use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::wasm_memory::Access;
 
 /// The b-jit's linear-memory rows: each step's planned rows, or `None` for a step these rows do

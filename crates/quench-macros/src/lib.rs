@@ -15,7 +15,6 @@ mod emitters;
 mod native_exports;
 #[path = "operation_kinds.rs"]
 mod operation_kinds;
-use case::{screaming, snake};
 use native_exports::{NativeExportLayout, derive_native_exports};
 
 /// Generate host exports from the same contiguous opcode inventory as dispatch.

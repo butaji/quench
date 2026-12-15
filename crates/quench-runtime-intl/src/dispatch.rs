@@ -16,9 +16,15 @@ use temporal::{
     CalendarProjectionArithmeticNative, CalendarProjectionMoreNative, CalendarProjectionNative,
     DurationNative, InstantNative, NowNative, PlainDateConversionNative, PlainDateMoreNative,
     PlainDateNative, PlainDateTimeFieldNative, PlainDateTimeMoreNative, PlainDateTimeNative,
-    PlainTimeNative, ProjectionStringNative, TemporalNativeVm, ZonedDateTimeFieldNative,
+    PlainTimeNative, ProjectionStringNative, ZonedDateTimeFieldNative,
     ZonedDateTimeMoreNative, ZonedDateTimeNative,
 };
+use temporal::calendar::TemporalCalendarRoutes;
+use temporal::date::TemporalDateRoutes;
+use temporal::date_time::TemporalDateTimeRoutes;
+use temporal::instant::TemporalInstantRoutes;
+use temporal::time::TemporalTimeRoutes;
+use temporal::zoned::TemporalZonedRoutes;
 
 native_family! {
     /// The Temporal installer, and the `toLocaleString` method the Temporal prototypes share.
