@@ -3,6 +3,7 @@
 
 use crate::intl_prelude::*;
 use quench_runtime::native_family;
+use quench_temporal::{Arithmetic, DifferenceDirection};
 
 /// Duration: the methods and the field getters.
 native_family! {
@@ -497,16 +498,16 @@ impl Vm {
                 "Temporal.PlainDate.prototype.valueOf is not allowed".into(),
             )),
             PlainDateMoreNative::TemporalPlainDateAdd => {
-                self.temporal_plain_date_arithmetic(p, false, this, args)
+                self.temporal_plain_date_arithmetic(p, Arithmetic::Add, this, args)
             }
             PlainDateMoreNative::TemporalPlainDateSubtract => {
-                self.temporal_plain_date_arithmetic(p, true, this, args)
+                self.temporal_plain_date_arithmetic(p, Arithmetic::Subtract, this, args)
             }
             PlainDateMoreNative::TemporalPlainDateUntil => {
-                self.temporal_plain_date_difference(p, false, this, args)
+                self.temporal_plain_date_difference(p, DifferenceDirection::Until, this, args)
             }
             PlainDateMoreNative::TemporalPlainDateSince => {
-                self.temporal_plain_date_difference(p, true, this, args)
+                self.temporal_plain_date_difference(p, DifferenceDirection::Since, this, args)
             }
         }
     }
@@ -530,19 +531,19 @@ impl Vm {
                 self.temporal_plain_date_time_compare(p, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeAdd => {
-                self.temporal_plain_date_time_arithmetic(p, false, this, args)
+                self.temporal_plain_date_time_arithmetic(p, Arithmetic::Add, this, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeSubtract => {
-                self.temporal_plain_date_time_arithmetic(p, true, this, args)
+                self.temporal_plain_date_time_arithmetic(p, Arithmetic::Subtract, this, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeRound => {
                 self.temporal_plain_date_time_round(p, this, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeUntil => {
-                self.temporal_plain_date_time_difference(p, false, this, args)
+                self.temporal_plain_date_time_difference(p, DifferenceDirection::Until, this, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeSince => {
-                self.temporal_plain_date_time_difference(p, true, this, args)
+                self.temporal_plain_date_time_difference(p, DifferenceDirection::Since, this, args)
             }
             PlainDateTimeNative::TemporalPlainDateTimeToString => {
                 self.temporal_plain_date_time_to_text(p, this, args.first().copied().unwrap_or(Value::UNDEFINED))
@@ -680,11 +681,11 @@ impl Vm {
             PlainTimeNative::TemporalPlainTimeCompare => self.temporal_plain_time_compare(p, args),
             PlainTimeNative::TemporalPlainTimeAdd => {
                 self.temporal_plain_time_brand(p, this)?;
-                self.temporal_plain_time_add(p, false, this, args)
+                self.temporal_plain_time_add(p, Arithmetic::Add, this, args)
             }
             PlainTimeNative::TemporalPlainTimeSubtract => {
                 self.temporal_plain_time_brand(p, this)?;
-                self.temporal_plain_time_add(p, true, this, args)
+                self.temporal_plain_time_add(p, Arithmetic::Subtract, this, args)
             }
             PlainTimeNative::TemporalPlainTimeEquals => {
                 self.temporal_plain_time_brand(p, this)?;
@@ -719,11 +720,11 @@ impl Vm {
             }
             PlainTimeNative::TemporalPlainTimeUntil => {
                 self.temporal_plain_time_brand(p, this)?;
-                self.temporal_plain_time_difference(p, false, this, args)
+                self.temporal_plain_time_difference(p, DifferenceDirection::Until, this, args)
             }
             PlainTimeNative::TemporalPlainTimeSince => {
                 self.temporal_plain_time_brand(p, this)?;
-                self.temporal_plain_time_difference(p, true, this, args)
+                self.temporal_plain_time_difference(p, DifferenceDirection::Since, this, args)
             }
             PlainTimeNative::TemporalPlainTimeToString => {
                 self.temporal_plain_time_brand(p, this)?;
@@ -833,13 +834,13 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match call {
             CalendarProjectionArithmeticNative::TemporalPlainYearMonthAdd => {
-                self.plain_year_month_add(p, this, args, false)
+                self.plain_year_month_add(p, this, args, Arithmetic::Add)
             }
             CalendarProjectionArithmeticNative::TemporalPlainYearMonthSubtract => {
-                self.plain_year_month_add(p, this, args, true)
+                self.plain_year_month_add(p, this, args, Arithmetic::Subtract)
             }
             CalendarProjectionArithmeticNative::TemporalPlainYearMonthUntil => {
-                self.plain_year_month_difference(p, this, args, false)
+                self.plain_year_month_difference(p, this, args, DifferenceDirection::Until)
             }
         }
     }
@@ -853,7 +854,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         match call {
             CalendarProjectionMoreNative::TemporalPlainYearMonthSince => {
-                self.plain_year_month_difference(p, this, args, true)
+                self.plain_year_month_difference(p, this, args, DifferenceDirection::Since)
             }
             CalendarProjectionMoreNative::TemporalPlainYearMonthWith => {
                 self.plain_year_month_with(p, this, args)
@@ -913,10 +914,10 @@ impl Vm {
                 self.temporal_zoned_date_time_value_of(p, this)
             }
             ZonedDateTimeNative::TemporalZonedDateTimeAdd => {
-                self.temporal_zoned_date_time_arithmetic(p, false, this, args)
+                self.temporal_zoned_date_time_arithmetic(p, Arithmetic::Add, this, args)
             }
             ZonedDateTimeNative::TemporalZonedDateTimeSubtract => {
-                self.temporal_zoned_date_time_arithmetic(p, true, this, args)
+                self.temporal_zoned_date_time_arithmetic(p, Arithmetic::Subtract, this, args)
             }
             ZonedDateTimeNative::TemporalZonedDateTimeGetTimeZoneTransition => {
                 self.temporal_zoned_date_time_transition(p, this, args)
@@ -928,10 +929,10 @@ impl Vm {
                 self.temporal_zoned_date_time_round(p, this, args)
             }
             ZonedDateTimeNative::TemporalZonedDateTimeUntil => {
-                self.temporal_zoned_date_time_difference(p, false, this, args)
+                self.temporal_zoned_date_time_difference(p, DifferenceDirection::Until, this, args)
             }
             ZonedDateTimeNative::TemporalZonedDateTimeSince => {
-                self.temporal_zoned_date_time_difference(p, true, this, args)
+                self.temporal_zoned_date_time_difference(p, DifferenceDirection::Since, this, args)
             }
             ZonedDateTimeNative::TemporalZonedDateTimeToString => {
                 self.temporal_zoned_date_time_to_string_method(p, this, args)

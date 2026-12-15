@@ -1,3 +1,4 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
 use crate::temporal_date_arithmetic::{
     DURATION_HOURS_FIELD, DURATION_RECORD_FIELDS, TIME_UNIT_NANOSECOND_SCALES,
@@ -9,7 +10,7 @@ impl Vm {
     pub(super) fn temporal_plain_time_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -19,12 +20,8 @@ impl Vm {
         }
         let receiver_time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
         let other_time = crate::temporal_plain_date_time_conversion::to_time(self, p, other)?;
-        let direction = if since {
-            -1_i128
-        } else {
-            1_i128
-        };
-        let delta = (time_of_day_nanos(other_time) - time_of_day_nanos(receiver_time)) * direction;
+        let delta = (time_of_day_nanos(other_time) - time_of_day_nanos(receiver_time))
+            * direction.sign();
         let options = read_difference_option_values(self, p, argument_at(args, 1))?;
         let (largest_unit, largest_scale) =
             self.plain_time_unit(p, &plain_time_largest_unit(&options))?;

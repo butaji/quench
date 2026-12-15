@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use crate::intl_prelude::*;
 
 pub(crate) const DURATION_YEARS_FIELD: usize = 0;
@@ -47,14 +48,15 @@ impl Vm {
     pub(super) fn temporal_plain_date_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        subtract: bool,
+        operation: Arithmetic,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if subtract {
-            duration.iter_mut().for_each(|field| *field = -*field);
+        match operation {
+            Arithmetic::Add => {}
+            Arithmetic::Subtract => duration.iter_mut().for_each(|field| *field = -*field),
         }
         self.validate_duration_fields(p, &duration)?;
         let overflow = args.get(1).copied().unwrap_or(Value::UNDEFINED);

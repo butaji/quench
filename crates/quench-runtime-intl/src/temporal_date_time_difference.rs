@@ -5,7 +5,7 @@ use crate::temporal_difference_options::{
     DEFAULT_ROUNDING_INCREMENT, DEFAULT_ROUNDING_MODE, DIFFERENCE_UNITS, DifferenceOptions,
     strip_unit_plural,
 };
-use quench_temporal::RoundingMode;
+use quench_temporal::{DifferenceDirection, RoundingMode};
 
 pub(super) const MAX_CALENDAR_DIFFERENCE_ROUNDING_INCREMENT: i128 = 100_000_000;
 const MAX_PLAIN_DATE_TIME_ROUNDING_INCREMENT: f64 = 1_000_000_000.0;
@@ -20,7 +20,7 @@ use crate::temporal_date_arithmetic::{
     DURATION_RECORD_FIELDS, DURATION_WEEKS_FIELD, DURATION_YEARS_FIELD, NANOS_PER_DAY,
     TIME_UNIT_NANOSECOND_SCALES,
 };
-use crate::temporal_date_difference::MONTHS_PER_YEAR;
+use crate::temporal_date_difference::{MONTHS_PER_YEAR, calendar_difference_direction};
 
 mod calendar;
 
@@ -40,7 +40,7 @@ impl Vm {
     pub(super) fn temporal_plain_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -56,32 +56,27 @@ impl Vm {
         {
             return self.calendar_date_time_difference(
                 p,
-                since,
+                direction,
                 (left, right),
                 calendar,
                 options.largest,
             );
         }
-        self.balance_date_time_difference(p, since, left, right, &options)
+        self.balance_date_time_difference(p, direction, left, right, &options)
     }
 
     /// The difference of two date-times, balanced into time or calendar units.
     fn balance_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         left: DateTime,
         right: DateTime,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        let direction = if since {
-            -1_i128
-        } else {
-            1_i128
-        };
         let left_total = datetime_nanos(left.0, left.1);
         let right_total = datetime_nanos(right.0, right.1);
-        let signed_total = (right_total - left_total) * direction;
+        let signed_total = (right_total - left_total) * direction.sign();
         let sign = signed_total.signum();
         let receiver_is_end = left_total >= right_total;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -131,7 +126,7 @@ impl Vm {
     fn calendar_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         (left, right): (DateTime, DateTime),
         calendar: CalendarId,
         largest: &str,
@@ -146,11 +141,7 @@ impl Vm {
             (right.0.year, right.0.month, right.0.day),
             calendar,
             largest_unit,
-            if since {
-                quench_intl::CalendarDifferenceDirection::Since
-            } else {
-                quench_intl::CalendarDifferenceDirection::Until
-            },
+            calendar_difference_direction(direction),
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDateTime difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];

@@ -4,7 +4,7 @@ use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;
 pub(super) mod from;
 use from::TemporalPlainYearMonthFromVm;
 mod with;
-use quench_temporal::Overflow;
+use quench_temporal::{Arithmetic, DifferenceDirection, Overflow};
 use with::TemporalPlainYearMonthWithVm;
 
 /// The index of a duration record's first field below months: its weeks.
@@ -264,12 +264,12 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
         args: &[Value],
-        subtract: bool,
+        operation: Arithmetic,
     ) -> Result<Value, JsError> {
         let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
         self.temporal_plain_year_month_add(
             p,
-            subtract,
+            operation,
             args,
             year,
             month,
@@ -284,12 +284,12 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
         args: &[Value],
-        since: bool,
+        direction: DifferenceDirection,
     ) -> Result<Value, JsError> {
         let (year, month, calendar, reference_day) = self.plain_year_month_receiver(p, this)?;
         self.temporal_plain_year_month_difference_native(
             p,
-            since,
+            direction,
             args,
             year,
             month,
@@ -420,7 +420,7 @@ impl Vm {
     fn year_month_add_span(
         &mut self,
         p: &ResidualProgram,
-        subtract: bool,
+        operation: Arithmetic,
         args: &[Value],
     ) -> Result<([f64; TEMPORAL_DURATION_FIELDS], Overflow), JsError> {
         let mut duration =
@@ -434,9 +434,12 @@ impl Vm {
         {
             return Err(self.range_error(p, "Invalid duration".into()));
         }
-        if subtract {
-            duration[0] = -duration[0];
-            duration[1] = -duration[1];
+        match operation {
+            Arithmetic::Add => {}
+            Arithmetic::Subtract => {
+                duration[0] = -duration[0];
+                duration[1] = -duration[1];
+            }
         }
         Ok((duration, overflow))
     }
@@ -444,14 +447,14 @@ impl Vm {
     fn temporal_plain_year_month_add(
         &mut self,
         p: &ResidualProgram,
-        subtract: bool,
+        operation: Arithmetic,
         args: &[Value],
         year: i32,
         month: u32,
         reference_day: u32,
         calendar: CalendarId,
     ) -> Result<Value, JsError> {
-        let (duration, overflow) = self.year_month_add_span(p, subtract, args)?;
+        let (duration, overflow) = self.year_month_add_span(p, operation, args)?;
         if checked_iso_date(year, month as i32, reference_day as i32).is_none() {
             return Err(self.range_error(p, "Invalid PlainYearMonth".into()));
         }
@@ -475,7 +478,7 @@ impl Vm {
     fn temporal_plain_year_month_difference_native(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         args: &[Value],
         year: i32,
         month: u32,
@@ -501,7 +504,7 @@ impl Vm {
         }
         self.temporal_plain_year_month_difference(
             p,
-            since,
+            direction,
             (year, month, reference_day),
             (other_year, other_month, other_reference_day),
             calendar,

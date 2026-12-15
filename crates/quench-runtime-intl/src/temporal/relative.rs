@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use super::*;
 
 use crate::temporal_instant::ZONED_FIELD_COUNT;
@@ -50,7 +51,7 @@ impl Vm {
         let duration = self.temporal_duration_construct(p, &fields)?;
         self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             receiver,
             &[duration],
         )?;
@@ -101,7 +102,7 @@ impl Vm {
         let receiver = self.allocate_zoned_record(zoned);
         let result = self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             receiver,
             &[date_duration],
         )?;

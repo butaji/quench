@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use crate::intl_prelude::*;
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
 use crate::temporal_date_arithmetic::{
@@ -134,17 +135,13 @@ impl Vm {
     pub(super) fn temporal_plain_time_add(
         &mut self,
         p: &ResidualProgram,
-        subtract: bool,
+        operation: Arithmetic,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let duration = self.duration_record(p, argument_at(args, 0))?;
         self.validate_duration_fields(p, &duration)?;
-        let direction = if subtract {
-            -1_i128
-        } else {
-            1_i128
-        };
+        let direction = operation.sign();
         let duration_nanoseconds = duration[DURATION_DAYS_FIELD] as i128 * NANOS_PER_DAY
             + duration[DURATION_HOURS_FIELD..]
                 .iter()

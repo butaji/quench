@@ -1,3 +1,4 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
 
 #[quench_macros::ext(TemporalZonedDateTimeDifferenceVm)]
@@ -5,7 +6,7 @@ impl Vm {
     fn temporal_zoned_date_time_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -22,7 +23,7 @@ impl Vm {
             return Err(self.range_error(p, "ZonedDateTime calendars do not match".into()));
         }
         if zoned_date_time_unit_rank(options.largest) >= zoned_date_time_unit_rank("hour") {
-            return self.zoned_date_time_time_difference(p, since, &left, &other, &options);
+            return self.zoned_date_time_time_difference(p, direction, &left, &other, &options);
         }
         if !zoned_time_zones_equivalent(&left.time_zone, &other.time_zone) {
             return Err(self.range_error(p, "ZonedDateTime time zones do not match".into()));
@@ -30,28 +31,28 @@ impl Vm {
         if left.epoch_nanoseconds == other.epoch_nanoseconds {
             return self.make_temporal_duration(p, [0.0; TEMPORAL_DURATION_FIELDS]);
         }
-        self.zoned_date_time_calendar_difference(p, since, &left, &other, &options)
+        self.zoned_date_time_calendar_difference(p, direction, &left, &other, &options)
     }
 
     fn zoned_date_time_calendar_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        if elapsed_time_is_authoritative(since, left, right, options) {
+        if elapsed_time_is_authoritative(direction, left, right, options) {
             // No calendar boundary is crossed before or after rounding;
             // elapsed time remains authoritative even during an overlap.
-            return self.zoned_date_time_time_difference(p, since, left, right, options);
+            return self.zoned_date_time_time_difference(p, direction, left, right, options);
         }
         if options.smallest == "nanosecond"
             && options.increment == MIN_ROUNDING_INCREMENT
             && self.zoned_date_time_difference_uses_local_endpoints(left, right)
         {
             return self
-                .zoned_date_time_calendar_difference_unrounded(p, since, left, right, options);
+                .zoned_date_time_calendar_difference_unrounded(p, direction, left, right, options);
         }
         let date_time_constructor = self.temporal_plain_date_time_constructor(p)?;
         let left_date_time =
@@ -61,7 +62,7 @@ impl Vm {
         let internal_options = self.zoned_local_difference_options(options)?;
         self.temporal_plain_date_time_difference(
             p,
-            since,
+            direction,
             left_date_time,
             &[other_date_time, internal_options],
         )
@@ -110,17 +111,13 @@ impl Vm {
     fn zoned_date_time_calendar_difference_unrounded(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
         let (start, target) = (left, right);
-        let operation_sign = if since {
-            -1
-        } else {
-            1
-        };
+        let operation_sign = direction.sign();
         let (mut fields, endpoint_epoch) =
             self.zoned_date_time_date_difference(p, start, target, options)?;
         let residual = target
@@ -264,7 +261,7 @@ impl Vm {
 /// Whether a difference rounded to a time unit keeps the endpoints in the same calendar date
 /// after rounding, in which case the elapsed time is the answer.
 fn elapsed_time_is_authoritative(
-    since: bool,
+    direction: DifferenceDirection,
     left: &ZonedDateTimeRecord,
     right: &ZonedDateTimeRecord,
     options: &DifferenceOptions,
@@ -272,11 +269,7 @@ fn elapsed_time_is_authoritative(
     if zoned_date_time_unit_rank(options.smallest) < zoned_date_time_unit_rank("hour") {
         return false;
     }
-    let sign = if since {
-        -1
-    } else {
-        1
-    };
+    let sign = direction.sign();
     let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
         .expect("validated time rounding unit")
         * options.increment;

@@ -1,3 +1,4 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
 use crate::option_read::{get_option, read_string_option};
 
@@ -134,17 +135,12 @@ impl Vm {
     fn zoned_date_time_time_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
         options: &DifferenceOptions,
     ) -> Result<Value, JsError> {
-        let direction = if since {
-            -1_i128
-        } else {
-            1_i128
-        };
-        let difference = (right.epoch_nanoseconds - left.epoch_nanoseconds) * direction;
+        let difference = (right.epoch_nanoseconds - left.epoch_nanoseconds) * direction.sign();
         let quantum = zoned_date_time_unit_nanoseconds(options.smallest)
             .ok_or_else(|| self.range_error(p, "Invalid smallestUnit".into()))?
             * options.increment;

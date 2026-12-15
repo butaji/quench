@@ -1,6 +1,7 @@
 //! Runtime-independent calendrical algorithms shared by both Quench engines.
 
 mod calendar_id;
+mod direction;
 mod duration;
 mod duration_total;
 mod offset;
@@ -30,6 +31,7 @@ pub mod units {
 }
 
 pub use calendar_id::CalendarId;
+pub use direction::{Arithmetic, DifferenceDirection};
 pub use duration::parse_duration;
 pub use duration_total::{relative_duration_nanoseconds, total_duration};
 pub use offset::{

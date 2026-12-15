@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use super::*;
 use crate::temporal_date_arithmetic::DURATION_RECORD_FIELDS;
 use crate::temporal_difference_options::DEFAULT_ROUND_MODE;
@@ -8,14 +9,15 @@ impl Vm {
     pub(super) fn temporal_plain_date_time_arithmetic(
         &mut self,
         p: &ResidualProgram,
-        subtract: bool,
+        operation: Arithmetic,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let mut duration =
             self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        if subtract {
-            duration.iter_mut().for_each(|field| *field = -*field);
+        match operation {
+            Arithmetic::Add => {}
+            Arithmetic::Subtract => duration.iter_mut().for_each(|field| *field = -*field),
         }
         self.validate_duration_fields(p, &duration)?;
         let overflow =

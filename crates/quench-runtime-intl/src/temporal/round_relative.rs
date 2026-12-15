@@ -1,3 +1,4 @@
+use quench_temporal::DifferenceDirection;
 use super::*;
 use crate::temporal_difference_options::DEFAULT_ROUNDING_MODE;
 
@@ -275,7 +276,7 @@ impl Vm {
         let internal_options = self.plain_difference_options(largest)?;
         let date_difference = self.temporal_plain_date_difference(
             p,
-            false,
+            DifferenceDirection::Until,
             start,
             &[end, internal_options],
         )?;

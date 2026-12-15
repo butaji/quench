@@ -1,3 +1,4 @@
+use quench_temporal::DifferenceDirection;
 use crate::intl_prelude::*;
 use crate::temporal_date::{self, IsoDate};
 
@@ -56,11 +57,12 @@ fn plain_date_difference_uses_calendar(
         && settings.rounding_mode == RoundingMode::Trunc
 }
 
-fn calendar_difference_direction(is_since: bool) -> quench_intl::CalendarDifferenceDirection {
-    if is_since {
-        quench_intl::CalendarDifferenceDirection::Since
-    } else {
-        quench_intl::CalendarDifferenceDirection::Until
+pub(crate) fn calendar_difference_direction(
+    direction: DifferenceDirection,
+) -> quench_intl::CalendarDifferenceDirection {
+    match direction {
+        DifferenceDirection::Until => quench_intl::CalendarDifferenceDirection::Until,
+        DifferenceDirection::Since => quench_intl::CalendarDifferenceDirection::Since,
     }
 }
 
@@ -69,7 +71,7 @@ impl Vm {
     pub(super) fn temporal_plain_year_month_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         start: (i32, u32, u32),
         end: (i32, u32, u32),
         calendar: CalendarId,
@@ -84,14 +86,14 @@ impl Vm {
         {
             return self.calendar_year_month_difference(
                 p,
-                since,
+                direction,
                 start,
                 end,
                 calendar,
                 settings.largest,
             );
         }
-        let total = year_month_total_months(start, end, since);
+        let total = year_month_total_months(start, end, direction);
         if total != 0.0 && settings.increment > f64::from(crate::temporal_date::ISO_MONTHS_PER_YEAR)
         {
             return Err(self.range_error(p, "Invalid roundingIncrement".into()));
@@ -108,7 +110,7 @@ impl Vm {
     fn calendar_year_month_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         start: (i32, u32, u32),
         end: (i32, u32, u32),
         calendar: CalendarId,
@@ -119,7 +121,7 @@ impl Vm {
             end,
             calendar,
             calendar_difference_unit(largest),
-            calendar_difference_direction(since),
+            calendar_difference_direction(direction),
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainYearMonth difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -179,7 +181,7 @@ impl Vm {
     pub(super) fn temporal_plain_date_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -189,7 +191,7 @@ impl Vm {
         if plain_date_difference_uses_calendar(calendar, &settings) {
             return self.calendar_date_difference(
                 p,
-                since,
+                direction,
                 start,
                 end,
                 calendar,
@@ -201,13 +203,12 @@ impl Vm {
         let date_sign = (temporal_date::days_from_iso_date(end)
             - temporal_date::days_from_iso_date(start))
         .signum() as f64;
-        if since {
-            fields
-                .iter_mut()
-                .filter(|value| **value != 0.0)
-                .for_each(|value| *value = -*value);
-        }
-        let duration_sign = if since { -date_sign } else { date_sign };
+        let sign = direction.sign() as f64;
+        fields
+            .iter_mut()
+            .filter(|value| **value != 0.0)
+            .for_each(|value| *value *= sign);
+        let duration_sign = date_sign * sign;
         round_date_difference(start, end, &mut fields, &settings, date_sign, duration_sign);
         self.make_temporal_duration(p, fields)
     }
@@ -233,7 +234,7 @@ impl Vm {
     fn calendar_date_difference(
         &mut self,
         p: &ResidualProgram,
-        since: bool,
+        direction: DifferenceDirection,
         start: IsoDate,
         end: IsoDate,
         calendar: CalendarId,
@@ -244,7 +245,7 @@ impl Vm {
             (end.year, end.month, end.day),
             calendar,
             calendar_difference_unit(largest),
-            calendar_difference_direction(since),
+            calendar_difference_direction(direction),
         )
         .ok_or_else(|| self.range_error(p, "Invalid PlainDate difference".into()))?;
         let mut fields = [0.0; DURATION_RECORD_FIELDS];
@@ -308,16 +309,15 @@ impl Vm {
     }
 }
 
-/// The signed number of months from `start` to `end`, negated for `since`.
-fn year_month_total_months(start: (i32, u32, u32), end: (i32, u32, u32), since: bool) -> f64 {
-    let direction = if since {
-        -1.0
-    } else {
-        1.0
-    };
+/// The signed number of months from `start` to `end`, negated for `Since`.
+fn year_month_total_months(
+    start: (i32, u32, u32),
+    end: (i32, u32, u32),
+    direction: DifferenceDirection,
+) -> f64 {
     ((end.0 - start.0) * crate::temporal_date::ISO_MONTHS_PER_YEAR + end.1 as i32 - start.1 as i32)
         as f64
-        * direction
+        * direction.sign() as f64
 }
 
 fn year_month_difference_fields(total_months: f64, settings: &DateDifferenceOptions) -> (f64, f64) {

@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use super::*;
 
 #[quench_macros::ext(TemporalDurationRoundZonedVm)]
@@ -206,7 +207,7 @@ impl Vm {
         let start = self.allocate_zoned_record(zoned);
         let endpoint = self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             start,
             &[date_duration],
         )?;
@@ -235,7 +236,7 @@ impl Vm {
         let start = self.allocate_zoned_record(&endpoint);
         let next_day = self.temporal_zoned_date_time_arithmetic(
             p,
-            Native::TemporalZonedDateTimeAdd,
+            Arithmetic::Add,
             start,
             &[next_day_duration],
         )?;

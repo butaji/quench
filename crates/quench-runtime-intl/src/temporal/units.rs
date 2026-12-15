@@ -1,3 +1,4 @@
+use quench_temporal::Arithmetic;
 use super::*;
 
 pub(super) fn duration_total_time_out_of_range(values: &[f64]) -> bool {
@@ -34,9 +35,9 @@ pub(super) fn duration_clock_nanoseconds(fields: &[f64; TEMPORAL_DURATION_FIELDS
 pub(super) fn balance_duration_time(
     left: &[f64; TEMPORAL_DURATION_FIELDS],
     right: &[f64; TEMPORAL_DURATION_FIELDS],
-    subtract: bool,
+    operation: Arithmetic,
 ) -> [f64; TEMPORAL_DURATION_FIELDS] {
-    let direction = if subtract { -1_i128 } else { 1_i128 };
+    let direction = operation.sign();
     let mut result = [0.0; TEMPORAL_DURATION_FIELDS];
     for (index, value) in result.iter_mut().enumerate().take(DURATION_DAYS_FIELD) {
         *value = left[index];

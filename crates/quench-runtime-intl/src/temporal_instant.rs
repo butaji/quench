@@ -1,6 +1,7 @@
 use crate::dispatch::temporal::InstantNative;
 use crate::intl_prelude::*;
 use crate::temporal_date_projection::TemporalDateProjectionVm;
+use quench_temporal::Arithmetic;
 mod install;
 use install::TemporalInstantInstallVm;
 use quench_runtime::units::NANOSECONDS_PER_MILLISECOND;
@@ -111,10 +112,10 @@ impl Vm {
             InstantNative::TemporalInstantValueOf => self.temporal_instant_value_of(p),
             InstantNative::TemporalInstantEquals => self.temporal_instant_equals(p, this, args),
             InstantNative::TemporalInstantAdd => {
-                self.temporal_instant_arithmetic(p, this, args, false)
+                self.temporal_instant_arithmetic(p, this, args, Arithmetic::Add)
             }
             InstantNative::TemporalInstantSubtract => {
-                self.temporal_instant_arithmetic(p, this, args, true)
+                self.temporal_instant_arithmetic(p, this, args, Arithmetic::Subtract)
             }
             InstantNative::TemporalInstantRound => {
                 crate::temporal_instant_round::round(self, p, this, args)
@@ -281,15 +282,14 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
         args: &[Value],
-        subtract: bool,
+        operation: Arithmetic,
     ) -> Result<Value, JsError> {
         let epoch = self.temporal_instant_epoch(p, this)?;
         let input = args.first().copied().unwrap_or(Value::UNDEFINED);
         let duration = self.temporal_instant_duration_nanoseconds(p, input)?;
-        let delta = if subtract {
-            duration.checked_neg()
-        } else {
-            Some(duration)
+        let delta = match operation {
+            Arithmetic::Add => Some(duration),
+            Arithmetic::Subtract => duration.checked_neg(),
         }
         .ok_or_else(|| self.range_error(p, "Instant duration is outside supported range".into()))?;
         let epoch = epoch

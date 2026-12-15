@@ -1,5 +1,14 @@
 use super::*;
 use crate::dispatch::temporal::DurationNative;
+use quench_temporal::Arithmetic;
+
+/// The two sign operations on a Duration: `abs` makes every field non-negative, `negated` flips
+/// every field.
+#[derive(Clone, Copy)]
+enum DurationSignOperation {
+    Abs,
+    Negated,
+}
 
 const COMPARE_OPTIONS_ARG_INDEX: usize = 2;
 
@@ -19,14 +28,18 @@ impl Vm {
             DurationNative::TemporalDurationFrom => self.duration_from(p, args),
             DurationNative::TemporalDurationCompare => self.duration_compare(p, args),
             DurationNative::TemporalDurationAdd => {
-                self.duration_add_or_subtract(p, this, args, false)
+                self.duration_add_or_subtract(p, this, args, Arithmetic::Add)
             }
             DurationNative::TemporalDurationSubtract => {
-                self.duration_add_or_subtract(p, this, args, true)
+                self.duration_add_or_subtract(p, this, args, Arithmetic::Subtract)
             }
             DurationNative::TemporalDurationWith => self.duration_with(p, this, args),
-            DurationNative::TemporalDurationAbs => self.duration_negation(p, this, false),
-            DurationNative::TemporalDurationNegated => self.duration_negation(p, this, true),
+            DurationNative::TemporalDurationAbs => {
+                self.duration_negation(p, this, DurationSignOperation::Abs)
+            }
+            DurationNative::TemporalDurationNegated => {
+                self.duration_negation(p, this, DurationSignOperation::Negated)
+            }
             DurationNative::TemporalDurationTotal => self.temporal_duration_total(p, this, args),
             DurationNative::TemporalDurationRound => self.temporal_duration_round(p, this, args),
             DurationNative::TemporalDurationToString => self.duration_to_string(p, this, args),
@@ -81,11 +94,14 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        negate: bool,
+        operation: DurationSignOperation,
     ) -> Result<Value, JsError> {
         let mut fields = self.duration_fields(p, this)?;
         for field in &mut fields {
-            *field = if negate { -*field } else { field.abs() };
+            *field = match operation {
+                DurationSignOperation::Abs => field.abs(),
+                DurationSignOperation::Negated => -*field,
+            };
             if *field == 0.0 {
                 *field = 0.0;
             }
@@ -154,7 +170,7 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
         args: &[Value],
-        subtract: bool,
+        operation: Arithmetic,
     ) -> Result<Value, JsError> {
         let left = self.duration_fields(p, this)?;
         let right = self.duration_record(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
@@ -166,7 +182,7 @@ impl Vm {
         {
             return Err(self.range_error(p, "relativeTo required for calendar units".into()));
         }
-        let fields = balance_duration_time(&left, &right, subtract);
+        let fields = balance_duration_time(&left, &right, operation);
         self.validate_duration_fields(p, &fields)?;
         self.make_temporal_duration(p, fields)
     }
