@@ -41,14 +41,14 @@ pub fn array_backing<S: ArenaStage>(
 }
 
 #[inline(always)]
-fn guarded_array_record<S: Stage>(
+pub(crate) fn guarded_array_record<S: Stage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
     miss: S::Miss,
-) -> Option<S::Word> {
+) -> Option<super::super::proof::ArrayRecord<S::Word>> {
     let edge = super::super::FactEdge::core_check_debt();
-    Some(super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)?.record())
+    super::super::proof::ArrayRecord::guard(stage, record_base, base, miss, &edge)
 }
 
 /// Element `index` of the indexed store of `base`, of any backing or inline storage: a direct
@@ -92,9 +92,9 @@ fn array_element<S: ArenaStage>(
     index: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let record = guarded_array_record(stage, record_base, base, miss)?;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let array = guarded_array_record(stage, record_base, base, miss)?;
+    let record = array.record();
+    let object = array.object(stage);
     let inline = super::super::object::inline_storage(stage, object);
     stage.choose_leaving(
         inline,
@@ -144,9 +144,9 @@ pub(super) fn flagged_backing<S: ArenaStage>(
     base: S::Word,
     miss: S::Miss,
 ) -> Option<Backing<S::Word>> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    let record = guarded_array_record(stage, record_base, base, miss)?;
-    let object = stage.add_imm(record, ARRAY.object_offset as u64);
+    let array = guarded_array_record(stage, record_base, base, miss)?;
+    let record = array.record();
+    let object = array.object(stage);
     let inline = super::super::object::inline_storage(stage, object);
     let backed = stage.not(inline);
     stage.guard(backed, miss)?;
@@ -240,11 +240,7 @@ pub fn plain_array_of<S: ArenaStage>(
     link: u32,
     miss: S::Miss,
 ) -> Option<()> {
-    let record = guarded_array_record(stage, record_base, base, miss)?;
-    let object = stage.add_imm(
-        record,
-        crate::heap::NATIVE_ARRAY_LAYOUT.object_offset as u64,
-    );
+    let object = guarded_array_record(stage, record_base, base, miss)?.object(stage);
     let shape = super::super::object::exact_shape(stage, object);
     let unnamed = stage.eq_imm(shape, 0u32);
     stage.guard(unnamed, miss)?;

@@ -350,3 +350,13 @@ fn truth_rule_survives_native_recursion() {
         assert!(entered >= completed && completed > 0, "{flag:?} {entered} {completed}");
     }
 }
+
+/// A cached link must observe replacement, deletion, every __index effect
+/// and a change of receiver shape, even with indexed storage on both nodes.
+#[test]
+fn field_chain_observes_mutation_and_absence() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, _) = fixture_events(flag, "field_chain.lua");
+        assert_eq!(actual, b"60000\n100000\n140000\n20000\n220000\n", "{flag:?}");
+    }
+}
