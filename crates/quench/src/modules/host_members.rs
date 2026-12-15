@@ -159,7 +159,8 @@ pub(crate) fn accessors<M: Members>(
     install_members(c, target, &table, Attrs::CONFIGURABLE, &[])
 }
 
-/// Defines each `(key, value)` entry on `holder` as a data member with `attrs`, in order.
+/// Defines each `(key, value)` entry on `holder` as a data member with `attrs`, in order. This is
+/// the one entry for data properties: a single property is a one-entry slice.
 pub(super) fn define_data(
     c: &mut Context<'_>,
     holder: RootId,
