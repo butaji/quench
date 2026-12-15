@@ -12,12 +12,7 @@ pub(crate) fn close(
     if !crate::modules::net_shared_vm::socket_is_open(&shared.borrow().tcp, id) {
         return Ok(context.undefined());
     }
-    let key = onclose_symbol(context)?;
-    if let Some(callback) = args.first().copied() {
-        if context.is_callable_rooted(callback)? {
-            context.set_property_rooted(receiver, key, callback, receiver)?;
-        }
-    }
+    store_onclose(context, receiver, args)?;
     let handle = context.retain(receiver)?;
     shared
         .borrow_mut()
@@ -29,15 +24,29 @@ pub(crate) fn close(
     Ok(context.undefined())
 }
 
-pub(crate) fn onclose_symbol(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
+/// Stores the close callback as `owner`'s onclose property and returns the (lazily made) key.
+pub(crate) fn store_onclose(
+    context: &mut NativeContext<'_>,
+    owner: RootId,
+    args: &[RootId],
+) -> Result<RootId, RootedError> {
     let shared = node_state(context);
-    if let Some(symbol) = shared.borrow().net.handle_onclose_symbol {
-        return Ok(symbol);
+    let cached = shared.borrow().net.handle_onclose_symbol;
+    let key = match cached {
+        Some(symbol) => symbol,
+        None => {
+            let symbol = context.symbol_rooted(Some("handle_onclose"));
+            let retained = context.retain(symbol)?;
+            shared.borrow_mut().net.handle_onclose_symbol = Some(retained);
+            symbol
+        }
+    };
+    if let Some(callback) = args.first().copied() {
+        if context.is_callable_rooted(callback)? {
+            context.set_property_rooted(owner, key, callback, owner)?;
+        }
     }
-    let symbol = context.symbol_rooted(Some("handle_onclose"));
-    let retained = context.retain(symbol)?;
-    shared.borrow_mut().net.handle_onclose_symbol = Some(retained);
-    Ok(symbol)
+    Ok(key)
 }
 
 /// Resolve the original mutable callback only after physical close completes.

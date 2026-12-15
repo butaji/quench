@@ -3,7 +3,8 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
-use crate::modules::handle_state::RefState;
+use crate::host::node_host::{ChildHandlePhase, SharedChildProcess};
+use crate::modules::handle_state::{has_ref, set_ref};
 
 /// Node's generic disposable observes public killed/kill hooks and returns
 /// undefined, retaining the original thrown value from either hook.
@@ -78,6 +79,11 @@ pub(crate) fn reference_child(
     Ok(undefined)
 }
 
+/// Whether the child's handle has settled, so its reference no longer follows the process.
+fn is_closed(process: &SharedChildProcess) -> bool {
+    matches!(process.handle_phase, ChildHandlePhase::Closed(_))
+}
+
 fn handle_owner(
     context: &mut NativeContext<'_>,
     receiver: RootId,
@@ -104,15 +110,12 @@ pub(crate) fn reference_handle(
     let (id, data) = handle_owner(context, receiver)?;
     let reference = property(context, data, "2")?;
     let reference = context.truthy_rooted(reference)?;
-    if let Some(process) = node_state(context)
-        .borrow_mut()
-        .child_processes
-        .get_mut(&id)
-    {
-        if !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)) {
-            process.referenced = RefState::from(reference);
-        }
-    }
+    set_ref(context, reference, |s| {
+        s.child_processes
+            .get_mut(&id)
+            .filter(|process| !is_closed(process))
+            .map(|process| &mut process.referenced)
+    });
     Ok(context.undefined())
 }
 
@@ -122,12 +125,12 @@ pub(crate) fn handle_has_ref(
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
     let (id, _) = handle_owner(context, receiver)?;
-    let reference = node_state(context)
-        .borrow()
-        .child_processes
-        .get(&id)
-        .filter(|process| !matches!(process.handle_phase, crate::host::node_host::ChildHandlePhase::Closed(_)))
-        .map(|process| process.referenced.has_ref());
+    let reference = has_ref(context, |s| {
+        s.child_processes
+            .get(&id)
+            .filter(|process| !is_closed(process))
+            .map(|process| &process.referenced)
+    });
     Ok(match reference {
         Some(reference) => context.boolean(reference),
         None => context.undefined(),

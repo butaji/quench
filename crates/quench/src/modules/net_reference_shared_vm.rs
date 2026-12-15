@@ -11,7 +11,7 @@ mod stream_handle;
 mod tcp_options;
 
 pub(crate) use stream_handle::{
-    close, close_complete, has_pending_read, onclose_symbol, read_start, read_stop,
+    close, close_complete, has_pending_read, read_start, read_stop, store_onclose,
 };
 pub(crate) use tcp_options::{
     get_peer_name, get_sock_name, get_type_of_service, set_keep_alive, set_no_delay,

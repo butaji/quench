@@ -31,8 +31,7 @@ pub(crate) fn close(
     if let Some(path) = path {
         let _ = std::fs::remove_file(path);
     }
-    let key = crate::modules::net_reference_shared_vm::onclose_symbol(c)?;
-    store_onclose(c, owner, key, args)?;
+    let key = crate::modules::net_reference_shared_vm::store_onclose(c, owner, args)?;
     queue_close_callback(c, &shared, owner, id, key)?;
     Ok(c.undefined())
 }
@@ -62,21 +61,6 @@ fn cancel_writes(
     if let Some(mut pipe) = pipe {
         for completion in pipe.close() {
             queue_write_context(c, owner, completion.request, -libc::ECANCELED)?;
-        }
-    }
-    Ok(())
-}
-
-/// The close callback, when given and callable, becomes the owner's `onclose`.
-fn store_onclose(
-    c: &mut Context<'_>,
-    owner: RootId,
-    key: RootId,
-    args: &[RootId],
-) -> Result<(), RootedError> {
-    if let Some(callback) = args.first() {
-        if c.is_callable_rooted(*callback)? {
-            c.set_property_rooted(owner, key, *callback, owner)?;
         }
     }
     Ok(())

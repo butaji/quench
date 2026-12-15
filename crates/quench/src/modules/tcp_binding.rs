@@ -230,12 +230,7 @@ pub(crate) fn close(
     if !net::native_tcp_is_open(&shared.borrow().tcp, endpoint) {
         return Ok(c.undefined());
     }
-    let key = super::net_reference_shared_vm::onclose_symbol(c)?;
-    if let Some(callback) = args.first() {
-        if c.is_callable_rooted(*callback)? {
-            c.set_property_rooted(receiver, key, *callback, receiver)?;
-        }
-    }
+    super::net_reference_shared_vm::store_onclose(c, receiver, args)?;
     let root = c.retain(receiver)?;
     shared
         .borrow_mut()
