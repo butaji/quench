@@ -5,7 +5,7 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
-use crate::typed_ir::{Representation, Type};
+use crate::typed_ir::Representation;
 #[cfg(stencil_build)]
 use super::super::elements::from_values;
 #[cfg(stencil_build)]
@@ -31,15 +31,12 @@ fn plain_store<S: ArenaStage>(
     );
     let plain = plain_payload(stage, payload);
     stage.guard(plain, miss)?;
-    // The slot is the entry's, read at run time: no shape's recorded type is known to the row, so the
-    // value's fact is `Type::ANY` (the staged row's proof is the entry's, not the slot's type).
     store_slot(
         stage,
         record,
         payload,
         slot,
         Form::Either,
-        Type::ANY,
         (value, Representation::Tagged),
         miss,
     )
@@ -83,24 +80,25 @@ fn proven_shape_matches<S: ArenaStage>(
 #[inline(always)]
 pub(crate) fn site_store<S: ArenaStage>(
     stage: &mut S,
-    entries: S::Word,
+    tables: (S::Word, S::Word),
     object: S::Word,
     offset: S::Imm,
     (value, gated, proven): (S::Word, bool, Option<S::Imm>),
     miss: S::Miss,
 ) -> Option<()> {
-    site_tables(stage, entries, miss)?;
-    let (id, record, entry) = site_record(stage, entries, object, offset, miss)?;
-    let own = own_entry(stage, entry);
-    stage.guard(own, miss)?;
-    receiver_matches(stage, record, entry, miss)?;
-    if let Some(shape) = proven {
-        proven_shape_matches(stage, record, shape, miss)?;
-    }
-    let slot = entry_slot(stage, entry);
-    let open = store_open(stage, gated, (id, value));
-    stage.guard(open, miss)?;
-    plain_store(stage, record, slot, value, miss)
+    BoundSites::bind(stage, tables, miss)?.own_store(
+        object,
+        offset,
+        #[inline(always)]
+        |stage, id, record, slot| {
+            if let Some(shape) = proven {
+                proven_shape_matches(stage, record, shape, miss)?;
+            }
+            let open = store_open(stage, gated, (id, value));
+            stage.guard(open, miss)?;
+            plain_store(stage, record, slot, value, miss)
+        },
+    )
 }
 
 /// A store of `value` through the cache entry `offset` bytes into the field cache table `entries`

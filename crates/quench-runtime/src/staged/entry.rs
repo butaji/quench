@@ -4,13 +4,17 @@
 //! the entry's address, so the code never changes when the site's feedback does (the entry
 //! record is the one feedback authority).
 
-use super::{ArenaStage, Stage};
+use super::{ArenaStage, Shaped, Stage};
 use super::object::{
     arena_run, decode_narrow, extras_record, has_extras, inline_storage, plain_payload,
 };
 use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::vm::NATIVE_FIELD_CACHE_LAYOUT as ENTRY;
+
+#[path = "entry/bound.rs"]
+mod bound;
+use bound::BoundSites;
 
 #[path = "entry/store.rs"]
 mod store;
@@ -32,52 +36,15 @@ fn shape_matches<S: ArenaStage>(
     entry: S::Word,
     (offset, complement): (usize, u32),
     miss: S::Miss,
-) -> Option<()> {
+) -> Option<Shaped<S::Word>> {
     let exact = super::object::exact_shape(stage, record);
     let stored = stage.load_u32(Region::HeapMeta.mutable(), entry, offset as i32);
     let complement = stage.constant(u64::from(complement));
     let wanted = stage.sub(complement, exact);
     let difference = stage.sub(stored, wanted);
     let same = stage.eq_imm(difference, 0u32);
-    stage.guard(same, miss)
-}
-
-/// Guards that the record at `record` has the receiver shape the entry at `entry` stores.
-#[inline(always)]
-fn receiver_matches<S: ArenaStage>(
-    stage: &mut S,
-    record: S::Word,
-    entry: S::Word,
-    miss: S::Miss,
-) -> Option<()> {
-    shape_matches(
-        stage,
-        record,
-        entry,
-        (ENTRY.receiver_offset, ENTRY.receiver_complement),
-        miss,
-    )
-}
-
-/// Whether the entry at `entry` is an own entry: its holder word is the stored own holder.
-#[inline(always)]
-fn own_entry<S: Stage>(stage: &mut S, entry: S::Word) -> S::Cond {
-    let stored = stage.load_u32(
-        Region::HeapMeta.mutable(),
-        entry,
-        ENTRY.holder_offset as i32,
-    );
-    stage.eq_imm(
-        stored,
-        u64::from(ENTRY.holder_complement ^ ENTRY.own_holder),
-    )
-}
-
-/// The slot the entry at `entry` names.
-#[inline(always)]
-pub fn entry_slot<S: Stage>(stage: &mut S, entry: S::Word) -> S::Word {
-    let slot = stage.load_u32(Region::HeapMeta.mutable(), entry, ENTRY.slot_offset as i32);
-    stage.and_imm(slot, u64::from(u16::MAX))
+    stage.guard(same, miss)?;
+    Some(Shaped::of_guard(record))
 }
 
 /// The value at `slot` of the object record at `record`, whose shape the caller proved: `None`
@@ -140,14 +107,12 @@ fn plain_slot<S: ArenaStage>(
 #[cfg(any(stencil_build, test))]
 pub(crate) fn site_chain<S: ArenaStage>(
     stage: &mut S,
-    (entries, functions): (S::Word, S::Word),
+    tables: (S::Word, S::Word),
     object: S::Word,
     (first, second): (S::Imm, S::Imm),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    site_tables(stage, entries, miss)?;
-    let middle = site_read_in(stage, (entries, functions), object, first, miss)?;
-    site_read_in(stage, (entries, functions), middle, second, miss)
+    BoundSites::bind(stage, tables, miss)?.lookup(object, [first, second])
 }
 
 /// The value at `slot` of the prototype record `holder`, whose shape the caller proved: a
@@ -201,102 +166,19 @@ fn holder_run<S: ArenaStage>(stage: &mut S, inline: S::Cond, pointer: S::Word) -
     )
 }
 
-/// The value an own entry at `entry` (an address) names in the object record at `record`:
-/// `None` (leaving at `miss`) where the record's exact shape is not the entry's. A record whose
-/// extras displaced its values (an intrinsic such as `Math`, a prototype) answers from them
-/// (`holder_value`). The entry stores each of its words complemented against the empty entry, so
-/// a shape equal to the record's shape complemented is the guard.
+/// The id and object record that `object` names in the record table at `records`, whose presence
+/// the caller proved: `None` (leaving at `miss`) where the word is no direct object.
 #[inline(always)]
-fn own_entry_value<S: ArenaStage>(
+pub(super) fn direct_record<S: Stage>(
     stage: &mut S,
-    record: S::Word,
-    entry: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    receiver_matches(stage, record, entry, miss)?;
-    let slot = entry_slot(stage, entry);
-    let payload = stage.load_u64(
-        Region::Payload.mutable(),
-        record,
-        OBJECT.payload_offset as i32,
-    );
-    let plain = plain_payload(stage, payload);
-    stage.choose_leaving(
-        plain,
-        #[inline(always)]
-        |stage| plain_slot(stage, record, payload, slot, miss),
-        #[inline(always)]
-        |stage| holder_value(stage, record, slot, miss),
-    )
-}
-
-/// The value a prototype-held entry at `entry` names for the object record at `record`
-/// (`Vm::ordinary_holder_entry_value`): the receiver's shape is the entry's, its prototype link
-/// names an object record of the entry's holder shape, and the value is the holder's at the
-/// entry's slot. `None` (leaving at `miss`) for any other receiver, link or holder, so a changed
-/// prototype is a miss.
-#[inline(always)]
-fn holder_entry_value<S: ArenaStage>(
-    stage: &mut S,
-    record: S::Word,
-    entry: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    receiver_matches(stage, record, entry, miss)?;
-    let link = super::object::proto_link(stage, record);
-    let id = super::object::proto_object_record_id(stage, link, miss)?;
-    let holder = super::object::object_record_at(stage, id);
-    shape_matches(
-        stage,
-        holder,
-        entry,
-        (ENTRY.holder_offset, ENTRY.holder_complement),
-        miss,
-    )?;
-    let slot = entry_slot(stage, entry);
-    holder_value(stage, holder, slot, miss)
-}
-
-/// Guards that the field cache table `entries` (the running program's, as `Vm::program_field_entries`
-/// hands it) is present, and the object arena's records (`ObjectRecords`) are.
-#[inline(always)]
-fn site_tables<S: ArenaStage>(stage: &mut S, entries: S::Word, miss: S::Miss) -> Option<()> {
-    let records = super::stage::family_base::<S, super::object::ObjectRecords>(stage);
-    for base in [entries, records] {
-        let present = stage.ne_imm(base, 0u32);
-        stage.guard(present, miss)?;
-    }
-    Some(())
-}
-
-/// The id and object record that `object` names, whose presence the caller proved: `None` (leaving at
-/// `miss`) where the word is no direct object.
-#[inline(always)]
-pub(super) fn direct_record<S: ArenaStage>(
-    stage: &mut S,
+    records: S::Word,
     object: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
     let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = super::value::direct_object_id(stage, object);
-    Some((id, super::object::object_record_at(stage, id)))
-}
-
-/// The record, its id and the cache entry `offset` bytes into the table `entries` that a site
-/// access of `object` names, whose presence the caller proved (`site_tables`): `None` (leaving at
-/// `miss`) where the word is no direct object.
-#[inline(always)]
-fn site_record<S: ArenaStage>(
-    stage: &mut S,
-    entries: S::Word,
-    object: S::Word,
-    offset: S::Imm,
-    miss: S::Miss,
-) -> Option<(S::Word, S::Word, S::Word)> {
-    let (id, record) = direct_record(stage, object, miss)?;
-    let entry = stage.add_imm(entries, offset);
-    Some((id, record, entry))
+    Some((id, super::object::object_record_at(stage, records, id)))
 }
 
 /// The folded value of a prototype-held read (`PrototypeProof::Linked`): the receiver `record` has
@@ -330,126 +212,45 @@ pub(crate) fn shape_link_matches<S: ArenaStage>(
     Some(super::Linked::of_guard(record))
 }
 
-/// A field read through the cache entry `offset` bytes into the table `entries`, of the object
-/// `object` names in the object record table, whose presence the caller proved
-/// (`site_tables`): the data value the entry holds, own or held by the receiver's prototype, or
-/// `None` (leaving at `miss`) where the word is no direct object or the entry is no entry for
-/// the record (`own_entry_value`, `holder_entry_value`).
-#[inline(always)]
-fn site_read_in<S: ArenaStage>(
-    stage: &mut S,
-    (entries, functions): (S::Word, S::Word),
-    object: S::Word,
-    offset: S::Imm,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let record = readable_record(stage, functions, object, miss)?;
-    let entry = stage.add_imm(entries, offset);
-    let own = own_entry(stage, entry);
-    stage.choose_leaving(
-        own,
-        #[inline(always)]
-        |stage| own_entry_value(stage, record, entry, miss),
-        #[inline(always)]
-        |stage| holder_entry_value(stage, record, entry, miss),
-    )
-}
-
-/// The record whose own properties a read of `object` takes: a direct object's in the object record
-/// table, or, where the function record table `functions` is present, a function's `Object` (at
-/// `NATIVE_FUNCTION_LAYOUT.object_offset`), which a cache entry keys by its shape as any object's.
-/// `None` (leaving at `miss`) for any other word.
-#[inline(always)]
-fn readable_record<S: ArenaStage>(
-    stage: &mut S,
-    functions: S::Word,
-    object: S::Word,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
-    let id = super::value::direct_object_id(stage, object);
-    stage.choose_leaving(
-        direct,
-        #[inline(always)]
-        |stage| Some(super::object::object_record_at(stage, id)),
-        #[inline(always)]
-        |stage| {
-            let function = super::value::is_kind(stage, object, super::value::Kind::DirectFunction);
-            stage.guard(function, miss)?;
-            let present = stage.ne_imm(functions, 0u32);
-            stage.guard(present, miss)?;
-            let offset = stage.mul_imm(
-                id,
-                super::layout_offsets::NATIVE_FUNCTION_LAYOUT.record_size as u64,
-            );
-            let record = stage.add(functions, offset);
-            Some(stage.add_imm(
-                record,
-                super::layout_offsets::NATIVE_FUNCTION_LAYOUT.object_offset as u64,
-            ))
-        },
-    )
-}
-
-/// `site_read_in` of an own entry alone: `None` (leaving at `miss`) for an entry that names a
-/// prototype holder, which the interpreter's own-field handlers (`Vm::primary_own_field_hit`) do
-/// not answer, since they keep the receiver's slot as their hint.
-#[inline(always)]
-fn site_own_in<S: ArenaStage>(
-    stage: &mut S,
-    entries: S::Word,
-    object: S::Word,
-    offset: S::Imm,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    let (_, record, entry) = site_record(stage, entries, object, offset, miss)?;
-    let own = own_entry(stage, entry);
-    stage.guard(own, miss)?;
-    own_entry_value(stage, record, entry, miss)
-}
-
-/// `site_read` of an own entry alone (`site_own_in`).
+/// `site_read` of an own entry alone.
 #[inline(always)]
 pub(crate) fn site_own_read<S: ArenaStage>(
     stage: &mut S,
-    entries: S::Word,
+    tables: (S::Word, S::Word),
     object: S::Word,
     offset: S::Imm,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    site_tables(stage, entries, miss)?;
-    site_own_in(stage, entries, object, offset, miss)
+    BoundSites::bind(stage, tables, miss)?.own_read(object, [offset])
 }
 
-/// `site_chain` of own entries alone (`site_own_in`).
+/// `site_chain` of own entries alone.
 #[inline(always)]
 pub(crate) fn site_own_chain<S: ArenaStage>(
     stage: &mut S,
-    entries: S::Word,
+    tables: (S::Word, S::Word),
     object: S::Word,
     (first, second): (S::Imm, S::Imm),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    site_tables(stage, entries, miss)?;
-    let middle = site_own_in(stage, entries, object, first, miss)?;
-    site_own_in(stage, entries, middle, second, miss)
+    BoundSites::bind(stage, tables, miss)?.own_read(object, [first, second])
 }
 
 /// A field read through the cache entry `offset` bytes into the field cache table `entries`
-/// of the object `object` names in the object record table: the data value the entry
-/// holds (`site_read_in`), or `None` (leaving at `miss`) where either table is absent too. The
+/// of the object `object` names in the record table at `records`: the data value the entry
+/// holds (`BoundSites::lookup`), or `None` (leaving at `miss`) where either table is absent too. The
 /// offset is the row's only per-site operand, so a site is read as the interpreter's cached
 /// read reads it.
 #[inline(always)]
+#[cfg(any(stencil_build, test))]
 pub(crate) fn site_read<S: ArenaStage>(
     stage: &mut S,
-    (entries, functions): (S::Word, S::Word),
+    tables: (S::Word, S::Word),
     object: S::Word,
     offset: S::Imm,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    site_tables(stage, entries, miss)?;
-    site_read_in(stage, (entries, functions), object, offset, miss)
+    BoundSites::bind(stage, tables, miss)?.lookup(object, [offset])
 }
 
 /// A nested lookup's chain of two reads, `object.first.second` (`FieldLookup::Site`): the value
@@ -468,8 +269,16 @@ fn concrete_read_entry(
     object: crate::Value,
     entry: &[u32; 4],
 ) -> Option<crate::Value> {
+    let records = heap.object_record_base()? as u64;
     // SAFETY: a stored entry, and the heap's live record table and arena.
-    unsafe { super::ic::concrete_site_read(heap, entry.as_ptr() as u64, object, 0) }
+    unsafe {
+        super::ic::concrete_site_read(
+            heap,
+            (entry.as_ptr() as u64, records),
+            object,
+            0,
+        )
+    }
 }
 
 #[cfg(test)]
