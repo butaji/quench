@@ -20,19 +20,11 @@ impl Units<'_> {
         match self {
             Units::Ascii(bytes) => ascii_hash(bytes),
             Units::Latin1(bytes) if bytes.is_ascii() => ascii_hash(bytes),
-            Units::Latin1(bytes) => fold(hash_latin1(bytes)),
+            Units::Latin1(bytes) => hash_units::<WIDE_UNITS_PER_WORD, _>(bytes),
             Units::Wide(units) if units.iter().all(|unit| is_ascii_unit(*unit)) => {
-                fold(hash_ascii_words(
-                    units.len(),
-                    units.chunks(ASCII_BYTES_PER_WORD).map(|chunk| {
-                        chunk
-                            .iter()
-                            .rev()
-                            .fold(0, |word, unit| (word << u8::BITS) | u64::from(*unit))
-                    }),
-                ))
+                ascii_hash(units)
             }
-            Units::Wide(units) => fold(hash_wide(units)),
+            Units::Wide(units) => hash_units::<WIDE_UNITS_PER_WORD, _>(units),
         }
     }
 }
@@ -59,7 +51,7 @@ pub(crate) fn str_text_hash(text: &str) -> TextHash {
         return ascii_hash(text.as_bytes());
     }
     // Non-ASCII text has a non-ASCII unit, so it takes the wide hash.
-    fold(hash_wide(&text.encode_utf16().collect::<Vec<_>>()))
+    hash_units::<WIDE_UNITS_PER_WORD, _>(&text.encode_utf16().collect::<Vec<_>>())
 }
 
 /// The 64-bit table hash of a text hash: hashbrown picks buckets from the low bits and tags
@@ -79,20 +71,8 @@ fn fold(hash: u64) -> TextHash {
 /// The hash of ASCII text: its length, then each `ASCII_BYTES_PER_WORD` bytes as one
 /// little-endian word, the last one zero-padded. Wide units that are all ASCII hash as
 /// their bytes would, so equal texts agree whatever their storage.
-fn ascii_hash(bytes: &[u8]) -> TextHash {
-    let (words, rest) = bytes.as_chunks::<ASCII_BYTES_PER_WORD>();
-    let last = (!rest.is_empty()).then(|| {
-        rest.iter()
-            .rev()
-            .fold(0, |word, byte| (word << u8::BITS) | u64::from(*byte))
-    });
-    fold(hash_ascii_words(
-        bytes.len(),
-        words
-            .iter()
-            .map(|word| u64::from_le_bytes(*word))
-            .chain(last),
-    ))
+fn ascii_hash(bytes: &[impl Copy + Into<u16>]) -> TextHash {
+    hash_units::<ASCII_BYTES_PER_WORD, _>(bytes)
 }
 
 /// `ascii_hash` of inline text, its words read in place: copying them out first would
@@ -101,7 +81,9 @@ fn short_hash(text: &ShortAscii) -> TextHash {
     let length = usize::from(text.length);
     let words =
         (0..length.div_ceil(ASCII_BYTES_PER_WORD)).map(|index| short_word(&text.bytes, index));
-    fold(hash_ascii_words(length, words))
+    let mut hasher = text_hasher(length);
+    words.for_each(|word| hasher.write_u64(word));
+    fold(hasher.finish())
 }
 
 /// The `index`th hash word of inline text: unused bytes are zero, as the last word's padding
@@ -115,47 +97,33 @@ fn short_word(bytes: &[u8; SHORT_ASCII_CAPACITY], index: usize) -> u64 {
     u64::from_le_bytes(*word) >> ((wanted - start) as u32 * u8::BITS)
 }
 
-fn hash_ascii_words(len: usize, words: impl Iterator<Item = u64>) -> u64 {
+fn text_hasher(len: usize) -> rustc_hash::FxHasher {
     let mut hasher = rustc_hash::FxHasher::default();
     hasher.write_usize(len);
-    words.for_each(|word| hasher.write_u64(word));
-    hasher.finish()
+    hasher
 }
 
-/// `hash_wide` of Latin-1 units, one byte each: the same words, so a Latin-1 text and its
-/// UTF-16 spelling hash alike.
-fn hash_latin1(bytes: &[u8]) -> u64 {
-    let mut hasher = rustc_hash::FxHasher::default();
-    hasher.write_usize(bytes.len());
-    let (words, rest) = bytes.as_chunks::<WIDE_UNITS_PER_WORD>();
+/// The storage type supplies the units. The proven alphabet chooses the lane
+/// width. ASCII pads its last word, Latin-1 and UTF-16 emit each tail unit.
+fn hash_units<const LANES: usize, T: Copy + Into<u16>>(units: &[T]) -> TextHash {
+    const { assert!(LANES == ASCII_BYTES_PER_WORD || LANES == WIDE_UNITS_PER_WORD) };
+    let bits = const { u64::BITS as usize / LANES };
+    let mut hasher = text_hasher(units.len());
+    let (words, rest) = units.as_chunks::<LANES>();
+    let pack = |part: &[T]| {
+        part.iter().rev().fold(0u64, |word, &unit| (word << bits) | u64::from(unit.into()))
+    };
     for word in words {
-        hasher.write_u64(
-            word.iter()
-                .rev()
-                .fold(0, |word, byte| (word << u16::BITS) | u64::from(*byte)),
-        );
+        hasher.write_u64(pack(word));
     }
-    rest.iter()
-        .for_each(|byte| hasher.write_u16(u16::from(*byte)));
-    hasher.finish()
-}
-
-/// The hash of UTF-16 units with at least one non-ASCII: their count, then each whole group
-/// of `WIDE_UNITS_PER_WORD` units as one word (the first unit in the lowest lane), then each
-/// remaining unit. Such text never equals ASCII text, so it hashes apart.
-fn hash_wide(units: &[u16]) -> u64 {
-    let mut hasher = rustc_hash::FxHasher::default();
-    hasher.write_usize(units.len());
-    let (words, rest) = units.as_chunks::<WIDE_UNITS_PER_WORD>();
-    for word in words {
-        hasher.write_u64(
-            word.iter()
-                .rev()
-                .fold(0, |word, unit| (word << u16::BITS) | u64::from(*unit)),
-        );
+    if LANES == ASCII_BYTES_PER_WORD {
+        if !rest.is_empty() {
+            hasher.write_u64(pack(rest));
+        }
+    } else {
+        rest.iter().for_each(|unit| hasher.write_u16((*unit).into()));
     }
-    rest.iter().for_each(|unit| hasher.write_u16(*unit));
-    hasher.finish()
+    fold(hasher.finish())
 }
 
 #[cfg(test)]
@@ -187,5 +155,35 @@ mod tests {
             super::str_text_hash(wide),
             super::Units::Wide(&units).text_hash()
         );
+    }
+
+    /// Strings agree with their UTF-16 units across word edges, including split surrogate pairs.
+    #[test]
+    fn text_hash_agrees_across_utf16_word_boundaries() {
+        for text in [
+            "\0",
+            "é",
+            "Ā",
+            "😀",
+            "abc😀x",
+            "abcd😀x",
+            "abcdefg😀x",
+            "abcdefgh😀x",
+            "abcdefghijkl😀x",
+            "a longer non-ASCII string with a split 😀 and \0",
+        ] {
+            let units: Vec<u16> = text.encode_utf16().collect();
+            let expected = super::str_text_hash(text);
+            assert_eq!(expected, super::Units::Wide(&units).text_hash(), "{text:?}");
+
+            let bytes = units.iter().copied().map(u8::try_from).collect::<Result<Vec<_>, _>>();
+            if let Ok(latin1) = bytes {
+                assert_eq!(
+                    expected,
+                    super::Units::Latin1(&latin1).text_hash(),
+                    "{text:?}"
+                );
+            }
+        }
     }
 }

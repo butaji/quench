@@ -334,6 +334,8 @@ fn a_nil_declaration_and_a_later_nil_reset_have_different_reaching_values() {
     for (assignment, direct) in [
         ("f=function() return 7 end", true),
         ("f=function() return 7 end f=nil", false),
+        ("f=function() return 7 end if arg[1] then f=nil end", false),
+        ("f=function() return 7 end for i=1,2 do f=nil end", false),
         ("if arg[1] then f=function() return 7 end end", false),
     ] {
         let source = format!(

@@ -16,6 +16,8 @@ pub enum CallbackSurface {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostIntrinsic {
     FloatSqrt,
+    FloatSin,
+    FloatCos,
     ExactFloor,
     ExactCeil,
     ExactAbs,

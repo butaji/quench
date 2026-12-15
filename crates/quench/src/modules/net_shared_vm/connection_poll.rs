@@ -4,26 +4,22 @@ use crate::modules::handle_state::errno_status;
 
 pub(super) fn poll_connects(transport: &mut Transport) -> Vec<TransportEvent> {
     let mut events = Vec::new();
-    let ids = transport.connecting.keys().copied().collect::<Vec<_>>();
-    for id in ids {
-        let Some(result) = take_connect_result(transport, id) else {
-            continue;
-        };
-        let connection = transport
-            .connecting
-            .remove(&id)
-            .expect("observed connecting socket");
-        settle_connect(transport, &mut events, id, connection, result);
+    let ready = transport
+        .endpoints
+        .iter()
+        .filter_map(|(id, endpoint)| match endpoint {
+            Endpoint::Connecting(connection) => connect_result(connection).map(|result| (id, result)),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    for (id, result) in ready {
+        settle_connect(transport, &mut events, id, result);
     }
     events
 }
 
 /// The result of a native connect, or `None` while its worker is still running.
-fn take_connect_result(
-    transport: &Transport,
-    id: u64,
-) -> Option<Result<SocketStream, ConnectFailure>> {
-    let connection = transport.connecting.get(&id)?;
+fn connect_result(connection: &ConnectingSocket) -> Option<Result<SocketStream, ConnectFailure>> {
     let ConnectCompletion::NativeRequest(receiver) = &connection.completion else {
         return None;
     };
@@ -41,34 +37,68 @@ fn settle_connect(
     transport: &mut Transport,
     events: &mut Vec<TransportEvent>,
     id: u64,
-    connection: ConnectingSocket,
     result: Result<SocketStream, ConnectFailure>,
 ) {
-    let referenced = connection.referenced.has_ref();
     match result {
         Ok(stream) => {
-            apply_connect_options(&stream, connection.options);
-            let mut socket = SharedSocket::new(stream, connection.read_demand, referenced);
-            socket.pending_write = connection.pending_write;
-            transport.sockets.insert(id, socket);
-            events.push(TransportEvent::Connected { socket: id });
+            if complete_connect(transport, id, stream) {
+                events.push(TransportEvent::Connected { socket: id });
+            }
         }
-        Err(ConnectFailure::Tcp(failure)) => {
-            request_socket_close(transport, id, referenced);
-            events.push(TransportEvent::ConnectError {
-                socket: id,
-                failure,
-            });
-        }
+        Err(failure) => fail_connect(transport, events, id, failure),
+    }
+}
+
+fn complete_connect(transport: &mut Transport, id: u64, stream: SocketStream) -> bool {
+    transport
+        .endpoints
+        .transition(id, |endpoint| match endpoint {
+            Endpoint::Connecting(connection) => {
+                apply_connect_options(&stream, connection.options);
+                let mut socket = SharedSocket::new(
+                    stream,
+                    connection.read_demand,
+                    connection.referenced.has_ref(),
+                );
+                socket.pending_write = connection.pending_write;
+                (Some(Endpoint::Socket(socket)), true)
+            }
+            other => (Some(other), false),
+        })
+        == Some(true)
+}
+
+fn fail_connect(
+    transport: &mut Transport,
+    events: &mut Vec<TransportEvent>,
+    id: u64,
+    failure: ConnectFailure,
+) {
+    let referenced = transport
+        .endpoints
+        .transition(id, |endpoint| match endpoint {
+            Endpoint::Connecting(connection) => (None, Some(connection.referenced.has_ref())),
+            other => (Some(other), None),
+        })
+        .flatten();
+    if let Some(referenced) = referenced {
+        request_socket_close(transport, id, referenced);
+        events.push(connect_error_event(id, failure));
+    }
+}
+
+fn connect_error_event(id: u64, failure: ConnectFailure) -> TransportEvent {
+    match failure {
+        ConnectFailure::Tcp(failure) => TransportEvent::ConnectError {
+            socket: id,
+            failure,
+        },
         #[cfg(unix)]
-        Err(ConnectFailure::Local { error, path }) => {
-            request_socket_close(transport, id, referenced);
-            events.push(TransportEvent::LocalConnectError {
-                socket: id,
-                error,
-                path,
-            });
-        }
+        ConnectFailure::Local { error, path } => TransportEvent::LocalConnectError {
+            socket: id,
+            error,
+            path,
+        },
     }
 }
 
@@ -89,35 +119,31 @@ fn apply_connect_options(stream: &SocketStream, options: TcpOptions) {
 }
 
 pub(super) fn poll_accepts(transport: &mut Transport) -> Vec<TransportEvent> {
-    let listeners = transport
-        .listeners
-        .iter_mut()
+    let accepted = transport
+        .endpoints
+        .iter()
+        .filter_map(|(listener_id, endpoint)| match endpoint {
+            Endpoint::Listener(listener) => Some((listener_id, listener.socket()?)),
+            _ => None,
+        })
         .flat_map(|(listener_id, listener)| {
-            let mut accepted = Vec::new();
-            let Some(listener) = listener.socket() else {
-                return accepted;
-            };
-            loop {
-                match listener.accept() {
-                    Ok(stream) => accepted.push((*listener_id, stream)),
-                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => break,
-                    Err(_) => break,
-                }
+            let mut incoming = Vec::new();
+            while let Ok(stream) = listener.accept() {
+                incoming.push((listener_id, stream));
             }
-            accepted
+            incoming
         })
         .collect::<Vec<_>>();
-    let mut events = Vec::with_capacity(listeners.len());
-    for (listener, stream) in listeners {
+    let mut events = Vec::with_capacity(accepted.len());
+    for (listener, stream) in accepted {
         if stream.set_nonblocking(true).is_err() {
             continue;
         }
-        let Ok(socket) = transport.id() else {
+        let Ok(socket) =
+            transport.insert_endpoint(Endpoint::Socket(SharedSocket::new(stream, ReadDemand::Active, true)))
+        else {
             continue;
         };
-        transport
-            .sockets
-            .insert(socket, SharedSocket::new(stream, ReadDemand::Active, true));
         events.push(TransportEvent::Accepted { listener, socket });
     }
     events
@@ -145,39 +171,56 @@ pub(super) fn poll_write_completions(
 }
 
 pub(super) fn poll_native_connects(transport: &mut Transport) -> Vec<TransportEvent> {
-    let ids = transport
-        .native_tcp_connecting
-        .keys()
-        .copied()
+    let ready = transport
+        .endpoints
+        .iter()
+        .filter_map(|(id, endpoint)| match endpoint {
+            Endpoint::NativeConnecting(connection) => match connection.socket.connect_ready() {
+                Ok(false) => None,
+                Ok(true) => Some((id, Ok(()))),
+                Err(error) => Some((id, Err(error))),
+            },
+            _ => None,
+        })
         .collect::<Vec<_>>();
-    let mut events = Vec::new();
-    for id in ids {
-        let result = match transport.native_tcp_connecting[&id].socket.connect_ready() {
-            Ok(false) => continue,
-            Ok(true) => Ok(()),
-            Err(error) => Err(error),
-        };
-        let connection = transport
-            .native_tcp_connecting
-            .remove(&id)
-            .expect("observed native connect");
-        let request = connection.request;
-        let status = match result {
-            Ok(()) => {
-                let referenced = connection.socket.referenced.has_ref();
-                let stream = SocketStream::Plain(RawStream::Tcp(connection.socket.socket.into_stream()));
-                transport
-                    .sockets
-                    .insert(id, SharedSocket::new(stream, ReadDemand::Idle, referenced));
-                0
-            }
-            Err(error) => {
-                // libuv keeps the actual failed TCP descriptor alive until close.
-                transport.native_tcp_unbound.insert(id, connection.socket);
-                errno_status(&error, libc::EIO)
-            }
-        };
-        events.push(TransportEvent::NativeConnectComplete { request, status });
+    let mut events = Vec::with_capacity(ready.len());
+    for (id, result) in ready {
+        if let Some(event) = transport
+            .endpoints
+            .transition(id, |endpoint| settle_native_connect(endpoint, result))
+            .flatten()
+        {
+            events.push(event);
+        }
     }
     events
+}
+
+fn settle_native_connect(
+    endpoint: Endpoint,
+    result: std::io::Result<()>,
+) -> (Option<Endpoint>, Option<TransportEvent>) {
+    let Endpoint::NativeConnecting(connection) = endpoint else {
+        return (Some(endpoint), None);
+    };
+    let request = connection.request;
+    let (next, status) = match result {
+        Ok(()) => {
+            let referenced = connection.socket.referenced.has_ref();
+            let stream = SocketStream::Plain(RawStream::Tcp(connection.socket.socket.into_stream()));
+            (
+                Endpoint::Socket(SharedSocket::new(stream, ReadDemand::Idle, referenced)),
+                0,
+            )
+        }
+        Err(error) => {
+            // libuv keeps the actual failed TCP descriptor alive until close.
+            let status = errno_status(&error, libc::EIO);
+            (Endpoint::NativeUnbound(connection.socket), status)
+        }
+    };
+    (
+        Some(next),
+        Some(TransportEvent::NativeConnectComplete { request, status }),
+    )
 }

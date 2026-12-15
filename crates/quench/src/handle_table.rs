@@ -149,10 +149,15 @@ impl<T> HandleTable<T> {
         }
     }
 
-    pub(crate) fn insert(&mut self, value: T) -> u64 {
-        let handle = self.reserve().expect("handle table index space exhausted");
+    pub(crate) fn try_insert(&mut self, value: T) -> Option<u64> {
+        let handle = self.reserve()?;
         self.insert_reserved(handle, value);
-        handle
+        Some(handle)
+    }
+
+    pub(crate) fn insert(&mut self, value: T) -> u64 {
+        self.try_insert(value)
+            .expect("handle table index space exhausted")
     }
 
     pub(crate) fn get(&self, handle: u64) -> Option<&T> {
@@ -163,6 +168,31 @@ impl<T> HandleTable<T> {
     pub(crate) fn get_mut(&mut self, handle: u64) -> Option<&mut T> {
         let index = self.matching_index(handle)?;
         self.slots[index].state.occupied_mut()
+    }
+
+    /// Replaces an occupied handle's value in place without changing its handle or generation, or
+    /// removes and retires it when `step` returns `None`. Returns `None` if `handle` is not occupied.
+    pub(crate) fn transition<R>(
+        &mut self,
+        handle: u64,
+        step: impl FnOnce(T) -> (Option<T>, R),
+    ) -> Option<R> {
+        let index = self.matching_index(handle)?;
+        if !matches!(self.slots[index].state, SlotState::Occupied(_)) {
+            return None;
+        }
+        let value = std::mem::replace(&mut self.slots[index].state, SlotState::Reserved)
+            .into_occupied()
+            .expect("checked occupied slot");
+        let (next, output) = step(value);
+        match next {
+            Some(next) => self.slots[index].state = SlotState::Occupied(next),
+            None => {
+                retire_or_free(&mut self.slots[index], index, &mut self.free);
+                self.len -= 1;
+            }
+        }
+        Some(output)
     }
 
     pub(crate) fn remove(&mut self, handle: u64) -> Option<T> {
@@ -177,6 +207,20 @@ impl<T> HandleTable<T> {
         prev.into_occupied()
     }
 
+    pub(crate) fn retain(&mut self, mut keep: impl FnMut(u64, &mut T) -> bool) {
+        for (index, slot) in self.slots.iter_mut().enumerate() {
+            let handle = pack(index as u32, slot.generation);
+            let keep_entry = match &mut slot.state {
+                SlotState::Occupied(value) => keep(handle, value),
+                SlotState::Vacant | SlotState::Reserved => continue,
+            };
+            if !keep_entry {
+                retire_or_free(slot, index, &mut self.free);
+                self.len -= 1;
+            }
+        }
+    }
+
     pub(crate) fn clear(&mut self) {
         self.slots.clear();
         self.free.clear();
@@ -188,6 +232,15 @@ impl<T> HandleTable<T> {
             slot.state
                 .occupied()
                 .map(|value| (pack(index as u32, slot.generation), value))
+        })
+    }
+
+    pub(crate) fn iter_mut(&mut self) -> impl Iterator<Item = (u64, &mut T)> + '_ {
+        self.slots.iter_mut().enumerate().filter_map(|(index, slot)| {
+            let generation = slot.generation;
+            slot.state
+                .occupied_mut()
+                .map(move |value| (pack(index as u32, generation), value))
         })
     }
 
@@ -273,5 +326,25 @@ mod tests {
         assert_eq!(table.iter().count(), 1);
         assert_eq!(table.get(reserved), Some(&VAL_B));
         assert_eq!(table.into_values().collect::<Vec<_>>(), vec![VAL_B]);
+    }
+
+    #[test]
+    fn transition_and_retain_preserve_or_retire_handles() {
+        let mut table = HandleTable::new();
+        let kept = table.insert(VAL_A);
+        let removed = table.insert(VAL_B);
+        let retained = table.transition(kept, |value| (Some(value + VAL_B_DELTA), value));
+        assert_eq!(retained, Some(VAL_A));
+        assert_eq!(table.get(kept), Some(&(VAL_A + VAL_B_DELTA)));
+        assert_eq!(table.transition(removed, |value| (None, value)), Some(VAL_B));
+        assert_eq!(table.get(removed), None);
+        assert_eq!(table.transition(removed, |value| (Some(value), value)), None);
+        for (_, value) in table.iter_mut() {
+            *value += VAL_B_DELTA;
+        }
+        assert_eq!(table.get(kept), Some(&(VAL_A + 2 * VAL_B_DELTA)));
+        table.retain(|handle, _| handle != kept);
+        assert!(table.is_empty());
+        assert_eq!(table.get(kept), None);
     }
 }

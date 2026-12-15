@@ -30,6 +30,7 @@
 //! parameter is not confined, a store into a home that is not a region of its own activation, a binding write, a
 //! return) is demoted. A pass to a confined parameter names no escape, so the site stays a region across it.
 
+use crate::bitset::BitSet;
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_objects::Position;
 use crate::staged::abstract_stage::{Abstract, AbstractValue, Site};
@@ -42,15 +43,13 @@ type Holder = (Option<Site>, AbstractValue);
 pub(super) fn region_sites(
     stage: &Abstract,
     solved: &[Option<Solved>],
-    candidate: Vec<bool>,
+    candidate: BitSet,
     escaped: &[Site],
-) -> Vec<bool> {
+) -> BitSet {
     let holders = holders(stage, solved);
     let mut region = candidate;
     for &site in escaped {
-        if let Some(flag) = region.get_mut(site as usize) {
-            *flag = false;
-        }
+        region.remove(site as usize);
     }
     while demote_once(stage, &holders, &mut region) {}
     region
@@ -70,12 +69,12 @@ fn holders(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<Holder> {
 
 /// One pass of the fixpoint: demotes each region site a holder names that the holder does not contain. Whether any
 /// was demoted; the caller repeats until none is.
-fn demote_once(stage: &Abstract, holders: &[Holder], region: &mut [bool]) -> bool {
+fn demote_once(stage: &Abstract, holders: &[Holder], region: &mut BitSet) -> bool {
     let mut demoted = false;
     for &(holder, value) in holders {
         for &site in stage.reachable_sites(value) {
-            if region[site as usize] && !contains(stage, region, holder, site) {
-                region[site as usize] = false;
+            if region.contains(site as usize) && !contains(stage, region, holder, site) {
+                region.remove(site as usize);
                 demoted = true;
             }
         }
@@ -85,11 +84,11 @@ fn demote_once(stage: &Abstract, holders: &[Holder], region: &mut [bool]) -> boo
 
 /// Whether `holder`'s word holds `site`'s record only within the activation both belong to (the rules in the module
 /// doc). A holder without a site contains nothing.
-fn contains(stage: &Abstract, region: &[bool], holder: Option<Site>, site: Site) -> bool {
+fn contains(stage: &Abstract, region: &BitSet, holder: Option<Site>, site: Site) -> bool {
     let Some(holder) = holder else {
         return false;
     };
-    region[holder as usize]
+    region.contains(holder as usize)
         && !stage.objects.leaked.contains(holder as usize)
         && owner(stage, holder) == owner(stage, site)
 }

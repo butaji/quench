@@ -17,11 +17,11 @@ pub(crate) fn listen_with_reuse_port(
 ) -> Result<u64, std::io::Error> {
     let listener = bind_listener(address, reuse_port, backlog)?;
     listener.set_nonblocking(true)?;
-    let id = transport.id().map_err(std::io::Error::other)?;
     transport
-        .listeners
-        .insert(id, Listener::new(ListenerSocket::Tcp(listener)));
-    Ok(id)
+        .insert_endpoint(Endpoint::Listener(Listener::new(ListenerSocket::Tcp(
+            listener,
+        ))))
+        .map_err(std::io::Error::other)
 }
 
 // Node's net.Server.listen uses 511 when no backlog was supplied.
@@ -42,25 +42,19 @@ pub(crate) fn convert_listen_backlog(
 }
 
 pub(crate) fn reserve_lookup(transport: &mut Transport) -> Result<u64, String> {
-    let id = transport.id()?;
-    transport.connecting.insert(
-        id,
-        ConnectingSocket {
-            completion: ConnectCompletion::ExternalLookup,
-            referenced: RefState::Referenced,
-            protocol: SocketProtocol::Tcp,
-            options: TcpOptions::default(),
-            read_demand: ReadDemand::Active,
-            pending_write: Vec::new(),
-        },
-    );
-    Ok(id)
+    transport.insert_endpoint(Endpoint::Connecting(ConnectingSocket {
+        completion: ConnectCompletion::ExternalLookup,
+        referenced: RefState::Referenced,
+        protocol: SocketProtocol::Tcp,
+        options: TcpOptions::default(),
+        read_demand: ReadDemand::Active,
+        pending_write: Vec::new(),
+    }))
 }
 
 pub(crate) fn is_looking_up(transport: &Transport, id: u64) -> bool {
     transport
-        .connecting
-        .get(&id)
+        .connecting(id)
         .is_some_and(|socket| matches!(socket.completion, ConnectCompletion::ExternalLookup))
 }
 
@@ -88,8 +82,7 @@ pub(crate) fn connect_resolved(
         })
         .map_err(|error| format!("cannot start TCP connect: {error}"))?;
     transport
-        .connecting
-        .get_mut(&id)
+        .connecting_mut(id)
         .expect("checked lookup owner")
         .completion = ConnectCompletion::NativeRequest(receiver);
     Ok(())
@@ -122,8 +115,7 @@ fn connect_first_address(
 
 pub(crate) fn address(transport: &Transport, listener: u64) -> Option<SocketAddr> {
     transport
-        .listeners
-        .get(&listener)
+        .listener(listener)
         .and_then(Listener::socket)
         .and_then(|listener| match listener {
             ListenerSocket::Tcp(listener) => listener.local_addr().ok(),
@@ -137,7 +129,7 @@ pub(crate) fn socket_address(
     id: u64,
     peer: bool,
 ) -> std::io::Result<SocketAddr> {
-    match transport.sockets.get(&id).map(|socket| socket.stream.raw()) {
+    match transport.socket(id).map(|socket| socket.stream.raw()) {
         Some(RawStream::Tcp(stream)) => {
             if peer {
                 stream.peer_addr()
