@@ -7,20 +7,18 @@ use super::*;
 /// of two, amortized over the pushes that grew it (`Dependencies::chain_cell`).
 const CELL_READERS_PRUNE: usize = 8;
 
-/// The byte size of a subject's record: a bitset word, padding, three `Vec` headers. Pinned so a
+/// The byte size of a subject's record: a bitset word, padding, two `Vec` headers. Pinned so a
 /// new column that grows the per-subject cost is a visible decision.
-const SUBJECT_READERS_BYTES: usize = 80;
+const SUBJECT_READERS_BYTES: usize = 56;
 const _: () = assert!(std::mem::size_of::<SubjectReaders>() == SUBJECT_READERS_BYTES);
 
 /// What read one watched subject, by kind of reader. Each column keeps its cheapest encoding:
-/// proof kinds as a bitset (idempotent, so it cannot grow), inherited and fact entries as 4-byte
-/// indexes, and chain cells as their 16-byte handles.
+/// proof kinds as a bitset (idempotent, so it cannot grow), fact entries as 4-byte indexes, and
+/// chain cells as their 16-byte handles.
 #[derive(Default)]
 pub(super) struct SubjectReaders {
     /// The kinds of the proofs that read this subject, as bits (`ProofKind`).
     pub(super) proofs: u32,
-    /// The inherited field cache entries whose chain proof read this subject.
-    pub(super) inherited: Vec<u32>,
     /// The fact-table entries (`FactStore`) whose answer read this subject.
     pub(super) facts: Vec<u32>,
     /// The chain cells whose chain holds this subject (`ChainCell`).
@@ -36,18 +34,12 @@ impl Table {
         };
         let SubjectReaders {
             proofs,
-            inherited,
             facts,
             cells,
         } = std::mem::take(record);
         retire_each(cells);
         if let Some(store) = self.fact_store {
             facts.into_iter().for_each(|entry| store.clear(entry));
-        }
-        for entry in inherited {
-            if let Some(cache) = self.inherited.get_mut(entry as usize) {
-                cache.proved = false;
-            }
         }
         for kind in PROOF_KINDS {
             if proofs & (1 << kind as u32) != 0 {

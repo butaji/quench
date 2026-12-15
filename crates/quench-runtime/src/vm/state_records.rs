@@ -135,7 +135,7 @@ pub struct FieldSites {
     pub caches: site_table::CacheSiteTable<FieldCache>,
     /// Field load sites whose data property was found beyond the immediate prototype, by
     /// global site index; cleared with the field caches.
-    /// Per cache site, the index of its inherited entry (`Dependencies::inherited`), or
+    /// Per cache site, the index of its newest inherited entry in `FieldFactTables::inherited`, or
     /// `NO_INHERITED_FIELD`.
     pub(super) inherited_indices: site_table::CacheSiteTable<u32>,
     /// Per cache site, the index of its newest accessor entry in `accessor_fields`, or
@@ -148,7 +148,7 @@ pub struct FieldSites {
     /// The prototype chains add entries name (`FieldAddCache::chain`), each once; they name shape
     /// ids, so only `clear_fact_entries` drops them.
     pub(super) add_chains: crate::heap::InternedChains,
-    /// The add sets, keyed adds and accessor entries, behind one cell: a fact's dependent
+    /// The add sets, keyed adds, accessor and inherited entries, behind one cell: a fact's dependent
     /// (`Vm::field_fact_dependent`) holds it weakly and empties the entries resting on its fact.
     pub(super) tables: Rc<std::cell::RefCell<FieldFactTables>>,
     /// The live dependent of each fact key (`FieldKey`), by key.
@@ -232,7 +232,7 @@ impl FieldSites {
         }
     }
 
-    /// Drops every add set, keyed add, accessor entry, resting record and owner, and the interned add chains. They name
+    /// Drops every add set, keyed add, accessor and inherited entry, resting record and owner, and the interned add chains. They name
     /// shape ids, so shape compaction renumbers them away (`forget_shape_keyed_caches`), and a program's install
     /// replaces the cache sites they index (`reset_field_caches`).
     pub(in crate::vm) fn clear_fact_entries(&mut self) {

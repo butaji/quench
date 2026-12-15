@@ -182,7 +182,6 @@ impl Vm {
             .replace_all(usize::from(program.cache_sites.capacity()));
         self.field.cache_writes = Some(Vec::new());
         program.prime_loop_decoding();
-        self.heap.dependencies_mut().clear_inherited();
         self.field.clear_fact_entries();
         self.field.megamorphic.clear();
         self.specializations().borrow_mut().flush_field_stubs();

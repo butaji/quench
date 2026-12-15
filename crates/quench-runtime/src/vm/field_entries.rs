@@ -173,13 +173,36 @@ impl FieldKey {
     }
 }
 
-/// What a field entry rests on, by where it sits: an add set (by index), a keyed add (by index) or an accessor entry
-/// (by index). Entries move within their tables, so a record names a place and the entry there is checked against the key.
+/// What a field entry rests on, by where it sits: an add set (by index), a keyed add (by index), an accessor entry
+/// or an inherited entry (by index). Entries move within their tables, so a record names a place and the entry there is
+/// checked against the key.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::vm) enum FieldRest {
     Add(usize),
     Keyed(usize),
     Accessor(usize),
+    Inherited(usize),
+}
+
+impl InheritedFieldCache {
+    /// The fact the entry rests on: the chain of `depth` prototypes from `prototype`, and for a data answer the
+    /// holder shape's values as well.
+    pub(in crate::vm) fn fact(&self) -> FieldKey {
+        match self.answer {
+            InheritedFieldAnswer::Slot(_) => FieldKey::holder(self.constant_shape, self.prototype, self.depth),
+            InheritedFieldAnswer::Absent => FieldKey::chain(self.prototype, self.depth),
+        }
+    }
+
+    /// Whether this entry answers and rests on `key`.
+    pub(in crate::vm) fn rests_on(&self, key: FieldKey) -> bool {
+        self.receiver != NO_FIELD_RECEIVER && self.fact() == key
+    }
+
+    /// Empties the entry once its fact retired: no receiver's shape is `NO_FIELD_RECEIVER`, so it answers nothing.
+    pub(in crate::vm) fn forget(&mut self) {
+        self.receiver = NO_FIELD_RECEIVER;
+    }
 }
 
 /// The field tables a fact's dependent empties entries of. Behind one cell (`FieldSites::tables`), so the dependent holds
@@ -190,6 +213,8 @@ pub(in crate::vm) struct FieldFactTables {
     pub(in crate::vm) keyed_adds: lazy_table::LazyEntries<FieldAddCache, KEYED_ADD_ENTRIES>,
     /// Accessor reads, each site's chain linked newest first through `next` (`FieldSites::accessor_indices`).
     pub(in crate::vm) accessors: Vec<AccessorFieldCache>,
+    /// Inherited reads, each site's chain linked newest first through `next` (`FieldSites::inherited_indices`).
+    pub(in crate::vm) inherited: Vec<InheritedFieldCache>,
     /// The places whose entries rest on each fact, each place once.
     resting: FxHashMap<FieldKey, Vec<FieldRest>>,
 }
@@ -200,6 +225,7 @@ impl FieldFactTables {
             add_sets: Vec::new(),
             keyed_adds: lazy_table::LazyEntries::new(FieldAddCache::EMPTY),
             accessors: Vec::new(),
+            inherited: Vec::new(),
             resting: FxHashMap::default(),
         }
     }
@@ -234,10 +260,13 @@ impl FieldFactTables {
                     }
                 }
                 FieldRest::Accessor(index) => {
-                    if let Some(entry) = self.accessors.get_mut(index) {
-                        if entry.rests_on(key) {
-                            entry.forget();
-                        }
+                    if let Some(entry) = self.accessors.get_mut(index) && entry.rests_on(key) {
+                        entry.forget();
+                    }
+                }
+                FieldRest::Inherited(index) => {
+                    if let Some(entry) = self.inherited.get_mut(index) && entry.rests_on(key) {
+                        entry.forget();
                     }
                 }
             }

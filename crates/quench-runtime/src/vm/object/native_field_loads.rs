@@ -86,11 +86,10 @@ impl Vm {
         loads
     }
 
-    /// The reads a site's proved inherited entries answer (`proved_inherited_field_hit`), as
-    /// constants: a receiver of the entry's shape whose prototype link is the proved one, while
-    /// the value stays (`heap::subscribe_prototype_values`) and so do the `depth` prototypes the
-    /// proof read (`Heap::subscribe_prototype_chain`), reads what the proved holder held when the
-    /// code was compiled, `undefined` for an absent name.
+    /// The reads a site's live inherited entries answer (`proved_inherited_field_hit`), as
+    /// constants: a receiver of the entry's shape whose prototype link is the entry's, while the
+    /// entry's fact holds (the holder's values and the `depth` prototypes, `FieldFactTables`), reads
+    /// what the holder held when the entry was recorded, `undefined` for an absent name.
     fn inherited_native_loads(&self, site: u16) -> Vec<crate::vm::engine_types::NativeFieldLoad> {
         let mut loads = Vec::new();
         let mut index = self
@@ -98,12 +97,14 @@ impl Vm {
             .inherited_indices
             .get(self.field_cache_index(site));
         while index != NO_INHERITED_FIELD {
-            let cache = self.heap.dependencies().inherited(index);
+            let Some(cache) = self.inherited_cache(index) else {
+                break;
+            };
             index = cache.next;
-            if !cache.proved || cache.receiver == NO_FIELD_RECEIVER {
+            if cache.receiver == NO_FIELD_RECEIVER {
                 continue;
             }
-            let Some(holder) = self.heap.object_record(cache.proved_holder) else {
+            let Some(holder) = self.heap.object_record(cache.holder) else {
                 continue;
             };
             let Some((slot, value)) = self.inherited_load_answer(cache, holder) else {
@@ -163,7 +164,7 @@ impl Vm {
             ty: crate::typed_ir::Type::ANY,
             slot_layout: None,
             inherited: crate::vm::engine_types::InheritedConstant::of([(
-                cache.proved_prototype.bits(),
+                cache.prototype.bits(),
                 value,
                 cache.depth,
             )]),

@@ -30,7 +30,7 @@ mod chain_cell;
 pub(crate) use chain_cell::ChainCell;
 
 mod subject_readers;
-use subject_readers::{SubjectReaders, retire_each};
+use subject_readers::{SubjectReaders, push_reader, retire_each};
 
 mod fact_store;
 pub(crate) use fact_store::FactStore;
@@ -39,8 +39,8 @@ mod inherited;
 pub(crate) use inherited::InternedChains;
 pub use inherited::{INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldCache};
 
-/// An `InheritedFieldCache::proved_layout` no layout id reaches.
-pub(crate) const NO_PROVED_LAYOUT: u32 = u32::MAX;
+/// An `InheritedFieldCache::layout` no layout id reaches.
+pub(crate) const NO_INHERITED_LAYOUT: u32 = u32::MAX;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum InheritedFieldAnswer {
@@ -84,14 +84,9 @@ const PROOF_KINDS: [ProofKind; 1] = [ProofKind::IndexFreeChain];
 #[derive(Default)]
 struct Table {
     proofs: Proofs,
-    /// Per subject, what read it (`SubjectReaders`): the proofs, inherited entries, fact entries
-    /// and chain cells a change to it retires.
+    /// Per subject, what read it (`SubjectReaders`): the proofs, fact entries and chain cells a
+    /// change to it retires.
     subjects: Vec<SubjectReaders>,
-    /// The inherited field cache's entries (`Vm::inherited_field_indices`), each of whose
-    /// chain proofs the table retires.
-    inherited: Vec<InheritedFieldCache>,
-    /// The prototype-shape chains inherited entries name (`InheritedFieldCache::chain`).
-    inherited_chains: InternedChains,
     /// The fact table whose entries a retirement clears.
     fact_store: Option<FactStore>,
     /// Subjects a dead prototype released, for reuse.
@@ -155,9 +150,9 @@ impl Table {
     }
 }
 
-/// How many times its entries a subject's inherited reader list may hold before it is
-/// deduplicated (`Dependencies::prove_inherited`).
-const INHERITED_READERS_SLACK: usize = 2;
+/// How many times its entries a subject's fact reader list may hold before it is deduplicated
+/// (`Dependencies::prove_fact`).
+const FACT_READERS_SLACK: usize = 2;
 
 /// The heap's dependency table.
 #[quench_macros::test_visible]
@@ -249,10 +244,6 @@ impl Dependencies {
         for subject in 0..table.subjects.len() {
             table.drain(subject as u32);
         }
-        table
-            .inherited
-            .iter_mut()
-            .for_each(|cache| cache.proved = false);
         let broken = table.fuses.forget_all();
         let mut held = table.retire_cells();
         held.1 |= broken;
@@ -266,6 +257,19 @@ impl Dependencies {
     /// which renumbers the shapes proofs name.
     pub(crate) fn retire_cells(&mut self) {
         self.table_mut().retire_cells().retire();
+    }
+
+    /// Holds fact-table entry `entry` of `store` as read from `subjects`: a change to any of
+    /// them clears it (`Table::retire`). A list past twice the store's entries is
+    /// deduplicated.
+    pub(crate) fn prove_fact(&self, store: FactStore, entry: u32, subjects: &[u32]) {
+        // SAFETY: as `table`: no reference to the table is live across this call.
+        let table = unsafe { &mut *self.0.get() };
+        table.fact_store = Some(store);
+        let bound = FACT_READERS_SLACK * store.count as usize;
+        for subject in subjects {
+            push_reader(&mut table.subjects[*subject as usize].facts, entry, bound);
+        }
     }
 
     /// The cell of the chain whose prototypes' subjects are `subjects`, nearest first: one

@@ -334,15 +334,7 @@ impl Vm {
     /// way `record_mru_entry` recorded it.
     fn accessor_index_of(&self, site: usize, layout: u32) -> Option<u32> {
         let tables = self.field.tables.borrow();
-        let mut index = self.field.accessor_indices.get(site);
-        while index != NO_ACCESSOR_FIELD {
-            let entry = tables.accessors.get(index as usize)?;
-            if entry.layout == layout {
-                return Some(index);
-            }
-            index = entry.next;
-        }
-        None
+        mru_index_of(&tables.accessors, self.field.accessor_indices.get(site), u64::from(layout))
     }
 
     /// What native accessor `getter` returns for `this` where its call is a read of the

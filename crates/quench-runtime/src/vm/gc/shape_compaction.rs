@@ -55,7 +55,7 @@ impl Vm {
         self.shape.function_name.clear();
         self.shape.object.reset();
         self.retire_dependency(crate::vm::specializations::SHAPE_TABLE);
-        // Shape ids are renumbered, so the add sets, keyed adds, accessor entries and chains naming them go: the
+        // Shape ids are renumbered, so the add sets, keyed adds, accessor and inherited entries and chains naming them go: the
         // only wholesale clear of them, which the retirement above does not make (its dependents empty single entries).
         self.field.clear_fact_entries();
         self.field.holder_hints.clear();

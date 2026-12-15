@@ -28,7 +28,6 @@ impl Vm {
         self.heap.dependencies_mut().retire_all();
         self.shape.enumerable_keys.clear();
         self.shape.enumerable_key_table.clear();
-        self.heap.dependencies_mut().clear_inherited();
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         *self.proof.in_presences.borrow_mut() = [None; super::super::in_presence::IN_PRESENCES];
         self.shape.closure = Default::default();
