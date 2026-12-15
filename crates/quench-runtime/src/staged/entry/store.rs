@@ -86,18 +86,19 @@ pub(crate) fn site_store<S: ArenaStage>(
     (value, gated, proven): (S::Word, bool, Option<S::Imm>),
     miss: S::Miss,
 ) -> Option<()> {
-    site_tables(stage, tables, miss)?;
-    let (id, record, entry) = site_record(stage, tables, object, offset, miss)?;
-    let own = own_entry(stage, entry);
-    stage.guard(own, miss)?;
-    receiver_matches(stage, record, entry, miss)?;
-    if let Some(shape) = proven {
-        proven_shape_matches(stage, record, shape, miss)?;
-    }
-    let slot = entry_slot(stage, entry);
-    let open = store_open(stage, gated, (id, value));
-    stage.guard(open, miss)?;
-    plain_store(stage, record, slot, value, miss)
+    BoundSites::bind(stage, tables, miss)?.own_store(
+        object,
+        offset,
+        #[inline(always)]
+        |stage, id, record, slot| {
+            if let Some(shape) = proven {
+                proven_shape_matches(stage, record, shape, miss)?;
+            }
+            let open = store_open(stage, gated, (id, value));
+            stage.guard(open, miss)?;
+            plain_store(stage, record, slot, value, miss)
+        },
+    )
 }
 
 /// A store of `value` through the cache entry `offset` bytes into the field cache table `entries`

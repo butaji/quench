@@ -88,7 +88,7 @@ fn read_through(heap: &Heap, object: Value, entry: [u32; 4]) -> Option<Value> {
     let mut stage = crate::staged::Concrete::reading(heap);
     site_read(
         &mut stage,
-        (entry.as_ptr() as u64, records, 0),
+        (entry.as_ptr() as u64, records),
         object.to_bits(),
         0u64,
         (),
@@ -174,13 +174,18 @@ fn a_site_chain_reads_the_second_field_of_the_first_value() {
         let mut stage = crate::staged::Concrete::reading(&heap);
         site_chain(
             &mut stage,
-            (entries.as_ptr() as u64, records, 0),
+            (entries.as_ptr() as u64, records),
             object.to_bits(),
             (0u64, ENTRY.entry_size as u64),
             (),
         )
         .map(Value::from_bits)
     };
+    for base in [outer, plain, Value::NULL] {
+        let separate = read_through(&heap, base, entries[0])
+            .and_then(|child| read_through(&heap, child, entries[1]));
+        assert_eq!(read(base), separate);
+    }
     assert_eq!(read(outer), Some(Value::integer(9)));
     assert_eq!(read(plain), None, "an integer has no fields");
 }
@@ -269,16 +274,15 @@ fn assert_slot_store(heap: &Heap, object: Value, count: usize, (shape, slot): (u
 #[test]
 fn the_site_read_has_one_per_site_hole() {
     let mut stage = crate::staged::trace::Trace::default();
-    let (entries, records, object, functions) = (
+    let (entries, records, object) = (
         stage.constant(0),
         stage.constant(1),
         stage.constant(2),
-        stage.constant(3),
     );
     let offset = stage.site(ENTRY.entry_size as u64);
     site_read(
         &mut stage,
-        (entries, records, functions),
+        (entries, records),
         object,
         offset,
         (),

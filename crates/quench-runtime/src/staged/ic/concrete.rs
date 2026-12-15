@@ -188,7 +188,7 @@ pub(crate) unsafe fn concrete_site_read(
     let mut stage = Concrete::reading(heap);
     entry::site_read(
         &mut stage,
-        (entries, records, 0),
+        (entries, records),
         object.to_bits(),
         offset,
         (),
