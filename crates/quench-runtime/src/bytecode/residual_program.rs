@@ -21,6 +21,14 @@ impl CacheSiteCounts {
     }
 }
 
+/// A borrowed entry remains the embedder's. Owned programs use `Rc::from(T)`
+/// and shared programs use the identity conversion, neither copying the tables.
+impl From<&ResidualProgram> for std::rc::Rc<ResidualProgram> {
+    fn from(program: &ResidualProgram) -> Self {
+        Self::new(program.clone())
+    }
+}
+
 #[quench_macros::test_visible]
 #[derive(Clone, Debug, Default)]
 pub struct ResidualProgram {
