@@ -1,7 +1,8 @@
 //! Authority information access (`infoAccess`, `infoaccess`) projected from a certificate.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// `infoAccess` (grouped values per `method - kind` key) and `infoaccess` (display lines).
 pub(super) fn info_access_property(
@@ -17,21 +18,9 @@ pub(super) fn info_access_property(
     context.set_prototype_rooted(info_access, null)?;
     let (fields, display) = access_fields(access);
     define_access_fields(context, info_access, fields)?;
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("infoAccess"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[info_access],
-    )?;
+    define_data(context, object, &[(Key::Name("infoAccess"), info_access)], Attrs::ENUMERABLE)?;
     let text = context.string_rooted(&display.join("\n"));
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Name("infoaccess"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[text],
-    )
+    define_data(context, object, &[(Key::Name("infoaccess"), text)], Attrs::ENUMERABLE)
 }
 
 /// The grouped `method - kind` values and the display lines of an authority-info list.
@@ -138,13 +127,7 @@ fn define_access_fields(
             .collect::<Vec<_>>();
         let value = context.array_rooted(&values)?;
         let key = context.string_rooted(&key);
-        install_members(
-            context,
-            info_access,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, info_access, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

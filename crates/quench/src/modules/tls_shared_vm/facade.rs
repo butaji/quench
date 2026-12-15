@@ -1,5 +1,6 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{SEVENTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
 pub(crate) fn install(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
@@ -25,13 +26,7 @@ fn name_function(
 ) -> Result<(), RootedError> {
     let key = context.string_rooted("name");
     let text = context.string_rooted(name);
-    install_members(
-        context,
-        function,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[text],
-    )?;
+    define_data(context, function, &[(Key::Rooted(key), text)], Attrs::CONFIGURABLE)?;
     Ok(())
 }
 /// The `crypto` internal binding: SecureContext and the native crypto operations.
@@ -40,13 +35,7 @@ fn crypto_binding(context: &mut NativeContext<'_>, native: RootId) -> Result<Roo
     #[cfg(quench_openssl_provider)]
     super::super::crypto_provider_shared_vm::install(context, binding)?;
     let key = context.string_rooted("SecureContext");
-    install_members(
-        context,
-        binding,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[native],
-    )?;
+    define_data(context, binding, &[(Key::Rooted(key), native)], Attrs::ENUMERABLE)?;
     if super::super::crypto_engine_shared_vm::SUPPORTED {
         let function =
             context.host_function(crate::host::shared_vm::operation!("cryptoSetEngineBinding"))?;
@@ -125,13 +114,7 @@ fn install_context_method(
 ) -> Result<(), RootedError> {
     name_function(context, function, name)?;
     let key = context.string_rooted(name);
-    install_members(
-        context,
-        prototype,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[function],
-    )?;
+    define_data(context, prototype, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 fn protocol_json(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {

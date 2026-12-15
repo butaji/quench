@@ -1,5 +1,6 @@
 //! Certificate name authorization shared by public TLS and encrypted sockets.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::{Plain, plain_coded, throw_plain_coded};
 use quench_runtime::{NativeArithmetic, NativeContext, RootId, RootedError};
 use std::net::IpAddr;
@@ -337,28 +338,10 @@ fn name_mismatch_error(
         &format!("Hostname/IP does not match certificate's altnames: {reason}"),
     )?;
     let reason = context.string_rooted(reason);
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Name("reason"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[reason],
-    )?;
+    define_data(context, error, &[(Key::Name("reason"), reason)], Attrs::ENUMERABLE)?;
     let host = context.string_rooted(hostname);
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Name("host"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[host],
-    )?;
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Name("cert"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[cert],
-    )?;
+    define_data(context, error, &[(Key::Name("host"), host)], Attrs::ENUMERABLE)?;
+    define_data(context, error, &[(Key::Name("cert"), cert)], Attrs::ENUMERABLE)?;
     Ok(error)
 }
 
