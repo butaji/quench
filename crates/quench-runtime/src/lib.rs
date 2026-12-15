@@ -138,6 +138,8 @@ pub mod vm;
 pub use vm::builtin_table::{BuiltinFamilies, BuiltinTable};
 #[doc(hidden)]
 pub mod wasm;
+
+pub mod wire;
 pub use wasm::{
     WasmBinding, WasmBindingType, WasmCallableType, WasmConstantExpression, WasmCustomSection,
     WasmData, WasmDataMode, WasmElement, WasmElementItems, WasmElementMode, WasmExport,

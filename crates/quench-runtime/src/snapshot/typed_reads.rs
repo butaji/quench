@@ -5,7 +5,7 @@ use super::*;
 impl<'a> Reader<'a> {
     #[inline]
     pub fn u8(&mut self) -> SnapshotResult<u8> {
-        Ok(self.array::<1>()?[0])
+        self.read(WireReader::u8)
     }
 
     #[inline]
@@ -15,22 +15,22 @@ impl<'a> Reader<'a> {
 
     #[inline]
     pub fn u16(&mut self) -> SnapshotResult<u16> {
-        Ok(u16::from_le_bytes(self.array()?))
+        self.read(WireReader::u16)
     }
 
     #[inline]
     pub fn u32(&mut self) -> SnapshotResult<u32> {
-        Ok(u32::from_le_bytes(self.array()?))
+        self.read(WireReader::u32)
     }
 
     #[inline]
     pub fn u64(&mut self) -> SnapshotResult<u64> {
-        Ok(u64::from_le_bytes(self.array()?))
+        self.read(WireReader::u64)
     }
 
     #[inline]
     pub fn i32(&mut self) -> SnapshotResult<i32> {
-        Ok(i32::from_le_bytes(self.array()?))
+        self.read(WireReader::i32)
     }
 
     #[inline]
@@ -40,7 +40,7 @@ impl<'a> Reader<'a> {
 
     #[inline]
     pub fn len(&mut self) -> SnapshotResult<usize> {
-        Ok(self.u32()? as usize)
+        self.read(WireReader::len)
     }
 
     #[inline]
@@ -50,7 +50,7 @@ impl<'a> Reader<'a> {
 
     pub fn values(&mut self) -> SnapshotResult<Vec<crate::value::Value>> {
         let words = self.words()?;
-        if self.cursor - self.released < RELEASE_STRIDE {
+        if self.wire.position() - self.released < RELEASE_STRIDE {
             return Ok(words
                 .iter()
                 .map(|word| crate::value::Value::from_bits(u64::from_le_bytes(*word)))
@@ -63,7 +63,7 @@ impl<'a> Reader<'a> {
     #[inline(never)]
     fn values_releasing(&mut self, words: &[[u8; size_of::<u64>()]]) -> Vec<crate::value::Value> {
         let mut values = Vec::with_capacity(words.len());
-        let payload_start = self.cursor - size_of_val(words);
+        let payload_start = self.wire.position() - size_of_val(words);
         // Preserve incremental reclamation for large mapped snapshots. Bounds
         // admission is still once for the whole span, not once per value.
         const VALUES_PER_RELEASE: usize = RELEASE_STRIDE / size_of::<u64>();
@@ -98,8 +98,7 @@ impl<'a> Reader<'a> {
 
     #[inline]
     pub fn str(&mut self) -> SnapshotResult<&'a str> {
-        std::str::from_utf8(self.bytes()?)
-            .map_err(|_| SnapshotError("invalid snapshot text".into()))
+        Ok(crate::wire::text(self.bytes()?)?)
     }
 
     #[inline]
@@ -109,12 +108,8 @@ impl<'a> Reader<'a> {
 
     #[inline]
     pub fn u16s(&mut self) -> SnapshotResult<Vec<u16>> {
-        Ok(self
-            .words()?
-            .iter()
-            .copied()
-            .map(u16::from_le_bytes)
-            .collect())
+        let len = self.len()?;
+        self.read(|wire| wire.decode_run(len, u16::from_le_bytes))
     }
 
     #[inline]
@@ -146,10 +141,6 @@ impl<'a> Reader<'a> {
     /// completed batches while the immutable input remains mapped.
     fn words<const WIDTH: usize>(&mut self) -> SnapshotResult<&'a [[u8; WIDTH]]> {
         let len = self.len()?;
-        let bytes = self.take(
-            len.checked_mul(WIDTH)
-                .ok_or_else(|| SnapshotError("snapshot overflow".into()))?,
-        )?;
-        Ok(bytes.as_chunks::<WIDTH>().0)
+        self.read(|wire| wire.run::<WIDTH>(len))
     }
 }

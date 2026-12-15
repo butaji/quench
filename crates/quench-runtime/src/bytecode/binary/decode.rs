@@ -114,7 +114,7 @@ fn read_function_entry(
     if entry != 0 {
         return read_deferred_entry(input, entry, header, length, region, region_length);
     }
-    let record = input.take(length as usize)?;
+    let record = input.wire.take(length as usize)?;
     let mut reader = input.sub_reader(record);
     let unlowered = reader.unlowered;
     let function = read_function(&mut reader, None)?;
@@ -137,7 +137,7 @@ fn read_deferred_entry(
     region_length: usize,
 ) -> Result<(FunctionSlot, Option<DeferredRecord>), String> {
     let offset = input.u32()? as usize;
-    let checksum = input.u64()?;
+    let checksum = input.wire.u64()?;
     if offset
         .checked_add(length as usize)
         .is_none_or(|end| end > region_length)

@@ -1,5 +1,6 @@
-//! Run an opcode's staged row on its first request. The two projections
-//! share a traversal and a lifetime. Unused rows need no abstract frames.
+//! Project only the requested opcode and summary. Each cell holds the
+//! result for the lifetime of the immutable row catalog. Inlining the two
+//! entry points lets an effects-only build omit the cost interpreter.
 
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::AbstractValue;
@@ -14,37 +15,37 @@ use std::sync::OnceLock;
 /// The registers a summary frame holds: the zero operands an opcode's row is decoded with name register 0 only.
 const SUMMARY_REGISTERS: usize = 1;
 
-type RowSummary = (Effects, Ir);
+struct Summaries<S>([OnceLock<S>; Op::COUNT]);
 
-static SUMMARIES: [OnceLock<RowSummary>; Op::COUNT] = [const { OnceLock::new() }; Op::COUNT];
+impl<S: Summary> Summaries<S> {
+    const EMPTY: Self = Self([const { OnceLock::new() }; Op::COUNT]);
 
-fn summary(op: Op) -> RowSummary {
-    *SUMMARIES[op as usize].get_or_init(|| {
-        let (effects, cost) = summarize::<RowSummary>(op);
-        (declared_effects(op, effects), cost)
-    })
+    #[inline]
+    fn get(&self, op: Op, project: impl FnOnce(Op) -> S) -> S {
+        *self.0[op as usize].get_or_init(|| project(op))
+    }
 }
 
-/// Operations without a staged row have explicit effects. Their costs
-/// still follow the same decode and unknown rules as every other opcode.
-fn declared_effects(op: Op, inferred: Effects) -> Effects {
-    match op {
+/// Unstaged operations declare their effects independently of decoding.
+#[inline]
+pub fn effects_of_op(op: Op) -> Effects {
+    static EFFECTS: Summaries<Effects> = Summaries::EMPTY;
+    EFFECTS.get(op, |op| match op {
         Op::Wide => Effects::PURE,
         Op::WasmMemoryGrow => HEAP_READ.union(HEAP_WRITE).union(Effects::ALLOCATES),
         Op::WasmUnreachable => Effects::MAY_THROW
             .union(Effects::CONTROL)
             .union(Effects::ALLOCATES),
         Op::WasmSegmentDrop => HEAP_WRITE.union(Effects::ALLOCATES),
-        _ => inferred,
-    }
+        _ => summarize(op),
+    })
 }
 
-pub fn effects_of_op(op: Op) -> Effects {
-    summary(op).0
-}
-
+/// The calibrated cost of one execution of this opcode's row.
+#[inline]
 pub fn cost_of_op(op: Op) -> Ir {
-    summary(op).1
+    static COSTS: Summaries<Ir> = Summaries::EMPTY;
+    COSTS.get(op, summarize)
 }
 
 /// The summary of an opcode's row, run over the zero instruction of its opcode. A row that does not decode with no

@@ -287,3 +287,27 @@ fn boolean_markers_and_object_payloads_stay_distinct_across_forwarding() {
         }
     }
 }
+
+#[test]
+fn constructor_versions_keep_independent_initializer_readers() {
+    for order in [
+        "local a=make(true) local b=make(7)",
+        "local b=make(7) local a=make(true)",
+    ] {
+        let bodies = project(&format!(
+            "local function make(v) return {{value=v}} end
+             {order}
+             if a.value then print(b.value) end"
+        ));
+        let root = bodies[0].as_ref().unwrap();
+        assert!(super::effects(root).any(|row| {
+            matches!(row, Effect::Constant(n) if n == Value::number(7.0))
+        }));
+        let constructors = bodies.iter().flatten().filter(|body| body.source == 1);
+        for body in constructors {
+            let param = body.entries[0].as_ref().unwrap().slots[0];
+            let discarded = super::effects(body).any(|row| matches!(row, Effect::EmptyRecord(_)));
+            assert_eq!(discarded, param.ty.is_int32(), "{order}");
+        }
+    }
+}

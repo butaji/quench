@@ -1,4 +1,4 @@
-//! The cached product must project to each independent interpretation of the same row.
+//! One product traversal must agree with both independently demanded projections.
 use quench_rows::{Effects, Ir};
 use quench_runtime::bytecode::{Op, WideInstruction};
 use quench_runtime::staged::{
@@ -9,7 +9,7 @@ use quench_runtime::staged::{
     sem_fold::{Summarized, Summary},
 };
 
-fn independent<S: Summary>(operation: Operation<AbstractValue, ()>) -> S {
+fn interpret<S: Summary>(operation: Operation<AbstractValue, ()>) -> S {
     let mut stage = Summarized::<S>::default();
     let mut frame = AbstractFrame::new(1, Slot::ANY);
     staged::step(&mut stage, &mut frame, operation);
@@ -27,7 +27,7 @@ fn projections_agree_with_independent_rows() {
         else {
             continue;
         };
-        let expected = (independent::<Effects>(row), independent::<Ir>(row));
+        let expected = interpret::<(Effects, Ir)>(row);
         let actual = if index % 2 == 0 {
             (effects_of_op(op), cost_of_op(op))
         } else {

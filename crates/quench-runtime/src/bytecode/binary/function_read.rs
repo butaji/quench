@@ -91,7 +91,7 @@ fn read_constant_fields(
             ConstantFieldTag::Null => FieldConstant::Null,
             ConstantFieldTag::False => FieldConstant::Boolean(false),
             ConstantFieldTag::True => FieldConstant::Boolean(true),
-            ConstantFieldTag::Number => FieldConstant::Number(f64::from_bits(input.u64()?)),
+            ConstantFieldTag::Number => FieldConstant::Number(f64::from_bits(input.wire.u64()?)),
             ConstantFieldTag::String => FieldConstant::String(input.atom()?),
         };
         Ok(crate::bytecode::ConstantField { atom, value })
