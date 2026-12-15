@@ -1,7 +1,8 @@
 //! `events.once` and `events.on`: an emitter's events as a promise and as an async iterator,
 //! over EventEmitters and EventTargets alike (`eventTargetAgnosticAddListener`).
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
-use super::event_target_shared_vm::{api, flag, put_flag};
+use super::event_target_shared_vm::{flag, put_flag};
+use super::pull_queue::{add_listener, callable, remove_listener};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -18,7 +19,7 @@ pub(crate) use iterator::{
     on, on_abort, on_close, on_error, on_event, on_next, on_return, on_throw,
 };
 
-/// The fields of a pending `once` and of an `on` iterator.
+/// The fields of a pending `once`.
 mod field {
     pub(super) const EMITTER: &str = "emitter";
     pub(crate) use crate::modules::keys::NAME;
@@ -28,72 +29,6 @@ mod field {
     pub(super) const RESOLVER: &str = "resolver";
     pub(super) const ERROR_LISTENER: &str = "errorListener";
     pub(super) const ABORT_LISTENER: &str = "abortListener";
-    pub(super) const EVENTS: &str = "events";
-    pub(crate) use crate::modules::keys::ERROR;
-    pub(crate) use crate::modules::keys::WAITERS;
-    pub(super) const HAS_ERROR: &str = "hasError";
-    pub(super) const FINISHED: &str = "finished";
-    pub(super) const PAUSED: &str = "paused";
-    pub(super) const HIGH: &str = "highWaterMark";
-    pub(super) const LOW: &str = "lowWaterMark";
-    pub(super) const LISTENERS: &str = "listeners";
-    pub(super) const DISPOSABLE: &str = "disposable";
-}
-
-fn callable(
-    c: &mut Context<'_>,
-    object: RootId,
-    name: &str,
-) -> Result<Option<RootId>, RootedError> {
-    let method = get(c, object, name)?;
-    Ok(c.is_callable_rooted(method)?.then_some(method))
-}
-
-fn invalid_emitter(c: &mut Context<'_>, emitter: RootId) -> RootedError {
-    crate::modules::util_shared_vm::argument_type_error(c, emitter, "emitter", "EventEmitter").unwrap_or_else(|error| error)
-}
-
-/// `eventTargetAgnosticAddListener`: `on`/`once` of an EventEmitter, else `addEventListener`
-/// with `{ once, [kResistStopPropagation] }` when `once`.
-fn add_listener(
-    c: &mut Context<'_>,
-    emitter: RootId,
-    name: RootId,
-    listener: RootId,
-    once: bool,
-) -> Result<(), RootedError> {
-    if callable(c, emitter, "on")?.is_some() {
-        let method = get(c, emitter, if once { "once" } else { "on" })?;
-        c.call_rooted(method, emitter, &[name, listener])?;
-    } else if let Some(add) = callable(c, emitter, "addEventListener")? {
-        let options = if once {
-            let data = api(c)?;
-            get(c, data, "abortListenerOptions")?
-        } else {
-            c.undefined()
-        };
-        c.call_rooted(add, emitter, &[name, listener, options])?;
-    } else {
-        return Err(invalid_emitter(c, emitter));
-    }
-    Ok(())
-}
-
-/// `eventTargetAgnosticRemoveListener`.
-fn remove_listener(
-    c: &mut Context<'_>,
-    emitter: RootId,
-    name: RootId,
-    listener: RootId,
-) -> Result<(), RootedError> {
-    if let Some(remove) = callable(c, emitter, "removeListener")? {
-        c.call_rooted(remove, emitter, &[name, listener])?;
-    } else if let Some(remove) = callable(c, emitter, "removeEventListener")? {
-        c.call_rooted(remove, emitter, &[name, listener])?;
-    } else {
-        return Err(invalid_emitter(c, emitter));
-    }
-    Ok(())
 }
 
 /// `validateObject(options, 'options')` and the `signal` option's validation; the signal.
