@@ -166,6 +166,26 @@ fn assert_node_pair_matches(observations: &NodePair) {
     assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
+/// Runs the entry file under Node and under the shared worker: each run must exit 0, print
+/// `stdout` and leave stderr empty.
+fn assert_entry_prints(entry: &std::path::Path, timeout: Duration, stdout: &[u8]) {
+    for observation in observe_node_pair(
+        |command| {
+            command.arg(entry);
+        },
+        timeout,
+    ) {
+        assert_eq!(
+            observation.exit_code,
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&observation.stderr)
+        );
+        assert_eq!(observation.stdout, stdout);
+        assert!(observation.stderr.is_empty());
+    }
+}
+
 fn tls_peer_first_line(
     child: &mut std::process::Child,
 ) -> (std::io::BufReader<std::process::ChildStdout>, String) {

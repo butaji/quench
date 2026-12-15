@@ -12,27 +12,8 @@ result.push(require('util')===util,util.TextEncoder===encoder,util.TextDecoder==
 const bytes=new encoder().encode('A€𤭢');result.push(Array.from(bytes),new decoder().decode(bytes));
 console.log(JSON.stringify(result));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    let observations = compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
+    assert!(observations.iter().all(|observation| !observation.stdout.is_empty()));
 }
 
 #[test]

@@ -23,28 +23,10 @@ process._kill=original;console.log(JSON.stringify(result));
 
 #[test]
 fn process_kill_matches_node_coercion_errors_and_mutable_native_hook() {
-    let observations = compare_node_command(
-        |command| {
-            command.args([
-                "-e",
-                PROCESS_KILL_MATCHES_NODE_COERCION_ERRORS_AND_MUTABLE_NATIVE_HOOK_SOURCE,
-            ]);
-        },
+    compare_node_source_within(
+        PROCESS_KILL_MATCHES_NODE_COERCION_ERRORS_AND_MUTABLE_NATIVE_HOOK_SOURCE,
+        &[],
         Duration::from_secs(10),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
     );
 }
 
@@ -60,26 +42,7 @@ const marker={};process.on('uncaughtException',error=>result.push(['uncaught',er
 process.once('SIGWINCH',()=>{throw marker});process.kill(process.pid,'SIGWINCH');
 setImmediate(()=>{result.push(['immediate']);console.log(JSON.stringify(result))});
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(10),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(10));
 }
 
 #[test]
@@ -87,12 +50,7 @@ fn exit_from_timer_abandons_remaining_callbacks_without_uncaught_exception() {
     let source = r#"process.on('uncaughtException',()=>console.log('unexpected uncaught'));
 process.on('exit',code=>console.log('exit',code));
 setTimeout(()=>process.exit(0),0);setTimeout(()=>console.log('unexpected timer'),5);"#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(5));
 }
 
 fn ignore_signal_and_disable_cores(signal: libc::c_int) -> impl FnMut() -> std::io::Result<()> {
