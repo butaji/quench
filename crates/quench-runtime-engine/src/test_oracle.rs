@@ -166,6 +166,8 @@ pub(crate) enum Form {
     Unspecialized,
     /// `Engine::specialize`, under the compiled execution mode.
     Compiled,
+    /// `Engine::specialize`, under the compiled execution mode with lane bodies enabled.
+    CompiledLanes,
     /// `Engine::specialize`, with the JIT off.
     NoJit,
     /// Both compile forms, each written to a binary, read back, and run from the decoded copy.
@@ -190,12 +192,20 @@ pub(crate) fn binary_round_trip(program: &ResidualProgram, name: &str) -> Residu
     decoded
 }
 
-/// What `program` prints in a fresh VM under `mode` (the default when `None`).
-fn printed_by(program: &ResidualProgram, mode: Option<ExecutionMode>) -> Vec<String> {
+/// What `program` prints in a fresh VM under `mode` (the default when `None`), with lane bodies
+/// enabled when `lane_methods`.
+fn printed_by(
+    program: &ResidualProgram,
+    mode: Option<ExecutionMode>,
+    lane_methods: bool,
+) -> Vec<String> {
     let output = Rc::new(RefCell::new(Vec::new()));
     let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
     if let Some(mode) = mode {
         vm.set_execution_mode(mode);
+    }
+    if lane_methods {
+        vm.programs.enable_js_lane_methods();
     }
     vm.execute(program).unwrap();
     output.borrow().clone()
@@ -208,6 +218,7 @@ impl Form {
             Self::Specialized,
             Self::Unspecialized,
             Self::Compiled,
+            Self::CompiledLanes,
             Self::NoJit,
             Self::BinaryRoundTrip,
         ]
@@ -219,17 +230,26 @@ impl Form {
     fn printed(self, source: &str, file: &str) -> Vec<Vec<String>> {
         let specialized = || Engine::specialize(source, file).unwrap();
         match self {
-            Self::Specialized => vec![printed_by(&specialized(), None)],
+            Self::Specialized => vec![printed_by(&specialized(), None, false)],
             Self::Unspecialized => {
                 let program = Engine::specialize_unspecialized(source, file).unwrap();
-                vec![printed_by(&program, None)]
+                vec![printed_by(&program, None, false)]
             }
-            Self::Compiled => vec![printed_by(&specialized(), Some(ExecutionMode::Compiled))],
+            Self::Compiled => vec![printed_by(
+                &specialized(),
+                Some(ExecutionMode::Compiled),
+                false,
+            )],
+            Self::CompiledLanes => vec![printed_by(
+                &specialized(),
+                Some(ExecutionMode::Compiled),
+                true,
+            )],
             Self::NoJit => {
                 let program = specialized();
                 vec![quench_runtime::jit_mode::with_mode(
                     DepthCap::NO_JIT,
-                    || printed_by(&program, None),
+                    || printed_by(&program, None, false),
                 )]
             }
             Self::BinaryRoundTrip => [
@@ -238,7 +258,7 @@ impl Form {
             ]
             .map(|compile| {
                 let program = compile(source, file).unwrap();
-                printed_by(&binary_round_trip(&program, file), None)
+                printed_by(&binary_round_trip(&program, file), None, false)
             })
             .to_vec(),
         }

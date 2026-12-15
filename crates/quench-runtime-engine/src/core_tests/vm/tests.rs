@@ -64,7 +64,6 @@ mod lane_loop_records;
 mod lane_number_relations;
 mod lane_private_and_classes;
 mod lane_static_and_length_reads;
-mod lane_typed_views;
 mod lexical_binding_scopes;
 mod loop_iteration_bindings;
 mod method_site_caches;
@@ -159,16 +158,6 @@ fn run_in_both_modes<T>(source: &str, file: &str, read: impl Fn(&mut Vm) -> T) -
         vm.set_execution_mode(mode);
         vm.execute(&program).unwrap();
         read(&mut vm)
-    })
-}
-
-/// The number each of the interpreted and the compiled runs of `source` (lane bodies on)
-/// leaves in `globalThis.answer`.
-fn answers_in_both_modes(source: &str, file: &str) -> [Option<f64>; 2] {
-    run_in_both_modes(source, file, |vm| {
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        vm.own_property(global, atom).and_then(Value::as_number)
     })
 }
 

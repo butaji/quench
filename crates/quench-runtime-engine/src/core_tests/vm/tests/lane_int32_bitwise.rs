@@ -134,41 +134,6 @@ fn lane_int_stores_to_packed_objects_keep_their_narrow_form_like_the_interpreter
     assert_eq!(answers, [Some(598804650.0); 2]);
 }
 
-/// The program source of `lane_raw_sums_of_element_reads_store_canonical_numbers`.
-const LANE_RAW_SUMS_OF_ELEMENT_READS_STORE_CANONICAL_NUMBERS_SOURCE: &str = r#"
-      function run(x, out, n) {
-        for (var i = 1; i < n - 3; i++) {
-          var k = i - 1;
-          out[i] = x[++k] + x[++k] + x[++k] + x[++k];
-        }
-      }
-      var n = 64, x = [], out = [];
-      for (var i = 0; i < n; i++) { x.push(i % 7 == 3 ? Infinity : i % 7 == 4 ? -Infinity : (i % 2 ? 0.5 : 1.5)); out.push(0); }
-      for (var r = 0; r < 3000; r++) run(x, out, n);
-      var keys = new Map(), ints = 0, nans = 0, same = 0;
-      for (var i = 1; i < n - 3; i++) {
-        var v = out[i];
-        keys.set(v, 1);
-        if (v === (v | 0)) ints++;
-        if (v !== v) nans++;
-        if (Object.is(v, NaN)) same++;
-      }
-      globalThis.answer = keys.size * 1000000 + ints * 10000 + nans * 100 + same;
-    "#;
-
-#[test]
-fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
-    // Chained sums of element reads keep raw double intermediates (`raw_results`), a NaN
-    // as the machine leaves it; what is stored, compared or used as a key is canonical: an
-    // integral sum is an int (=== and Map keys), a NaN is the one NaN (Map and Object.is).
-    let source = LANE_RAW_SUMS_OF_ELEMENT_READS_STORE_CANONICAL_NUMBERS_SOURCE;
-    // Node's answer for the same program.
-    assert_eq!(
-        answers_in_both_modes(source, "lane-raw-sums.js"),
-        [Some(4162727.0); 2]
-    );
-}
-
 #[test]
 fn lane_bitwise_operands_typed_by_tags_take_to_int32_like_the_interpreter() {
     // A bitwise operand only its tag types is its int where the tag says so, else its
