@@ -1,4 +1,5 @@
 use crate::intl_display_names::ALPHA2_LENGTH;
+use crate::intl_namespace::OptionValue;
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
@@ -106,19 +107,6 @@ impl Vm {
         })
     }
 
-    fn segmenter_resolved_options(
-        &mut self,
-        locale: &str,
-        granularity: SegmenterGranularity,
-    ) -> Result<Value, JsError> {
-        let result = self.allocate_object(Self::empty_object(
-            self.realm_object_prototype(self.realm.globals),
-        ));
-        self.set_hidden_string(result, "locale", locale)?;
-        self.set_hidden_string(result, "granularity", granularity.name())?;
-        Ok(result)
-    }
-
     fn segmenter_granularity(
         &mut self,
         p: &ResidualProgram,
@@ -149,7 +137,10 @@ impl Vm {
         this: Value,
     ) -> Result<Value, JsError> {
         let (locale, granularity) = self.segmenter_slots(p, this)?;
-        self.segmenter_resolved_options(&locale, granularity)
+        self.plain_object_from_rows(&[
+            ("locale", OptionValue::Str(locale)),
+            ("granularity", OptionValue::Str(granularity.name().into())),
+        ])
     }
 
     /// The locale and granularity a Segmenter receiver holds.

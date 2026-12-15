@@ -1,3 +1,4 @@
+use crate::intl_namespace::OptionValue;
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;
@@ -274,20 +275,16 @@ impl Vm {
         let locale = self
             .hidden_string(this, RELATIVE_LOCALE_SLOT)
             .ok_or_else(|| self.type_error(p, "incompatible RelativeTimeFormat receiver".into()))?;
-        let result = self.object();
-        for (property, slot) in [
-            ("locale", RELATIVE_LOCALE_SLOT),
-            ("style", RELATIVE_STYLE_SLOT),
-            ("numeric", RELATIVE_NUMERIC_SLOT),
-            ("numberingSystem", RELATIVE_NUMBERING_SYSTEM_SLOT),
-        ] {
-            let value = self
-                .hidden_string(this, slot)
-                .unwrap_or_else(|| locale.clone());
-            let value = self.allocate_string(value.into());
-            self.set_named(p, result, property, value)?;
-        }
-        Ok(result)
+        let slot_or_locale = |slot| {
+            OptionValue::Str(self.hidden_string(this, slot).unwrap_or_else(|| locale.clone()))
+        };
+        let rows = [
+            ("locale", slot_or_locale(RELATIVE_LOCALE_SLOT)),
+            ("style", slot_or_locale(RELATIVE_STYLE_SLOT)),
+            ("numeric", slot_or_locale(RELATIVE_NUMERIC_SLOT)),
+            ("numberingSystem", slot_or_locale(RELATIVE_NUMBERING_SYSTEM_SLOT)),
+        ];
+        self.plain_object_from_rows(&rows)
     }
 }
 
