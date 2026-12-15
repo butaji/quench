@@ -26,10 +26,7 @@ fn shared_osr_reads_fields_in_a_loop_that_stores_elements() {
     let program = Engine::specialize(source, "osr-field-store.js").unwrap();
     let function_id = function_named(&program, "fill");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+        let (mut compiled, compiled_output) = compiled_vm(policy, false);
         compiled.execute(&program).unwrap();
 
         assert_eq!(

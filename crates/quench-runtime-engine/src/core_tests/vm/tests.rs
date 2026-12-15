@@ -196,10 +196,7 @@ fn assert_compiled_matches_interpreted(
         assert_eq!(interpreted_output.borrow().as_slice(), expected);
     }
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+        let (mut compiled, compiled_output) = compiled_vm(policy, false);
         compiled.execute(&program).unwrap();
         assert_eq!(
             compiled_output.borrow().as_slice(),
@@ -208,6 +205,22 @@ fn assert_compiled_matches_interpreted(
         );
     }
     interpreted_output.take()
+}
+
+/// A VM that runs compiled under `policy`, printing into the returned buffer, with JIT
+/// diagnostics on when `diagnostics`.
+fn compiled_vm(
+    policy: quench_runtime::MemoryPolicy,
+    diagnostics: bool,
+) -> (Vm, Rc<RefCell<Vec<String>>>) {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_memory_policy(policy);
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    if diagnostics {
+        vm.programs.enable_js_jit_diagnostics();
+    }
+    (vm, output)
 }
 
 /// What `program` prints run in `mode` under `policy` with JIT diagnostics on, and its VM.
@@ -366,11 +379,7 @@ fn compiled_loop_diagnostics(
         .into_iter()
         .filter(|policy| crate::compiled::loop_tier_compiles(*policy))
     {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
+        let (mut compiled, output) = compiled_vm(policy, true);
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
         let views = compiled

@@ -38,10 +38,7 @@ fn assert_field_loop_admission(
     function_id: usize,
     policy: quench_runtime::MemoryPolicy,
 ) {
-    let compiled_output = Rc::new(RefCell::new(Vec::new()));
-    let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-    compiled.set_memory_policy(policy);
-    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    let (mut compiled, compiled_output) = compiled_vm(policy, false);
     compiled.execute(program).unwrap();
 
     assert_eq!(
