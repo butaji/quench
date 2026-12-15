@@ -19,6 +19,6 @@ pub use cranelift_frontend::{FunctionBuilderContext, Variable};
 /// instruction by hand.
 pub mod codegen {
     pub use cranelift_codegen::{
-        Context, RelocTarget, binemit, control, entity, inline, ir, isa,
+        Context, RelocTarget, binemit, control, entity, flowgraph, inline, ir, isa,
     };
 }

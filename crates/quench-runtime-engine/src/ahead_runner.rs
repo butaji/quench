@@ -7,7 +7,9 @@ use crate::dispatch_fast::lane_roots::{LaneRoot, LaneStart};
 use crate::engine_prelude::*;
 #[cfg(not(feature = "lane"))]
 use crate::ext_traits::*;
+#[cfg(not(feature = "lane"))]
 use quench_runtime::Value;
+#[cfg(not(feature = "lane"))]
 use quench_runtime::bytecode::Function;
 use quench_runtime::vm::ProgramId;
 use quench_runtime::vm::program_store::LaneViewInput;

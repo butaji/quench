@@ -11,10 +11,6 @@ pub(crate) mod native;
 pub(crate) mod with;
 
 
-const SECOND_FIELD: usize = 2;
-const MILLISECOND_FIELD: usize = 3;
-const MICROSECOND_FIELD: usize = 4;
-const NANOSECOND_FIELD: usize = 5;
 const HOUR_LIMIT: i32 = 23;
 const MINUTE_SECOND_LIMIT: i32 = 59;
 const SUBSECOND_LIMIT: i32 = 999;

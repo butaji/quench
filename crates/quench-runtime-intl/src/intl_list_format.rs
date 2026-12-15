@@ -1,5 +1,5 @@
 use crate::intl_namespace::OptionValue;
-use crate::intl_number::intl_slot_option;
+use crate::intl_number::{intl_slot_option, intl_slot_string};
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
 use quench_intl::LocaleMatcher;

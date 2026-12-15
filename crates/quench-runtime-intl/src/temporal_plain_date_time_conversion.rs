@@ -17,7 +17,7 @@ const TIME_BAG_FIELDS: BagSpec = &[
 ];
 const DEFAULT_DATE_PREFIX: &str = "1970-01-01T";
 const FRACTIONAL_SECOND_DIGITS: usize = 9;
-pub(crate) const TIME_FIELD_COUNT: usize = TIME_FIELDS.len();
+pub(crate) const TIME_FIELD_COUNT: usize = 6;
 const LOCAL_TIME_FIELDS_OFFSET: usize = 3;
 use crate::temporal_date_parse::{MAX_DAY, MAX_MONTH};
 use quench_temporal::Overflow;

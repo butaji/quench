@@ -1,6 +1,7 @@
 //! The engine's shims of the core's lane-run calls (`quench_runtime::vm::engine_calls`): the `Vm` methods that admit, view and run a lane.
 #![allow(clippy::too_many_arguments)]
 use super::*;
+use quench_runtime::vm::engine_calls::signatures;
 engine_shim!(quench_engine_vm_install_wasm_instance(this: &mut Vm, env: Value, program: ProgramId) -> Option<()> => <Vm as CompiledInstanceContextVm>::install_wasm_instance(this, env, program));
 engine_shim!(quench_engine_vm_bind_wasm_instance(this: &mut Vm, env: Value, program: ProgramId) -> Option<()> => <Vm as CompiledInstanceContextVm>::bind_wasm_instance(this, env, program));
 engine_shim!(quench_engine_vm_run_compiled(this: &mut Vm, program: ProgramId, env: Value, id: u32, args: &[Value]) -> Option<Result<Value, JsError>> => <Vm as WasmOffersVm>::run_compiled(this, program, env, id, args));
