@@ -141,6 +141,7 @@ fn enter(
             },
         );
         entry.stored.extend_from_slice(&call.stored);
+        stage.closure_entry(call.callee, source, &mut entry);
         calls.enter(stage, set, callee, entry);
         calls.pass_extras(stage, set, callee, passed);
         let callers = &mut calls.callers[callee as usize];

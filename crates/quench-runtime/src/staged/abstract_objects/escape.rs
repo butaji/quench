@@ -118,6 +118,38 @@ impl Abstract {
         }
     }
 
+    /// Once a polymorphic edge selects a function, only closure sites
+    /// for that source can enter it. Keep their common initialization
+    /// facts, never a snapshot of the captured values.
+    #[cold]
+    pub(in crate::staged) fn closure_entry(
+        &mut self,
+        callee: Slot,
+        source: u32,
+        frame: &mut AbstractFrame,
+    ) {
+        let sites = self.sites(callee.value).len();
+        if sites < 2 {
+            return;
+        }
+        let mut common: Option<Vec<Binding>> = None;
+        for index in 0..sites {
+            let site = self.sites(callee.value)[index];
+            if !matches!(self.allocation(site), Allocation::Closure { function } if function == source) {
+                continue;
+            }
+            self.watch(Location::Object(site));
+            let Some(captured) = self.objects.captures.get(&site) else { return };
+            match &mut common {
+                None => common = Some(captured.clone()),
+                Some(known) => known.retain(|binding| captured.contains(binding)),
+            }
+        }
+        if let Some(known) = common {
+            frame.stored.extend(known.into_iter().map(Stored::Captured));
+        }
+    }
+
     /// Local facts end at the call. Only the callee's own closure can
     /// establish which of its enclosing slots were already initialized: the
     /// facts its creations share (`capture_slots`), seeded at its entry, and

@@ -238,3 +238,29 @@ fn a_nil_index_may_raise_but_cannot_overwrite_a_method() {
         );
     }
 }
+
+#[test]
+fn each_closure_target_inherits_initialization_but_observes_later_resets() {
+    for (reset, direct) in [("", true), ("if arg[1] then compare=nil end", false)] {
+        let source = format!(
+            "local function make()
+                 local function compare(a,b) return a-b end
+                 local function run(a,b) return compare(a,b) end
+                 {reset}
+                 return run
+             end
+             local function other(a,b) return a+b end
+             local function apply(fn) return fn(2,1) end
+             local first=make()
+             print(apply(first))
+             print(apply(other))"
+        );
+        let bodies = project(&source);
+        let run = bodies[3].as_ref().unwrap();
+        assert_eq!(
+            super::effects(run).any(|effect| matches!(effect, Effect::Direct(2))),
+            direct,
+            "{reset}"
+        );
+    }
+}
