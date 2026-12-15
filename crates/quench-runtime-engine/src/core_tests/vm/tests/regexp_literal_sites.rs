@@ -104,12 +104,8 @@ fn lane_regexp_exec_keeps_last_index_and_coercion_order() {
       try { match(frozen, 'a'); seen.push('no throw'); } catch (error) { seen.push(error.constructor.name); }
       print(seen.join(','));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-regexp-exec.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-regexp-exec.js"),
         ["0,1,1,2,null,0,1,1,2,TypeError"]
     );
 }

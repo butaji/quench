@@ -19,17 +19,7 @@ fn array_definitions_reuse_accessor_slots_and_allow_frozen_same_values() {
         if(descriptor.value!==42||descriptor.writable||descriptor.configurable||!descriptor.enumerable)throw Error('frozen descriptor');
       }
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "array-definition-integrity.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "array-definition-integrity.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "array-definition-integrity.js");
 }
 
 #[test]
@@ -111,17 +101,7 @@ const ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE:
 #[test]
 fn array_fill_stores_plainly_only_where_no_prototype_claims_the_index() {
     let source = ARRAY_FILL_STORES_PLAINLY_ONLY_WHERE_NO_PROTOTYPE_CLAIMS_THE_INDEX_SOURCE;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "array-fill.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "array-fill.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "array-fill.js");
 }
 
 #[test]
@@ -153,12 +133,8 @@ for (let i = 0; i < 3; i++) { const f = new Array(3); out.push(f[i]); if (i === 
 delete Array.prototype[1];
 print(JSON.stringify(out));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "array-holes.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "array-holes.js"),
         [
             r#"[null,"proto1",null,"obj2",null,"getter3","getter3",true,null,"setter0:x",false,"y","ro",false,"pushed",null,"proxy:1",null,1,null,null,"late",null]"#
         ]

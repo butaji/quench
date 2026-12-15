@@ -43,11 +43,10 @@ fn eval_vars_bound_by_nested_rest_elements_collide_with_lexicals() {
       out.push(h(), x);
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "eval-rest-collisions.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["SyntaxError SyntaxError 4 1"]);
+    assert_eq!(
+        printed_lines(source, "eval-rest-collisions.js"),
+        ["SyntaxError SyntaxError 4 1"]
+    );
 }
 
 /// Binds a proxy target and reads the metadata it exposes, in the order the bind observes it.
@@ -257,12 +256,8 @@ fn bound_calls_and_base_class_constructions_pushed_in_place_keep_their_semantics
       }
       print(out.join('|'));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "bound-and-class-in-place.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "bound-and-class-in-place.js"),
         [
             "T:1:0:x|T:1:2:0|u:0::|global|object|T:1:1:x|T:1:2:1|u:1::|global|object|T:1:2:x|T:1:2:2|u:2::|global|object|1,2,0,true,true|1|{\"other\":true}|TypeError|1,2,1,true,true|1|{\"other\":true}|TypeError"
         ]

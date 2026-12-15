@@ -20,22 +20,11 @@ for (var r=0;r<200;r++){
 }
 globalThis.answer = h;
     "#;
-    let program = Engine::specialize(source, "lane-typed-view-cache.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
     // Node's answer for the same program.
-    assert_eq!(answers, [Some(1069654188.0); 2]);
+    assert_eq!(
+        answers_in_both_modes(source, "lane-typed-view-cache.js"),
+        [Some(1069654188.0); 2]
+    );
 }
 
 #[test]
@@ -52,22 +41,11 @@ o.push(f(-8, 0), f(2147483640, 4), f(0.5, 1), f(0x7ffffff0, 0x7ffffff0));
 var t=h32; h32=plain; o.push(f(4,4)); h32=t; var b2=h32.buffer.transfer(); o.push(f(4,4));
 var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCodeAt(c))>>>0; globalThis.answer = hh;
     "#;
-    let program = Engine::specialize(source, "lane-typed-address.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
     // Node's answer for the same program.
-    assert_eq!(answers, [Some(3967282668.0); 2]);
+    assert_eq!(
+        answers_in_both_modes(source, "lane-typed-address.js"),
+        [Some(3967282668.0); 2]
+    );
 }
 
 #[test]
@@ -83,20 +61,9 @@ g(-8, 0, 1); g(2147483640, 4, 2); g(0.5, 1, 3); g(0x7ffffff0, 0x7ffffff0, 4); o.
 var t=h32; h32=plain; g(4,4,5); o.push(plain[1], plain[4]); h32=t; var b2=h32.buffer.transfer(); g(4,4,6); o.push(new Int32Array(b2)[1]);
 var str=o.join(","), hh=0; for (var c=0;c<str.length;c++) hh=(hh*31+str.charCodeAt(c))>>>0; globalThis.answer = hh;
     "#;
-    let program = Engine::specialize(source, "lane-typed-address-store.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
     // Node's answer for the same program.
-    assert_eq!(answers, [Some(3838761092.0); 2]);
+    assert_eq!(
+        answers_in_both_modes(source, "lane-typed-address-store.js"),
+        [Some(3838761092.0); 2]
+    );
 }

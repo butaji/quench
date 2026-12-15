@@ -304,15 +304,5 @@ fn string_constructor_and_template_coercion_preserve_wtf16_and_original_hooks() 
         if (!caught) throw Error('implicit Symbol conversion accepted');
       }
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "wtf16-string-coercion.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "wtf16-string-coercion.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "wtf16-string-coercion.js");
 }

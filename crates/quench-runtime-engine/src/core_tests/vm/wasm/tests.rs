@@ -126,18 +126,20 @@ fn hot_fallback_callees() -> [(u16, u16, bool, Vec<Operator<'static>>); 3] {
     ]
 }
 
-fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
-    // A counted loop calling function 1 with the root running hot first.
-    let root = vec![
-        Operator::I32Const { value: 40 },
+/// The operators of a counted loop of `iterations` passes: each pass pushes the two values `pass`
+/// leaves and adds them into local 1, and local 0 counts down to zero. The function returns local 1.
+fn counted_sum_loop(iterations: i32, pass: [Operator<'static>; 2]) -> Vec<Operator<'static>> {
+    let mut operators = vec![
+        Operator::I32Const { value: iterations },
         Operator::LocalSet { local_index: 0 },
         Operator::I32Const { value: 0 },
         Operator::LocalSet { local_index: 1 },
         Operator::Loop {
             blockty: wasmparser::BlockType::Empty,
         },
-        Operator::LocalGet { local_index: 1 },
-        Operator::Call { function_index: 1 },
+    ];
+    operators.extend(pass);
+    operators.extend([
         Operator::I32Add,
         Operator::LocalSet { local_index: 1 },
         Operator::LocalGet { local_index: 0 },
@@ -148,7 +150,19 @@ fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
         Operator::End,
         Operator::LocalGet { local_index: 1 },
         Operator::End,
-    ];
+    ]);
+    operators
+}
+
+fn root_first_hot_fallback_fixture() -> quench_runtime::WasmI32Function {
+    // A counted loop calling function 1 with the root running hot first.
+    let root = counted_sum_loop(
+        40,
+        [
+            Operator::LocalGet { local_index: 1 },
+            Operator::Call { function_index: 1 },
+        ],
+    );
     let bodies = std::iter::once((0, 2, true, root)).chain(hot_fallback_callees());
     quench_runtime::Engine::lower_wasm_i32_module(
         "compiled-wasm-root-first-hot-callee",

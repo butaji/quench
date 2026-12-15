@@ -360,12 +360,8 @@ fn lane_in_place_steps_keep_iterator_closing_and_throws() {
     // Iterator steps run in place in a frame's lane run: break, return and throw close
     // iterators, next() throws and non-object results raise, destructuring and spread stay exact.
     let source = LANE_IN_PLACE_STEPS_KEEP_ITERATOR_CLOSING_AND_THROWS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-iterators.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-iterators.js"),
         [
             "1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,0|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,2|1,u0,ret,ret,x,t0,next1,b0,TypeError,ret,2,0,1,2+3,ret,0,3,1,5,1,2,g1,fin,TypeError,4"
         ]

@@ -191,23 +191,7 @@ var out = "";
 for (var c = 0; c < 300; c++) out = wrap(a, 400);
 print(out);
 "#;
-    let program = Engine::specialize(source, "osr-truncated-sums.js").unwrap();
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-    for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            interpreted_output.borrow().as_slice(),
-            "{policy:?}"
-        );
-    }
+    assert_compiled_matches_interpreted(source, "osr-truncated-sums.js");
 }
 
 #[test]
@@ -232,21 +216,5 @@ var out = [];
 for (var c = 0; c < 300; c++) out.push(gather(a, c % 50 == 49 ? 2147483600 : c % 3, 290));
 print(out.slice(45, 52).join(" "));
 "#;
-    let program = Engine::specialize(source, "osr-index-sum.js").unwrap();
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-    for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            interpreted_output.borrow().as_slice(),
-            "{policy:?}"
-        );
-    }
+    assert_compiled_matches_interpreted(source, "osr-index-sum.js");
 }

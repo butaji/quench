@@ -43,12 +43,8 @@ const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
 #[test]
 fn promoted_locals_preserve_order_and_survive_collection() {
     let source = PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "promoted-parameter.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "promoted-parameter.js"),
         [
             "42",
             "3",
@@ -281,12 +277,8 @@ fn fused_field_reads_of_promoted_locals_see_undefined_before_assignment() {
       for (var r = 0; r < 3; r++) out.push(String(beforeDecl(1, 2)));
       print(out.join(','));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "fused-read-before-assignment.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "fused-read-before-assignment.js"),
         ["TypeError,TypeError,TypeError"]
     );
 }
