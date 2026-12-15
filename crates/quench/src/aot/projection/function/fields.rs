@@ -2,8 +2,8 @@
 //! emit nothing, and a construction's record from the arena. Which access a row makes, its receiver's sites and
 //! whether the receiver is a record are the solve's sealed answers (`Proofs::field_at`, `element_at`, `constructed_at`).
 use super::super::homes;
-use super::super::module::Edge;
 use super::super::refusal::Missing;
+use super::allocated::Emitted;
 use super::{Definer, solved};
 use quench_layers::engine::closed::{
     ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, convert, held_rep, initial_word,
@@ -13,7 +13,7 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::{Access, Snapshot};
 use quench_runtime::staged::abstract_stage::Site;
-use quench_runtime::staged::lifetime::{Placement, PlacementProof};
+use quench_runtime::staged::lifetime::{Placed, Placement};
 use quench_runtime::staged::proofs::{Constructed, Proofs};
 use quench_runtime::staged::sealed::Held;
 
@@ -141,7 +141,7 @@ impl Definer<'_, '_, '_> {
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
     /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
-    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<ir::Value, Missing> {
+    pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<Emitted, Missing> {
         let module = self.module;
         let stage = module.stage();
         let site = Proofs::of(&stage, &module.solved)
@@ -154,7 +154,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The record of an array literal at `site` (`Effect::Allocated`): its elements' place must be one the storage keeps.
-    pub(super) fn allocate_array(&mut self, site: Site) -> Result<ir::Value, String> {
+    pub(super) fn allocate_array(&mut self, site: Site) -> Result<Emitted, String> {
         match self.module.storage.element_place(&[site])? {
             Some(_) => Ok(self.record(self.proof_of(site))),
             None => Err("an array literal whose elements keep no place".into()),
@@ -162,35 +162,14 @@ impl Definer<'_, '_, '_> {
     }
 
     /// The placement proof of `site`, from the solve's plan table: the only source of a site's placement.
-    pub(super) fn proof_of(&self, site: Site) -> PlacementProof {
+    pub(super) fn proof_of(&self, site: Site) -> Placed {
         self.module.plans[site as usize]
-    }
-
-    /// The same storage backs a literal and a constructor's receiver. The site's placement proof picks where its words
-    /// live: static data, the activation's stack frame, the arena, or variables.
-    pub(super) fn record(&mut self, proof: PlacementProof) -> ir::Value {
-        let site = proof.site();
-        let bytes = self.module.storage.bytes(site);
-        let address = match proof.placement() {
-            Placement::Register => return self.declare_fields(site),
-            Placement::StaticData => {
-                let data = self.module.static_record(site, bytes);
-                super::super::module::data_address(self.builder, data)
-            }
-            Placement::ActivationFrame => code::record_slot(self.builder, types::I64, bytes as u32),
-            Placement::Collector => {
-                let bytes = code::constant(self.builder, types::I64, bytes as i64);
-                self.edge(Edge::Allocate, &[bytes])[0]
-            }
-        };
-        self.module.storage.initialize(self.builder, site, address);
-        address
     }
 
     /// The variables of a record `Placement::Register` keeps, in place of its memory: each named field's, declared here
     /// and given the word its memory would start with (`initial_word`). The record's own word is a constant no row
     /// reads, since every use of the record is a field access (`register_field`) or a copy of the word.
-    fn declare_fields(&mut self, site: Site) -> ir::Value {
+    pub(super) fn declare_fields(&mut self, site: Site) -> ir::Value {
         for (atom, place) in self.module.storage.field_places(site) {
             let rep = held_rep(place.held);
             let Some(ty) = homes::machine(rep) else {
@@ -206,7 +185,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// A field access of a record kept in variables: a read defines its result from the field's variable, a store writes
-    /// the variable from its value's home. Whether the row at `pc` was one. The proof of `Lifetime::Register` makes every
+    /// the variable from its value's home. Whether the row at `pc` was one. The proof of `Placed::Register` makes every
     /// use of such a record one of these or a copy, so no row of it reaches memory.
     pub(super) fn register_field(&mut self, pc: usize, before: &Snapshot) -> Result<bool, Missing> {
         let module = self.module;

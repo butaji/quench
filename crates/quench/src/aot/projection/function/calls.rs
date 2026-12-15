@@ -2,6 +2,7 @@
 //! is and how its callee leaves are the solve's sealed answers (`Proofs::target_at`, `Proofs::exit_of`).
 use super::super::module::Edge;
 use super::super::refusal::Missing;
+use super::allocated::Emitted;
 use super::{Definer, solved};
 use super::Signature;
 use quench_layers::engine::closed::Rep;
@@ -91,7 +92,7 @@ impl Definer<'_, '_, '_> {
             Receiver::Allocated => Some(self.allocate(pc, site.result)?),
             _ => None,
         };
-        let passed = self.pass(&signature, (site.receiver, constructed), arguments, before)?;
+        let passed = self.pass(&signature, (site.receiver, constructed.map(Emitted::word)), arguments, before)?;
         let abi = self.module.image.abi(&signature);
         let reference = super::super::module::import(self.builder, number, abi);
         let results = code::call(self.builder, reference, &passed);
@@ -116,16 +117,14 @@ impl Definer<'_, '_, '_> {
     fn complete_call(
         &mut self,
         site: Invocation,
-        constructed: Option<ir::Value>,
+        constructed: Option<Emitted>,
         returned: Option<(ir::Value, Rep)>,
         before: &Snapshot,
     ) -> Result<bool, Missing> {
-        let result = match constructed {
-            Some(record) => Some((record, Rep::Word)),
-            None => returned,
-        };
-        if let Some((value, rep)) = result {
-            self.write(site.result, value, rep, before)?;
+        match (constructed, returned) {
+            (Some(record), _) => self.bind(site.result, record, before)?,
+            (None, Some((value, rep))) => self.write(site.result, value, rep, before)?,
+            (None, None) => {}
         }
         if site.returns {
             self.ret(site.result, before)?;

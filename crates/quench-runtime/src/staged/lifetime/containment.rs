@@ -1,4 +1,4 @@
-//! The fixpoint that keeps a record at `Lifetime::Region` when a value it holds is held only by records of its own
+//! The fixpoint that keeps a record at `Placed::Region` when a value it holds is held only by records of its own
 //! activation.
 //!
 //! Every candidate site (`lifetime::candidate`) starts as a region. A site is demoted when some holder names it and
@@ -33,7 +33,7 @@ use crate::staged::abstract_stage::{Abstract, AbstractValue, Site};
 /// A value a word of the solve holds, with the site whose word it is (`None` for a binding or a returned value).
 type Holder = (Option<Site>, AbstractValue);
 
-/// The sites of `candidate` (indexed by site) that keep `Lifetime::Region` after the containment fixpoint.
+/// The sites of `candidate` (indexed by site) that keep `Placed::Region` after the containment fixpoint.
 pub(super) fn region_sites(stage: &Abstract, solved: &[Option<Solved>], candidate: Vec<bool>) -> Vec<bool> {
     let holders = holders(stage, solved);
     let mut region = candidate;

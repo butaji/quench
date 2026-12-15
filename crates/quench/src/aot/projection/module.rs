@@ -19,7 +19,7 @@ use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
 use quench_runtime::staged::abstract_frame::{AbstractFrame, Slot};
 use quench_runtime::staged::abstract_program::{solve_modules, solve_set};
 use quench_runtime::staged::abstract_stage::{Abstract, Site};
-use quench_runtime::staged::lifetime::{self, PlacementProof};
+use quench_runtime::staged::lifetime::{self, Placed, StaticProof};
 use quench_runtime::staged::program_set::{ProgramSet, TextId};
 use quench_runtime::staged::proofs::Proofs;
 use quench_runtime::vm::native_code::NativeTarget;
@@ -115,8 +115,8 @@ pub(super) struct Unit<'a> {
     pub(super) cells: Option<RootedData>,
     /// The placement each site's records take, proven from the solve, indexed by site (`lifetime::plans`). The only
     /// source a site is allocated or placed by.
-    pub(super) plans: Vec<PlacementProof>,
-    /// The data index of each `Lifetime::Static` site's record, declared at its first make.
+    pub(super) plans: Vec<Placed>,
+    /// The data index of each `Placed::Static` site's record, declared at its first make.
     statics: std::cell::RefCell<HashMap<Site, u32>>,
 }
 
@@ -188,12 +188,12 @@ impl Unit<'_> {
 
     /// The data index of the static record of `site`, `bytes` long, declared at its first make: zeroed and a root,
     /// so the collector scans its words as the image's writable records.
-    pub(super) fn static_record(&self, site: Site, bytes: usize) -> u32 {
+    pub(super) fn static_record(&self, proof: StaticProof, bytes: usize) -> u32 {
+        let site = proof.site();
         if let Some(&known) = self.statics.borrow().get(&site) {
             return known;
         }
-        let name = format!("quench_site_{site}");
-        let at = self.image.data.borrow_mut().rooted(name, vec![0; bytes]).index();
+        let at = self.image.data.borrow_mut().pinned(proof, vec![0; bytes]);
         self.statics.borrow_mut().insert(site, at);
         at
     }

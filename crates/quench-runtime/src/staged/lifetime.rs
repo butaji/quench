@@ -3,8 +3,11 @@
 //! holds it. It is `Region` where it is made at most once per activation and no value it reaches outlives that
 //! activation. It is `Register` where it is `Region` and, further, every use of it is a field access by a known atom
 //! or a copy between registers (`register::fields_only`): then no memory holds it at all, and each field is a
-//! variable. Every other record is `Heap`, the GC arena's. `PlacementProof` is built only by `plans`, so a backend
-//! allocates each site through its proof.
+//! variable. Every other record is `Heap`, the GC arena's.
+//!
+//! The proof is `Placed`: one variant per lifetime, each carrying `Proof<L>` for that lifetime's marker `L`. A `Proof`
+//! has private fields and only `plans` makes one. The lifetime markers are sealed, and `Holds<D>` says which home a
+//! value of one lifetime may be stored into, so a lowering can type each record's value by its proof.
 //!
 //! A region record's fields may hold references: the collector's stack scan is conservative (`mark_stack` reads every
 //! word from its own frame up to the residual entry's), so a word in a region's stack slot marks the object it names
@@ -19,67 +22,97 @@ use super::abstract_objects::Position;
 use super::abstract_stage::{Abstract, Site};
 use super::program_set::ProgramSet;
 use register::{fields_only, is_object};
-use std::collections::HashMap;
+use std::marker::PhantomData;
 
-/// Where a record lives: in static data, in its activation's stack frame, or in the GC arena.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lifetime {
-    /// A `Region` record every use of which is a field access by a known atom, or a copy between registers: its
-    /// fields are variables of the activation, and the record needs no memory.
-    Register,
-    /// Made at most once per activation of its function, and no value it reaches outlives that activation.
-    Region,
-    /// Made exactly once per program run, in the module body before its first backward target.
-    Static,
-    /// Anything else: the arena, which the collector traces.
-    Heap,
+mod sealed {
+    pub trait Sealed {}
 }
 
-/// Where a record's words are placed. A backend dispatches on this, never on `Lifetime` itself.
+/// A lifetime: where a record or a home lives. Sealed: only the four markers below implement it.
+pub trait Lifetime: sealed::Sealed + Copy + std::fmt::Debug + 'static {}
+
+/// Static data: made once per program run, in the module body's prefix, and never swept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Static;
+
+/// The activation's stack frame: freed when its function returns, with no collector work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Region;
+
+/// The activation's variables: a `Register` record's fields are homes, and the record itself has no memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Register;
+
+/// The collector's arena: traced by the collector and swept.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Heap;
+
+macro_rules! lifetimes {
+    ($($marker:ty),+) => {
+        $(
+            impl sealed::Sealed for $marker {}
+            impl Lifetime for $marker {}
+        )+
+    };
+}
+lifetimes!(Static, Region, Register, Heap);
+
+/// A value of lifetime `Self` may be stored into a home of lifetime `D`. A static or arena value may be held by any
+/// home (static data is a root, the arena is traced). A region value is held only by its own activation's homes: a
+/// region or a register. No impl makes `Register` a value's lifetime, since a register-kept record has no word.
+pub trait Holds<D: Lifetime>: Lifetime {}
+
+impl Holds<Static> for Static {}
+impl Holds<Region> for Static {}
+impl Holds<Register> for Static {}
+impl Holds<Heap> for Static {}
+impl Holds<Static> for Heap {}
+impl Holds<Region> for Heap {}
+impl Holds<Register> for Heap {}
+impl Holds<Heap> for Heap {}
+impl Holds<Region> for Region {}
+impl Holds<Register> for Region {}
+
+/// Where a record's words are placed. The interpreter's tag of a `Placed` (`Placed::placement`), the form its
+/// columns encode, and the form a backend dispatches on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Placement {
     /// The image's writable data, declared once per site and zeroed, scanned by the collector as image records.
     ///
     /// Interpreter hook: the interpreter has no `StaticData` placement, and its allocation entries (`Heap::alloc_object`,
-    /// `Heap::alloc_object_from_header`) take no allocation site. The keyed forms are `SiteLifetimes` (by function and
-    /// pc) and `PlacementColumns` (the non-Collector placements, the form `Vm::placements` holds). No runtime reads
-    /// them yet, so every interpreter record takes `Placement::Collector`.
+    /// `Heap::alloc_object_from_header`) take no allocation site. The keyed forms are the placement columns
+    /// (`PlacementColumns`, the non-Collector placements, the form `Vm::placements` holds). No runtime reads them yet,
+    /// so every interpreter record takes `Placement::Collector`.
     StaticData,
     /// The activation's stack frame: freed when the function returns, with no collector work.
     ActivationFrame,
-    /// No memory: each field of the record is a variable of the activation (`Lifetime::Register`).
+    /// No memory: each field of the record is a variable of the activation (`Placed::Register`).
     Register,
     /// The collector's arena.
     Collector,
 }
 
-impl Lifetime {
-    /// The placement a record of this lifetime takes. The sole mapping: every backend's allocation of a site reads it.
-    pub const fn placement(self) -> Placement {
-        match self {
-            Self::Static => Placement::StaticData,
-            Self::Region => Placement::ActivationFrame,
-            Self::Register => Placement::Register,
-            Self::Heap => Placement::Collector,
-        }
-    }
-}
-
-/// A site's placement, proven by `plans`: the lifetime the solve proves for the record the site makes, and the placement
-/// that lifetime takes. Its fields are private to this module and `plans` is the only maker, so a backend allocates a
-/// site only through its proof.
+/// The proof of one site's records at lifetime `L`: the site, and the instruction that makes its record (`None` for a
+/// construction's receiver or a host's object). Its fields are private and `plans` is the only maker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PlacementProof {
+pub struct Proof<L: Lifetime> {
     site: Site,
-    owner: Option<u32>,
-    pc: Option<u32>,
-    lifetime: Lifetime,
-    placement: Placement,
+    origin: Option<(u32, u32)>,
+    lifetime: PhantomData<L>,
 }
 
-impl PlacementProof {
-    fn new(site: Site, (owner, pc): (Option<u32>, Option<u32>), lifetime: Lifetime) -> Self {
-        Self { site, owner, pc, lifetime, placement: lifetime.placement() }
+/// The proof that a site's records are `Static`.
+pub type StaticProof = Proof<Static>;
+/// The proof that a site's records are `Region`.
+pub type RegionProof = Proof<Region>;
+/// The proof that a site's records keep their fields in variables.
+pub type RegisterProof = Proof<Register>;
+/// The proof that a site's records are in the arena.
+pub type HeapProof = Proof<Heap>;
+
+impl<L: Lifetime> Proof<L> {
+    fn new(site: Site, origin: Option<(u32, u32)>) -> Self {
+        Self { site, origin, lifetime: PhantomData }
     }
 
     /// The site this proof places.
@@ -87,24 +120,51 @@ impl PlacementProof {
         self.site
     }
 
-    /// Where the site's records live: the placement a backend allocates them by.
-    pub fn placement(&self) -> Placement {
-        self.placement
+    /// The function and pc of the instruction that makes the record, where one makes it.
+    pub fn origin(&self) -> Option<(u32, u32)> {
+        self.origin
+    }
+}
+
+/// A site's placement, proven by `plans`: one variant per lifetime, each carrying that lifetime's proof. A backend
+/// allocates a site only through this value, and its lowering's allocated value is typed by the variant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placed {
+    Static(StaticProof),
+    Region(RegionProof),
+    Register(RegisterProof),
+    Heap(HeapProof),
+}
+
+impl Placed {
+    /// The site this placement proves.
+    pub fn site(&self) -> Site {
+        match self {
+            Self::Static(proof) => proof.site(),
+            Self::Region(proof) => proof.site(),
+            Self::Register(proof) => proof.site(),
+            Self::Heap(proof) => proof.site(),
+        }
     }
 
-    /// The proven lifetime of the site's records.
-    pub fn lifetime(&self) -> Lifetime {
-        self.lifetime
+    /// The function and pc of the instruction that makes the record, where one makes it.
+    pub fn origin(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::Static(proof) => proof.origin(),
+            Self::Region(proof) => proof.origin(),
+            Self::Register(proof) => proof.origin(),
+            Self::Heap(proof) => proof.origin(),
+        }
     }
 
-    /// The function whose instruction makes the record; `None` for a construction's receiver or a host's object.
-    pub fn owner(&self) -> Option<u32> {
-        self.owner
-    }
-
-    /// The pc of the instruction that makes the record, in its `owner`; `None` where no instruction makes it.
-    pub fn pc(&self) -> Option<u32> {
-        self.pc
+    /// The interpreter's tag of this proof: the placement a backend's allocation of the site takes.
+    pub const fn placement(&self) -> Placement {
+        match self {
+            Self::Static(_) => Placement::StaticData,
+            Self::Region(_) => Placement::ActivationFrame,
+            Self::Register(_) => Placement::Register,
+            Self::Heap(_) => Placement::Collector,
+        }
     }
 }
 
@@ -116,71 +176,43 @@ pub fn plans(
     stage: &Abstract,
     solved: &[Option<Solved>],
     placed: &dyn Fn(Site, u32) -> bool,
-) -> Vec<PlacementProof> {
+) -> Vec<Placed> {
     let candidates = (0..stage.sites.len()).map(|index| candidate(stage, index as Site)).collect();
     let region = containment::region_sites(stage, solved, candidates);
     (0..stage.sites.len())
-        .map(|index| {
-            let (position, _) = stage.sites[index];
-            let (owner, pc) = match position {
-                Position::Allocation(owner, pc) => (Some(owner), Some(pc)),
-                _ => (None, None),
-            };
-            let lifetime = lifetime(stage, solved, (set, placed), &region, index as Site);
-            PlacementProof::new(index as Site, (owner, pc), lifetime)
-        })
+        .map(|index| prove(stage, solved, (set, placed), &region, index as Site))
         .collect()
-}
-
-/// The proven lifetime of each site an instruction makes, keyed by the function and pc of that instruction: the
-/// per-site table an allocation entry reads by where it runs (`Placement::StaticData`). Built only from `plans`.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct SiteLifetimes {
-    lifetimes: HashMap<(u32, u32), Lifetime>,
-}
-
-impl SiteLifetimes {
-    /// The table of `plans`. A site no instruction makes (a construction's receiver, a host's object) has no key.
-    pub fn new(plans: &[PlacementProof]) -> Self {
-        let lifetimes = plans
-            .iter()
-            .filter_map(|plan| Some(((plan.owner?, plan.pc?), plan.lifetime)))
-            .collect();
-        Self { lifetimes }
-    }
-
-    /// The lifetime of the record the instruction at `pc` of function `owner` makes; `None` where no site is made there.
-    pub fn lookup(&self, owner: u32, pc: u32) -> Option<Lifetime> {
-        self.lifetimes.get(&(owner, pc)).copied()
-    }
 }
 
 /// The first rule `site`'s records satisfy, in the order `Static`, `Register`, `Region`, else `Heap`. `region` is the
 /// containment fixpoint's verdict (`containment::region_sites`). `Register` needs `Region`, and the proof of
 /// `register::fields_only`.
-fn lifetime(
+fn prove(
     stage: &Abstract,
     solved: &[Option<Solved>],
     (set, placed): (Option<&ProgramSet<'_>>, &dyn Fn(Site, u32) -> bool),
     region: &[bool],
     site: Site,
-) -> Lifetime {
+) -> Placed {
     let (position, allocation) = stage.sites[site as usize];
-    let Position::Allocation(owner, pc) = position else {
-        return Lifetime::Heap;
+    let origin = match position {
+        Position::Allocation(owner, pc) => Some((owner, pc)),
+        _ => None,
+    };
+    let heap = Placed::Heap(Proof::new(site, origin));
+    let Some(at) = origin else {
+        return heap;
     };
     if !makes_record(allocation) || stage.objects.released.contains(site as usize) {
-        Lifetime::Heap
-    } else if is_static(stage, (owner, pc)) {
-        Lifetime::Static
-    } else if region[site as usize] {
-        if is_object(allocation) && set.is_some_and(|set| fields_only(set, stage, solved, site, placed)) {
-            Lifetime::Register
-        } else {
-            Lifetime::Region
-        }
+        heap
+    } else if is_static(stage, at) {
+        Placed::Static(Proof::new(site, origin))
+    } else if !region[site as usize] {
+        heap
+    } else if is_object(allocation) && set.is_some_and(|set| fields_only(set, stage, solved, site, placed)) {
+        Placed::Register(Proof::new(site, origin))
     } else {
-        Lifetime::Heap
+        Placed::Region(Proof::new(site, origin))
     }
 }
 
@@ -228,7 +260,7 @@ pub struct PlacementColumns {
 impl PlacementColumns {
     /// The columns of `plans`, each site placed by its `Position::Allocation(owner, pc)`. Two sites at one pc whose
     /// placements disagree are both dropped, so that pc takes `Placement::Collector`.
-    pub fn from_plans(stage: &Abstract, plans: &[PlacementProof]) -> Self {
+    pub fn from_plans(stage: &Abstract, plans: &[Placed]) -> Self {
         let mut functions: Vec<Vec<(u32, Placement)>> = Vec::new();
         for (plan, (position, _)) in plans.iter().zip(stage.sites.iter()) {
             let Position::Allocation(owner, pc) = *position else {

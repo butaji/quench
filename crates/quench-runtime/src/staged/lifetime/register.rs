@@ -1,4 +1,4 @@
-//! The proof that a record keeps its fields in variables (`Lifetime::Register`) rather than in memory.
+//! The proof that a record keeps its fields in variables (`Placed::Register`) rather than in memory.
 //!
 //! Proof obligation, for a site `S` whose records are otherwise `Region` (made once per activation, no field holds a
 //! reference, no value reaches past the activation):

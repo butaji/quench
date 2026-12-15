@@ -1,6 +1,8 @@
 //! One reached function of the closed program, defined by its rows: its signature from the solve's facts
 //! (`signature`), then each reached instruction's staged row over the registers' homes (`closed::step`), the
 //! control and calls the rows end in realized as blocks, jumps, returns and direct calls (`define`).
+#[path = "function/allocated.rs"]
+mod allocated;
 #[path = "function/calls.rs"]
 mod calls;
 #[path = "function/fields.rs"]
@@ -12,6 +14,7 @@ mod host;
 #[path = "function/numbers.rs"]
 mod numbers;
 
+use allocated::Emitted;
 use super::homes::{self, Registers, Reps, Vars};
 use std::collections::HashMap;
 use super::module::{Edge, FIRST_FILE, Unit};
@@ -407,14 +410,14 @@ impl<'f> Definer<'_, '_, 'f> {
         let host = self.host_value(pc, before)?;
         let (field, store) = self.field_plans(pc, instruction)?;
         let (element_read, element_store, element_write) = self.element_plans(pc)?;
-        let allocated = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
+        let made = match self.proven(|proofs| proofs.making_at(self.index, pc)) {
             Some(Making::Record(site)) => Some(self.record(self.proof_of(site))),
             Some(Making::Array(site)) => Some(self.allocate_array(site)?),
             None => None,
         };
         let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));
         Ok(ClosedPlans {
-            allocated,
+            allocated: made.map(Emitted::word),
             named,
             slot: self.environment_plan(before.effect)?,
             environment: true,

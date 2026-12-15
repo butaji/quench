@@ -4,6 +4,7 @@
 //! cannot be writable. So no writable object of the image can exist outside the root table.
 use quench_layers::engine::{NativeData, NativeDataAddress};
 use std::collections::HashMap;
+use quench_runtime::staged::lifetime::StaticProof;
 use quench_runtime::staged::sealed::FIELD_BYTES;
 use quench_runtime::staged::value_encoding::ValueLayout;
 
@@ -53,6 +54,12 @@ impl Data {
         let index = self.push(record(name, bytes, true));
         self.roots.push(index);
         RootedData(index)
+    }
+
+    /// The static record of `bytes` for the site `proof` proves `Static`: a writable object pinned as a root, never swept.
+    /// Its only maker's argument is the site's `StaticProof`, so no other lifetime's record is pinned here.
+    pub(super) fn pinned(&mut self, proof: StaticProof, bytes: Vec<u8>) -> u32 {
+        self.rooted(format!("quench_site_{}", proof.site()), bytes).index()
     }
 
     /// A read-only object of `bytes`; it can never be writable, so it is never a root.
