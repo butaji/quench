@@ -101,6 +101,42 @@ fn inlinable_access(instruction: WideInstruction, row: RowFacts, plain: bool) ->
     })
 }
 
+/// What `restartable` decides for an instruction its first matching `RESTART_RULES` entry names.
+#[derive(Clone, Copy)]
+enum Restart {
+    Never,
+    Always,
+    /// Restartable where its jump goes forward, past the instruction.
+    ForwardJump,
+}
+
+/// The tests `restartable` reads an instruction by, in order, with the verdict each names. An
+/// instruction no test names is restartable (`inlinable` owns the supported set).
+const RESTART_RULES: [(fn(&WideInstruction) -> bool, Restart); 6] = [
+    (
+        |i| facts::is_element_write_operation(crate::compiled::decoded_completed(i).as_ref()),
+        Restart::Never,
+    ),
+    (|i| RowFacts::of(*i).plain_call, Restart::Never),
+    (
+        |i| facts::is_set_field_operation(crate::compiled::decoded(i).as_ref()),
+        Restart::Never,
+    ),
+    (
+        |i| facts::is_number_inc_dec_operation(crate::compiled::decoded_completed(i).as_ref()),
+        Restart::Always,
+    ),
+    // An IncDec with a numeric local target decodes apart: its result stays a local.
+    (
+        |i| facts::is_inc_dec_local_operation(crate::compiled::decoded_completed(i).as_ref()),
+        Restart::Never,
+    ),
+    (
+        |i| facts::is_branch_operation(crate::compiled::decoded(i).as_ref()),
+        Restart::ForwardJump,
+    ),
+];
+
 /// The shared lowering performs only guarded, non-guest operations for an inlinable pure
 /// leaf. A miss may restart that call without replaying effects.
 pub fn restartable(
@@ -108,32 +144,13 @@ pub fn restartable(
     _function: &Function,
     code: &[WideInstruction],
 ) -> bool {
-    code.iter().enumerate().all(|(pc, instruction)| match () {
-        _ if facts::is_element_write_operation(
-            crate::compiled::decoded_completed(instruction).as_ref(),
-        ) =>
-        {
-            false
+    code.iter().enumerate().all(|(pc, instruction)| {
+        match RESTART_RULES.iter().find(|(test, _)| test(instruction)) {
+            Some((_, Restart::Never)) => false,
+            Some((_, Restart::Always)) => true,
+            Some((_, Restart::ForwardJump)) => instruction.jump_target() as usize > pc,
+            None => true,
         }
-        _ if RowFacts::of(*instruction).plain_call => false,
-        _ if facts::is_set_field_operation(crate::compiled::decoded(instruction).as_ref()) => false,
-        _ if facts::is_number_inc_dec_operation(
-            crate::compiled::decoded_completed(instruction).as_ref(),
-        ) =>
-        {
-            true
-        }
-        // An IncDec with a numeric local target decodes apart: its result stays a local.
-        _ if facts::is_inc_dec_local_operation(
-            crate::compiled::decoded_completed(instruction).as_ref(),
-        ) =>
-        {
-            false
-        }
-        _ if facts::is_branch_operation(crate::compiled::decoded(instruction).as_ref()) => {
-            instruction.jump_target() as usize > pc
-        }
-        _ => true, // `inlinable` owns the supported instruction/effect set.
     })
 }
 

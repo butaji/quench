@@ -1,6 +1,7 @@
 //! Element arrays a loop region reads: the array loads its entry takes and the sampling that types them.
 
 use super::*;
+use std::ops::ControlFlow;
 use std::ptr::NonNull;
 
 /// The element views of `region`'s arrays on entry (`ElementViews`), each pushed to `entry`:
@@ -79,7 +80,7 @@ fn push_array_view(
     } else if record {
         push_dense_array(vm, value, written, entry)?;
         ElementViews::Dense
-    } else if let Some(pushed) = push_object_elements(vm, value, written, entry) {
+    } else if let ControlFlow::Break(pushed) = push_object_elements(vm, value, written, entry) {
         pushed?;
         ElementViews::Dense
     } else {
@@ -140,24 +141,31 @@ pub(super) fn push_dense_array(
 /// Pushes the indexed store of the record object `value`, which is no array: read in place, or
 /// when `written`, viewed for its stores. An ordinary object's indexed store is the same dense
 /// backing; no store appends to it in the region (its capacity is its length), as appending
-/// defines a key past it. `None` where the object has no such view.
+/// defines a key past it. `Continue` where the object has no such view; `Break` carries the push's
+/// outcome once it has one.
 fn push_object_elements(
     vm: &mut Vm,
     value: Value,
     written: bool,
     entry: &mut LoopEntry,
-) -> Option<Option<()>> {
+) -> ControlFlow<Option<()>> {
     if !written {
-        let (elements, length) = vm.object_elements_view(value)?;
-        return Some(push_run(entry, elements, length, length));
+        let Some((elements, length)) = vm.object_elements_view(value) else {
+            return ControlFlow::Continue(());
+        };
+        return ControlFlow::Break(push_run(entry, elements, length, length));
     }
     // Pushes a writable wide view of an exclusive backing to `entry`, as its raw run.
-    vm.object_elements_store_view(value, |view| {
+    let pushed = vm.object_elements_store_view(value, |view| {
         // SAFETY: the loop region stores through this base only while the view's edge is alive, which
         // the region's entry guarantees: a change that retires the proofs ends the entry first.
         let base = unsafe { view.base() };
         push_run(entry, base, view.len(), view.capacity())
-    })
+    });
+    match pushed {
+        Some(pushed) => ControlFlow::Break(pushed),
+        None => ControlFlow::Continue(()),
+    }
 }
 
 /// Pushes the raw run of `len` values at `elements`, with `capacity`, to `entry`.
