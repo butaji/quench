@@ -81,10 +81,7 @@ impl<'heap> ParallelMarkView<'heap> {
         match reference {
             HeapReference::ObjectRecord(id) => self.mark_object(value, id, visit),
             HeapReference::ArrayRecord(id) => self.mark_array(value, id, visit),
-            HeapReference::FunctionRecord(_) => {
-                let mut space = *self;
-                trace_walk::trace_kind(&mut space, value, reference, visit);
-            }
+            HeapReference::FunctionRecord(_) => trace_walk::trace_kind(self, value, reference, visit),
             HeapReference::StringRecord(id) => self.mark_string(id, visit.work),
             _ => self.mark_rare_value(value, reference, visit),
         }

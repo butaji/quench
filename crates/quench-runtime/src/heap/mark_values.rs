@@ -34,7 +34,7 @@ impl Heap {
     ) where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
-        if !self.object_records.mark(record_id) {
+        if !self.object_records.mark_if_new(record_id) {
             return;
         }
         // SAFETY: the direct handle is live and its mark bit was newly set.
@@ -60,7 +60,7 @@ impl Heap {
     where
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
-        if !self.array_records.mark(record_id) {
+        if !self.array_records.mark_if_new(record_id) {
             return;
         }
         // SAFETY: a direct Array Value names an initialized record.
@@ -89,7 +89,7 @@ impl Heap {
             self.mark_small_string(local, work);
             return;
         }
-        if self.string_records.mark(record_id) {
+        if self.string_records.mark_if_new(record_id) {
             string_parts::trace_parts(&mut self.string_records, self.string_parts.get_mut(), record_id, work);
         }
     }

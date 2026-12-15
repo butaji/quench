@@ -38,23 +38,23 @@ pub(crate) trait TraceSpace {
     type Elements: ElementRead;
     type Runs: EnvironmentRead;
     /// Marks a symbol, answering whether it was newly marked.
-    fn mark_symbol(&mut self, id: RecordId) -> bool;
+    fn mark_symbol(&self, id: RecordId) -> bool;
     /// Marks a vector, answering whether it was newly marked.
-    fn mark_vector(&mut self, id: RecordId) -> bool;
+    fn mark_vector(&self, id: RecordId) -> bool;
     /// Marks an iterator, answering whether it was newly marked.
-    fn mark_iterator(&mut self, id: RecordId) -> bool;
+    fn mark_iterator(&self, id: RecordId) -> bool;
     /// Marks a collection, answering whether it was newly marked.
-    fn mark_collection(&mut self, id: RecordId) -> bool;
+    fn mark_collection(&self, id: RecordId) -> bool;
     /// Marks a promise, answering whether it was newly marked.
-    fn mark_promise(&mut self, id: RecordId) -> bool;
+    fn mark_promise(&self, id: RecordId) -> bool;
     /// Marks an await state, answering whether it was newly marked.
-    fn mark_await(&mut self, id: RecordId) -> bool;
+    fn mark_await(&self, id: RecordId) -> bool;
     /// Marks a function, answering whether it was newly marked.
-    fn mark_function(&mut self, id: RecordId) -> bool;
+    fn mark_function(&self, id: RecordId) -> bool;
     /// Marks an environment, answering whether it was newly marked.
-    fn mark_environment(&mut self, id: RecordId) -> bool;
+    fn mark_environment(&self, id: RecordId) -> bool;
     /// Marks a Wasm GC object, answering whether it was newly marked.
-    fn mark_wasm_gc(&mut self, id: RecordId) -> bool;
+    fn mark_wasm_gc(&self, id: RecordId) -> bool;
     /// The record of an environment, when one is live.
     fn environment_record(&self, id: RecordId) -> Option<&EnvironmentRecord>;
     /// The scope view of a live environment.
@@ -86,7 +86,7 @@ pub(crate) trait TraceSpace {
 /// The trace walk of a value of the kind `reference` names, marking it and pushing what it
 /// keeps alive onto `v`. Only the kinds walked here are dispatched.
 pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
-    space: &mut S,
+    space: &S,
     value: Value,
     reference: HeapReference,
     v: &mut V,
@@ -120,11 +120,10 @@ fn notify_marked<S: TraceSpace, V: MarkVisitor>(space: &S, v: &mut V, value: Val
 
 /// The walk of a direct function: its object children, its closure environment, then the weak
 /// entries.
-fn trace_function<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+fn trace_function<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_function(id) {
         return;
     }
-    let space: &S = space;
     let function = space.function(id);
     v.with_parts(|parts| {
         Heap::function_children(
@@ -164,11 +163,10 @@ fn object_children_of<S: TraceSpace>(
 }
 
 /// The walk of a direct iterator: its object children, its edges, then the weak entries.
-fn trace_iterator<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+fn trace_iterator<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_iterator(id) {
         return;
     }
-    let space: &S = space;
     let iterator = space.iterator(id);
     v.with_parts(|mut parts| {
         object_children_of(space, &mut parts, value, &iterator.object);
@@ -178,11 +176,10 @@ fn trace_iterator<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id
 }
 
 /// The walk of a direct collection: its object children, then its entries.
-fn trace_collection<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+fn trace_collection<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_collection(id) {
         return;
     }
-    let space: &S = space;
     let collection = space.collection(id);
     let arenas = space.collection_arenas();
     v.with_parts(|mut parts| {
@@ -193,11 +190,10 @@ fn trace_collection<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, 
 }
 
 /// The walk of a direct promise: its object children, then its roots.
-fn trace_promise<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+fn trace_promise<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_promise(id) {
         return;
     }
-    let space: &S = space;
     let promise = space.promise(id);
     let rare = space.promise_rare();
     v.with_parts(|mut parts| {
@@ -208,7 +204,7 @@ fn trace_promise<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id:
 }
 
 /// The walk of an await state: its roots. An await notifies no weak entry.
-fn trace_await<S: TraceSpace, V: MarkVisitor>(space: &mut S, id: RecordId, v: &mut V) {
+fn trace_await<S: TraceSpace, V: MarkVisitor>(space: &S, id: RecordId, v: &mut V) {
     if !space.mark_await(id) {
         return;
     }
@@ -218,14 +214,13 @@ fn trace_await<S: TraceSpace, V: MarkVisitor>(space: &mut S, id: RecordId, v: &m
 
 /// The walk of a direct environment: its children, unless the environment trace takes it
 /// whole (`MarkVisitor::environment`).
-fn trace_environment<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+fn trace_environment<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     let Some(function) = space.environment_record(id).map(|environment| environment.function) else {
         return;
     };
     if v.environment(value, id, function) || !space.mark_environment(id) {
         return;
     }
-    let space: &S = space;
     let Some(environment) = space.environment_record(id) else {
         return;
     };
@@ -237,11 +232,10 @@ fn trace_environment<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value,
 }
 
 /// The walk of a Wasm GC object: the references its payload holds, then the weak entries.
-fn trace_wasm_gc<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+fn trace_wasm_gc<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_wasm_gc(id) {
         return;
     }
-    let space: &S = space;
     v.with_parts(|parts| space.wasm_gc(id).trace_children(parts.work));
     notify_marked(space, v, value);
 }
@@ -251,12 +245,12 @@ impl TraceSpace for Heap {
     type Elements = ElementArena;
     type Runs = EnvironmentRuns;
 
-    fn mark_environment(&mut self, id: RecordId) -> bool {
-        self.environment_records.mark(id)
+    fn mark_environment(&self, id: RecordId) -> bool {
+        self.environment_records.mark_if_new(id)
     }
 
-    fn mark_wasm_gc(&mut self, id: RecordId) -> bool {
-        self.wasm_gc_records.mark(id)
+    fn mark_wasm_gc(&self, id: RecordId) -> bool {
+        self.wasm_gc_records.mark_if_new(id)
     }
 
     fn environment_record(&self, id: RecordId) -> Option<&EnvironmentRecord> {
@@ -277,20 +271,20 @@ impl TraceSpace for Heap {
         unsafe { self.wasm_gc_records.get_live(id) }
     }
 
-    fn mark_symbol(&mut self, id: RecordId) -> bool {
-        self.symbol_records.mark(id)
+    fn mark_symbol(&self, id: RecordId) -> bool {
+        self.symbol_records.mark_if_new(id)
     }
 
-    fn mark_vector(&mut self, id: RecordId) -> bool {
-        self.v128_records.mark(id)
+    fn mark_vector(&self, id: RecordId) -> bool {
+        self.v128_records.mark_if_new(id)
     }
 
-    fn mark_iterator(&mut self, id: RecordId) -> bool {
-        self.iterator_records.mark(id)
+    fn mark_iterator(&self, id: RecordId) -> bool {
+        self.iterator_records.mark_if_new(id)
     }
 
-    fn mark_function(&mut self, id: RecordId) -> bool {
-        self.function_records.mark(id)
+    fn mark_function(&self, id: RecordId) -> bool {
+        self.function_records.mark_if_new(id)
     }
 
     fn function(&self, id: RecordId) -> &FunctionRecord {
@@ -298,16 +292,16 @@ impl TraceSpace for Heap {
         unsafe { self.function_records.get_live(id) }
     }
 
-    fn mark_collection(&mut self, id: RecordId) -> bool {
-        self.collection_records.mark(id)
+    fn mark_collection(&self, id: RecordId) -> bool {
+        self.collection_records.mark_if_new(id)
     }
 
-    fn mark_promise(&mut self, id: RecordId) -> bool {
-        self.promise_records.mark(id)
+    fn mark_promise(&self, id: RecordId) -> bool {
+        self.promise_records.mark_if_new(id)
     }
 
-    fn mark_await(&mut self, id: RecordId) -> bool {
-        self.await_records.mark(id)
+    fn mark_await(&self, id: RecordId) -> bool {
+        self.await_records.mark_if_new(id)
     }
 
     fn iterator(&self, id: RecordId) -> &IteratorRecord {

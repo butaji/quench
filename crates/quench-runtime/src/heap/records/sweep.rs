@@ -32,7 +32,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         }
         let word = record_index / OCCUPANCY_WORD_BITS;
         let mask = 1_u64 << (record_index % OCCUPANCY_WORD_BITS);
-        block.marked[word] &= !mask;
+        *block.marked[word].get_mut() &= !mask;
         block.occupied[word] &= !mask;
         // A freed record leaves the barrier's log too, so no later sweep visits the id once it is reused.
         self.remembered.retain(|&logged| logged != id);
@@ -191,7 +191,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     ) -> (usize, usize) {
         let block = &mut self.blocks[block_index];
         let occupied = block.occupied[word_index];
-        let marked = block.marked[word_index];
+        let marked = *block.marked[word_index].get_mut();
         debug_assert_eq!(marked & !occupied, 0);
         let dead = occupied & !marked;
         let id_base =
@@ -228,7 +228,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     ) -> usize {
         let (block_index, word_index) = Self::word_position(base);
         let block = &mut self.blocks[block_index];
-        let marked = block.marked[word_index];
+        let marked = *block.marked[word_index].get_mut();
         let aged = block.aged[word_index];
         debug_assert_eq!(newborn & aged, 0);
         let dead = (newborn | aged) & !marked;
@@ -239,7 +239,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         });
         let stays = newborn & marked;
         block.aged[word_index] = stays;
-        block.marked[word_index] = marked & !stays;
+        *block.marked[word_index].get_mut() = marked & !stays;
         block.occupied[word_index] &= !dead;
         if stays != 0 {
             self.aged_words.push(base);

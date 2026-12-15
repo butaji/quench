@@ -26,10 +26,7 @@ impl<'heap> ParallelMarkView<'heap> {
             | HeapReference::PromiseRecord(_)
             | HeapReference::AwaitRecord(_)
             | HeapReference::EnvironmentRecord(_)
-            | HeapReference::WasmGcRecord(_) => {
-                let mut space = *self;
-                trace_walk::trace_kind(&mut space, value, reference, visit);
-            }
+            | HeapReference::WasmGcRecord(_) => trace_walk::trace_kind(self, value, reference, visit),
             HeapReference::LegacySlot(index) => self.mark_rare_legacy_cell(value, index, visit),
             HeapReference::ObjectRecord(_)
             | HeapReference::ArrayRecord(_)
@@ -37,6 +34,30 @@ impl<'heap> ParallelMarkView<'heap> {
             | HeapReference::StringRecord(_) => {
                 unreachable!("mark_value visits objects, arrays, functions and strings inline")
             }
+        }
+    }
+
+    /// Whether `value` is marked so far in this view, read from the same mark words as the
+    /// serial mark's (`MarkBits::is_marked`).
+    fn is_marked(&self, value: Value) -> bool {
+        match value.heap_reference() {
+            Some(HeapReference::StringRecord(id)) => match small_strings::small_string_local(id) {
+                Some(local) => self.small_strings.is_marked(local),
+                None => self.strings.is_marked(id),
+            },
+            Some(HeapReference::LegacySlot(index)) => Heap::marked(self.marks, index as usize),
+            Some(HeapReference::ObjectRecord(id)) => self.objects.is_marked(id),
+            Some(HeapReference::ArrayRecord(id)) => self.arrays.is_marked(id),
+            Some(HeapReference::FunctionRecord(id)) => self.functions.is_marked(id),
+            Some(HeapReference::PromiseRecord(id)) => self.promises.is_marked(id),
+            Some(HeapReference::AwaitRecord(id)) => self.awaits.is_marked(id),
+            Some(HeapReference::IteratorRecord(id)) => self.iterators.is_marked(id),
+            Some(HeapReference::CollectionRecord(id)) => self.collections.is_marked(id),
+            Some(HeapReference::V128Record(id)) => self.v128s.is_marked(id),
+            Some(HeapReference::EnvironmentRecord(id)) => self.environments.is_marked(id),
+            Some(HeapReference::SymbolRecord(id)) => self.symbols.is_marked(id),
+            Some(HeapReference::WasmGcRecord(id)) => self.wasm_gcs.is_marked(id),
+            None => false,
         }
     }
 
@@ -75,15 +96,15 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
     type Elements = ElementReader;
     type Runs = EnvironmentReader;
 
-    fn mark_symbol(&mut self, id: RecordId) -> bool {
+    fn mark_symbol(&self, id: RecordId) -> bool {
         self.symbols.mark_if_new(id)
     }
 
-    fn mark_vector(&mut self, id: RecordId) -> bool {
+    fn mark_vector(&self, id: RecordId) -> bool {
         self.v128s.mark_if_new(id)
     }
 
-    fn mark_iterator(&mut self, id: RecordId) -> bool {
+    fn mark_iterator(&self, id: RecordId) -> bool {
         self.iterators.mark_if_new(id)
     }
 
@@ -92,15 +113,15 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         unsafe { self.iterators.get(id) }
     }
 
-    fn mark_collection(&mut self, id: RecordId) -> bool {
+    fn mark_collection(&self, id: RecordId) -> bool {
         self.collections.mark_if_new(id)
     }
 
-    fn mark_promise(&mut self, id: RecordId) -> bool {
+    fn mark_promise(&self, id: RecordId) -> bool {
         self.promises.mark_if_new(id)
     }
 
-    fn mark_await(&mut self, id: RecordId) -> bool {
+    fn mark_await(&self, id: RecordId) -> bool {
         self.awaits.mark_if_new(id)
     }
 
@@ -147,13 +168,11 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         self.generators
     }
 
-    /// A parallel walk defers weak entries to the collector (`Visit::weak_entry`), which
-    /// never asks which values are marked.
     fn mark_test(&self) -> impl Fn(Value) -> bool + '_ {
-        |_| unreachable!("a parallel walk defers its weak entries to the collector")
+        |value| self.is_marked(value)
     }
 
-    fn mark_function(&mut self, id: RecordId) -> bool {
+    fn mark_function(&self, id: RecordId) -> bool {
         self.functions.mark_if_new(id)
     }
 
@@ -162,11 +181,11 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         unsafe { self.functions.get(id) }
     }
 
-    fn mark_environment(&mut self, id: RecordId) -> bool {
+    fn mark_environment(&self, id: RecordId) -> bool {
         self.environments.mark_if_new(id)
     }
 
-    fn mark_wasm_gc(&mut self, id: RecordId) -> bool {
+    fn mark_wasm_gc(&self, id: RecordId) -> bool {
         self.wasm_gcs.mark_if_new(id)
     }
 

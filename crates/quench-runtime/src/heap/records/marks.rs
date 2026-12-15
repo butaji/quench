@@ -1,30 +1,52 @@
 //! Mark bits and generational ages of a record space, read by the mark and minor phases.
 
 use super::*;
+use std::sync::atomic::Ordering;
+
+/// The block and record index of record `id` within a space's blocks.
+#[inline(always)]
+fn locate(id: RecordId) -> (usize, usize) {
+    (id as usize / RECORDS_PER_BLOCK, id as usize % RECORDS_PER_BLOCK)
+}
+
+/// Sets the mark bit of occupied record `id` in `blocks` when it is clear: `true` for the one
+/// caller that set it. The one mark primitive: a record space's serial mark and a parallel
+/// view's mark both call it.
+#[inline(always)]
+pub(in crate::heap) fn mark_in(blocks: &[RecordBlock], id: RecordId) -> bool {
+    let (block_index, record_index) = locate(id);
+    blocks
+        .get(block_index)
+        .is_some_and(|block| block.is_occupied(record_index) && block.mark_if_new(record_index))
+}
+
+/// Whether record `id` of `blocks` is occupied and marked.
+#[inline]
+pub(in crate::heap) fn marked_in(blocks: &[RecordBlock], id: RecordId) -> bool {
+    let (block_index, record_index) = locate(id);
+    blocks
+        .get(block_index)
+        .is_some_and(|block| block.is_occupied(record_index) && block.is_marked(record_index))
+}
 
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
+    /// Marks record `id` when it is occupied and unmarked: `true` for the caller that set it.
+    /// Takes `&self` through the atomic mark words (`mark_in`), as the parallel mark does.
     #[inline(always)]
-    pub(in crate::heap) fn mark(&mut self, id: RecordId) -> bool {
-        let (block_index, record_index) = Self::split_id(id);
-        self.blocks
-            .get_mut(block_index)
-            .is_some_and(|block| block.is_occupied(record_index) && block.mark(record_index))
+    pub(in crate::heap) fn mark_if_new(&self, id: RecordId) -> bool {
+        mark_in(&self.blocks, id)
     }
 
     pub(in crate::heap) fn is_marked(&self, id: RecordId) -> bool {
-        let (block_index, record_index) = Self::split_id(id);
-        self.blocks
-            .get(block_index)
-            .is_some_and(|block| block.is_occupied(record_index) && block.is_marked(record_index))
+        marked_in(&self.blocks, id)
     }
 
     /// This space's records and mark words as the parallel full mark shares them
-    /// (`ParallelRecordMarks`). The exclusive borrow is what lets workers set mark bits
-    /// through it: nothing else reads or writes the space until the view's last use.
-    pub(in crate::heap) fn parallel_marks(&mut self) -> ParallelRecordMarks<'_, T> {
+    /// (`ParallelRecordMarks`): the view only reads occupancy and sets mark bits, and nothing
+    /// else writes the space until the view's last use.
+    pub(in crate::heap) fn parallel_marks(&self) -> ParallelRecordMarks<'_, T> {
         ParallelRecordMarks {
-            blocks: self.blocks.as_mut_ptr(),
-            block_count: self.blocks.len(),
+            blocks: &self.blocks,
             records: self.base.as_ptr().cast::<T>().cast_const(),
             _space: std::marker::PhantomData,
         }
@@ -34,7 +56,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     pub(in crate::heap) fn snapshot_marks(&self) -> Vec<u64> {
         self.blocks
             .iter()
-            .flat_map(|block| block.marked.iter().copied())
+            .flat_map(|block| block.marked.iter().map(|word| word.load(Ordering::Relaxed)))
             .collect()
     }
 
@@ -42,7 +64,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[cfg(debug_assertions)]
     pub(in crate::heap) fn for_each_marked(&self, mut visit: impl FnMut(RecordId)) {
         for (block_index, block) in self.blocks.iter().enumerate() {
-            for (word_index, word) in block.marked.iter().copied().enumerate() {
+            let words = block.marked.iter().map(|word| word.load(Ordering::Relaxed));
+            for (word_index, word) in words.enumerate() {
                 let mut marked = word;
                 while marked != 0 {
                     let bit = marked.trailing_zeros() as usize;
@@ -57,7 +80,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// Every record becomes young: a full collection's starting state.
     pub(in crate::heap) fn clear_marks(&mut self) {
         for block in &mut self.blocks {
-            block.marked.fill(0);
+            for word in &mut block.marked {
+                *word.get_mut() = 0;
+            }
         }
         self.remembered.clear();
     }
@@ -71,7 +96,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             .iter_mut()
             .zip(marks.as_chunks::<BLOCK_WORDS>().0)
         {
-            block.marked.copy_from_slice(block_marks);
+            for (word, &value) in block.marked.iter_mut().zip(block_marks) {
+                *word.get_mut() = value;
+            }
         }
     }
 
@@ -132,7 +159,9 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             let block = &self.blocks[block_index];
             (
                 base,
-                block.occupied[word_index] & !block.marked[word_index] & !block.aged[word_index],
+                block.occupied[word_index]
+                    & !block.marked[word_index].load(Ordering::Relaxed)
+                    & !block.aged[word_index],
             )
         }));
         self.set_logged_marks(logged, false);
@@ -144,7 +173,8 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         for base in Self::young_word_bases(&self.young_words, self.young_floor, self.next_id) {
             let (block_index, word_index) = Self::word_position(base);
             let block = &mut self.blocks[block_index];
-            block.aged[word_index] |= block.occupied[word_index] & !block.marked[word_index];
+            let marked = block.marked[word_index].load(Ordering::Relaxed);
+            block.aged[word_index] |= block.occupied[word_index] & !marked;
         }
         for &id in logged {
             let (block_index, word_index) = Self::word_position(id);
@@ -158,7 +188,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         for &id in logged {
             let (block_index, word_index) = Self::word_position(id);
             let mask = 1_u64 << (id as usize % OCCUPANCY_WORD_BITS);
-            let word = &mut self.blocks[block_index].marked[word_index];
+            let word = self.blocks[block_index].marked[word_index].get_mut();
             debug_assert!(
                 !marked || *word & mask == 0,
                 "the barrier unmarked each logged record"

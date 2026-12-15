@@ -13,7 +13,7 @@ fn assert_written_restore_barrier_state(
             !arena.is_marked(id),
             "classification must restore the barrier state"
         );
-        assert!(arena.mark(id));
+        assert!(arena.mark_if_new(id));
     }
 }
 
@@ -24,7 +24,7 @@ fn newborn_words_exclude_logged_old_records_and_restore_their_marks() {
         .map(|value| arena.try_insert(value as u64).unwrap())
         .collect();
     for &id in &old {
-        assert!(arena.mark(id));
+        assert!(arena.mark_if_new(id));
     }
     arena.sweep(true, PromotionAge::First, false, |_| {});
     let survivor = arena.try_insert(1).unwrap();
@@ -42,7 +42,7 @@ fn newborn_words_exclude_logged_old_records_and_restore_their_marks() {
     assert_written_restore_barrier_state(&mut arena, written);
     assert!(arena.is_marked(old[1]));
     assert!(!arena.is_marked(survivor));
-    assert!(arena.mark(survivor));
+    assert!(arena.mark_if_new(survivor));
     assert_eq!(
         arena.sweep(false, PromotionAge::Second, false, |_| {}),
         (old.len() + 1, 1)
@@ -105,8 +105,8 @@ fn object_record_sweep_uses_marks_and_recycles_dead_ids() {
     let mut arena: RecordSpace<_, TEST_RECORD_CAPACITY> = RecordSpace::default();
     let dead = arena.try_insert(String::from("dead")).unwrap();
     let live = arena.try_insert(String::from("live")).unwrap();
-    assert!(arena.mark(live));
-    assert!(!arena.mark(live));
+    assert!(arena.mark_if_new(live));
+    assert!(!arena.mark_if_new(live));
 
     let mut kept = Vec::new();
     let mut dropped = Vec::new();
@@ -132,7 +132,7 @@ fn bitmap_reuse_preserves_descending_free_id_order_across_sweeps() {
         .map(|value| arena.try_insert(value).unwrap())
         .collect();
     for &live in &[ids[1], ids[4]] {
-        assert!(arena.mark(live));
+        assert!(arena.mark_if_new(live));
     }
 
     let mut dead_ids = Vec::new();
@@ -147,7 +147,7 @@ fn bitmap_reuse_preserves_descending_free_id_order_across_sweeps() {
     assert_eq!(arena.try_insert(10).unwrap(), ids[5]);
     arena.clear_marks();
     for &live in &[ids[1], ids[4], ids[5]] {
-        assert!(arena.mark(live));
+        assert!(arena.mark_if_new(live));
     }
     assert_eq!(arena.sweep(true, PromotionAge::First, true, |_| {}), (3, 0));
     assert_eq!(arena.try_insert(11).unwrap(), ids[3]);
@@ -224,7 +224,7 @@ fn a_full_sweep_returns_empty_blocks_past_the_reserve_and_lowers_the_high_water(
         .map(|value| records.try_insert(value as u64).unwrap())
         .collect();
     for &id in &ids[..10] {
-        assert!(records.mark(id));
+        assert!(records.mark_if_new(id));
     }
     records.sweep(true, PromotionAge::First, false, |_| {});
     // Block 0 keeps the survivors; the reserve keeps the blocks just above it, and the rest of

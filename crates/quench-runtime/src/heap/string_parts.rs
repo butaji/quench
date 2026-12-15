@@ -130,7 +130,7 @@ pub(super) fn mark_flat(records: &mut StringRecordSpace, record_id: RecordId) ->
     // SAFETY: an array holds live strings.
     let flat = unsafe { records.get_live(record_id) }.is_flat();
     if flat {
-        records.mark(record_id);
+        records.mark_if_new(record_id);
     }
     flat
 }

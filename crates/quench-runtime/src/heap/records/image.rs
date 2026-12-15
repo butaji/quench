@@ -96,7 +96,7 @@ impl<T: crate::heap::side_arena::Relocatable, const CAPACITY: usize, const HOLE:
         if !self.claim_block(block_index, record_index) {
             return None;
         }
-        self.blocks[block_index].mark(record_index);
+        self.blocks[block_index].mark_if_new(record_index);
         self.live += 1;
         Some(())
     }
