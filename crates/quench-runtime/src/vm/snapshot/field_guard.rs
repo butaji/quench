@@ -144,6 +144,7 @@ macro_rules! vm_field_guard {
                 instanceof_constructor_layouts: _,
                 in_presences: _,
                 instanceof_inheriting_holders: _,
+                instanceof_own_holders: _,
                 instanceof: _,
                 instanceof_has_instance_holder: _,
                 // Derived from the holder, which the restore sets through its setter.

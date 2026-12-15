@@ -86,11 +86,14 @@ impl Vm {
     }
 
     /// Whether `holder`'s `@@hasInstance` is the native `Function.prototype[@@hasInstance]` as a data
-    /// property, and remembers `holder` when that property can never change. The realm's
-    /// `Function.prototype` is proved by the `FunctionHasInstance` fuse. Any other holder is proved only
-    /// by a read-only, non-configurable method, whose identity is checked once here and then remembered;
-    /// a writable or configurable method is not proved, so `instanceof` takes the general path, which reads it.
+    /// property. The realm's `Function.prototype` is proved by the `FunctionHasInstance` fuse. Any other
+    /// holder is proved by the method's identity: a read-only, non-configurable one is remembered for its
+    /// lifetime, and a writable or configurable one is remembered as an own holder (`remember_own_holder`),
+    /// until a write to the holder empties it. A live own-holder proof answers without a read.
     pub(super) fn verify_has_instance_holder(&mut self, holder: Value) -> bool {
+        if self.remembers_own_holder(holder) {
+            return true;
+        }
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::HasInstance) else {
             return false;
         };
@@ -102,18 +105,41 @@ impl Vm {
             && if holder == self.proto.function {
                 self.fuse_intact(IntactFuse::FunctionHasInstance)
             } else {
-                permanent
-                    && self.symbol_property(holder, symbol).is_some_and(|method| {
-                        matches!(
-                            self.heap.function(method),
-                            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
-                        )
-                    })
+                self.symbol_property(holder, symbol).is_some_and(|method| {
+                    matches!(
+                        self.heap.function(method),
+                        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionPrototypeHasInstance))
+                    )
+                })
             };
         if native && permanent {
             self.set_instanceof_has_instance_holder(holder);
+        } else if native && holder != self.proto.function {
+            self.remember_own_holder(holder);
         }
         native
+    }
+
+    /// Records that `holder`'s own `@@hasInstance` is the native one while it is writable or configurable:
+    /// `holder` is marked a prototype, so its value writes retire the record, and the record is held on the
+    /// values of its exact shape (`hold_values`), so a layout change retires it too.
+    fn remember_own_holder(&mut self, holder: Value) {
+        self.mark_prototype(holder);
+        let Some(shape) = self.heap.object(holder).map(|object| object.exact_shape()) else {
+            return;
+        };
+        let held = HeldCache::hold((), |dependent| hold_values(dependent, shape));
+        self.proof.instanceof_own_holders[instanceof_holder_index(holder)] =
+            held.map(|held| (holder, held));
+    }
+
+    /// Whether `holder` holds a current proof that its own `@@hasInstance` is the native one
+    /// (`Vm::instanceof_own_holders`).
+    #[inline(always)]
+    fn remembers_own_holder(&self, holder: Value) -> bool {
+        self.proof.instanceof_own_holders[instanceof_holder_index(holder)]
+            .as_ref()
+            .is_some_and(|(held, cache)| *held == holder && cache.is_held())
     }
 
     pub(in crate::vm) fn set_instanceof_has_instance_holder(&mut self, holder: Value) {
