@@ -80,10 +80,9 @@ fn program_object(
             return Err(rule.into());
         }
     }
-    let contract = tier::contract(&program)?;
-    let path = entry.canonicalize().unwrap_or_else(|_| entry.to_path_buf());
-    let mut aot = tier::Aot { realm, target, path: path.display().to_string() };
-    quench_rows::lifecycle::specialize::<quench_rows::depth_state::Closed, _, _>(&program, &contract, &mut aot).map_err(|decline| match decline {
+    let contract = tier::contract(&closed)?;
+    let mut aot = tier::Aot { target };
+    quench_rows::lifecycle::specialize::<quench_rows::depth_state::Closed, _, _>(&closed, &contract, &mut aot).map_err(|decline| match decline {
         quench_rows::lifecycle::Decline::Refused(refusal) => refusal,
         quench_rows::lifecycle::Decline::NothingToSpecialize => {
             ProgramRefusal::Program(Rule::NoFactToSpecialize)

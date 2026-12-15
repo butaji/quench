@@ -247,9 +247,10 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
         Rep::Int32 | Rep::Int64 => Some(word as u32 != 0),
         Rep::Float64 => Some(stage().number_truthy(word)),
         Rep::Tagged => {
-            let (undecided, truthy) = value::tagged_truthiness(&mut bound_stage(s, 0), word);
+            let mut stage = bound_stage(s, 0);
+            let (undecided, truthy) = value::tagged_truthiness(&mut stage, word);
             if undecided {
-                string_truthy(s, word)
+                string_truthy(&mut stage, word)
             } else {
                 Some(truthy)
             }
@@ -261,9 +262,8 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 /// (`string_length::flat_string`, the interpreter's `concrete_string_length`). `None` for any other heap value, or a
 /// string form the record does not hold flat (a rope, a slice), which leaves the row.
 #[inline(always)]
-fn string_truthy(s: &S, word: u64) -> Option<bool> {
-    let mut stage = stage();
-    let string = strings::flat_string(&mut stage, word, ())?;
+fn string_truthy(stage: &mut Concrete, word: u64) -> Option<bool> {
+    let string = strings::flat_string(stage, word, ())?;
     Some(string.length != 0)
 }
 

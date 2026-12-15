@@ -72,7 +72,7 @@ pub(super) fn bind_reps(
 ) -> Result<(), Missing> {
     for handler in handlers {
         if let Some(ThrownValueSlot::Register(register)) = handler.slot {
-            let at = usize::from(register);
+            let at = register.index();
             let rep = proven(module, |proofs| bound(proofs, index, handler.target as usize, register))?.rep();
             reps[at] = reps[at].with(Some(rep))?;
         }
@@ -184,7 +184,7 @@ impl Definer<'_, '_, '_> {
             }
             Bound::Mixed => self.mixed_word(word, kind)?,
         };
-        let vars = &self.vars[usize::from(register)];
+        let vars = &self.vars[register.index()];
         match homes::define(self.builder, vars, value, rep) {
             Ok(Some(_)) => Ok(()),
             _ => Err(Missing::CatchBinding),
