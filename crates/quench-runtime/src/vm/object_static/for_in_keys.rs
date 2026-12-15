@@ -5,7 +5,6 @@
 
 use super::*;
 use crate::heap::ArrayElements;
-use crate::staged::iteration::{FOR_IN_CURSOR, FOR_IN_SLOTS};
 use crate::vm::cache_dependents::HeldCache;
 use crate::vm::enumerable_key_memo::EnumerableSlots;
 use quench_edge::ShapeId;

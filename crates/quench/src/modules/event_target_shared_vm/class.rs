@@ -4,9 +4,13 @@ use super::*;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::host_members;
 
+#[path = "class/events.rs"]
 mod events;
+#[path = "class/inspect.rs"]
 mod inspect;
+#[path = "class/model.rs"]
 mod model;
+use model::capture;
 pub(crate) use events::install;
 pub(in crate::modules) use inspect::{Shallow, custom_inspect};
 pub(crate) use model::{Attrs, Key, WellKnown};
@@ -149,67 +153,6 @@ fn data_value(
     captures: &[RootId],
     value: DataValue,
 ) -> Result<RootId, RootedError> {
-    Ok(match value {
-        DataValue::Number(number) => c.number(number),
-        DataValue::Text(text) => c.string_rooted(text),
-        DataValue::Boolean(boolean) => c.boolean(boolean),
-        DataValue::Computed(build) => build(c)?,
-        DataValue::Capture(slot) => *captures
-            .get(slot)
-            .ok_or_else(|| RootedError::host("missing captured data value"))?,
-    })
-}
-
-/// Defines an alias of the function at position `of` of the same table under `key`.
-fn install_alias(
-    c: &mut Context<'_>,
-    holder: RootId,
-    functions: &[Option<RootId>],
-    key: Key,
-    of: usize,
-    alias_attrs: Attrs,
-) -> Result<(), RootedError> {
-    let function = functions
-        .get(of)
-        .copied()
-        .flatten()
-        .ok_or_else(|| RootedError::host("alias target is not a method"))?;
-    define_member(c, holder, key, function, alias_attrs)
-}
-
-/// Copies the own property of the object at capture `from` under `key`, with its whole descriptor.
-fn install_copy(
-    c: &mut Context<'_>,
-    holder: RootId,
-    captures: &[RootId],
-    from: usize,
-    key: Key,
-) -> Result<(), RootedError> {
-    let source = *captures
-        .get(from)
-        .ok_or_else(|| RootedError::host("missing captured copy source"))?;
-    let key = key_value(c, key)?;
-    let fields = c
-        .own_property_fields_rooted(source, key)?
-        .ok_or_else(|| RootedError::host("a copied member is not an own property"))?;
-    check_defined(c.define_property_fields_rooted(holder, key, fields)?)
-}
-
-/// Defines `key` from a descriptor whose fields are read from the captures.
-fn install_descriptor(
-    c: &mut Context<'_>,
-    holder: RootId,
-    captures: &[RootId],
-    key: Key,
-    fields: DescriptorSlots,
-) -> Result<(), RootedError> {
-    let key = key_value(c, key)?;
-    let fields = fields.to_fields(captures)?;
-    check_defined(c.define_property_fields_rooted(holder, key, fields)?)
-}
-
-/// The value of a data member: a constant, a value built at install time, or a capture.
-fn data_value(c: &mut Context<'_>, captures: &[RootId], value: DataValue) -> Result<RootId, RootedError> {
     Ok(match value {
         DataValue::Number(number) => c.number(number),
         DataValue::Text(text) => c.string_rooted(text),

@@ -108,7 +108,7 @@ fn initialize<'a>(
     file: &'a Path,
     name: Option<&str>,
     graph: &'a DependencyGraph,
-    assets: &ModuleAssets,
+    assets: &'a ModuleAssets,
     walk: &mut Walk<'a>,
 ) -> Result<Id<ImageFile>, Gap> {
     if let Some(&id) = walk.completed.get(file) {

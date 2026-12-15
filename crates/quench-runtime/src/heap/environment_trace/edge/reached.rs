@@ -159,7 +159,7 @@ impl Reached<'_> {
     }
 
     /// Reads the lexical `this` binding of the environment's dynamic bindings, once.
-    fn read_lexical_this_binding(&mut self, lexical_this: Option<Atom>, work: &mut Vec<Value>) {
+    pub(super) fn read_lexical_this_binding(&mut self, lexical_this: Option<Atom>, work: &mut Vec<Value>) {
         if std::mem::replace(&mut self.partial.lexical_this, true) {
             return;
         }
@@ -180,7 +180,7 @@ impl Reached<'_> {
 
     /// Reads the environment as `edge` asks. `None` ends the edge's trace here; otherwise the
     /// result says whether the lexical `this` binding is read too.
-    fn read_edge(
+    pub(super) fn read_edge(
         &mut self,
         edge: EnvironmentEdge,
         demand: Option<ClosureDemand<'_>>,

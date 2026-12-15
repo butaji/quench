@@ -1,7 +1,7 @@
 //! `GetField` reads: the site's base and its plan, the two-hop nested lookup, and the
 //! `ReadPlan` dispatch that routes each plan to its reader.
 
-use super::super::{FieldPlan, Owner, PropertyFrame, ReadPlan, read_with};
+use super::super::{FieldPlan, Owner, PlanSource, PropertyFrame, ReadPlan, read_with};
 use super::{base_word, callout_read, hinted_read, nested_hop, own_read, ops_read};
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::staged::{ArenaStage, CallKind};

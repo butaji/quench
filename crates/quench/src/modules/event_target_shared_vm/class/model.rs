@@ -2,7 +2,7 @@
 //! accessors, data values and the member forms a class installs.
 
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::MarkedOperation;
 
 /// The attributes of a defined property: whether it is writable, enumerable and configurable.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -144,7 +144,7 @@ pub(crate) enum WellKnown {
 
 impl WellKnown {
     /// The `Symbol` property this symbol is read from, or `None` for the registry symbol.
-    const fn property(self) -> Option<&'static str> {
+    pub(super) const fn property(self) -> Option<&'static str> {
         match self {
             Self::Iterator => Some("iterator"),
             Self::ToStringTag => Some("toStringTag"),
@@ -236,11 +236,11 @@ pub(in crate::modules) enum MethodData {
 /// `length` its function reports in place of the operation's own.
 #[derive(Clone, Copy)]
 pub(in crate::modules) struct Method {
-    key: Key,
-    name: FunctionName,
-    op: MarkedOperation,
-    data: MethodData,
-    length: Option<u8>,
+    pub(super) key: Key,
+    pub(super) name: FunctionName,
+    pub(super) op: MarkedOperation,
+    pub(super) data: MethodData,
+    pub(super) length: Option<u8>,
 }
 
 impl Method {

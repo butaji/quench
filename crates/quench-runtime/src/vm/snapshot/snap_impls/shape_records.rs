@@ -3,6 +3,7 @@
 use super::super::*;
 use super::property_key_tag;
 use crate::bytecode::Atom;
+use std::ops::Range;
 
 /// `ShapeTransition` tags, in declaration order.
 mod transition_tag {

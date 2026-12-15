@@ -48,7 +48,7 @@ fn command_exit(args: &[String], check: bool) -> Result<Option<ExitCode>, String
         )));
     }
     if matches!(args.first().map(String::as_str), Some("--help" | "-h")) {
-        print_help();
+        print_cli_help();
         return Ok(Some(ExitCode::SUCCESS));
     }
     Ok(None)
@@ -78,18 +78,6 @@ fn has_eval(args: &[String]) -> bool {
     args.iter().any(|argument| {
         matches!(argument.as_str(), "-e" | "--eval") || argument.starts_with("--eval=")
     })
-}
-
-/// Quench's usage line, with its JIT modes and hot module reload flag.
-fn print_help() {
-    // Quench's own options follow Node's.
-    let jit_flags = quench_runtime::jit_mode::flags()
-        .collect::<Vec<_>>()
-        .join("|");
-    println!(
-        "quench [{jit_flags}] [{}] [-e CODE|SCRIPT]",
-        crate::host::hmr::FLAG
-    );
 }
 
 /// The status of input that the flags it was given refuse: `--print` with ESM input, or a

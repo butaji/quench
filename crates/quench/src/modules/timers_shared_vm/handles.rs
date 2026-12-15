@@ -7,6 +7,7 @@ use quench_runtime::{HostWeakRoot, Runtime};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+#[path = "handles/prototypes.rs"]
 mod prototypes;
 
 /// Which kind of handle an entry belongs to.

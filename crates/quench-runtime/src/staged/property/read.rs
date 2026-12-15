@@ -8,7 +8,7 @@ use super::super::{Shaped, entry, value};
 use super::callout::callout_read;
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
-    Arm, EntryLookup, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, read_with,
+    Arm, EntryLookup, FieldPlan, Owner, PropertyFrame, PrototypeProof, read_with,
 };
 use crate::bytecode::FieldBase;
 use crate::staged::ArenaStage;
@@ -114,6 +114,7 @@ macro_rules! fieldplan_leaves {
     };
 }
 
+#[path = "read/field.rs"]
 mod field;
 pub(in crate::staged) use field::get_field;
 

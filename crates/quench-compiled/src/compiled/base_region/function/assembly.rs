@@ -146,7 +146,7 @@ fn stitch_sites(
     sites: &mut Sites,
     helpers: LaneHelpers,
 ) -> Stitched {
-    stitch(
+    super::super::stitch::stitch(
         region,
         parts(region, sites, helpers),
         spec.registers,

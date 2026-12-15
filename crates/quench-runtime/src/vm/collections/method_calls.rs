@@ -190,7 +190,9 @@ macro_rules! iterator_generator_natives {
 /// lazy, terminal or static handlers takes it.
 macro_rules! iterator_plain_natives {
     () => {
-        iterator_protocol_natives!() | iterator_accessor_natives!() | iterator_generator_natives!()
+        $crate::vm::collections::method_calls::iterator_protocol_natives!()
+            | $crate::vm::collections::method_calls::iterator_accessor_natives!()
+            | $crate::vm::collections::method_calls::iterator_generator_natives!()
     };
 }
 

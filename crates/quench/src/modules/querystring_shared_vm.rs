@@ -429,7 +429,7 @@ pub(crate) fn stringify(
     Ok(c.string_units_rooted(&fields))
 }
 
-#[path = "querystring_shared_vm/scan.rs"]
+#[path = "querystring_shared_vm/encode.rs"]
 mod encode;
 pub(crate) use encode::encode_units;
 mod scan;
