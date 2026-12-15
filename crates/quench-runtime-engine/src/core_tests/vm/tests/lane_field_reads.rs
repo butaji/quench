@@ -320,21 +320,12 @@ fn lane_field_reads_speculate_on_slot_representations_like_the_interpreter() {
       for (var k = 0; k < 600; k++) mixed = (mixed + sum(p, 3) + (p.x + p.y).length) | 0;
       globalThis.answer = total * 7 + mixed;
     })();"#;
-    let program = Engine::specialize(source, "lane-field-representations.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
+    let answers = run_in_both_modes(source, "lane-field-representations.js", |vm| {
         assert_eq!(vm.heap.unrepresented_slots(), 0);
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
+        vm.own_property(global, atom).and_then(Value::as_number)
+    });
     // Node's answer for the same program.
     assert_eq!(answers, [Some(10119300.0); 2]);
 }

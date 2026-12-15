@@ -5,6 +5,23 @@ use crate::compiled::CompiledProgramOps1 as _;
 
 use super::indirect_call_memory::{module_body, one_page_memory, unit_signature};
 
+/// Checks that the indirect caller of `module` in `vm` is compiled, with its callee entered
+/// through the table and no direct reference.
+fn assert_indirect_caller_compiled(vm: &Vm, module: &quench_runtime::WasmModule) {
+    let program = vm
+        .programs
+        .find_shared(&module.program)
+        .expect("registered Wasm program");
+    let compiled = vm
+        .programs
+        .compiled(program)
+        .flatten()
+        .expect("indirect caller compiled");
+    assert_eq!(compiled.native_entries(0), Some(0));
+    assert_eq!(compiled.native_entries(1), Some(1));
+    assert_eq!(compiled.direct_reference_entries(0), Some(0));
+}
+
 /// The operators of the nine-parameter callee: it sums its parameters.
 fn spill_callee_operators() -> Vec<Operator<'static>> {
     let mut operators = (0..9)
@@ -63,21 +80,10 @@ fn compiled_wasm_indirect_call_spills_large_signature_arguments() {
         vm.invoke_wasm(&instance, 1, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(45))
     );
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("registered Wasm program");
-    let compiled = vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("indirect caller compiled");
     // The indirect call enters the eligible nine-parameter callee in native code through
     // its table row, spilling its arguments to the call's frame: only the caller is entered
     // from the VM.
-    assert_eq!(compiled.native_entries(0), Some(0));
-    assert_eq!(compiled.native_entries(1), Some(1));
-    assert_eq!(compiled.direct_reference_entries(0), Some(0));
+    assert_indirect_caller_compiled(&vm, &module);
 }
 
 #[test]
@@ -88,18 +94,7 @@ fn compiled_wasm_indirect_call_with_no_result_uses_compiled_callee() {
         vm.invoke_wasm(&instance, 1, &[]).unwrap(),
         Some(quench_runtime::WasmValue::I32(42))
     );
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("registered Wasm program");
-    let compiled = vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("indirect caller compiled");
-    assert_eq!(compiled.native_entries(0), Some(0));
-    assert_eq!(compiled.native_entries(1), Some(1));
-    assert_eq!(compiled.direct_reference_entries(0), Some(0));
+    assert_indirect_caller_compiled(&vm, &module);
 }
 
 /// A callee with no results, called through the table by an indirect caller that
@@ -142,18 +137,7 @@ fn compiled_wasm_indirect_call_propagates_native_oob_trap() {
         vm.invoke_wasm(&instance, 1, &[]).unwrap_err().wasm_trap(),
         Some(quench_runtime::WasmTrap::OutOfBoundsMemory)
     );
-    let program = vm
-        .programs
-        .find_shared(&module.program)
-        .expect("registered Wasm program");
-    let compiled = vm
-        .programs
-        .compiled(program)
-        .flatten()
-        .expect("indirect caller compiled");
-    assert_eq!(compiled.native_entries(0), Some(0));
-    assert_eq!(compiled.native_entries(1), Some(1));
-    assert_eq!(compiled.direct_reference_entries(0), Some(0));
+    assert_indirect_caller_compiled(&vm, &module);
 }
 
 /// The operators of a body that calls the function in table `slot` through the one

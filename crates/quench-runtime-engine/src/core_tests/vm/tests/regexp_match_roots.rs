@@ -77,12 +77,10 @@ fn check_match_all_creation_case(compile: CompileFn, phase: &str) {
     let receiver = match_all_receiver(&mut vm, &program);
     let input = vm.heap.alloc_string("a".into());
     let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let result = vm.regexp_symbol_match_all(&program, receiver, &[input]);
     assert_eq!(result.is_ok(), phase == "success", "{phase}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active.call_roots.len(), calls);
+    assert_eq!(root_census(&vm), census);
     for (handle, value) in handles.iter().zip([receiver, input]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}");
     }
@@ -91,15 +89,8 @@ fn check_match_all_creation_case(compile: CompileFn, phase: &str) {
             assert_match_all_iterator_roots(&mut vm, &program, iterator, &handles, input)
         }
         Err(error) => {
-            let atom = vm.intern_atom("kind");
-            let kind = vm
-                .own_property(error.thrown_value().unwrap(), atom)
-                .unwrap();
-            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-            vm.collect_now(&program);
-            for handle in handles {
-                assert!(vm.heap.weak_value(handle).is_none());
-            }
+            assert_eq!(thrown_kind(&mut vm, &program, &error), phase);
+            assert_collected(&mut vm, &program, handles);
         }
     }
 }
@@ -196,16 +187,14 @@ fn check_iterator_advance_case(compile: CompileFn, full: bool, phase: &str) {
     vm.execute(&program).unwrap();
     let (matcher, iterator) = advance_case_iterator(&mut vm, &program, full);
     let handles = [matcher, iterator].map(|v| vm.heap.weak_handle(v).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let result = vm.iterator_next(&program, iterator);
     assert_eq!(
         result.is_ok(),
         matches!(phase, "success" | "done"),
         "{phase}"
     );
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active.call_roots.len(), calls);
+    assert_eq!(root_census(&vm), census);
     let result_handle = check_advance_result(&mut vm, &program, result, phase);
     for (handle, value) in handles.iter().zip([matcher, iterator]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value));
@@ -214,10 +203,7 @@ fn check_iterator_advance_case(compile: CompileFn, full: bool, phase: &str) {
         vm.heap.iterator(iterator),
         Some(quench_runtime::heap::IteratorRecord { done, .. }) if *done == (phase == "done")
     ));
-    vm.collect_now(&program);
-    for handle in handles.into_iter().chain(result_handle) {
-        assert!(vm.heap.weak_value(handle).is_none());
-    }
+    assert_collected(&mut vm, &program, handles.into_iter().chain(result_handle));
 }
 
 /// Checks the result of one advance: a fresh iterator result, or the thrown kind. Returns its handle.
@@ -233,11 +219,7 @@ fn check_advance_result(
             Some(vm.heap.weak_handle(result).unwrap())
         }
         Err(error) => {
-            let atom = vm.intern_atom("kind");
-            let kind = vm
-                .own_property(error.thrown_value().unwrap(), atom)
-                .unwrap();
-            assert_eq!(vm.to_string(program, kind).unwrap(), phase);
+            assert_eq!(thrown_kind(vm, program, &error), phase);
             None
         }
     }
@@ -343,29 +325,18 @@ fn check_search_case(compile: CompileFn, phase: &str, abrupt: bool) {
     vm.execute(&program).unwrap();
     let (receiver, input) = receiver_and_input(&mut vm, &program);
     let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let outcome = vm.regexp_symbol_search(&program, receiver, &[input]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active.call_roots.len(), calls);
+    assert_eq!(root_census(&vm), census);
     for (handle, value) in handles.iter().zip([receiver, input]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }
     match outcome {
         Ok(value) => assert_eq!(value.as_number(), Some(43.0), "{phase}"),
-        Err(error) => {
-            let atom = vm.intern_atom("kind");
-            let kind = vm
-                .own_property(error.thrown_value().unwrap(), atom)
-                .unwrap();
-            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-        }
+        Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
-    vm.collect_now(&program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none(), "{phase}/{abrupt}");
-    }
+    assert_collected(&mut vm, &program, handles);
 }
 
 #[test]
@@ -418,29 +389,18 @@ fn check_match_case(compile: CompileFn, phase: &str, abrupt: bool) {
     vm.execute(&program).unwrap();
     let (receiver, input) = receiver_and_input(&mut vm, &program);
     let handles = [receiver, input].map(|v| vm.heap.weak_handle(v).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let outcome = vm.regexp_symbol_match(&program, receiver, &[input]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active.call_roots.len(), calls);
+    assert_eq!(root_census(&vm), census);
     for (handle, value) in handles.iter().zip([receiver, input]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }
     match outcome {
         Ok(array) => assert_match_array(&mut vm, &program, array, phase),
-        Err(error) => {
-            let atom = vm.intern_atom("kind");
-            let kind = vm
-                .own_property(error.thrown_value().unwrap(), atom)
-                .unwrap();
-            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-        }
+        Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
-    vm.collect_now(&program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none(), "{phase}/{abrupt}");
-    }
+    assert_collected(&mut vm, &program, handles);
 }
 
 /// Checks the match array's accumulated strings, which stay rooted while the program collects.

@@ -217,20 +217,12 @@ fn shared_osr_stores_fields_of_receivers_the_loop_redefines() {
     // another shape leaves at the store with nothing written.
     let source = SHARED_OSR_STORES_FIELDS_OF_RECEIVERS_THE_LOOP_REDEFINES_SOURCE;
     let program = Engine::specialize(source, "osr-dynamic-store.js").unwrap();
-    let interpreted = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted.clone()))
-        .execute(&program)
-        .unwrap();
-    let expected = interpreted.borrow().clone();
+    let expected = printed_program(&program);
     let function_id = function_named(&program, "walk");
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
-        compiled.execute(&program).unwrap();
-        assert_eq!(*output.borrow(), expected, "{policy:?}");
+        let (printed, compiled) =
+            printed_run(&program, quench_runtime::ExecutionMode::Compiled, policy);
+        assert_eq!(printed, expected, "{policy:?}");
         if !crate::compiled::loop_tier_compiles(policy) {
             continue;
         }

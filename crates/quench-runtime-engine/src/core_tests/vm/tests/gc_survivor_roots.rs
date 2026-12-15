@@ -304,24 +304,15 @@ fn lane_bodies_keep_the_callees_they_inline_across_collections() {
       }
       globalThis.answer = sum;
     })();"#;
-    let program = Engine::specialize(source, "lane-callee-roots.js").unwrap();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        if let Err(error) = vm.execute(&program) {
-            panic!("{mode:?}: {error:?}");
-        }
+    let answers = run_in_both_modes(source, "lane-callee-roots.js", |vm| {
         let atom = vm.intern_atom("answer");
-        assert_eq!(
-            vm.own_property(vm.realm.globals, atom)
-                .and_then(Value::as_number),
-            Some((0..40).map(|round| f64::from(200 * round + 300)).sum())
-        );
-    }
+        vm.own_property(vm.realm.globals, atom)
+            .and_then(Value::as_number)
+    });
+    assert_eq!(
+        answers,
+        [Some((0..40).map(|round| f64::from(200 * round + 300)).sum::<f64>()); 2]
+    );
 }
 
 #[test]

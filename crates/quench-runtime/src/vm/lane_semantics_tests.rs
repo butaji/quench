@@ -6,6 +6,14 @@ use crate::test_host::TestHost;
 use std::cell::RefCell;
 use std::rc::Rc;
 
+/// The lines `source` prints when it runs specialized in a fresh VM.
+fn printed_lines(source: &str, file: &str) -> Vec<String> {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.execute(&Engine::specialize(source, file).unwrap()).unwrap();
+    output.take()
+}
+
 #[test]
 fn class_fields_define_on_receivers_with_and_without_extras() {
     // A field's cached define skips receivers whose extras hold boxed-primitive, stack or error
@@ -26,12 +34,9 @@ for (let i = 0; i < 4; i++) {
 }
 print(out.join(','));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "class-field-extras.js").unwrap())
-        .unwrap();
+    let output = printed_lines(source, "class-field-extras.js");
     assert_eq!(
-        output.borrow().as_slice(),
+        output,
         [r#"{"a":1,"b":2,"c":3,"d":4},0,E1,4,string,t,3,5,{"a":1,"b":2,"c":3}"#]
     );
 }
@@ -54,12 +59,9 @@ for (let round = 0; round < 3; round++) {
 }
 print(out.map(String).join(''));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "strict-equality-kinds.js").unwrap())
-        .unwrap();
+    let output = printed_lines(source, "strict-equality-kinds.js");
     // Equal pairs: the diagonal (but NaN), the registered symbol, the BigInt and string pairs.
-    let row = output.borrow()[0].clone();
+    let row = output[0].clone();
     let width = 21;
     let cell = |a: usize, b: usize| row.as_bytes()[a * width + b] - b'0';
     assert_eq!(cell(0, 0), 7);
@@ -90,12 +92,9 @@ out.push(read(a, k), read(b, k));
 delete b[k]; out.push(String(read(b, k)), read(make(3), k));
 print(JSON.stringify(out));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "symbol-accessor-shapes.js").unwrap())
-        .unwrap();
+    let output = printed_lines(source, "symbol-accessor-shapes.js");
     assert_eq!(
-        output.borrow().as_slice(),
+        output,
         [r#"[1,2,"get1","get2",1,"now-getter",2,"undefined",3]"#]
     );
 }
@@ -121,11 +120,8 @@ for (let i = 0; i < 5000; i++) {
 }
 print(out);
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "arrow-this-fields.js").unwrap())
-        .unwrap();
-    assert_eq!(output.borrow().as_slice(), ["1,3,4,20;1,3,4,20;"]);
+    let output = printed_lines(source, "arrow-this-fields.js");
+    assert_eq!(output, ["1,3,4,20;1,3,4,20;"]);
 }
 
 #[test]
@@ -153,12 +149,9 @@ rab.resize(10);
 out.push(s2, fixed.length);
 print(out.join(','));
 "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "typed-length-epoch.js").unwrap())
-        .unwrap();
+    let output = printed_lines(source, "typed-length-epoch.js");
     assert_eq!(
-        output.borrow().as_slice(),
+        output,
         ["160000,32,0,0,64,48000,48,60000,0"]
     );
 }

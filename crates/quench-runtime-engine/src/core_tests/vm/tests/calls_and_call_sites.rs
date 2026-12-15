@@ -141,23 +141,12 @@ fn set_function_name_runs_the_staged_naming_row_from_the_site_it_recorded() {
     // slot); the later ones run `staged::naming`'s row, and a function that no longer holds the
     // empty name (a class with a static `name`) takes the general path and keeps its own.
     let source = SET_FUNCTION_NAME_RUNS_THE_STAGED_NAMING_ROW_FROM_THE_SITE_IT_RECORDED_SOURCE;
-    let program = Engine::specialize(source, "function-name-row.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
+    let answers = run_in_both_modes(source, "function-name-row.js", |vm| {
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
-        let answer = vm
-            .own_property(global, atom)
-            .and_then(|value| vm.heap.string(value).map(|text| text.to_string()));
-        answers.push(answer);
-    }
+        vm.own_property(global, atom)
+            .and_then(|value| vm.heap.string(value).map(|text| text.to_string()))
+    });
     assert!(
         answers[0]
             .as_deref()
