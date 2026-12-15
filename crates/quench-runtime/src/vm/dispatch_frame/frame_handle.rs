@@ -18,7 +18,7 @@ pub struct SavedFrame;
 
 impl FrameHandle<Live> {
     /// The handle of the frame a push put at `index`; only a push mints it.
-    pub(in crate::vm) fn pushed(index: usize) -> Self {
+    pub(super) fn pushed(index: usize) -> Self {
         Self {
             index,
             life: PhantomData,

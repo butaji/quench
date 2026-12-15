@@ -213,7 +213,7 @@ impl NumberOperation {
                 op.domain = Domain::Int32;
                 Self::Remainder(op)
             }
-            Self::IncDec(op) => Self::IncDec(op.by_result(int32, truncated_sum)),
+            Self::IncDec(op) => Self::IncDec(op.by_result(int32, proof)),
             _ => self,
         }
     }

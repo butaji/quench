@@ -1,4 +1,4 @@
-use quench_edge::class_of;
+use quench_edge::{Proven, SlotClass, class_of};
 use super::*;
 use quench_rows::Lattice;
 use super::shape_tracking::referent_at;
@@ -27,7 +27,7 @@ impl ValueArena {
             let referent = referent_at(referents, slot);
             let class = class_of(value.to_bits());
             if !self.owner_admits(owner, &class, referent) {
-                self.widen_owner_type(owner, SlotType::from_class(class.fact()), referent);
+                self.widen_owner_type(owner, SlotType::from_class(*class.fact()), referent);
             }
         }
     }
@@ -84,7 +84,7 @@ impl ValueArena {
     /// Whether `owner` already holds `value`'s class, and a `referent` leaves its referent
     /// unchanged: one load of each, no join.
     #[inline(always)]
-    fn owner_admits(&self, owner: ShapeId, value: Value, referent: Referent) -> bool {
+    fn owner_admits(&self, owner: ShapeId, class: &Proven<SlotClass>, referent: Referent) -> bool {
         // SAFETY: owners name `owner_types` and `owner_referents` entries (`slot_owner`), which
         // the two vectors size alike.
         let (held, held_referent) = unsafe {
@@ -93,7 +93,7 @@ impl ValueArena {
                 *self.owner_referents.get_unchecked(owner.index()),
             )
         };
-        held.edge_class().contains(class.fact()) && held_referent.join(referent) == held_referent
+        held.edge_class().contains(*class.fact()) && held_referent.join(referent) == held_referent
     }
 
     #[inline(never)]
