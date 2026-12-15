@@ -176,7 +176,6 @@ pub(super) fn body_concluded_in_lane(
 ) -> Resumed {
     let base = unsafe { (*cx).base };
     if let crate::compiled::LaneExit::Returned { pc, value } = left {
-        record_end_in_lane(cx, own, method, left);
         // SAFETY: as `leave_counts_in_lane`; a completed run carries no warming callee.
         unsafe { (*cx).callee_warming = false };
         note_body_end_in_lane(cx, own, left, |_| {});
@@ -190,8 +189,6 @@ pub(super) fn body_concluded_in_lane(
         note_body_end_in_lane(cx, own, feedback, |left| {
             note_leave_in_lane(cx, function, left)
         })
-    } else {
-        note_warming_leave_in_lane(cx, own)
     }
     body_resumed_in_lane(cx, ip, resumed)
 }

@@ -3,7 +3,7 @@
 use super::*;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
-use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal, LoopSiteCounters};
+use quench_runtime::vm::engine_types::{HeaderRow, LoopRefusal};
 use quench_runtime::vm::specializations::Specializations;
 
 /// The records a move pair spans: its jump is two records after the move (`install_loop_sites`).
@@ -59,7 +59,6 @@ struct SiteContext<'a> {
     constants: &'a [Value],
     sites: &'a [quench_runtime::bytecode::FieldSite],
     records: &'a [RecordDraft],
-    diagnostics: bool,
     tiers: &'static Tiers,
     specializations: &'a std::cell::RefCell<Specializations>,
 }
@@ -82,7 +81,7 @@ pub(super) fn install_loop_sites<'live>(
     constants: &[Value],
     sites: &[quench_runtime::bytecode::FieldSite],
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-    (diagnostics, tiers): (bool, &'static Tiers),
+    tiers: &'static Tiers,
     specializations: &std::cell::RefCell<Specializations>,
     records: &mut [RecordDraft],
 ) -> Box<[LoopSite]> {
@@ -98,7 +97,6 @@ pub(super) fn install_loop_sites<'live>(
         constants,
         sites,
         records: &*records,
-        diagnostics,
         tiers,
         specializations,
     };
@@ -217,7 +215,7 @@ fn new_loop_site(
     analysis: SiteAnalysis,
 ) -> LoopSite {
     let (promotion_only, analysis_failure, call_boundary_pcs) = analysis;
-    let (decoded, diagnostics, tiers) = (ctx.decoded, ctx.diagnostics, ctx.tiers);
+    let (decoded, tiers) = (ctx.decoded, ctx.tiers);
     LoopSite {
         function: ctx.function_id,
         promotion_only,
@@ -235,8 +233,6 @@ fn new_loop_site(
         declines_in_row: std::cell::Cell::new(0),
         declines: Default::default(),
         skipped_entries: std::cell::Cell::new(0),
-        diagnostics,
-        counters: LoopSiteCounters::default(),
         tiers,
         tier: std::cell::RefCell::default(),
         body: std::cell::RefCell::new(LoopBody::initial(tiers)),

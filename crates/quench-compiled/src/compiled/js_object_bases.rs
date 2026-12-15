@@ -124,7 +124,7 @@ impl JsStepDispatch {
     #[inline(always)]
     pub(super) fn reset_region_run(&mut self) {
         self.set_captures_word(0);
-        (self.inlined, self.exit_line, self.returned_pc) = (0, 0, 0);
+        (self.inlined, self.returned_pc) = (0, 0);
         (
             self.lane_values_top,
             self.lane_values_end,

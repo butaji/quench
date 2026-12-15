@@ -181,9 +181,6 @@ pub struct JsStepDispatch {
     /// A lane body's scratch window (`BodyRunContext::scratch`), where a leave inside an inlined
     /// callee writes the callee's registers.
     pub inlined: usize,
-    /// The lowering line of the guard a lane body last left at, where its code was compiled
-    /// for diagnostics (`VmFacts::diagnostics`); zero otherwise.
-    pub exit_line: u64,
     /// The element read past a present dense element (`general_elements`).
     pub element_get: usize,
     pub layout_seen: u64, // `Heap::native_layout_epoch` at the last reread of the bases (`refresh_object_bases`); `u64::MAX`: never

@@ -44,10 +44,10 @@ fn chain_runs(tier: Tier) -> Vec<BodyRuns> {
     bodies_match_interpreter(CHAIN, tier, &NAMES)
 }
 
-/// Every body ran natively to its end (`ended`) and none left for the general path.
+/// Lane body runs completed natively and none left for the general path (`BodyRuns`).
 fn all_native_and_none_left(runs: &[BodyRuns]) {
-    for (name, (ended, left, _)) in NAMES.iter().zip(runs) {
-        assert!(*ended > 0, "{name} was never entered natively");
+    for (name, (completed, left, _)) in NAMES.iter().zip(runs) {
+        assert!(*completed > 0, "{name} was never entered natively");
         assert_eq!(*left, 0, "a run of {name} left for the general path");
     }
 }

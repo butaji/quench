@@ -258,7 +258,6 @@ fn osr_site_diagnostics(
         tier_threshold_reached: site.is_hot(),
         iterations: tier.iterations,
         runs: tier.runs as u64,
-        lane_backedge_count: site.lane_backedges(),
         analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
         declines: std::array::from_fn(|index| site.declines[index].get()),
     }
