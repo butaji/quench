@@ -35,6 +35,17 @@ pub fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
+    control_then::<KIND, _, _>(stage, frame, operation, step_of_numeric::<KIND, _, _>)
+}
+
+/// Both flow projections take the same control edges. Only their remaining rows differ.
+#[inline(always)]
+pub(super) fn control_then<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operation: Operation<S::Word, S::Proof>,
+    next: impl FnOnce(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control>,
+) -> Step<S::Word, F::Control> {
     match operation {
         Operation::Jump => admitted_arm!(
             KIND,
@@ -60,7 +71,7 @@ pub fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<S>
             super::op_kind::kind_types::Throw_,
             raise_step(stage, frame, source)
         ),
-        rest => step_of_numeric::<KIND, _, _>(stage, frame, rest),
+        rest => next(stage, frame, rest),
     }
 }
 
@@ -348,7 +359,7 @@ pub(super) fn keyed_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
 /// `Throw` of register `source`: the frame's raise as its control, where the frame raises it; a frame
 /// that does not leaves it to the general step.
 #[inline(always)]
-pub(super) fn raise_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
+fn raise_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: Register,
