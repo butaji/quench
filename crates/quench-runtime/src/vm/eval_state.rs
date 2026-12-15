@@ -3,6 +3,7 @@
 use super::*;
 
 /// Direct and parameter eval state.
+#[derive(Default)]
 #[quench_macros::test_visible]
 #[derive(Default)]
 pub struct EvalState {

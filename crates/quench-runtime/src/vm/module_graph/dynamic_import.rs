@@ -2,11 +2,8 @@
 
 use super::*;
 
-#[path = "dynamic_import/deferred.rs"]
 mod deferred;
-#[path = "dynamic_import/jobs.rs"]
 mod jobs;
-#[path = "dynamic_import/options.rs"]
 mod options;
 
 /// The argument that carries the import phase (`import.source`, `import.defer`).

@@ -53,7 +53,7 @@ impl Vm {
     }
 
     pub(crate) fn is_array_buffer(&self, value: Value) -> bool {
-        matches!(self.heap.get(value), Some(Cell::ArrayBuffer { .. }))
+        self.heap.get(value).is_some_and(Cell::is_array_buffer)
     }
 
     pub(crate) fn is_unshared_array_buffer(&self, value: Value) -> bool {

@@ -127,41 +127,27 @@ impl ArithmeticMode {
     }
 }
 
-#[path = "numeric/frame.rs"]
 mod frame;
 pub use frame::{ArithFrame, NumberProof, NumericFrame, Proven};
-#[path = "numeric/operation.rs"]
 mod operation;
 pub use operation::{
     ArithmeticOperation, BitwiseNotOperation, BitwiseOperation, ExtremeOperation, ImulOperation,
     IncDecOperation, IntCaseOperation, MathOperation, NumberOperation, RelationOperation,
     RelationValueOperation, RemainderOperation, ToNumericOperation, UnaryOperation,
 };
-#[path = "numeric/arithmetic.rs"]
 mod arithmetic;
-#[path = "numeric/floating.rs"]
 mod floating;
 pub(super) use floating::Floating;
-#[path = "numeric/shift.rs"]
 pub mod shift;
-#[path = "numeric/bitwise.rs"]
 mod bitwise;
-#[path = "numeric/comparison.rs"]
 mod comparison;
 #[cfg(not(stencil_build))]
-#[path = "numeric/decode.rs"]
 mod decode;
-#[path = "numeric/int_arithmetic.rs"]
 mod int_arithmetic;
-#[path = "numeric/intrinsic.rs"]
 mod intrinsic;
-#[path = "numeric/operands.rs"]
 mod operands;
-#[path = "numeric/remainder.rs"]
 mod remainder;
-#[path = "numeric/switch.rs"]
 mod switch;
-#[path = "numeric/unary.rs"]
 mod unary;
 
 use arithmetic::arithmetic;
@@ -179,10 +165,8 @@ use operands::{both_tests, define_int, define_number, fast_int, operands};
 use remainder::remainder;
 use switch::int_case;
 use unary::{general_unary, increment, to_numeric, unary};
-#[path = "numeric/stage.rs"]
 mod stage;
 pub use stage::NumericStage;
-#[path = "numeric/concrete.rs"]
 mod concrete;
 
 #[cfg(stencil_build)]

@@ -83,7 +83,7 @@ impl Vm {
     ) -> Read<Value> {
         let _stack = self.enter_stack()?;
         let value = self.wire_read_internal(program, deserializer, hooks)?;
-        let view_follows = matches!(self.heap.get(value), Some(Cell::ArrayBuffer { .. }))
+        let view_follows = self.heap.get(value).is_some_and(Cell::is_array_buffer)
             && deserializer.input.borrow().peek_tag() == Some(tag::ARRAY_BUFFER_VIEW);
         if view_follows {
             deserializer.input.borrow_mut().read_tag();

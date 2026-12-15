@@ -18,7 +18,6 @@ pub use trim::{is_trim_space, trim_bounds};
 mod fill;
 pub use fill::{pad_into_row, repeat_into_row};
 
-#[path = "strings/char_units.rs"]
 mod char_units;
 pub use char_units::{
     string_char_at, string_char_at_within, string_char_code_at, string_char_code_at_within,
@@ -26,7 +25,6 @@ pub use char_units::{
 };
 
 #[cfg(not(stencil_build))]
-#[path = "strings/concrete_units.rs"]
 mod concrete_units;
 #[cfg(not(stencil_build))]
 pub use concrete_units::{ConcreteString, concrete_char_at, concrete_char_code_at};

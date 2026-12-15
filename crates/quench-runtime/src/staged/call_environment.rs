@@ -11,7 +11,6 @@
 //! callee plan's legacy-reflection test for values past the parameters, the `with` scope test,
 //! the rest array's allocation, the values' top, and the activation record's push.
 
-#[path = "call_environment/step.rs"]
 mod step;
 pub use step::EnvironmentEntry;
 

@@ -12,7 +12,6 @@ use crate::staged::wasm_gc::{
 use crate::wasm::gc::{ArraySegmentInput, ArraySegmentKind};
 use crate::wasm::reference::ReferenceTarget;
 
-#[path = "gc/field.rs"]
 mod field;
 
 // The one list of the GC value opcodes (`staged::wasm_gc::wasm_gc_table!`), which the lane's

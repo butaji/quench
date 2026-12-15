@@ -13,7 +13,6 @@ use crate::staged::LoadCell;
 use crate::staged::Resolve;
 use crate::staged::StoreCell;
 use crate::staged::stage::choose_decided;
-#[path = "abstract_stage/operate.rs"]
 mod operate;
 
 use quench_edge::ShapeId;

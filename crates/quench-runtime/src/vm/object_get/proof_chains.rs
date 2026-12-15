@@ -5,7 +5,6 @@ use quench_rows::SlotIndex;
 use super::*;
 use quench_edge::LayoutId;
 
-#[path = "proof_chains/chain_holds.rs"]
 mod chain_holds;
 
 /// The answer of a data slot `slot` that the walk found `depth` prototypes up: an own slot for the

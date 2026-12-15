@@ -6,7 +6,6 @@ use oxc_ast::ast::UnaryOperator;
 mod strict_equality;
 #[path = "switch_selection.rs"]
 mod switch_selection;
-#[path = "coercion/unary_operators.rs"]
 mod unary_operators;
 
 /// V8's TypeError for ToNumber of a BigInt, unary plus included.

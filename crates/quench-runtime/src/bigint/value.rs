@@ -418,7 +418,6 @@ impl std::fmt::Debug for JsBigInt {
     }
 }
 
-#[path = "value/traits.rs"]
 mod traits;
 
 #[cfg(test)]

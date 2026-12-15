@@ -93,7 +93,6 @@ macro_rules! meaning_variants {
     };
 }
 
-#[path = "meaning/families.rs"]
 mod families;
 pub use families::*;
 

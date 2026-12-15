@@ -2,9 +2,7 @@
 
 use super::*;
 
-#[path = "inline_calls/apply_calls.rs"]
 mod apply_calls;
-#[path = "inline_calls/user_activation.rs"]
 mod user_activation;
 
 impl Vm {

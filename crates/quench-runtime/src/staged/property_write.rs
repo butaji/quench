@@ -15,7 +15,6 @@ use super::store::{own_store, slot_holds};
 use crate::bytecode::{Atom, FieldBase, Register};
 use crate::typed_ir::Type;
 
-#[path = "property_write/arm_stores.rs"]
 mod arm_stores;
 
 /// A stored value: its tagged word and its type.

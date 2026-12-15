@@ -3,11 +3,8 @@
 
 use super::*;
 
-#[path = "native_table/function_error.rs"]
 mod function_error;
-#[path = "native_table/intl_temporal.rs"]
 mod intl_temporal;
-#[path = "native_table/object_array.rs"]
 mod object_array;
 
 use intl_temporal::is_intl_temporal_native;

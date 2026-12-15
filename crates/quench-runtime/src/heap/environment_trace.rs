@@ -19,7 +19,6 @@ use crate::bytecode::{Atom, ClosureReads};
 use crate::value::Value;
 use smallvec::SmallVec;
 
-#[path = "environment_trace/edge.rs"]
 mod edge;
 use edge::EnvironmentEdge;
 

@@ -101,7 +101,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let buffer = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if !matches!(self.heap.get(buffer), Some(Cell::ArrayBuffer { .. })) {
+        if !self.heap.get(buffer).is_some_and(Cell::is_array_buffer) {
             return Err(self.expected_error(p, Expected::DataViewBufferIsInvalid));
         }
         let offset = self.data_view_index(p, args.get(1).copied())?;

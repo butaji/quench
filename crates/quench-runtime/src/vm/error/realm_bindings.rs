@@ -1,7 +1,6 @@
 //! error objects: realm bindings.
 
 use super::*;
-#[path = "realm_bindings/function_prototype.rs"]
 mod function_prototype;
 
 /// The globals a realm shares with the realm it is created from: the intrinsic constructors,

@@ -432,35 +432,27 @@ pub use register_frame::{
 };
 pub use value::TruthRule;
 
-#[path = "staged/miss_routes.rs"]
 mod miss_routes;
 pub use miss_routes::*;
 
-#[path = "staged/fused_rows.rs"]
 mod fused_rows;
 pub use fused_rows::*;
 
-#[path = "staged/fused_chains.rs"]
 mod fused_chains;
 pub use fused_chains::*;
 
-#[path = "staged/fused_index.rs"]
 mod fused_index;
 pub use fused_index::*;
 
-#[path = "staged/fused_settings.rs"]
 mod fused_settings;
 pub use fused_settings::*;
 
-#[path = "staged/row_predicates.rs"]
 mod row_predicates;
 pub use row_predicates::*;
 
-#[path = "staged/row_lookups.rs"]
 mod row_lookups;
 pub use row_lookups::*;
 
-#[path = "staged/meaning_queries.rs"]
 mod meaning_queries;
 pub use meaning_queries::*;
 

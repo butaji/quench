@@ -1,6 +1,5 @@
 use crate::{Engine, ExecutionMode, Runtime, test_host::TestHost};
 
-#[path = "tests/language_sets.rs"]
 mod language_sets;
 
 #[test]

@@ -241,7 +241,6 @@ impl InstanceofFact {
     }
 }
 
-#[path = "code_dependencies/fuses.rs"]
 mod fuses;
 pub(crate) use fuses::{Expect, FuseKey, Found, Fuses, IntactFuse};
 pub(crate) mod readers;

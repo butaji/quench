@@ -4,17 +4,11 @@
 
 use quench_edge::ShapeId;
 
-#[path = "stage/arena.rs"]
 mod arena;
-#[path = "stage/cells.rs"]
 mod cells;
-#[path = "stage/table.rs"]
 mod table;
-#[path = "stage/window.rs"]
 mod window;
-#[path = "stage/words.rs"]
 mod words;
-#[path = "stage/kinds.rs"]
 mod kinds;
 
 pub use kinds::{AllocKind, CallKind};

@@ -28,9 +28,7 @@ use super::{
     Register, RegisterList, Stage, Step, word_bytes,
 };
 
-#[path = "invoke/call_form.rs"]
 mod call_form;
-#[path = "invoke/callee.rs"]
 mod callee;
 
 #[cfg(not(stencil_build))]
@@ -470,7 +468,6 @@ fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     Some(Direct::Returned(value))
 }
 
-#[path = "invoke/rows.rs"]
 mod rows;
 
 
