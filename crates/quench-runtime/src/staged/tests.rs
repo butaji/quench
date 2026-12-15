@@ -5,6 +5,19 @@ use self::ArenaInterpreter as Concrete;
 pub(crate) fn stage() -> ArenaInterpreter {
     Concrete::over(Arenas::default())
 }
+
+/// The interpreter's stage over no arena bases (`Concrete::new`): where a row resolves no arena id.
+pub(crate) fn bare_stage() -> super::Concrete {
+    super::Concrete::new()
+}
+
+/// One row run on `stage` over `frame`.
+pub(crate) fn run_step(
+    frame: &mut crate::staged::test_frame::TestFrame<'_>,
+    operation: crate::staged::Operation<u64, ()>,
+) -> crate::staged::Step<u64, crate::staged::Edge> {
+    crate::staged::step(&mut stage(), frame, operation)
+}
 use super::*;
 use crate::Value;
 use crate::bytecode::Operand;

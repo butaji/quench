@@ -44,7 +44,7 @@ mod tests {
     use crate::Value;
     use crate::staged::test_frame::{Hooks, TestFrame};
     use crate::bytecode::{Op, Register, WideInstruction};
-    use crate::staged::Edge;
+    use crate::staged::tests::run_step as run;
 
     /// A frame of three registers over a function's capture slots, as the interpreter's access sees
     /// them: an uninitialized slot (`Value::DELETED`, a marker) takes neither a read nor a store.
@@ -56,10 +56,6 @@ mod tests {
                 ..Default::default()
             },
         )
-    }
-
-    fn run(frame: &mut TestFrame<'_>, operation: Operation<u64, ()>) -> Step<u64, Edge> {
-        crate::staged::step(&mut crate::staged::tests::stage(), frame, operation)
     }
 
     /// The row reads what the slots hold, through the frame's access, and a slot the access

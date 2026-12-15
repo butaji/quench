@@ -2,7 +2,8 @@
 use crate::Value;
 use crate::bytecode::{Op, Operand, WideInstruction};
 use crate::staged::test_frame::{Hooks, TestFrame};
-use crate::staged::{Edge, GeneralBinary, Operation as Row, Protocol, Step, step};
+use crate::staged::tests::run_step as run;
+use crate::staged::{Edge, GeneralBinary, Operation as Row, Protocol, Step};
 mod environment_and_calls;
 mod name_reads;
 
@@ -17,8 +18,4 @@ fn names_frame(registers: usize) -> TestFrame<'static> {
             ..Default::default()
         },
     )
-}
-
-fn run(frame: &mut TestFrame<'_>, operation: Row<u64, ()>) -> Step<u64, Edge> {
-    step(&mut crate::staged::tests::stage(), frame, operation)
 }
