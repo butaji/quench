@@ -193,7 +193,7 @@ pub(crate) fn decorate_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::Error, &[])
+    decorate_coded_error(context, error, code, ErrorClass::Error)
 }
 
 pub(crate) fn decorate_type_error(
@@ -201,7 +201,19 @@ pub(crate) fn decorate_type_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::TypeError, &[])
+    decorate_coded_error(context, error, code, ErrorClass::TypeError)
+}
+
+/// Defines `value` as the own property `name` of `holder` with `attrs`.
+fn define_named(
+    context: &mut NativeContext<'_>,
+    holder: RootId,
+    name: &str,
+    value: RootId,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let key = context.string_rooted(name);
+    define_data(context, holder, &[(Key::Rooted(key), value)], attrs)
 }
 
 /// The `Code` whose text is `text`, for a code that arrives as a string.
@@ -217,7 +229,7 @@ pub(crate) fn build_coded(
     message: &str,
 ) -> Result<RootId, RootedError> {
     let error = class.create(context, message)?;
-    decorate_coded_error(context, error, code, class, &[])?;
+    decorate_coded_error(context, error, code, class)?;
     Ok(error)
 }
 
@@ -228,10 +240,8 @@ pub(crate) fn throw_coded(
     code: Code,
     message: &str,
 ) -> RootedError {
-    match build_coded(context, class, code, message) {
-        Ok(error) => context.throw(error),
-        Err(failure) => failure,
-    }
+    build_coded(context, class, code, message)
+        .map_or_else(|failure| failure, |error| context.throw(error))
 }
 
 /// A thrown `Error` carrying Node's `code`.
@@ -257,7 +267,7 @@ pub(super) fn decorate_range_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::RangeError, &[])
+    decorate_coded_error(context, error, code, ErrorClass::RangeError)
 }
 
 fn decorate_coded_error(
@@ -265,7 +275,6 @@ fn decorate_coded_error(
     error: RootId,
     code: Code,
     class: ErrorClass,
-    fields: &[(&str, RootId)],
 ) -> Result<(), RootedError> {
     let prototype = coded_error_prototype(context, code, class)?;
     context.set_prototype_rooted(error, prototype)?;
@@ -274,14 +283,13 @@ fn decorate_coded_error(
     let message = context.get_property_rooted(error, message_key)?;
     context.delete_property_rooted(error, message_key)?;
     let code = context.string_rooted(code.as_str());
-    let key = context.string_rooted("code");
-    define_data(context, error, &[(Key::Rooted(key), code)], Attrs::ENUMERABLE)?;
-    for &(name, value) in fields {
-        let install_key = context.string_rooted(name);
-        define_data(context, error, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
-    }
-    define_data(context, error, &[(Key::Rooted(message_key), message)], Attrs::HIDDEN)?;
-    Ok(())
+    define_named(context, error, "code", code, Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        error,
+        &[(Key::Rooted(message_key), message)],
+        Attrs::HIDDEN,
+    )
 }
 
 pub(crate) fn constructor(
@@ -336,13 +344,7 @@ pub(crate) fn source_positions(
         ("lineNumber", line),
         ("startColumn", column),
     ] {
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            result,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_named(context, result, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }
@@ -367,24 +369,12 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         ),
     ] {
         let function = context.host_function_named(operation, name)?;
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            binding,
-            &[(Key::Rooted(install_key), function)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_named(context, binding, name, function, Attrs::ENUMERABLE)?;
     }
     let codes = context.object_rooted()?;
     for &(name, code) in super::node_protocol_constants::EXIT_CODES {
         let value = context.number(f64::from(code));
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            codes,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::of(&[Attr::Enumerable]),
-        )?;
+        define_named(context, codes, name, value, Attrs::of(&[Attr::Enumerable]))?;
     }
     define_data(
         context,
@@ -396,11 +386,10 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
 }
 
 /// `ErrorClass` and `ErrorPresentation` tags, in declaration order.
-const ERROR_CLASSES: [ErrorClass; 4] = [
+const ERROR_CLASSES: [ErrorClass; 3] = [
     ErrorClass::Error,
     ErrorClass::TypeError,
     ErrorClass::RangeError,
-    ErrorClass::SyntaxError,
 ];
 const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
     ErrorPresentation::Direct,
@@ -538,10 +527,8 @@ pub(crate) fn throw_plain_text_coded(
     code: &str,
     message: &str,
 ) -> RootedError {
-    match plain_text_coded(context, class, code, message) {
-        Ok(error) => context.throw(error),
-        Err(failure) => failure,
-    }
+    plain_text_coded(context, class, code, message)
+        .map_or_else(|failure| failure, |error| context.throw(error))
 }
 
 /// Gives `error` its own enumerable `code` and throws it.

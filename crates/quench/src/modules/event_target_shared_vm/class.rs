@@ -2,7 +2,7 @@
 //! `CustomEvent` and `EventTarget` constructors (`install`), and the custom inspection they share.
 use super::event::EventView;
 use super::*;
-use crate::host::shared_vm::MarkedOperation;
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::host_members;
 
 /// The argument position of a custom inspection's `inspect` function.
@@ -855,126 +855,70 @@ fn install_event_target(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
     put(c, data, "eventTargetCtor", target)
 }
 
+/// A method on `Event.prototype` or `EventTarget.prototype` that reads its operation's data
+/// from the member index `0`.
+const fn event_method(name: &'static str, op: MarkedOperation) -> Member {
+    Member::method(name, op, MethodData::Index(0.0))
+}
+
+/// A getter on `Event.prototype` reading `view`, with `setter` when the property is writable.
+const fn event_view(
+    name: &'static str,
+    view: EventView,
+    setter: Option<MarkedOperation>,
+) -> Member {
+    Member::accessor(
+        name,
+        marked_operation!("eventGet"),
+        setter,
+        view as u8 as f64,
+    )
+}
+
 /// `Event.prototype`'s members in Node's order; accessor data indexes `EventView`.
 const EVENT_MEMBERS: [Member; 17] = [
-    Member::method(
-        "initEvent",
-        crate::host::shared_vm::marked_operation!("eventInitEvent"),
-        MethodData::Index(0.0),
-    ),
-    Member::method(
+    event_method("initEvent", marked_operation!("eventInitEvent")),
+    event_method(
         "stopImmediatePropagation",
-        crate::host::shared_vm::marked_operation!("eventStopImmediatePropagation"),
-        MethodData::Index(0.0),
+        marked_operation!("eventStopImmediatePropagation"),
     ),
-    Member::method(
-        "preventDefault",
-        crate::host::shared_vm::marked_operation!("eventPreventDefault"),
-        MethodData::Index(0.0),
-    ),
-    Member::accessor(
-        "target",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::Target as u8 as f64,
-    ),
-    Member::accessor(
-        "currentTarget",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::CurrentTarget as u8 as f64,
-    ),
-    Member::accessor(
-        "srcElement",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::Target as u8 as f64,
-    ),
-    Member::accessor(
-        "type",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::Type as u8 as f64,
-    ),
-    Member::accessor(
-        "cancelable",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::Cancelable as u8 as f64,
-    ),
-    Member::accessor(
-        "defaultPrevented",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::DefaultPrevented as u8 as f64,
-    ),
-    Member::accessor(
-        "timeStamp",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::TimeStamp as u8 as f64,
-    ),
-    Member::method(
-        "composedPath",
-        crate::host::shared_vm::marked_operation!("eventComposedPath"),
-        MethodData::Index(0.0),
-    ),
-    Member::accessor(
+    event_method("preventDefault", marked_operation!("eventPreventDefault")),
+    event_view("target", EventView::Target, None),
+    event_view("currentTarget", EventView::CurrentTarget, None),
+    event_view("srcElement", EventView::Target, None),
+    event_view("type", EventView::Type, None),
+    event_view("cancelable", EventView::Cancelable, None),
+    event_view("defaultPrevented", EventView::DefaultPrevented, None),
+    event_view("timeStamp", EventView::TimeStamp, None),
+    event_method("composedPath", marked_operation!("eventComposedPath")),
+    event_view(
         "returnValue",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        Some(crate::host::shared_vm::marked_operation!(
-            "eventSetReturnValue"
-        )),
-        EventView::ReturnValue as u8 as f64,
+        EventView::ReturnValue,
+        Some(marked_operation!("eventSetReturnValue")),
     ),
-    Member::accessor(
-        "bubbles",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::Bubbles as u8 as f64,
-    ),
-    Member::accessor(
-        "composed",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::Composed as u8 as f64,
-    ),
-    Member::accessor(
-        "eventPhase",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        None,
-        EventView::EventPhase as u8 as f64,
-    ),
-    Member::accessor(
+    event_view("bubbles", EventView::Bubbles, None),
+    event_view("composed", EventView::Composed, None),
+    event_view("eventPhase", EventView::EventPhase, None),
+    event_view(
         "cancelBubble",
-        crate::host::shared_vm::marked_operation!("eventGet"),
-        Some(crate::host::shared_vm::marked_operation!(
-            "eventSetCancelBubble"
-        )),
-        EventView::CancelBubble as u8 as f64,
+        EventView::CancelBubble,
+        Some(marked_operation!("eventSetCancelBubble")),
     ),
-    Member::method(
-        "stopPropagation",
-        crate::host::shared_vm::marked_operation!("eventStopPropagation"),
-        MethodData::Index(0.0),
-    ),
+    event_method("stopPropagation", marked_operation!("eventStopPropagation")),
 ];
 
 /// `EventTarget.prototype`'s methods in Node's order.
 const TARGET_MEMBERS: [Member; 3] = [
-    Member::method(
+    event_method(
         "addEventListener",
-        crate::host::shared_vm::marked_operation!("eventTargetAddEventListener"),
-        MethodData::Index(0.0),
+        marked_operation!("eventTargetAddEventListener"),
     ),
-    Member::method(
+    event_method(
         "removeEventListener",
-        crate::host::shared_vm::marked_operation!("eventTargetRemoveEventListener"),
-        MethodData::Index(0.0),
+        marked_operation!("eventTargetRemoveEventListener"),
     ),
-    Member::method(
+    event_method(
         "dispatchEvent",
-        crate::host::shared_vm::marked_operation!("eventTargetDispatchEvent"),
-        MethodData::Index(0.0),
+        marked_operation!("eventTargetDispatchEvent"),
     ),
 ];
