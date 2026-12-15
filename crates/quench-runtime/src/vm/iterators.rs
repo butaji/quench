@@ -1,7 +1,10 @@
 use super::promise::PromiseState;
 use super::property_key::PropertyKey;
 use super::*;
-use crate::vm::collections::method_calls::IteratorNative;
+use crate::vm::collections::method_calls::{
+    IteratorNative, iterator_lazy_natives, iterator_plain_natives, iterator_static_natives,
+    iterator_terminal_natives,
+};
 use crate::heap::{HelperPhase, IteratorZipMode};
 
 /// Registered iterators of one Map or Set before registration first prunes the finished and

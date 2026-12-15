@@ -126,6 +126,57 @@ native_family! {
     }
 }
 
+/// The lazy Iterator.prototype helpers: `map`, `filter`, `take`, `drop` and `flatMap`.
+macro_rules! iterator_lazy_natives {
+    () => {
+        IteratorNative::IteratorMap | IteratorNative::IteratorFilter | IteratorNative::IteratorTake |
+        IteratorNative::IteratorDrop | IteratorNative::IteratorFlatMap
+    };
+}
+
+/// The eager Iterator.prototype consumers: `reduce`, `toArray`, `forEach`, `every`, `find` and `some`.
+macro_rules! iterator_terminal_natives {
+    () => {
+        IteratorNative::IteratorReduce | IteratorNative::IteratorToArray |
+        IteratorNative::IteratorForEach | IteratorNative::IteratorEvery |
+        IteratorNative::IteratorFind | IteratorNative::IteratorSome
+    };
+}
+
+/// The Iterator statics: `concat`, `zip` and `zipKeyed`.
+macro_rules! iterator_static_natives {
+    () => {
+        IteratorNative::IteratorConcat | IteratorNative::IteratorZip |
+        IteratorNative::IteratorZipKeyed
+    };
+}
+
+/// Every other iterator, iterator-helper, generator and async generator native: none of the
+/// lazy, terminal or static handlers takes it.
+macro_rules! iterator_plain_natives {
+    () => {
+        IteratorNative::IteratorNext | IteratorNative::StringIteratorNext |
+        IteratorNative::RegExpStringIteratorNext | IteratorNative::IteratorProtocolNext |
+        IteratorNative::IteratorProtocolReturn | IteratorNative::IteratorFrom |
+        IteratorNative::IteratorDispose | IteratorNative::IteratorHelperNext |
+        IteratorNative::IteratorHelperReturn | IteratorNative::IteratorPrototypeConstructorGetter |
+        IteratorNative::IteratorPrototypeToStringTagGetter |
+        IteratorNative::IteratorPrototypeConstructorSetter |
+        IteratorNative::IteratorPrototypeToStringTagSetter | IteratorNative::ArrayIteratorNext |
+        IteratorNative::IteratorClose | IteratorNative::IteratorSelf |
+        IteratorNative::AsyncIteratorSelf | IteratorNative::IteratorReturn |
+        IteratorNative::IteratorThrow | IteratorNative::GeneratorNext |
+        IteratorNative::GeneratorReturn | IteratorNative::GeneratorThrow |
+        IteratorNative::AsyncGeneratorNext | IteratorNative::AsyncGeneratorReturn |
+        IteratorNative::AsyncGeneratorThrow
+    };
+}
+
+pub(crate) use {
+    iterator_lazy_natives, iterator_plain_natives, iterator_static_natives,
+    iterator_terminal_natives,
+};
+
 /// A collection native, sorted once at the dispatch edge into the family that runs it.
 #[derive(Clone, Copy)]
 enum CollectionCall {
