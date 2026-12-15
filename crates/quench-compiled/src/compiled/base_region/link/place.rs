@@ -24,6 +24,17 @@ pub struct SymbolSite {
     pub addend: i64,
 }
 
+/// The symbol that hole `hole` of row `row` names in `symbols`, if it names one.
+fn named_symbol(symbols: &[Symbolic], row: usize, hole: u32) -> Option<Symbol> {
+    symbols
+        .get(row)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .find(|(index, _)| u32::from(*index) == hole)
+        .map(|(_, symbol)| *symbol)
+}
+
 /// The symbolic fields of `rows` (`symbols` by row, the symbol of each row's named hole), at their code
 /// offsets from the code's start, `head` bytes past the entry thunk; a field must be an absolute word.
 fn symbol_sites(
@@ -31,16 +42,8 @@ fn symbol_sites(
     symbols: &[Symbolic],
     head: usize,
 ) -> Result<Vec<SymbolSite>, Refusal> {
-    let named = |row: usize, hole: u32| {
-        symbols
-            .get(row)
-            .into_iter()
-            .flatten()
-            .flatten()
-            .find(|(index, _)| u32::from(*index) == hole)
-            .map(|(_, symbol)| *symbol)
-    };
-    layout.symbolic_fields(|row, hole| named(row, hole).is_some())
+    layout
+        .symbolic_fields(|row, hole| named_symbol(symbols, row, hole).is_some())
         .into_iter()
         .map(|field| -> Result<SymbolSite, Refusal> {
         // A value hole is an absolute word, a 32-bit immediate where the value is one (a guard's shape,

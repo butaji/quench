@@ -189,6 +189,24 @@ impl Vm {
             .then_some(atom)
     }
 
+    /// The dense element an index `key` names on the array `target`, where the array is not one-based:
+    /// `None` where the key is no index (the named read answers it), `Some(None)` for a key that is no string.
+    fn array_index_read(&self, target: Value, key: Value) -> Option<Option<ChainRead>> {
+        let array = self.heap.array(target)?;
+        if array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena) {
+            return None;
+        }
+        let Some(name) = self.heap.string(key) else {
+            return Some(None);
+        };
+        let index = super::super::object_static::array_index(name.host_string())?;
+        // A present dense element is an own data property; any other index is the general read's.
+        let element = array
+            .element_at(index as usize, &self.heap.extras_arena, &self.heap.element_arena)
+            .filter(|element| !element.is_deleted());
+        Some(element.map(ChainRead::Value))
+    }
+
     /// The chain read a `Reflect.get` or `Reflect.has` of the string `key` on `target` makes
     /// where shapes alone decide it: an ordinary record's chain, or an array's `length` and
     /// its non-index names. `None` for any other target or key, and wherever the walk meets an
@@ -201,18 +219,8 @@ impl Vm {
                 .ordinary_chain_read_proved(target, atom)
                 .filter(|read| !matches!(read, ChainRead::Exotic(_)));
         }
-        if let Some(array) = self.heap.array(target)
-            && !array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
-        {
-            let index =
-                super::super::object_static::array_index(self.heap.string(key)?.host_string());
-            if let Some(index) = index {
-                // A present dense element is an own data property; any other index is the general read's.
-                let element = array
-                    .element_at(index as usize, &self.heap.extras_arena, &self.heap.element_arena)
-                    .filter(|element| !element.is_deleted());
-                return element.map(ChainRead::Value);
-            }
+        if let Some(read) = self.array_index_read(target, key) {
+            return read;
         }
         let atom = self.reflect_named_atom(key)?;
         self.heap.array(target)?;

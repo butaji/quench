@@ -352,32 +352,36 @@ pub(crate) fn package(c: &mut Context<'_>, bytes: Vec<u8>, kind: Consume, mime: 
         Consume::Blob => blob_shared_vm::from_bytes(c, bytes, &blob_type(mime)),
         Consume::Text => Ok(c.string_rooted(&decode_utf8(&bytes))),
         Consume::Json => c.parse_json_rooted(&decode_utf8(&bytes)),
-        Consume::FormData => {
-            let essence = mime
-                .split(';')
-                .next()
-                .unwrap_or_default()
-                .trim()
-                .to_ascii_lowercase();
-            if essence == "multipart/form-data" {
-                let parsed = match form_data::header_parameter(mime, "boundary") {
-                    Some(boundary) => form_data::parse_multipart(c, &bytes, &boundary)?,
-                    None => None,
-                };
-                return match parsed {
-                    Some(form) => Ok(form),
-                    None => Err(type_error(c, "Failed to parse body as FormData.")),
-                };
-            }
-            if essence == "application/x-www-form-urlencoded" {
-                return form_data::parse_urlencoded(c, &bytes);
-            }
-            Err(type_error(
-                c,
-                "Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\".",
-            ))
-        }
+        Consume::FormData => form_data_body(c, &bytes, mime),
     }
+}
+
+/// The FormData of a body of `bytes` under its content type `mime`: multipart or urlencoded,
+/// else a type error.
+fn form_data_body(c: &mut Context<'_>, bytes: &[u8], mime: &str) -> Outcome {
+    let essence = mime
+        .split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if essence == "multipart/form-data" {
+        let parsed = match form_data::header_parameter(mime, "boundary") {
+            Some(boundary) => form_data::parse_multipart(c, bytes, &boundary)?,
+            None => None,
+        };
+        return match parsed {
+            Some(form) => Ok(form),
+            None => Err(type_error(c, "Failed to parse body as FormData.")),
+        };
+    }
+    if essence == "application/x-www-form-urlencoded" {
+        return form_data::parse_urlencoded(c, bytes);
+    }
+    Err(type_error(
+        c,
+        "Content-Type was not one of \"multipart/form-data\" or \"application/x-www-form-urlencoded\".",
+    ))
 }
 
 /// The Blob type of a body's content type: its serialization, or empty when it is not a

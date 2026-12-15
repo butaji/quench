@@ -301,10 +301,12 @@ impl Vm {
             return None;
         }
         let slot = u16::try_from(hint.slot.index()).ok()?;
-        let (ty, dependency) = self.observed_slot_type(ShapeId::from_raw(hint.receiver), slot);
+        let receiver = ShapeId::from_raw(hint.receiver);
+        let storage_len = self.shapes.get(receiver.index())?.storage_len();
+        let (ty, dependency) = self.observed_slot_type(receiver, slot);
         Some(GlobalSlot {
             slot,
-            storage_len: self.shapes.get(ShapeId::from_raw(hint.receiver).index())?.storage_len(),
+            storage_len,
             ty,
             dependency,
             layout: crate::heap::global_layout_fact(table)?,

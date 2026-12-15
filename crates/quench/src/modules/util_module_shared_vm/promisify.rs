@@ -31,6 +31,12 @@ pub(crate) fn promisify(
     let prototype = c.prototype_rooted(original)?;
     c.set_prototype_rooted(promisified, prototype)?;
     define_data(c, promisified, &[(Key::Rooted(custom_key), promisified)], Attrs::CONFIGURABLE)?;
+    copy_own_properties(c, original, promisified)?;
+    Ok(promisified)
+}
+
+/// Copies each own property of `original` onto its promisified function.
+fn copy_own_properties(c: &mut Context<'_>, original: RootId, promisified: RootId) -> Result<(), RootedError> {
     for key in c.own_keys_rooted(original)? {
         let copy = Member::Copy {
             from: 0,
@@ -38,7 +44,7 @@ pub(crate) fn promisify(
         };
         install_members(c, promisified, &[copy], Attrs::of(&[]), &[original])?;
     }
-    Ok(promisified)
+    Ok(())
 }
 
 /// The promisified function: calls the original with a settling callback appended.

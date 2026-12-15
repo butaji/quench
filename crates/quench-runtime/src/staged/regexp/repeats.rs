@@ -13,8 +13,19 @@ impl<M: RegexpMachine> Emit<'_, M> {
         let second = self
             .b
             .raw_load(Staged::WITNESS, Lane::I64, self.flags, frame, SECOND_OPERAND);
-        // A repeat's frame names the repeat; the shared row resumes after it.
-        let entry = match resume {
+        if let Resume::LookFail(pc) = resume {
+            return self.look_failed(pc, first);
+        }
+        let entry = self.resumed(resume, first, second);
+        let step = m::resume(self, entry);
+        self.finish_step(step);
+    }
+
+    /// The backtrack entry of a repeat or choice frame, its operands read from the frame. A
+    /// repeat's frame names the repeat; the shared row resumes after it.
+    #[cfg_attr(stencil_build, inline(always))]
+    fn resumed(&self, resume: Resume, first: M::Word, second: M::Word) -> Resumed<M::Word, UnitTest> {
+        match resume {
             Resume::Choice(pc) => Resumed::Choice {
                 pc,
                 position: second,
@@ -41,10 +52,8 @@ impl<M: RegexpMachine> Emit<'_, M> {
                 floor: first,
                 position: second,
             },
-            Resume::LookFail(pc) => return self.look_failed(pc, first),
-        };
-        let step = m::resume(self, entry);
-        self.finish_step(step);
+            Resume::LookFail(_) => unreachable!("a lookahead failure resumes at its mark"),
+        }
     }
 
     /// The unit test of the forward repeat at `pc`, which a lazy frame names.

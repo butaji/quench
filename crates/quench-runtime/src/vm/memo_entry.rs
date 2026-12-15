@@ -189,28 +189,8 @@ impl<W> MemoEntry<W> {
         }
         let priced = Priced::reuse(self.priced, table, prices, unit);
         let gate = priced.gate;
-        let priced = Some(priced);
         let Self { state, pays, .. } = self;
-        match state {
-            DepthState::Zero(at) => match at.promote(&gate, runs, cap) {
-                FromZero::Stay(at) => settled(DepthState::Zero(at), pays, priced),
-                FromZero::Stencil(pending) => {
-                    Decided::Compile(Promotion { target: Target::Stencil(pending), pays, priced })
-                }
-                FromZero::Full(pending) => {
-                    Decided::Compile(Promotion { target: Target::Full(pending, None), pays, priced })
-                }
-            },
-            DepthState::Stencil(live) => match live.promote(&gate, runs, cap) {
-                FromStencil::Stay(live) => settled(DepthState::Stencil(live), pays, priced),
-                FromStencil::Full(pending, stencil) => Decided::Compile(Promotion {
-                    target: Target::Full(pending, Some(stencil)),
-                    pays,
-                    priced,
-                }),
-            },
-            state => settled(state, pays, priced),
-        }
+        decided_from(state, pays, Some(priced), &gate, runs, cap)
     }
 
     /// Splits a begun compile off its memo: its work, and the promotion it is in flight as. Any other depth is
@@ -260,21 +240,41 @@ impl<W> MemoEntry<W> {
     /// facts; a full residual leaves it at the stencil it kept, or at zero facts. A function with no residual installed
     /// is returned as is. The memo removes the residual of the depth named (`tier_machine::withdraw`).
     pub fn retire(self) -> Result<(Depth, Self), Self> {
-        let Self { state, pays, priced } = self;
-        match state {
-            DepthState::Stencil(live) => {
-                let at = live.retire();
-                Ok((Depth::Stencil, Self { state: DepthState::Zero(at), pays, priced }))
-            }
-            DepthState::Full(layered) => {
-                let state = match layered.retire() {
-                    Retired::Stencil(live) => DepthState::Stencil(live),
-                    Retired::Zero(at) => DepthState::Zero(at),
-                };
-                Ok((Depth::Full, Self { state, pays, priced }))
-            }
-            state => Err(Self { state, pays, priced }),
+        let Self {
+            state,
+            pays,
+            priced,
+        } = self;
+        match retired_state(state) {
+            Ok((depth, state)) => Ok((
+                depth,
+                Self {
+                    state,
+                    pays,
+                    priced,
+                },
+            )),
+            Err(state) => Err(Self {
+                state,
+                pays,
+                priced,
+            }),
         }
+    }
+}
+
+/// The depth a residual's retirement leaves, with the depth the residual stood at; any other depth is returned as is.
+fn retired_state<W>(state: DepthState<W>) -> Result<(Depth, DepthState<W>), DepthState<W>> {
+    match state {
+        DepthState::Stencil(live) => Ok((Depth::Stencil, DepthState::Zero(live.retire()))),
+        DepthState::Full(layered) => {
+            let state = match layered.retire() {
+                Retired::Stencil(live) => DepthState::Stencil(live),
+                Retired::Zero(at) => DepthState::Zero(at),
+            };
+            Ok((Depth::Full, state))
+        }
+        state => Err(state),
     }
 }
 
@@ -350,6 +350,42 @@ impl Decided<()> {
 }
 
 /// A settled decision: the memo at `state`, its facts and the thresholds it priced with.
+/// The promotion a depth takes under its gate: a Zero or Stencil depth moves toward its next residual, and any
+/// other depth settles where it stands.
+fn decided_from<W>(
+    state: DepthState<W>,
+    pays: Pays,
+    priced: Option<Priced>,
+    gate: &Gate,
+    runs: Runs,
+    cap: CapFor,
+) -> Decided<W> {
+    match state {
+        DepthState::Zero(at) => match at.promote(gate, runs, cap) {
+            FromZero::Stay(at) => settled(DepthState::Zero(at), pays, priced),
+            FromZero::Stencil(pending) => Decided::Compile(Promotion {
+                target: Target::Stencil(pending),
+                pays,
+                priced,
+            }),
+            FromZero::Full(pending) => Decided::Compile(Promotion {
+                target: Target::Full(pending, None),
+                pays,
+                priced,
+            }),
+        },
+        DepthState::Stencil(live) => match live.promote(gate, runs, cap) {
+            FromStencil::Stay(live) => settled(DepthState::Stencil(live), pays, priced),
+            FromStencil::Full(pending, stencil) => Decided::Compile(Promotion {
+                target: Target::Full(pending, Some(stencil)),
+                pays,
+                priced,
+            }),
+        },
+        state => settled(state, pays, priced),
+    }
+}
+
 fn settled<W>(state: DepthState<W>, pays: Pays, priced: Option<Priced>) -> Decided<W> {
     Decided::Settled(MemoEntry { state, pays, priced })
 }

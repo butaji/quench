@@ -74,6 +74,12 @@ impl FunctionCompiler<'_, '_> {
         {
             return Some(self.typeof_pair_test(left, right, negated));
         }
+        self.typeof_name_test(value, negated)
+    }
+
+    /// `typeof x` compared with a name literal: the boolean of the `UNARY_TYPEOF_IS` test that
+    /// `x`'s kind answers. `None` when the comparison is not of that shape.
+    fn typeof_name_test(&mut self, value: &BinaryExpression<'_>, negated: bool) -> Option<Register> {
         let (typeof_argument, operator) =
             match (value.left.without_parentheses(), value.right.without_parentheses()) {
                 (Expression::UnaryExpression(unary), Expression::StringLiteral(name))

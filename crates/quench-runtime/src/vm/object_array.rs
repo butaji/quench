@@ -55,26 +55,13 @@ impl Vm {
     /// so shifting runs no guest code: one vector removal, which moves holes as the ordered
     /// algorithm's deletes do. Anything else leaves `None`, for that algorithm.
     pub(super) fn shift_dense(&mut self, object: Value, length: usize) -> Option<Value> {
-        let dense = length > 0
-            && self.heap.sparse_length(object).is_none()
-            && self.heap.array(object).is_some_and(|data| {
-                data.is_extensible(&self.heap.extras_arena)
-                    && !data.is_arguments_object(&self.heap.extras_arena)
-                    && !data.has_indexed_descriptors(&self.heap.extras_arena)
-                    && data
-                        .elements_if_backed(&self.heap.extras_arena)
-                        .is_some_and(|elements| {
-                            elements.len(&self.heap.element_arena) == length
-                                && self.holes_unobserved(object, &elements.values_cow(&self.heap.element_arena))
-                        })
-            });
         let writable_length = self
             .property_attributes(
                 object,
                 super::property_key::PropertyKey::string(self.atom.length),
             )
             .is_some_and(|attributes| attributes.writable);
-        if !dense || !writable_length {
+        if !self.is_dense_shift_target(object, length) || !writable_length {
             return None;
         }
         let first = self
@@ -87,6 +74,24 @@ impl Vm {
         } else {
             first
         })
+    }
+
+    /// Whether `object`, of `length` elements, is an extensible plain array whose elements are all dense
+    /// ordinary data or unobserved holes, so that `shift_dense` may remove the first element directly.
+    fn is_dense_shift_target(&self, object: Value, length: usize) -> bool {
+        length > 0
+            && self.heap.sparse_length(object).is_none()
+            && self.heap.array(object).is_some_and(|data| {
+                data.is_extensible(&self.heap.extras_arena)
+                    && !data.is_arguments_object(&self.heap.extras_arena)
+                    && !data.has_indexed_descriptors(&self.heap.extras_arena)
+                    && data
+                        .elements_if_backed(&self.heap.extras_arena)
+                        .is_some_and(|elements| {
+                            elements.len(&self.heap.element_arena) == length
+                                && self.holes_unobserved(object, &elements.values_cow(&self.heap.element_arena))
+                        })
+            })
     }
 
     /// Whether no prototype could fill a hole of `values`, the elements of `object`, or they
@@ -166,37 +171,42 @@ impl Vm {
     /// sparse elements, and the indices that only an indexed descriptor names.
     pub(super) fn array_present_indices(&self, target: Value) -> Vec<usize> {
         let mut indices: Vec<usize> = self
-            .heap
-            .object(target)
-            .into_iter()
-            .flat_map(|data| {
-                let is_array = data.is_array();
-                let origin = usize::from(is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena()));
-                let len = data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena());
-                (0..len).filter_map(move |slot| {
-                    data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
-                        .is_some_and(|value| !value.is_deleted())
-                        .then_some(slot + origin)
-                })
-            })
-            .chain(
-                self.heap
-                    .object(target)
-                    .and_then(|object| object.sparse(self.heap.extras_arena()))
-                    .into_iter()
-                    .flat_map(|sparse| {
-                        sparse
-                            .values
-                            .iter()
-                            .filter(|(_, value)| !value.is_deleted())
-                            .map(|(index, _)| *index)
-                    }),
-            )
+            .dense_present_indices(target)
+            .chain(self.sparse_present_indices(target))
             .collect();
         indices.extend(self.described_indices(target));
         indices.sort_unstable();
         indices.dedup();
         indices
+    }
+
+    /// The present dense elements of `target`, by index, in slot order (one-based arrays counted from 1).
+    fn dense_present_indices(&self, target: Value) -> impl Iterator<Item = usize> + '_ {
+        self.heap.object(target).into_iter().flat_map(move |data| {
+            let is_array = data.is_array();
+            let origin = usize::from(is_array && data.is_one_based_array(self.heap.extras_arena(), self.heap.element_arena()));
+            let len = data.element_len_where(is_array, self.heap.extras_arena(), self.heap.element_arena());
+            (0..len).filter_map(move |slot| {
+                data.element_at_where(is_array, slot, self.heap.extras_arena(), self.heap.element_arena())
+                    .is_some_and(|value| !value.is_deleted())
+                    .then_some(slot + origin)
+            })
+        })
+    }
+
+    /// The present sparse elements of `target`, by index.
+    fn sparse_present_indices(&self, target: Value) -> impl Iterator<Item = usize> + '_ {
+        self.heap
+            .object(target)
+            .and_then(|object| object.sparse(self.heap.extras_arena()))
+            .into_iter()
+            .flat_map(|sparse| {
+                sparse
+                    .values
+                    .iter()
+                    .filter(|(_, value)| !value.is_deleted())
+                    .map(|(index, _)| *index)
+            })
     }
 
     /// The indices that the descriptor table gives `target` an attribute entry at, none of

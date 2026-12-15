@@ -6,17 +6,14 @@ use quench_facts::call_facts::{Forget, ReturnFact};
 
 #[quench_macros::ext(LaneMethodOps3)]
 impl LaneMethod {
-    /// The base body of an AOT image the system linker placed at `entry` (`aot_image::object`), of
-    /// the lane body ABI as a b-jit body's (`base_region::function`), for a function of `registers`
-    /// registers whose rows reach `scratch` past them. It inlines nothing and folds no Stable fact;
-    /// its proven calls read the image's records (`BoundCalls`), and `invalidation` is the image's word.
+    /// The base body of an AOT image placed at `entry` (`aot_image::object`) in the lane body ABI of a b-jit body
+    /// (`base_region::function`) for `registers` registers reaching `scratch`: it inlines nothing, folds no Stable fact, and reads the image's `BoundCalls` and `invalidation`.
     pub fn of_linked_base(
         entry: usize,
         registers: u16,
         scratch: usize,
         invalidation: Invalidation,
     ) -> Self {
-        let entry = Self::linked_entry(entry);
         Self {
             entry_facts: EntryFacts::of(true),
             dependencies: super::lane_compile::LaneDependencies::of(std::iter::empty(), &[]),
@@ -24,7 +21,7 @@ impl LaneMethod {
             invalidation,
             returns: ReturnFact::forget(Forget::Imaged),
             _code: None,
-            entry,
+            entry: Self::linked_entry(entry),
             resumes: crate::compiled::base_region::ResumeTable::empty(),
             recovery_space: Self::linked_recovery_space(scratch),
             fault_poll: false,

@@ -41,7 +41,6 @@ pub(super) fn call_entry_body(
     target_signature: ir::SigRef,
     (context, base, length, args): (ir::Value, ir::Value, ir::Value, ir::Value),
 ) -> Vec<ir::Value> {
-    use quench_runtime::staged::machine::Lane;
     let wide_context = builder.func().dfg.value_type(context) == types::I64;
     let mut stage = object_slots::emit(builder);
     let context = if wide_context {
@@ -51,21 +50,33 @@ pub(super) fn call_entry_body(
     };
     let lanes = param_lanes(plan);
     let call_args = entry_call_args(stage.machine(), memory, (context, base, length, args), &lanes);
+    call_through_table(stage.machine(), target_signature, context, index, &call_args)
+}
+
+/// The body's call through its table entry at `index`: the entry's table word, loaded from the context, then the call.
+fn call_through_table(
+    machine: &mut Builder<'_>,
+    target_signature: ir::SigRef,
+    context: ir::Value,
+    index: usize,
+    call_args: &[ir::Value],
+) -> Vec<ir::Value> {
+    use quench_runtime::staged::machine::Lane;
     let table = emitted_words::load(
-        stage.machine(),
+        machine,
         Lane::I64,
         MemFlagsData::trusted(),
         context,
         CONTEXT_TABLE,
     );
     emitted_words::body_results(
-        stage.machine(),
+        machine,
         target_signature,
         table,
         MemFlagsData::trusted(),
         crate::compiled::slow_paths::EngineEntry::WasmFunctionEntry,
         (index * ENTRY_WORD_BYTES) as i32,
-        &call_args,
+        call_args,
     )
 }
 

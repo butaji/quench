@@ -24,6 +24,17 @@ pub(super) fn watch_error(
     let syscall = context.string_rooted("watch");
     define_data(context, exception, &[(Key::Name("syscall"), syscall)], Attrs::ENUMERABLE)?;
     let code = context.string_rooted(&code);
+    install_watch_members(context, exception, code, filename)?;
+    Ok(context.throw(exception))
+}
+
+/// The `code`, `path` and `filename` members of a watch error: its code and the watched path.
+fn install_watch_members(
+    context: &mut NativeContext<'_>,
+    exception: RootId,
+    code: RootId,
+    filename: RootId,
+) -> Result<(), RootedError> {
     install_members(
         context,
         exception,
@@ -34,6 +45,5 @@ pub(super) fn watch_error(
         ],
         Attrs::ENUMERABLE,
         &[code, filename, filename],
-    )?;
-    Ok(context.throw(exception))
+    )
 }

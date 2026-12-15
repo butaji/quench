@@ -420,6 +420,18 @@ fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(class)
 }
 
+/// A `new Console`'s stream error handler named `name`: a no-op method of its own function name.
+fn noop_error_handler(name: &'static str) -> Member {
+    Member::Method(
+        crate::modules::event_target_shared_vm::Method::named(
+            name,
+            marked_operation!("consoleNoop"),
+            MethodData::Plain,
+        )
+        .with_function_name(FunctionName::Empty),
+    )
+}
+
 /// A `new Console`'s own members: its methods bound to it, then its streams, their error
 /// handlers, `_ignoreErrors` and `_times`. `values` are the stdout, stderr, the error-ignoring
 /// flag and the `_times` map, in that order.
@@ -436,22 +448,8 @@ fn install_instance_members(
     let members = [
         Member::Data(Key::Name("_stdout"), DataValue::Capture(0)),
         Member::Data(Key::Name("_stderr"), DataValue::Capture(1)),
-        Member::Method(
-            crate::modules::event_target_shared_vm::Method::named(
-                "_stdoutErrorHandler",
-                marked_operation!("consoleNoop"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
-        ),
-        Member::Method(
-            crate::modules::event_target_shared_vm::Method::named(
-                "_stderrErrorHandler",
-                marked_operation!("consoleNoop"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
-        ),
+        noop_error_handler("_stdoutErrorHandler"),
+        noop_error_handler("_stderrErrorHandler"),
         Member::Data(Key::Name("_ignoreErrors"), DataValue::Capture(INSTANCE_IGNORE_ERRORS_CAPTURE)),
         Member::Data(Key::Name("_times"), DataValue::Capture(INSTANCE_TIMES_CAPTURE)),
     ];

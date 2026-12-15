@@ -162,15 +162,25 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
     if const { !steady_form_admitted::<ACC, FORM>() } {
         return None;
     }
-    // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
-    // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
-    // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
-    // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
+    let (left, right) = steady_operands::<FORM>(r, i)?;
+    if const { steady_int32_operation::<FORM, OPERATOR>() } {
+        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
+    } else {
+        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
+    }
+}
+
+/// The operands a steady entry of `FORM` reads from its record, or `None` where the record's operands miss.
+fn steady_operands<const FORM: u8>(r: Registers, i: &LaneInstruction) -> Option<(Operand, Operand)> {
     let right_kind = if const { OperandForm::<FORM>::FACTS.right_constant } {
         OperandKind::Constant
     } else {
         OperandKind::Register
     };
+    // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
+    // one too; the int32 forms' right operand is the int32 constant the record's `mode` holds. The operands are
+    // rebuilt with those kinds as constants, so the step's reads fold their kind dispatch: an assumption on the
+    // record's own kind bits did not survive every inlining, and the row re-dispatched on them per execution.
     // SAFETY: as above; stated too, so the payloads' masks fold where LLVM keeps the assumption.
     unsafe { std::hint::assert_unchecked(Operand(i.b).kind() == Some(OperandKind::Register)) };
     let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
@@ -180,12 +190,7 @@ fn steady_number<const ACC: u8, const OPERATOR: u8, const FORM: u8>(r: Registers
     if !steady_operands_admitted::<FORM>(r, operands, &edge) {
         return None;
     }
-    let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
-    if const { steady_int32_operation::<FORM, OPERATOR>() } {
-        quench_runtime::staged::numeric::int32_binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
-    } else {
-        quench_runtime::staged::numeric::binary_operation(OPERATOR as u32, Register::from_raw(i.a), left, right)
-    }
+    Some((Operand::new(OperandKind::Register, left), Operand::new(right_kind, right)))
 }
 
 /// Whether the steady entry of `FORM` under the accumulator `ACC` has a proven or guarded form to run.

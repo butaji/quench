@@ -1,8 +1,8 @@
 //! The argument window of a call: what the caller's registers hold (`Passed`) and the fill that
 //! writes a callee's window from them (`fill_by_rows`).
 
-use super::super::region::Region;
-use super::{Stage, word_offset};
+use super::super::super::region::Region;
+use super::super::{Stage, word_offset};
 use crate::bytecode::Register;
 
 /// The arguments a call passes, where the caller's registers hold them.

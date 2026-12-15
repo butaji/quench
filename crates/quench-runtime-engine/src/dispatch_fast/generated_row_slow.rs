@@ -1,28 +1,76 @@
 /// The read of a field row out of line: its value written and carried on, or `None` where the row's
 /// property miss takes the record (a general site's miss is its general step, taken here).
-fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
+/// The base a field row reads: `this` for a `this` site, else the register the record names.
+#[inline(always)]
+fn field_read_base<const FLAG: u8>(r: Registers, i: &LaneInstruction) -> Value {
+    if const { crate::dispatch_fast::own_site_this(FLAG) } {
+        r.this()
+    } else {
+        r.get(Register::from_raw(i.b))
+    }
+}
+
+/// The value a field row reads from `receiver`: a private site's hinted read, else the general read,
+/// which `None` leaves to the record's miss.
+#[inline(always)]
+fn field_read_value<const FLAG: u8>(
+    script: *mut LaneContext,
+    ip: Ip,
+    receiver: Value,
+    i: &LaneInstruction,
+) -> Option<Value> {
+    // SAFETY: the context's program outlives the lane run.
+    let code = unsafe { &*(*script).code };
+    if const { crate::dispatch_fast::private_field_site(FLAG) } {
+        crate::dispatch_fast::hinting_private_field(
+            script,
+            ip,
+            code,
+            receiver,
+            Atom::from_raw(i.imm()),
+        )
+    } else {
+        crate::dispatch_fast::general_field_read(
+            script,
+            ip.addr(),
+            const { !crate::dispatch_fast::own_site_this(FLAG) },
+            receiver,
+            i.imm(),
+            i.c,
+        )
+    }
+}
+
+fn field_read_slow_step<const OP: u16, const ACC: u8, const FLAG: u8>(
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+    view: Carried,
+) -> Option<Resumed> {
     let script: *mut LaneContext = view.memory.bytes.cast();
-    // The base: `this` for a `this` site, else the register the record names.
-    let receiver = if const { crate::dispatch_fast::own_site_this(FLAG) } { r.this() } else { r.get(Register::from_raw(i.b)) };
+    let receiver = field_read_base::<FLAG>(r, i);
     // A deleted `this` is no object for a private read; the general read takes it as before.
     if const { !crate::dispatch_fast::general_site(FLAG) } && receiver.is_deleted() {
         return None;
     }
-    // SAFETY: the context's program outlives the lane run.
-    let code = unsafe { &*(*script).code };
-    let read = if const { crate::dispatch_fast::private_field_site(FLAG) } {
-        crate::dispatch_fast::hinting_private_field(script, ip, code, receiver, Atom::from_raw(i.imm()))
-    } else {
-        crate::dispatch_fast::general_field_read(script, ip.addr(), const { !crate::dispatch_fast::own_site_this(FLAG) }, receiver, i.imm(), i.c)
-    };
+    let read = field_read_value::<FLAG>(script, ip, receiver, i);
     match read {
         Some(value) => {
             r.set(Register::from_raw(i.a), value);
-            Some(Resumed::At(r, following(ip), Carried::script_in(script, view)))
+            Some(Resumed::At(
+                r,
+                following(ip),
+                Carried::script_in(script, view),
+            ))
         }
         // A general read its quick reads leave is the record's general step (`property_miss_of`'s
         // general arm); a private read's miss is the general private read.
-        None if const { crate::dispatch_fast::general_site(FLAG) } => Some(general_step(script, r, ip, Carried::script_in(script, view))),
+        None if const { crate::dispatch_fast::general_site(FLAG) } => Some(general_step(
+            script,
+            r,
+            ip,
+            Carried::script_in(script, view),
+        )),
         None => None,
     }
 }

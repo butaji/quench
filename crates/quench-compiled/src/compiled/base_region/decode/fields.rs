@@ -235,15 +235,25 @@ pub fn site_store_row(object: Register, site: u16, atom: Atom, value: Register) 
     }
 }
 
+/// Whether a named field store takes no row: a store that may not run in place, a frame return, a
+/// write of `this`, or an add (`adds::of`).
+fn field_store_refused(known: Known, instruction: WideInstruction) -> bool {
+    !known.stores
+        || instruction.returns_from_frame()
+        || instruction.writes_current_this()
+        || adds::of(
+            known,
+            instruction,
+            crate::compiled::decoded(instruction).as_ref(),
+        )
+        .is_some()
+}
+
 /// The row of a named field store to a register's object, or to `this`, through the site's cache
 /// entry (`entry::site_store`), where the store may run in place (`Known::stores`).
 pub fn field_store_row(known: Known, instruction: WideInstruction) -> Option<Decoded> {
     let atom = instruction.atom_index();
-    if !known.stores
-        || instruction.returns_from_frame()
-        || instruction.writes_current_this()
-        || adds::of(known, instruction, crate::compiled::decoded(instruction).as_ref()).is_some()
-    {
+    if field_store_refused(known, instruction) {
         return None;
     }
     let (heap, base) = match instruction.field_store_register() {
