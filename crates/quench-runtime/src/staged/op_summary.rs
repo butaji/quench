@@ -1,6 +1,5 @@
-//! The effects and cost of each opcode, as its staged row declares them. An opcode's row runs once over a summary
-//! stage (`Summarized`) with a fresh abstract frame (`run_op`), and the summary it leaves is the opcode's. The tables
-//! are built on first use. Only the opcodes with no staged row keep their declared effects by hand.
+//! Run an opcode's staged row on its first request. The two projections
+//! share a traversal and a lifetime. Unused rows need no abstract frames.
 
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::abstract_stage::AbstractValue;
@@ -15,44 +14,37 @@ use std::sync::OnceLock;
 /// The registers a summary frame holds: the zero operands an opcode's row is decoded with name register 0 only.
 const SUMMARY_REGISTERS: usize = 1;
 
-/// The effects of the opcodes with no staged row, which `run_op` cannot run.
-const UNSTAGED_EFFECTS: [(Op, Effects); 4] = [
-    (Op::Wide, Effects::PURE),
-    (
-        Op::WasmMemoryGrow,
-        HEAP_READ.union(HEAP_WRITE).union(Effects::ALLOCATES),
-    ),
-    (
-        Op::WasmUnreachable,
-        Effects::MAY_THROW.union(Effects::CONTROL).union(Effects::ALLOCATES),
-    ),
-    (Op::WasmSegmentDrop, HEAP_WRITE.union(Effects::ALLOCATES)),
-];
+type RowSummary = (Effects, Ir);
 
-static EFFECTS: OnceLock<[Effects; Op::COUNT]> = OnceLock::new();
-static COSTS: OnceLock<[Ir; Op::COUNT]> = OnceLock::new();
+static SUMMARIES: [OnceLock<RowSummary>; Op::COUNT] = [const { OnceLock::new() }; Op::COUNT];
 
-/// What an opcode's row may do (`Effects`), memoized per opcode.
-pub fn effects_of_op(op: Op) -> Effects {
-    EFFECTS.get_or_init(|| op_table(effect_of))[op as usize]
+fn summary(op: Op) -> RowSummary {
+    *SUMMARIES[op as usize].get_or_init(|| {
+        let (effects, cost) = summarize::<RowSummary>(op);
+        (declared_effects(op, effects), cost)
+    })
 }
 
-/// What one execution of an opcode's row costs (`Ir`), memoized per opcode.
-pub fn cost_of_op(op: Op) -> Ir {
-    COSTS.get_or_init(|| op_table(summarize))[op as usize]
-}
-
-fn effect_of(op: Op) -> Effects {
-    match UNSTAGED_EFFECTS.iter().find(|row| row.0 == op) {
-        Some(row) => row.1,
-        None => summarize(op),
+/// Operations without a staged row have explicit effects. Their costs
+/// still follow the same decode and unknown rules as every other opcode.
+fn declared_effects(op: Op, inferred: Effects) -> Effects {
+    match op {
+        Op::Wide => Effects::PURE,
+        Op::WasmMemoryGrow => HEAP_READ.union(HEAP_WRITE).union(Effects::ALLOCATES),
+        Op::WasmUnreachable => Effects::MAY_THROW
+            .union(Effects::CONTROL)
+            .union(Effects::ALLOCATES),
+        Op::WasmSegmentDrop => HEAP_WRITE.union(Effects::ALLOCATES),
+        _ => inferred,
     }
 }
 
-fn op_table<T>(summary: impl Fn(Op) -> T) -> [T; Op::COUNT] {
-    std::array::from_fn(|index| {
-        summary(Op::from_index(index).expect("an index below the opcode count is an opcode"))
-    })
+pub fn effects_of_op(op: Op) -> Effects {
+    summary(op).0
+}
+
+pub fn cost_of_op(op: Op) -> Ir {
+    summary(op).1
 }
 
 /// The summary of an opcode's row, run over the zero instruction of its opcode. A row that does not decode with no

@@ -50,6 +50,26 @@ pub trait Summary: Copy + Default {
     fn unknown() -> Self;
 }
 
+/// The product projects one traversal onto both summaries. Each component
+/// keeps its own laws for sequencing, branching and unknown operations.
+impl<A: Summary, B: Summary> Summary for (A, B) {
+    fn of(primitive: Primitive) -> Self {
+        (A::of(primitive), B::of(primitive))
+    }
+
+    fn then(self, next: Self) -> Self {
+        (self.0.then(next.0), self.1.then(next.1))
+    }
+
+    fn either(self, other: Self) -> Self {
+        (self.0.either(other.0), self.1.either(other.1))
+    }
+
+    fn unknown() -> Self {
+        (A::unknown(), B::unknown())
+    }
+}
+
 /// The stage that sums a summary over a row: the abstract stage every operation runs on, and the summary of the
 /// primitives the row has run.
 #[derive(Default)]
