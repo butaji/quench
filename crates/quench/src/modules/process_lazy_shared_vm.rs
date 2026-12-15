@@ -3,8 +3,10 @@
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
 use crate::modules::host_members::define_data;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
-use crate::modules::js::{arg, functions, get, node_state, Context};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{
+    ENUMERABLE_CONFIGURABLE, Context, accessor, arg, functions, get, node_state,
+};
 use quench_runtime::{RootId, RootedError};
 
 #[path = "process_lazy_shared_vm/allowed_flags.rs"]
@@ -52,30 +54,6 @@ fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .ok_or_else(|| RootedError::host("process is not initialized"))
 }
 
-fn accessor(
-    c: &mut Context<'_>,
-    target: RootId,
-    key: RootId,
-    get: RootId,
-    set: Option<RootId>,
-) -> Result<(), RootedError> {
-    let set = match set {
-        Some(set) => set,
-        None => c.undefined(),
-    };
-    install_members(
-        c,
-        target,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[get, set],
-    )
-}
-
 /// A startup intrinsic: `globalThis[constructor]`, or a member of its prototype.
 fn intrinsic(
     c: &mut Context<'_>,
@@ -116,17 +94,15 @@ pub(crate) fn initialize(
 
 /// `sourceMapsEnabled`: a getter that reads the source-map support.
 fn define_source_maps_enabled(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted("sourceMapsEnabled");
     let getter = c.host_function_named(
         crate::host::shared_vm::operation!("processSourceMapsEnabled"),
         "get",
     )?;
-    accessor(c, process, key, getter, None)
+    accessor(c, process, Key::Name("sourceMapsEnabled"), getter, None, ENUMERABLE_CONFIGURABLE)
 }
 
 /// `allowedNodeEnvironmentFlags`: an accessor pair that becomes data once read.
 fn define_allowed_flags(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
-    let key = c.string_rooted(ALLOWED_FLAGS);
     let getter = c.host_function_named(
         crate::host::shared_vm::operation!("processAllowedFlagsGet"),
         "get",
@@ -135,13 +111,12 @@ fn define_allowed_flags(c: &mut Context<'_>, process: RootId) -> Result<(), Root
         crate::host::shared_vm::operation!("processAllowedFlagsSet"),
         "set",
     )?;
-    accessor(c, process, key, getter, Some(setter))
+    accessor(c, process, Key::Name(ALLOWED_FLAGS), getter, Some(setter), ENUMERABLE_CONFIGURABLE)
 }
 
 /// `finalization`: an accessor pair over one cell, which holds the API once read.
 fn define_finalization(c: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let cell = c.array_rooted(&[])?;
-    let key = c.string_rooted("finalization");
     let getter = c.host_function_named_with_data(
         crate::host::shared_vm::operation!("processFinalizationGet"),
         "get",
@@ -152,7 +127,7 @@ fn define_finalization(c: &mut Context<'_>, process: RootId) -> Result<(), Roote
         "set",
         cell,
     )?;
-    accessor(c, process, key, getter, Some(setter))
+    accessor(c, process, Key::Name("finalization"), getter, Some(setter), ENUMERABLE_CONFIGURABLE)
 }
 
 /// `process.getActiveResourcesInfo()`: the active requests (none are tracked), handles,

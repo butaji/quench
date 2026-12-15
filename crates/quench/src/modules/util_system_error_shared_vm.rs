@@ -1,9 +1,9 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{Context, functions, get, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
-use quench_runtime::{HostFunctionId, RootId, RootedError};
+use quench_runtime::{RootId, RootedError};
 
 include!("uv_errors.rs");
 
@@ -47,31 +47,16 @@ pub(crate) fn uv_binding(context: &mut Context<'_>) -> Result<RootId, RootedErro
                 Attrs::of(&[Attr::Enumerable]),
             )?;
         }
-        method(
+        functions(
             context,
             binding,
-            "getErrorMap",
-            crate::host::shared_vm::operation!("uvGetErrorMap"),
-        )?;
-        method(
-            context,
-            binding,
-            "getErrorMessage",
-            crate::host::shared_vm::operation!("uvGetErrorMessage"),
+            &[
+                ("getErrorMap", crate::host::shared_vm::operation!("uvGetErrorMap")),
+                ("getErrorMessage", crate::host::shared_vm::operation!("uvGetErrorMessage")),
+            ],
         )?;
         Ok(binding)
     })
-}
-fn method(
-    c: &mut Context<'_>,
-    binding: RootId,
-    name: &str,
-    operation: HostFunctionId,
-) -> Result<(), RootedError> {
-    let function = c.host_function_named(operation, name)?;
-    let key = c.string_rooted(name);
-    define_data(c, binding, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
-    Ok(())
 }
 fn number(c: &mut Context<'_>, args: &[RootId]) -> Result<f64, RootedError> {
     let missing = c.undefined();

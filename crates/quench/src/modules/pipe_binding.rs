@@ -2,14 +2,14 @@
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
 };
 use crate::host::NodeHost;
 use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::js::{functions, get, node_state, Context};
+use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, functions, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
 
@@ -163,17 +163,7 @@ fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedErr
         ),
     ] {
         let f = c.host_function(op.id())?;
-        install_members(
-            c,
-            p,
-            &[Member::AccessorValues {
-                key: Key::Name(name),
-                get: Some(0),
-                set: None,
-            }],
-            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-            &[f],
-        )?;
+        accessor(c, p, Key::Name(name), f, None, ENUMERABLE_CONFIGURABLE)?;
     }
     Ok(())
 }

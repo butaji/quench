@@ -213,8 +213,20 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
                 )?;
             }
         }
-        set_text(context, namespace, "sep", flavor.separator())?;
-        set_text(context, namespace, "delimiter", flavor.delimiter())?;
+        set_checked_string(
+            context,
+            namespace,
+            "sep",
+            flavor.separator(),
+            "install Path property ",
+        )?;
+        set_checked_string(
+            context,
+            namespace,
+            "delimiter",
+            flavor.delimiter(),
+            "install Path property ",
+        )?;
         namespaces.push(namespace);
     }
     let [posix, win32] = namespaces.as_slice() else {
@@ -436,14 +448,4 @@ fn path_type_error(
     ))
 }
 
-fn set_text(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    value: &str,
-) -> Result<(), RootedError> {
-    let value = context.string_rooted(value);
-    set_checked(context, object, name, value, "install Path property ")
-}
-
-use crate::modules::js::{get, node_state, set_checked};
+use crate::modules::js::{get, node_state, set_checked, set_checked_string};

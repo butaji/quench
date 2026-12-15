@@ -21,6 +21,17 @@ pub(crate) enum FailureCode {
     Library(String),
 }
 
+impl Failure {
+    /// A failure with a Node error code and no errno.
+    pub(crate) fn node(message: &str, code: Code) -> Self {
+        Self {
+            errno: -1,
+            code: FailureCode::Node(code),
+            message: message.into(),
+        }
+    }
+}
+
 impl FailureCode {
     /// The code's text, as the JavaScript error carries it.
     pub(crate) fn as_str(&self) -> &str {

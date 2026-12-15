@@ -6,10 +6,11 @@
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
-    Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, memo, node_state,
+    ENUMERABLE_CONFIGURABLE, Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, accessor, arg, functions,
+    memo, node_state,
 };
 use quench_runtime::{RootId, RootedError, Value};
 
@@ -207,32 +208,7 @@ fn store(context: &mut Context<'_>, update: Update) {
 pub(crate) fn install(context: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let getter =
         context.host_function_named(crate::host::shared_vm::operation!("processReport"), "get")?;
-    accessor(context, process, "report", getter, None)
-}
-
-fn accessor(
-    context: &mut Context<'_>,
-    object: RootId,
-    name: &str,
-    get: RootId,
-    set: Option<RootId>,
-) -> Result<(), RootedError> {
-    let set = match set {
-        Some(set) => set,
-        None => context.undefined(),
-    };
-    let key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[get, set],
-    )
+    accessor(context, process, Key::Name("report"), getter, None, ENUMERABLE_CONFIGURABLE)
 }
 
 /// The `builtin_cache` key of the report object.
@@ -269,7 +245,14 @@ fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             &format!("set {}", setting.property),
             data,
         )?;
-        accessor(context, report, setting.property, get, Some(set))?;
+        accessor(
+            context,
+            report,
+            Key::Name(setting.property),
+            get,
+            Some(set),
+            ENUMERABLE_CONFIGURABLE,
+        )?;
     }
     Ok(report)
 }
