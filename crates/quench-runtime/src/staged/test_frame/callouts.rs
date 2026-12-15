@@ -5,7 +5,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::plan::WordList;
 use crate::staged::property::Owner;
 use crate::staged::test_words::ANSWER;
-use crate::staged::{Entered, Invocation, RegisterList, Room, Shaped, ShapeFact};
+use crate::staged::{Entered, Invocation, RegisterList, Room, Shaped};
 
 impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
     type Plans = Option<&'p SitePlans>;
@@ -18,10 +18,8 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
         self.hooks.value_type.unwrap_or(Type::ANY)
     }
 
-    fn proven_shape(&mut self, _stage: &mut Concrete, _owner: Owner) -> Option<(u32, ShapeFact)> {
-        self.hooks
-            .proven
-            .map(|shape| (shape, ShapeFact::entry_guard()))
+    fn proven_shape(&mut self, _stage: &mut Concrete, _owner: Owner) -> Option<u32> {
+        self.hooks.proven
     }
 
     fn prove_shape(

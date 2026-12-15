@@ -33,6 +33,7 @@ fn index_host_read<S: NumericStage, F: ElementFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let key = frame.key_word(stage, key)?;
-    stage.call(CallKind::Helper);
+    stage.heap_read();
+    stage.call(CallKind::Guest);
     frame.index_get_host(stage, object, key, miss)
 }

@@ -1,4 +1,5 @@
 //! What a lane unit's by-name loads read at compile time: the global scope's bindings.
+use quench_edge::Held;
 use super::*;
 #[path = "lane_sites/code_flow.rs"]
 mod code_flow;

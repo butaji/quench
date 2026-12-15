@@ -13,6 +13,7 @@
 //! which only loses facts. The state is keyed by frame slot (the web's original register), which is what the
 //! guards check and what a write changes.
 
+use quench_edge::Held;
 use super::arg_facts::ArgFacts;
 use super::entry_liveness::ReadFlow;
 use super::repr::{Variant, variant_of};

@@ -14,6 +14,7 @@ mod nullish;
 pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
 
+use quench_edge::Held;
 use crate::staged::CallKind;
 use super::numeric::OperandObservation;
 use super::{ArithFrame, Domain, GeneralBinary, NumericStage, Operation, Step};
@@ -332,7 +333,9 @@ fn vm_word<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     binary: GeneralBinary,
 ) -> Option<S::Word> {
+    // The VM's comparison may run valueOf/toString (Guest) and reads its operands' heap cells; it allocates nothing.
     stage.call(CallKind::Guest);
+    stage.heap_read();
     frame.general_decision(stage, binary).map(|(word, _)| word)
 }
 
@@ -432,7 +435,11 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>>(
             let b = frame.operand_word(stage, right)?;
             stage.eq(a, b)
         }
-        PairFact::Pointer => frame.pointer_equal(stage, [left, right], strict)?,
+        PairFact::Pointer => {
+            // Equality of text values reads both strings' storage.
+            stage.heap_read();
+            frame.pointer_equal(stage, [left, right], strict)?
+        }
         PairFact::Absent => frame.absent_equal(stage, [left, right], strict)?,
     };
     Some(if negated { stage.not(equal) } else { equal })

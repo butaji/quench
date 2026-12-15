@@ -2,9 +2,11 @@
 //! the prototype and arm reads, the nested links, the frame's callouts; and `get_field`, which
 //! reads a `GetField` site through its base and its plan.
 
+use quench_edge::Held;
 use super::super::ic::{self, IcOp, Reached};
 use super::super::object::{Form, object_record_at};
-use super::super::{ShapeFact, Shaped, Stage, entry, sealed, value};
+use super::super::{CallKind, Shaped, Stage, entry, sealed, value};
+use super::callout::callout_read;
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
     Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, read_with,
@@ -20,6 +22,7 @@ pub fn receiver<S: Stage, F: PropertyFrame<S>>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<Reached<S::Word, S::Cond>> {
+    stage.heap_read();
     let records = frame.object_records(stage)?;
     let direct = value::is_kind(stage, object, value::Kind::DirectObject);
     stage.guard(direct, miss)?;
@@ -61,12 +64,12 @@ pub(super) fn hold_arms<S: Stage, F: PropertyFrame<S>>(
 pub(super) fn proven_arm<S: Stage>(
     stage: &mut S,
     arm: &Arm<'_>,
-    (at, fact): (Reached<S::Word, S::Cond>, ShapeFact),
+    at: Reached<S::Word, S::Cond>,
     records: Option<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let at = Reached {
-        shaped: Some(Shaped::by_fact(at.record, fact)),
+        shaped: Some(Shaped::by_fact(Held::tested(at.record))),
         ..at
     };
     ic::run(stage, arm.ops, at, records, miss)
@@ -163,29 +166,6 @@ pub(super) fn nested_read<S: Stage, F: PropertyFrame<S>>(
     }
 }
 
-/// The plans the frame answers by a callout of its VM: a proved value, a host read, a geometry,
-/// a length, an entry lookup, a private name, a sealed record's place.
-#[inline(always)]
-pub(super) fn callout_read<S: Stage, F: PropertyFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    owner: Owner,
-    object: S::Word,
-    plan: FieldPlan<'_>,
-    miss: S::Miss,
-) -> Option<S::Word> {
-    match plan {
-        FieldPlan::Known => frame.known_value(stage, owner),
-        FieldPlan::Host { atom, site } => frame.field_probe(stage, owner, object, atom, site, miss),
-        FieldPlan::Geometry { atom } => frame.geometry_read(stage, object, atom, miss),
-        FieldPlan::Length => frame.length_read(stage, object, miss),
-        FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
-        FieldPlan::Private { atom } => frame.private_field(stage, object, atom, miss),
-        FieldPlan::Sealed(place) => Some(sealed::read(stage, object, place)),
-        _ => unreachable!(),
-    }
-}
-
 /// `read_with` of a plan nested in another (`Readable`, `Probed`, a `Chain` link): the one
 /// out-of-line entry of the recursion.
 fn read_nested<S: Stage, F: PropertyFrame<S>>(
@@ -242,7 +222,9 @@ fn ops_read<S: Stage, F: PropertyFrame<S>>(
     ops: &[IcOp<'_>],
     miss: S::Miss,
 ) -> Option<S::Word> {
+    stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
+    stage.heap_read();
     let records = frame.object_records(stage);
     run_owned(stage, frame, (owner, !readable), ops, (at, records), miss)
 }
@@ -257,6 +239,7 @@ fn own_read<S: Stage, F: PropertyFrame<S>>(
     (layout, slot, form): (u32, u16, Option<u32>),
     miss: S::Miss,
 ) -> Option<S::Word> {
+    stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
     own_slot(stage, frame, (owner, !readable), &at, (layout, slot, form), miss)
 }
@@ -294,6 +277,7 @@ fn inherited<S: Stage, F: PropertyFrame<S>>(
     (shape, constants, proof): (u32, &[(u32, u64)], PrototypeProof),
     miss: S::Miss,
 ) -> Option<S::Word> {
+    stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, readable, miss)?;
     match proof {
         PrototypeProof::Watched { holder } => {
@@ -368,6 +352,7 @@ fn nested_hop<S: Stage, F: PropertyFrame<S>>(
     (guard, slot, form): (IcOp<'static>, u16, Form),
     miss: S::Miss,
 ) -> Option<S::Word> {
+    stage.heap_read();
     let at = frame.receiver_record(stage, Owner::Temporary, object, false, miss)?;
     let ops = [
         guard,
@@ -450,7 +435,11 @@ fn inline_plan<S: Stage, F: PropertyFrame<S>>(
         FieldPlan::Hinted { ops, entry } => {
             hinted_read(stage, frame, (owner, false), object, ops, entry, miss)
         }
-        FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
+        FieldPlan::Entry(kind) => {
+            stage.heap_read();
+            stage.call(CallKind::Guest);
+            frame.field_entry(stage, owner, object, kind, miss)
+        }
         FieldPlan::Known
         | FieldPlan::Host { .. }
         | FieldPlan::Geometry { .. }

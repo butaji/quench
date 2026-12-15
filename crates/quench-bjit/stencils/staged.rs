@@ -53,8 +53,7 @@ pub(crate) mod numeric;
 pub(crate) mod proof;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) use proof::{
-    Float64, Int32, IntFact, IntOf, Linked, NumberFact, NumberOf, ShapeFact, Shaped, TypedViewFact,
-    Viewed,
+    Float64, Held, Int32, IntOf, Linked, NumberOf, Shaped, Viewed,
 };
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/builtins.rs"]

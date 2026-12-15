@@ -7,6 +7,7 @@
 //! a row still emits jumps to the frame's miss block, and a projection with a reachable miss is no
 //! Jones-optimal residual: it is refused, so the caller keeps nothing a Static fact decides.
 
+use quench_edge::Held;
 use super::*;
 use crate::compiled::object_slots::Emit;
 
@@ -16,7 +17,7 @@ use quench_runtime::staged::abstract_frame::Slot;
 use quench_runtime::typed_ir::{IntRange, Reals, Type};
 use quench_runtime::staged::NumericStage as _;
 use quench_runtime::staged::{
-    self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
+    self as staged, Float64, Int32, NumberOperation,
 };
 
 mod element_grow;

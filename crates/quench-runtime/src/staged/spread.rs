@@ -187,7 +187,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation.gathered_call() {
         Some((call, destination)) => {
-            stage.call(CallKind::Host);
+            stage.call(CallKind::Guest);
             if let Some((site, array)) = call.applied(destination)
                 && let Some(value) = frame.call_array(stage, &site, array)
             {

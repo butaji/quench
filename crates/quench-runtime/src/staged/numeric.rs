@@ -1,6 +1,6 @@
 //! Number x Number semantics over `Stage`/`Frame`, shared by the interpreter and native tiers.
 
-use super::{Frame, Stage, Step};
+use super::{AllocKind, CallKind, Frame, Stage, Step};
 use crate::bytecode::{FieldLookup, Operand, Register};
 #[cfg(not(stencil_build))]
 use crate::vm::operations::binary_operator;
@@ -260,6 +260,10 @@ pub fn step_of<const KIND: u8, S: NumericStage, F: ArithFrame<S>>(
         #[cfg(not(stencil_build))]
         (Some(operation), Step::Unresolved) => match binary_parts(&operation) {
             Some((destination, left, right, operator)) => {
+                // `+` may concatenate (Storage), run ToPrimitive's valueOf/toString (Guest), and reads operand text.
+                stage.call(CallKind::Guest);
+                stage.heap_read();
+                stage.allocate(AllocKind::Storage);
                 let answer = frame.general_binary(
                     stage,
                     super::GeneralBinary {

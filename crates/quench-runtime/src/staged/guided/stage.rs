@@ -2,11 +2,12 @@
 //! the abstract stage's, and each operation runs on both halves. Control, spans and call windows
 //! go to their own files; this file is the impl's one table of operations.
 
+use quench_edge::Held;
 use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{AllocKind, CallKind, Float64, ImageWord, NumberFact, Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, CallKind, Float64, ImageWord, Passed, Stage, StagedRecordSpace, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -237,8 +238,8 @@ impl<S: Stage> Stage for Guided<S> {
         paired!(
             self,
             box_number,
-            (Float64::by_fact(inner, NumberFact::float64_home())),
-            (Float64::by_fact(abstract_word, NumberFact::float64_home()))
+            (Float64::by_fact(Held::tested(inner))),
+            (Float64::by_fact(Held::tested(abstract_word)))
         )
     }
     fn clamp_u8(&mut self, a: Self::Word) -> Self::Word {

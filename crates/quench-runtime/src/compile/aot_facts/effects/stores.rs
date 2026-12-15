@@ -12,7 +12,7 @@ pub(super) fn writes(
     pc: usize,
     instruction: WideInstruction,
     operation: Decoded,
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
 ) {
     unfollowed_writes(ctx, instruction, operation, events);
@@ -28,10 +28,10 @@ pub(super) fn write(
     stable: bool,
     events: &mut Events,
     key: Key,
-    fact: Fact,
+    fact: AotSlot,
 ) {
     let fact = if !stable && pc < ctx.parameter_end {
-        Fact::UNKNOWN
+        AotSlot::UNKNOWN
     } else {
         fact
     };
@@ -70,7 +70,7 @@ fn unfollowed_writes(
 
 /// Records the stores into a frame or environment slot, or a capture, that `operation` makes, with the facts
 /// they store.
-fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[Fact], events: &mut Events) {
+fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[AotSlot], events: &mut Events) {
     match operation {
         // A captured or global binding is no parameter: a store of it stays as the flow proves
         // it even in the prologue, where a register store may be overwritten by an argument.
@@ -101,7 +101,7 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[Fact], eve
             true,
             events,
             ctx.scope.binding(ctx.id, local),
-            Fact::UNKNOWN,
+            AotSlot::UNKNOWN,
         ),
         _ => {}
     }
@@ -113,7 +113,7 @@ fn capture_store(
     ctx: &Ctx<'_>,
     pc: usize,
     (source, depth, slot): (Register, u16, u16),
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
 ) {
     match ctx.scope.owner(ctx.id, depth) {
@@ -137,7 +137,7 @@ fn global_stores(
     ctx: &Ctx<'_>,
     pc: usize,
     operation: Decoded,
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
 ) {
     match operation {
@@ -154,7 +154,7 @@ fn global_stores(
             | Operation::StoreField { atom, .. }
             | Operation::FieldStoreMiss { atom, .. }
             | Operation::FieldAdd { atom, .. },
-        ) => write(ctx, pc, true, events, Key::Global(atom), Fact::UNKNOWN),
+        ) => write(ctx, pc, true, events, Key::Global(atom), AotSlot::UNKNOWN),
         _ => {}
     }
 }
@@ -165,7 +165,7 @@ fn member_stores(
     ctx: &Ctx<'_>,
     instruction: WideInstruction,
     operation: Decoded,
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
 ) {
     class_definition_store(instruction, operation, state, events);
@@ -178,7 +178,7 @@ fn member_stores(
             Operation::StoreField { atom, .. }
             | Operation::FieldStoreMiss { atom, .. }
             | Operation::FieldAdd { atom, .. },
-        ) => events.writes.push((Key::Member(atom), Fact::UNKNOWN)),
+        ) => events.writes.push((Key::Member(atom), AotSlot::UNKNOWN)),
         Some(Operation::ElementWrite { key, .. }) if !state[usize::from(key)].is_number() => {
             events.wild_member = true
         }
@@ -192,7 +192,7 @@ fn member_stores(
         {
             events
                 .writes
-                .push((Key::Member(instruction.atom_index()), Fact::UNKNOWN));
+                .push((Key::Member(instruction.atom_index()), AotSlot::UNKNOWN));
         }
         _ => {}
     }
@@ -203,7 +203,7 @@ fn member_stores(
 fn class_definition_store(
     instruction: WideInstruction,
     operation: Decoded,
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
 ) {
     if let Some(Operation::Protocol {
@@ -229,7 +229,7 @@ fn class_definition_store(
 
 /// An indexed store (`SetIndex a=value b=base c=key`) into the array a field holds joins the field's element
 /// type (`Key::Element`), whatever form it decodes to.
-fn element_store(instruction: WideInstruction, state: &[Fact], events: &mut Events) {
+fn element_store(instruction: WideInstruction, state: &[AotSlot], events: &mut Events) {
     if instruction.op() == crate::bytecode::Op::SetIndex
         && let Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) =
             state[usize::from(instruction.register_b())].origin
@@ -248,7 +248,7 @@ fn set_field_store(
     value: Register,
     base: Option<Register>,
     atom: u32,
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
 ) {
     events
@@ -257,12 +257,12 @@ fn set_field_store(
     let owner = match base {
         Some(base) => state[usize::from(base)],
         None if !ctx.is_root => this_fact(ctx),
-        None => Fact::UNKNOWN,
+        None => AotSlot::UNKNOWN,
     };
     if let Some(Origin::Prototype(prototype)) = owner.origin {
         events.prototype_write = Some((prototype, atom));
     }
-    // A store into an object of a known class (`Fact::class_site`) is that class's own field, as a class
+    // A store into an object of a known class (`AotSlot::class_site`) is that class's own field, as a class
     // body's method is (`DefinePropertyRecord`): a method on its prototype (`C.prototype.m = f`), or a data
     // field of its instances (`this.link = link` in `C`), which a read off an instance of `C` resolves per class.
     if let Some((class, true, _)) = owner.class_site() {

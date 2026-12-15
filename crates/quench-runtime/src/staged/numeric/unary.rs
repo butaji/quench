@@ -1,7 +1,7 @@
 //! The unary and update rows: `+x`, `-x`, `++`/`--` and ToNumeric of a Number, each leaving to the VM's operator
 //! where its words do not decide it.
 
-use super::super::{Float64, Int32, NumericUpdate, callout};
+use super::super::{AllocKind, CallKind, Float64, Int32, NumericUpdate, callout};
 use super::*;
 
 /// The int32 operation that leaves at an overflow and at a negative zero.
@@ -144,7 +144,10 @@ pub(super) fn general_unary<S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match source.register_index() {
         Some(value) if frame.general_operators() => {
+            // A BigInt operand's operator allocates its result; ToPrimitive may run guest code and read the operand.
             stage.call(CallKind::Guest);
+            stage.heap_read();
+            stage.allocate(AllocKind::Storage);
             let answer = frame.general_unary(stage, operator, value);
             callout::defining(stage, frame, answer, Some(destination))
         }
@@ -277,7 +280,10 @@ pub(super) fn general_update<S: NumericStage, F: ArithFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    // ToNumeric may run valueOf (Guest), reads the operand, and a BigInt step allocates its result.
     stage.call(CallKind::Guest);
+    stage.heap_read();
+    stage.allocate(AllocKind::Storage);
     let answer = frame.general_update(stage, update, source);
     callout::defining(stage, frame, answer, Some(destination))
 }

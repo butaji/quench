@@ -1,6 +1,7 @@
 //! The lane's operator capability (`ArithFrame`) over its operands, written once (`lane_arith_frame!`) for each
 //! frame that holds the lane's operand reads: the lane frame in every row mode (`MODE`).
 
+use quench_edge::Held;
 use super::*;
 
 /// `ArithFrame` for the lane frame type `$frame<ACC>`, which holds the register file (`registers`, `read_value`),
@@ -134,10 +135,9 @@ macro_rules! lane_arith_frame {
                     && let Some(register) = operand.register_index()
                 {
                     if self.operands_int() {
-                        return Some(Int32::by_fact(
-                            u64::from(self.registers.get(register).to_bits() as u32),
-                            IntFact::int32_home(),
-                        )); // The operand form fixed int32 homes.
+                        return Some(Int32::by_fact(Held::tested(u64::from(
+                            self.registers.get(register).to_bits() as u32,
+                        )))); // The operand form fixed int32 homes.
                     }
                     return self.registers.int(register, &edge); // The staged guard, lowered to the register's two dwords.
                 }

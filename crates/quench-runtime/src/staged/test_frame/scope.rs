@@ -1,8 +1,9 @@
 //! The names, environment, global and host-step callouts of `TestFrame` (on when `names` is set and
 //! they answer), and its Number, allocation and operator callouts.
 
+use quench_edge::Held;
 use super::*;
-use crate::staged::{Allocation, EdgeEvent, FactEdge, Float64, Int32, IntFact, NumberFact};
+use crate::staged::{Allocation, EdgeEvent, FactEdge, Float64, Int32};
 
 /// The `window` size an allocation reads from its registers, as the allocation test counts them.
 fn window_values(allocation: Allocation) -> i32 {
@@ -287,7 +288,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
         match self.hooks.numbers {
             Numbers::Words(words) => {
                 let (fact, word) = self.number_word(operand)?;
-                Some(Int32::by_fact((words.int)(fact, word), IntFact::int32_home()))
+                Some(Int32::by_fact(Held::tested((words.int)(fact, word))))
             }
             Numbers::Checked | Numbers::Raw => {
                 let value = Value::from_bits(self.operand_word(operand)?);
@@ -306,7 +307,7 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
             return self.int_operand(stage, operand, miss);
         }
         let word = self.to_int32_word(operand)?;
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::by_fact(Held::tested(word)))
     }
 
     fn number_operand(
@@ -319,11 +320,11 @@ impl<'p, F: Copy> ArithFrame<Concrete> for TestFrame<'p, F> {
             Numbers::Words(words) => {
                 let (fact, word) = self.number_word(operand)?;
                 let bits = (words.number)(fact, word);
-                Some(Float64::by_fact(bits, NumberFact::float64_home()))
+                Some(Float64::by_fact(Held::tested(bits)))
             }
             Numbers::Raw => {
                 let word = self.operand_word(operand)?;
-                Some(Float64::by_fact(word, NumberFact::float64_home()))
+                Some(Float64::by_fact(Held::tested(word)))
             }
             Numbers::Checked => {
                 let value = Value::from_bits(self.operand_word(operand)?);

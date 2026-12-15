@@ -7,7 +7,8 @@ use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, TextPart};
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
-use super::{Float64, GeneralBinary, Int32, IntFact, IntOf, NumberFact, NumberOf, NumericUpdate};
+use super::{Float64, GeneralBinary, Int32, IntOf, NumberOf, NumericUpdate};
+use quench_edge::{Held, int32_of_type, number_of_type};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::{IntRange, Reals, Type};
@@ -321,7 +322,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
     ) -> Option<IntOf<Abstract>> {
         let stage = stage.abstract_half();
         let slot = self.operand_in(stage, operand)?;
-        let int = Int32::by_fact(slot.value, IntFact::of_type(slot.ty.machine())?);
+        let int = Int32::by_fact(int32_of_type(slot.ty.machine(), slot.value)?);
         self.read_number(operand, slot.value);
         Some(int)
     }
@@ -339,13 +340,13 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         let stage = stage.abstract_half();
         let slot = self.operand_in(stage, operand)?;
         if slot.ty.is_int32() {
-            let int = Int32::by_fact(slot.value, IntFact::of_type(Type::INT32)?);
+            let int = Int32::by_fact(int32_of_type(Type::INT32, slot.value)?);
             let mut word = Float64::of_int(stage, int).word();
             word.reals = Reals::of_ints(slot.ty.int_range().unwrap_or(IntRange::FULL));
             self.read_number(operand, word);
-            return Some(Float64::by_fact(word, NumberFact::float64_home()));
+            return Some(Float64::by_fact(Held::tested(word)));
         }
-        let number = Float64::by_fact(slot.value, NumberFact::of_type(slot.ty)?);
+        let number = Float64::by_fact(number_of_type(slot.ty, slot.value)?);
         self.read_number(operand, slot.value);
         Some(number)
     }
@@ -369,7 +370,7 @@ impl<T: AbstractHalf> super::ArithFrame<T> for AbstractFrame {
         }
         let number = slot.ty.is_subtype(Type::NUMBER).then_some(slot.value)?;
         let word = super::NumericStage::to_int32(stage, number, miss)?;
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::by_fact(Held::tested(word)))
     }
     fn prove_number(
         &mut self,

@@ -20,6 +20,7 @@ use super::typed_elements::{
 use super::{Concrete, ElementFrame, NumericStage, Operation, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
+use crate::staged::CallKind;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::Type;
 
@@ -82,6 +83,7 @@ fn prove_and_keep<S: Stage, F: ElementFrame<S>>(
     writable: bool,
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
+    stage.heap_read();
     let records = frame.array_records(stage)?;
     let objects = frame.indexed_object_records(stage);
     let view = prove_view(stage, records, objects, base, writable, miss)?;
@@ -130,11 +132,13 @@ fn read_any_backing<S: NumericStage, F: ElementFrame<S>>(
     key: Operand,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    stage.heap_read();
     let records = frame.array_records(stage)?;
     let objects = frame.indexed_object_records(stage);
     let Some(index) = frame.index_offset(stage, key, miss) else {
         return read_host(stage, frame, object, key, miss);
     };
+    stage.heap_read();
     frame.element_probed(
         stage,
         miss,
@@ -170,14 +174,17 @@ fn read_view<S: NumericStage, F: ElementFrame<S>>(
         // with no Number made of it), so a consumer that wants an int -- a `switch`'s
         // `IntCaseIndex`, which otherwise converts a double on every dispatch -- reads it as one.
         ElementView::Typed(view) => typed_read(stage, view, index, miss),
-        ElementView::Dense(view) => frame.element_probed(
-            stage,
-            miss,
-            #[inline(always)]
-            |stage, _, absent| read_element(stage, view, index, absent),
-            #[inline(always)]
-            |stage, frame, miss| read_host(stage, frame, object, key, miss),
-        ),
+        ElementView::Dense(view) => {
+            stage.heap_read();
+            frame.element_probed(
+                stage,
+                miss,
+                #[inline(always)]
+                |stage, _, absent| read_element(stage, view, index, absent),
+                #[inline(always)]
+                |stage, frame, miss| read_host(stage, frame, object, key, miss),
+            )
+        }
     }
 }
 
@@ -319,6 +326,8 @@ fn element_load_call<S: NumericStage, F: ElementFrame<S>>(
     (base, key): (Operand, Operand),
     destination: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.heap_read();
+    stage.call(CallKind::Guest);
     let answer = frame.element_load(stage, [base, key], destination);
     super::callout::defining(stage, frame, answer, Some(destination))
 }

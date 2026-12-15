@@ -1,6 +1,7 @@
 //! Storage is derived from the solved effects, independently of instruction
 //! encoding. A site has one contiguous run of fields in property order.
 //! Captured slots and fields share the same packing rule.
+use quench_edge::Held;
 use quench_runtime::staged::closed_numbers::{Absent, NumberHeld, absent_bytes};
 use super::representation::{join, rep_of};
 use super::{Rep, SlotAt, closed_code, ir};

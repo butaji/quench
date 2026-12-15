@@ -9,6 +9,7 @@
 //! retires the body (`ProgramStore::retire_dead_native_calls`), and the identity a word names is
 //! never a reused one.
 
+use quench_edge::Held;
 use super::super::{DirectCallee, DirectCandidates};
 use super::call_plan::builtin::{self, BuiltinCall};
 use super::call_plan::inline::{Callee, Context, InlineSite};

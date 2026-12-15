@@ -3,7 +3,8 @@
 //! loop's entry projected, or to the VM, and which of the VM's entries completes what no arm
 //! takes (its own-field hit, through the bound slot first, or its adding entries).
 
-use crate::staged::CallKind;
+use quench_edge::Held;
+use crate::staged::{AllocKind, CallKind};
 use super::Stage;
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
@@ -63,7 +64,6 @@ pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
-    stage.heap_write();
     store_value(stage, frame, base, (value, fact), value, (atom, site), miss)
 }
 
@@ -160,6 +160,7 @@ fn entry_store<S: Stage, F: PropertyFrame<S>>(
     frame: &mut F,
     (_, (_, site), value, miss): Operands<S::Word, S::Miss>,
 ) -> Option<S::Word> {
+    stage.heap_write();
     frame
         .entry_slot_store(stage, site, value, miss)
         .map(|()| value)
@@ -203,6 +204,7 @@ fn hinted_store_answer<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     let at = receiver_at(stage, frame, base, miss)?;
     let tagged = source;
+    stage.heap_write();
     if frame
         .field_store_hinted(stage, at.1, site, tagged, (id, slot), narrow)
         .is_none()
@@ -223,7 +225,8 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     let at = receiver_at(stage, frame, base, miss)?;
     let tagged = source;
-    stage.call(CallKind::Helper);
+    stage.heap_write();
+    stage.call(CallKind::Guest);
     frame.field_store_polymorphic(stage, at.1, atom, site, tagged, (id, slot))?;
     Some(source)
 }
@@ -238,6 +241,7 @@ fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
     (id, slot): (u32, u16),
 ) -> Option<S::Word> {
     let (owner, object) = receiver_at(stage, frame, base, miss)?;
+    stage.heap_read();
     let reached = frame.receiver_record(stage, owner, object, false, miss)?;
     super::store::cell_own_store(
         stage,
@@ -246,7 +250,10 @@ fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
         source,
         miss,
         #[inline(always)]
-        |stage, miss| frame.cell_store_gate(stage, object, source, miss),
+        |stage, miss| {
+            stage.heap_read();
+            frame.cell_store_gate(stage, object, source, miss)
+        },
     )?;
     Some(source)
 }
@@ -351,6 +358,7 @@ fn layout_store<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<()> {
     frame.store_admitted(stage, miss)?;
+    stage.heap_read();
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     let record_id = stage.and_imm(object, u64::from(u32::MAX));
     own_store(stage, at.record, record_id, id, true, slot, value, miss)
@@ -370,13 +378,18 @@ fn vm_store<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<()> {
     match join {
         StoreJoin::Host => {
-            stage.call(CallKind::Helper);
+            stage.heap_write();
             frame.field_store_host(stage, object, atom, site, value, miss)
         }
         StoreJoin::Bound => {
-            stage.call(CallKind::Helper);
+            stage.heap_write();
             frame.field_store_bound(stage, owner, object, (atom, site), (value, fact), miss)
         }
-        StoreJoin::Add => frame.field_add(stage, object, atom, site, value, miss),
+        StoreJoin::Add => {
+            stage.allocate(AllocKind::Storage);
+            stage.heap_write();
+            stage.call(CallKind::Guest);
+            frame.field_add(stage, object, atom, site, value, miss)
+        }
     }
 }

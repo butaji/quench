@@ -23,6 +23,7 @@ use super::region::Region;
 use super::{Stage, word_bytes};
 use crate::Value;
 use crate::bytecode::{RETURN_REGISTER, Register};
+use crate::staged::AllocKind;
 
 /// The atoms the records after a step read of its result: `done` and `value`
 /// (`Vm::runtime_atoms`), as raw words a tier compares the reads' operands against.
@@ -228,6 +229,11 @@ pub fn step_iteration_of<S: Stage, F: IterationFrame<S>>(
     stage.guard(reads, miss)?;
     let method = frame.register(stage, site.method);
     let iterator = frame.register(stage, site.iterator);
+    // `step_in_place` reads the iterator record and its array's elements, advances the iterator's
+    // position or done flag, and makes a step result where the kind builds one; it runs no guest code.
+    stage.heap_read();
+    stage.heap_write();
+    stage.allocate(AllocKind::Record);
     let step = frame.step_in_place(stage, method, iterator)?;
     let window = frame.window(stage);
     Some(match step {

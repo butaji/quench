@@ -1,5 +1,6 @@
 //! The register frame of a closed function (`ClosedFrame`): its homes, plans and residue, the operand and slot reads
 //! the row answers come from, and the global and call answers (`GlobalFrame`, `CallFrame`).
+use quench_edge::Held;
 use super::*;
 
 /// The register frame of a closed function (`staged::Frame` over `Emit`): its registers the caller's

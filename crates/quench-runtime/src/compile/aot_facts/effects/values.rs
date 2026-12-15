@@ -10,9 +10,9 @@ pub(super) fn value_of(
     ctx: &Ctx<'_>,
     instruction: WideInstruction,
     operation: Decoded,
-    state: &[Fact],
+    state: &[AotSlot],
     events: &mut Events,
-) -> Fact {
+) -> AotSlot {
     constant_value(ctx, instruction)
         .or_else(|| field_read_value(ctx, instruction, state))
         .or_else(|| construct_value(ctx, instruction, state))
@@ -30,26 +30,26 @@ fn is_global_load(instruction: WideInstruction) -> bool {
 
 /// The fact of a load from `key`: the closure the census proved there, else the binding.
 /// In a typed pass a binding's load takes the join of its writes (`types::Types::binding`).
-fn resolved(ctx: &Ctx<'_>, key: Key) -> Fact {
+fn resolved(ctx: &Ctx<'_>, key: Key) -> AotSlot {
     ctx.resolved.get(&key).copied().map_or_else(
-        || Fact {
+        || AotSlot {
             ty: ctx.types.map_or(Type::ANY, |types| types.binding(key)),
             origin: Some(Origin::Binding(key)),
             class: ctx.types.map_or(Class::Many, |types| types.class(key)),
         },
-        Fact::closure,
+        AotSlot::closure,
     )
 }
 
 /// The fact of a constant load: the atom, the immediate or the Number its constant names.
-fn constant_value(ctx: &Ctx<'_>, instruction: WideInstruction) -> Option<Fact> {
+fn constant_value(ctx: &Ctx<'_>, instruction: WideInstruction) -> Option<AotSlot> {
     let (_, index) = Operation::<(), ()>::decode_constant_load(instruction)?;
     let scope = ctx.scope;
     if let Some(atom) = scope.constant_atoms.get(index).copied().flatten() {
-        return Some(Fact::atom(atom));
+        return Some(AotSlot::atom(atom));
     }
     if let Some(ty) = scope.immediates.get(index).copied().flatten() {
-        return Some(Fact::of(ty));
+        return Some(AotSlot::of(ty));
     }
     Some(
         scope
@@ -57,14 +57,14 @@ fn constant_value(ctx: &Ctx<'_>, instruction: WideInstruction) -> Option<Fact> {
             .get(index)
             .copied()
             .flatten()
-            .map_or(Fact::UNKNOWN, Fact::number),
+            .map_or(AotSlot::UNKNOWN, AotSlot::number),
     )
 }
 
 /// The fact of a named field read. A method read (`o.m(...)`) also writes `this`, which takes no fact
 /// (`step`): its value is the method all the same. A nested lookup (`base.first.second`) delivers its
 /// last field's value.
-fn field_read_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact]) -> Option<Fact> {
+fn field_read_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotSlot]) -> Option<AotSlot> {
     let reads_value = matches!(instruction.op().class(), crate::bytecode::Class::GetField)
         && (instruction.result_flags() & !crate::bytecode::SET_THIS_REGISTER == 0
             || instruction.returns_from_frame());
@@ -84,23 +84,23 @@ fn field_read_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact])
 
 /// The fact of reading `atom` off `base`: `F.prototype` is the object the methods of a function `F` are
 /// stored on (`Origin::Prototype`); any other read takes the member's type and its owner's class.
-fn atom_read(ctx: &Ctx<'_>, atom: u32, base: FieldBase, state: &[Fact]) -> Fact {
+fn atom_read(ctx: &Ctx<'_>, atom: u32, base: FieldBase, state: &[AotSlot]) -> AotSlot {
     let owner = base
         .register_index()
         .map(|register| state[usize::from(register)]);
     if ctx.scope.prototype == Some(atom)
         && let Some(prototype) = owner.and_then(prototype_base)
     {
-        return Fact::from(Origin::Prototype(prototype));
+        return AotSlot::from(Origin::Prototype(prototype));
     }
     let (ty, class) = member_type(ctx, base_fact(ctx, base, state), atom);
-    match owner.and_then(Fact::class_site) {
-        Some((owner, instance, guess)) => Fact {
+    match owner.and_then(AotSlot::class_site) {
+        Some((owner, instance, guess)) => AotSlot {
             ty,
             class,
-            ..Fact::member_on(owner, instance, atom, guess)
+            ..AotSlot::member_on(owner, instance, atom, guess)
         },
-        None => Fact::member(atom, ty, class),
+        None => AotSlot::member(atom, ty, class),
     }
 }
 
@@ -111,38 +111,38 @@ fn site_read(
     base: FieldBase,
     first: u32,
     second: Option<u32>,
-    state: &[Fact],
-) -> Fact {
+    state: &[AotSlot],
+) -> AotSlot {
     let (ty, class) = member_type(ctx, base_fact(ctx, base, state), first);
     match second {
         Some(second) => {
-            let (ty, class) = member_type(ctx, Some(Fact::of_class(ty, class)), second);
-            Fact::member(second, ty, class)
+            let (ty, class) = member_type(ctx, Some(AotSlot::of_class(ty, class)), second);
+            AotSlot::member(second, ty, class)
         }
-        None => Fact::member(first, ty, class),
+        None => AotSlot::member(first, ty, class),
     }
 }
 
 /// The fact of a `new`: the instance its constructor's class makes. Otherwise, in a typed pass, the object
 /// it allocated, which replaces a constructor's non-object return.
-fn construct_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact]) -> Option<Fact> {
+fn construct_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotSlot]) -> Option<AotSlot> {
     if instruction.op() != crate::bytecode::Op::Construct {
         return None;
     }
     let callee = state
         .get(usize::from(instruction.register_b()))
         .copied()
-        .unwrap_or(Fact::UNKNOWN);
+        .unwrap_or(AotSlot::UNKNOWN);
     match callee.ty.body_index() {
-        Some(class) => Some(Fact::instance(class)),
+        Some(class) => Some(AotSlot::instance(class)),
         None => ctx
             .types
-            .map(|_| Fact::of(Type::language(crate::ValueType::Object))),
+            .map(|_| AotSlot::of(Type::language(crate::ValueType::Object))),
     }
 }
 
 /// The fact of a plain global name read, which a write through the global object may reach.
-fn global_value(ctx: &Ctx<'_>, instruction: WideInstruction, events: &mut Events) -> Option<Fact> {
+fn global_value(ctx: &Ctx<'_>, instruction: WideInstruction, events: &mut Events) -> Option<AotSlot> {
     if !is_global_load(instruction) {
         return None;
     }
@@ -153,9 +153,9 @@ fn global_value(ctx: &Ctx<'_>, instruction: WideInstruction, events: &mut Events
 
 /// The fact of a closure record, which decodes under its allocation's proof (`Decoder::Literal`), not as
 /// an operation.
-fn closure_value(instruction: WideInstruction) -> Option<Fact> {
+fn closure_value(instruction: WideInstruction) -> Option<AotSlot> {
     match Allocation::decode(instruction, &[]) {
-        Some((_, Allocation::Closure { function })) => Some(Fact::closure(function)),
+        Some((_, Allocation::Closure { function })) => Some(AotSlot::closure(function)),
         _ => None,
     }
 }
@@ -163,7 +163,7 @@ fn closure_value(instruction: WideInstruction) -> Option<Fact> {
 /// The fact of an increment, or of a `Binary` record, in a typed pass: each defines its value from its
 /// operands' types. A `Binary` record, whatever operation it decodes to (none over a constant operand, a
 /// numeric one over registers), is its operator and operands.
-fn typed_record_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact]) -> Option<Fact> {
+fn typed_record_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[AotSlot]) -> Option<AotSlot> {
     ctx.types?;
     match instruction.op() {
         // An increment defines a Number, or a BigInt off one; `never` off `never`.
@@ -176,7 +176,7 @@ fn typed_record_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact
             } else {
                 Type::NUMBER.join(Type::language(crate::ValueType::BigInt))
             };
-            Some(Fact::of(ty))
+            Some(AotSlot::of(ty))
         }
         crate::bytecode::Op::Binary => Some(binary_value(
             ctx.scope,
@@ -193,8 +193,8 @@ fn operation_value(
     ctx: &Ctx<'_>,
     instruction: WideInstruction,
     operation: Decoded,
-    state: &[Fact],
-) -> Fact {
+    state: &[AotSlot],
+) -> AotSlot {
     match operation {
         Some(
             Operation::Move { source, .. }
@@ -207,13 +207,13 @@ fn operation_value(
         Some(Operation::LoadCapture { depth, slot, .. }) => ctx
             .scope
             .owner(ctx.id, depth)
-            .map_or(Fact::UNKNOWN, |owner| {
+            .map_or(AotSlot::UNKNOWN, |owner| {
                 resolved(ctx, ctx.scope.binding(owner, slot))
             }),
         Some(Operation::Allocate {
             allocation: Allocation::Closure { function },
             ..
-        }) => Fact::closure(function),
+        }) => AotSlot::closure(function),
         // A function's `this` is the join of the receivers its calls pass (`types::Types::this`).
         Some(Operation::LoadThis { .. }) if !ctx.is_root => this_fact(ctx),
         _ => computed_value(ctx, instruction, operation, state),
@@ -226,8 +226,8 @@ fn computed_value(
     ctx: &Ctx<'_>,
     instruction: WideInstruction,
     operation: Decoded,
-    state: &[Fact],
-) -> Fact {
+    state: &[AotSlot],
+) -> AotSlot {
     match operation {
         Some(Operation::Number(number)) => number_value(ctx.scope, state, number),
         // The operations whose result is a Boolean, whatever their operands: an equality, a negation, a
@@ -237,8 +237,8 @@ fn computed_value(
             | Operation::LogicalNot { .. }
             | Operation::TypeofTest { .. }
             | Operation::InstanceOf { .. },
-        ) => Fact::of(Type::language(crate::ValueType::Boolean)),
-        Some(Operation::Void { .. }) => Fact::of(Type::language(crate::ValueType::Undefined)),
+        ) => AotSlot::of(Type::language(crate::ValueType::Boolean)),
+        Some(Operation::Void { .. }) => AotSlot::of(Type::language(crate::ValueType::Undefined)),
         // An indexed read of the array a field holds: the field's element type, or `undefined` for a hole or an
         // index past its length. Its base is an operand (a register or a constant), not a register.
         _ if ctx.types.is_some() && instruction.op() == crate::bytecode::Op::GetIndex => {
@@ -251,22 +251,22 @@ fn computed_value(
             operator,
             ..
         }) => binary_value(ctx.scope, state, (left, right), operator),
-        _ => Fact::UNKNOWN,
+        _ => AotSlot::UNKNOWN,
     }
 }
 
 /// The fact of an indexed read of `base`: the element type of the field it was read from (`Key::Element`) or
 /// `undefined` (a hole, an index past the length); any value off anything else.
-fn element_value(ctx: &Ctx<'_>, base: Fact) -> Fact {
+fn element_value(ctx: &Ctx<'_>, base: AotSlot) -> AotSlot {
     match (base.origin, ctx.types) {
         (Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }), Some(types)) => {
-            Fact::of_class(
+            AotSlot::of_class(
                 types
                     .binding(Key::Element(atom))
                     .join(Type::language(crate::ValueType::Undefined)),
                 types.class(Key::Element(atom)),
             )
         }
-        _ => Fact::UNKNOWN,
+        _ => AotSlot::UNKNOWN,
     }
 }

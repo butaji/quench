@@ -6,6 +6,7 @@
 //! must be told apart (a union of classes) holds its class in its first word, read and written as a
 //! field. Every tier that keeps an object in this layout lowers through these rows.
 
+use quench_edge::Held;
 use super::machine::Staged;
 use super::Stage;
 use super::machine::{Lane, Machine, MachineScalar, Unary};

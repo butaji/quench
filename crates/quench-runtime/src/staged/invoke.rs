@@ -376,6 +376,7 @@ pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
             None
         }
     };
+    stage.call(CallKind::Guest);
     frame
         .call_helper(stage, &site, direct)
         .map_or(Step::Unresolved, Step::Value)
@@ -440,8 +441,8 @@ fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     }
     let file = frame.call_registers(stage)?;
     let this = callee_this(stage, frame, file, miss, (site, &plan))?;
-    let room = frame.call_room(stage, miss)?;
     stage.call(CallKind::Guest);
+    let room = frame.call_room(stage, miss)?;
     if let Some(control) = frame.call_hand_over(stage, this, room) {
         return Some(Direct::Activated(control));
     }

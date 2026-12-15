@@ -1,4 +1,5 @@
 //! The Number answers of a closed frame (`staged::NumericFrame`) and the Number row of an operation (`number`).
+use quench_edge::Held;
 use super::frame::ClosedFrame;
 use super::*;
 
@@ -112,7 +113,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             return None;
         }
         match self.operand(stage, operand)? {
-            (word, Rep::Int32) => Some(Int32::by_fact(word, IntFact::int32_home())),
+            (word, Rep::Int32) => Some(Int32::by_fact(Held::tested(word))),
             _ => None,
         }
     }
@@ -126,7 +127,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<Int32<ir::Value>> {
         let operand = self.operand(stage, operand)?;
         let word = int32_word(stage, self.plans.truncated, operand)?;
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::by_fact(Held::tested(word)))
     }
     /// A Number operand by its Static fact: a binary64 as itself, an int32 widened exactly.
     fn number_operand(
@@ -141,7 +142,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
             Absence::Nan | Absence::Equal => staged::closed_numbers::Reading::Nan,
         };
         let word = staged::closed_numbers::number_of(stage.machine(), word, number_held(rep)?, reading);
-        Some(Float64::by_fact(word, NumberFact::float64_home()))
+        Some(Float64::by_fact(Held::tested(word)))
     }
     fn prove_number(
         &mut self,
@@ -153,7 +154,7 @@ impl<H: Homes> staged::ArithFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     }
     fn held_int(&mut self, stage: &mut Emit<'_, '_>, operand: Operand) -> Option<Int32<ir::Value>> {
         let (word, rep) = self.operand(stage, operand)?;
-        (rep == Rep::Int32).then(|| Int32::by_fact(word, IntFact::int32_home()))
+        (rep == Rep::Int32).then(|| Int32::by_fact(Held::tested(word)))
     }
     fn miss(&self) -> ir::Block {
         self.miss

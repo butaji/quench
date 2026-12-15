@@ -11,8 +11,7 @@ use quench_runtime::staged::numeric::{
 };
 use quench_runtime::staged::{
     ArithFrame, CallFrame, Concrete, Constant, Domain, Edge, ElementFrame, EnvironmentFrame,
-    Float64, Frame, GlobalFrame, Int32, IntFact, NegativeZero, NoPlans, NumberFact,
-    NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
+    Float64, Frame, GlobalFrame, Held, Int32, NegativeZero, NoPlans, NumberOperation, NumericFrame, Operation, Overflow, PropertyFrame, Step, op_kind, step_of,
 };
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise, NumberRelation};
 
@@ -328,7 +327,7 @@ impl ArithFrame<Concrete> for NumberFrame {
                 NumberWord::Int(value) => int_word(value),
                 NumberWord::Float(value) => int_word(value as i32),
             };
-        Some(Int32::by_fact(word, IntFact::int32_home()))
+        Some(Int32::by_fact(Held::tested(word)))
     }
     fn number_operand(
         &mut self,
@@ -337,7 +336,7 @@ impl ArithFrame<Concrete> for NumberFrame {
         _miss: (),
     ) -> Option<Float64<u64>> {
         let word = self.number_bits(operand.register_index().expect("a register operand"));
-        Some(Float64::by_fact(word, NumberFact::float64_home()))
+        Some(Float64::by_fact(Held::tested(word)))
     }
     fn prove_number(
         &mut self,

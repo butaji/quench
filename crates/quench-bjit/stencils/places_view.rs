@@ -20,7 +20,7 @@ use crate::stage::StencilStage;
 use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
-use crate::staged::{TypedViewFact, entry};
+use crate::staged::{entry, proof::typed_view_entry_guard};
 use crate::words::S;
 
 /// The hole holding the site table an element access reads its shape facts from (a dense access's
@@ -117,6 +117,6 @@ pub(crate) fn entry_typed<const KIND: u8>(
     let values = entry::entry_word(&mut stage, record, offset);
     let length = entry::entry_word(&mut stage, record, offset + LOOP_ENTRY_ARRAY_COUNT_AT);
     Some(ElementView::Typed(
-        crate::staged::Viewed::by_fact(values, length, native, TypedViewFact::entry_guard()).view(),
+        crate::staged::Viewed::by_fact(typed_view_entry_guard((values, length)), native).view(),
     ))
 }

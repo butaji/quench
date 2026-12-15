@@ -54,6 +54,8 @@ fn get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         match get_field(stage, frame, base, lookup, miss) {
             Some(word) => Step::Value(word),
             None if frame.general_loads() => {
+                stage.heap_read();
+                stage.call(CallKind::Guest);
                 let answer = frame.field_load(stage, lookup, destination);
                 callout::defining(stage, frame, answer, Some(destination))
             }
@@ -110,6 +112,8 @@ fn store_callout<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_stores() {
         return None;
     }
+    stage.heap_write();
+    stage.call(CallKind::Guest);
     frame.field_store(
         stage,
         NamedStore {
@@ -159,6 +163,8 @@ fn host_get_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         let Operation::FieldGetHost { object, atom, site } = operation else {
             unreachable!()
         };
+        stage.heap_read();
+        stage.call(CallKind::Guest);
         frame.field_probe(stage, Owner::Temporary, object, atom, site, miss)
     } else {
         unreachable!()
@@ -203,7 +209,8 @@ fn index_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         let Operation::IndexGetHost { base, key } = operation else {
             unreachable!()
         };
-        stage.call(CallKind::Helper);
+        stage.heap_read();
+        stage.call(CallKind::Guest);
         frame.index_get_host(stage, base, key, miss)
     } else {
         unreachable!()

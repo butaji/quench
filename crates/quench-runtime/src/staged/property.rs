@@ -10,6 +10,7 @@
 //! the proof of is not emitted twice.
 
 #[path = "property/frame.rs"]
+mod callout;
 mod frame;
 #[path = "property/owned.rs"]
 mod owned;
@@ -25,7 +26,8 @@ mod step;
 use super::Stage;
 #[cfg(not(stencil_build))]
 use crate::vm::engine_types::FieldSiteTier;
-use read::{arms_at, callout_read, hold_arms, nested_read, proven_arm, record_read};
+use callout::callout_read;
+use read::{arms_at, hold_arms, nested_read, proven_arm, record_read};
 
 pub use frame::PropertyFrame;
 pub(super) use owned::guard_receiver_shape;
@@ -50,20 +52,18 @@ pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
     plan: FieldPlan<'_>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    stage.heap_read();
     match plan {
         FieldPlan::Arms(list) => {
+            stage.heap_read();
             let at = frame.receiver_record(stage, owner, object, readable, miss)?;
             hold_arms(stage, frame, list, miss)?;
+            stage.heap_read();
             let records = frame.object_records(stage);
-            let proven = frame.proven_shape(stage, owner);
-            let hit = proven.and_then(|(shape, fact)| {
-                list.iter()
-                    .find(|arm| arm.shapes.contains(&shape))
-                    .map(|arm| (arm, fact))
-            });
+            let hit = frame
+                .proven_shape(stage, owner)
+                .and_then(|shape| list.iter().find(|arm| arm.shapes.contains(&shape)));
             match hit {
-                Some((arm, fact)) => proven_arm(stage, arm, (at, fact), records, miss),
+                Some(arm) => proven_arm(stage, arm, at, records, miss),
                 None => arms_at(stage, list, at, records, miss),
             }
         }

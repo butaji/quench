@@ -1,6 +1,7 @@
 //! A closed text word is either an address or an absence sentinel.
 //! The address names the bytes, and does not identify their value.
 
+use quench_edge::Held;
 use super::frame::ClosedFrame;
 use super::*;
 

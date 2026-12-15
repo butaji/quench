@@ -1,7 +1,7 @@
 //! The callee and `this` of a direct call: the receiver the site binds, the callee's identity as the
 //! plan proves it, and the `this` the callee runs with (`callee_this`).
 
-use crate::staged::{CallKind, AllocKind};
+use crate::staged::AllocKind;
 use super::super::plan::{DirectPlan, Identity};
 use super::super::property::get_field;
 use super::super::protocol::{bind_this_with, guard_received};
@@ -65,7 +65,7 @@ fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
             return None;
         }
         (Callee::Method { atom, site: index }, Identity::Guarded(_)) => {
-            stage.call(CallKind::Guest);
+            stage.heap_read();
             frame.call_method(stage, receiver?, atom, index, miss)?
         }
         (_, identity) => {
