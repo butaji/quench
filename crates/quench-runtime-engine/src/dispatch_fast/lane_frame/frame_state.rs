@@ -37,6 +37,7 @@ macro_rules! vacant_frame {
             memory: None,
             memories: None,
             element_span: None,
+            rests_ordinary: false,
             vectors: None,
             reads: Reads::NONE,
             window: None,

@@ -153,6 +153,9 @@ pub(crate) use quench_runtime::staged::helpers::requicken::FLAG_LOCAL_RESULT;
 /// Past every own-site value (at most 120) and below the comparison flags (200).
 pub(crate) const FLAG_ACTIVATION_FRAME: u8 = 150;
 pub(crate) const FLAG_STATIC_DATA: u8 = 151;
+/// `FLAG` of an element write record whose row rests on the ordinary-elements proof of its array
+/// (`Proved<OrdinaryElements>`, `space::INTEGRITY`): the row also adds elements (`ElementFrame::rests_on_ordinary`).
+pub(crate) const FLAG_ORDINARY: u8 = 152;
 pub(crate) const fn local_result_site(op: u16, flag: u8) -> bool {
     flag == FLAG_LOCAL_RESULT
         && (op == quench_runtime::staged::BINARY_ROW

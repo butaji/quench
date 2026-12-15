@@ -190,24 +190,15 @@ impl Places {
         Some((int_bits(length as u32 as i32), Representation::Tagged))
     }
 
-    /// `Frame::array_append`: appends the Number `value` to the array in `array` where its backing
-    /// is writable and its capacity has room (`elements::append_in_room`). A heap value, which the
-    /// barrier logs, is the VM's append.
+    /// `Frame::array_append`: an append is the VM's until an engine row proves the array's elements ordinary
+    /// (`Proved<OrdinaryElements>`); no proof is held here, so the append declines to the general step.
     #[inline(always)]
     pub(crate) fn heap_array_append(
         &mut self,
-        stage: &mut Concrete,
-        array: Register,
-        value: u64,
+        _stage: &mut Concrete,
+        _array: Register,
+        _value: u64,
     ) -> Option<()> {
-        if !(is_int_bits(value) || is_double_bits(value)) {
-            return None;
-        }
-        let records = self.array_records(stage)?;
-        let base = self.tagged(stage, array);
-        let backing = elements::array_backing(stage, records, base, ())?;
-        elements::writable_backing(stage, backing, ())?;
-        elements::append_in_room(stage, backing, value, ())?;
-        Some(())
+        None
     }
 }

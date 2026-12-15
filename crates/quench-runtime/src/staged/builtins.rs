@@ -9,7 +9,7 @@
 //! prototype chain holding no index, which is a dependency, not a per-call test.
 
 use super::elements::{
-    Backing, append_element, array_backing, from_values, other, recount, resizable_backing,
+    Backing, append_element, array_backing, from_values, other, recount, writable_backing,
 };
 use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET};
 use super::math::FloatUnary;
@@ -161,7 +161,7 @@ pub fn array_push_one<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    resizable_backing(stage, backing, miss)?;
+    writable_backing(stage, backing, miss)?;
     let past = stage.ugt_imm(backing.length, PUSH_FROM_MAX);
     let within = stage.not(past);
     stage.guard(within, miss)?;
@@ -246,7 +246,7 @@ fn pop_present<S: Stage>(
 }
 
 /// `pop()` of the dense array `backing` (`pop_last`), where its backing is resizable
-/// (`elements::resizable_backing`): the generic steps' Set of `length` is then one store. The
+/// (`elements::writable_backing`): the generic steps' Set of `length` is then one store. The
 /// caller retires the array storage proofs a shrinking backing falsifies.
 #[inline(always)]
 pub fn array_pop<S: Stage>(
@@ -254,7 +254,7 @@ pub fn array_pop<S: Stage>(
     backing: Backing<S::Word>,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    resizable_backing(stage, backing, miss)?;
+    writable_backing(stage, backing, miss)?;
     pop_last(stage, backing.values, backing.length, miss)
 }
 

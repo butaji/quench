@@ -1,7 +1,7 @@
 //! Dense array writes: element replacement with the backing's count of others kept, appends into
 //! room, and the fills of holes a store may make in place.
 
-use super::backing::{Backing, flagged_backing, resizable_backing};
+use super::backing::{Backing, flagged_backing, writable_backing};
 use super::view::wide_or_double;
 use super::*;
 use crate::heap::{
@@ -128,7 +128,7 @@ pub fn append_element<S: Stage>(
 }
 
 /// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
-/// (`resizable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
+/// (`writable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
 #[inline(always)]
 fn fillable_backing<S: super::super::NumericStage>(
     stage: &mut S,
@@ -142,14 +142,14 @@ fn fillable_backing<S: super::super::NumericStage>(
     let flagged = flagged_backing(stage, record_base, base, miss)?;
     let (length, double, origin) = wide_or_double(stage, flagged.length, miss)?;
     let backing = Backing { length, ..flagged };
-    resizable_backing(stage, backing, miss)?;
+    writable_backing(stage, backing, miss)?;
     let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
     let link = super::super::object::proto_link(stage, object);
     let held = stage.ne_imm(chain, 0u32);
     let linked = stage.eq(link, chain);
     let inherited_clear = stage.both(held, linked);
     // A null prototype ends lookup immediately. The empty shape rules out a
-    // metatable, and resizable_backing already excluded extras (including sparse keys).
+    // metatable, and writable_backing already excluded extras (including sparse keys).
     let null = stage.eq_imm(link, u64::from(crate::heap::NATIVE_OBJECT_LAYOUT.proto_mask));
     let shape = super::super::object::exact_shape(stage, object);
     let unnamed = stage.eq_imm(shape, 0u32);
@@ -163,7 +163,7 @@ fn fillable_backing<S: super::super::NumericStage>(
 /// the array records at `record_base`, whose store the caller proved passes the write barrier
 /// unlogged, where the element is absent: OrdinarySet then defines a plain data element, one write
 /// in place, where the backing is wide or double, the array's own, extensible and plain
-/// (`resizable_backing`) and either unnamed with a null prototype or covered by the held
+/// (`writable_backing`) and either unnamed with a null prototype or covered by the held
 /// index-free chain proof (`chain`, zero while none is held). The element is a hole inside
 /// the backing, filled (`fill_present_hole`), or the slot at its length of a wide backing with
 /// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no

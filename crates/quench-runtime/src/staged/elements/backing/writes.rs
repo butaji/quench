@@ -55,38 +55,16 @@ fn extras_of_record<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> 
     Some(crate::staged::object::extras_record(stage, payload))
 }
 
-/// `backing` as an in-place replacement needs it: its elements owned by this array alone, the
-/// array not frozen and without extras (indexed descriptors, an arguments map, sparse
-/// elements or a prototype watch), as `Vm::try_replace_record_element` requires. `None`
-/// leaves at `miss`.
+/// `backing` as a write through it needs it: its elements owned by this array alone, and the array
+/// without extras (indexed descriptors, an arguments map, sparse elements or a prototype watch), so
+/// its payload word is the backing's header (`array_header`). The array's integrity, frozen and
+/// exotic bits are not read here: a row that writes through this backing rests on the
+/// ordinary-elements proof (`Heap::holds_ordinary_elements`, `space::INTEGRITY`), which every edge
+/// that breaks those bits retires. `None` leaves at `miss`.
 #[inline(always)]
 pub fn writable_backing<S: Stage>(
     stage: &mut S,
     backing: Backing<S::Word>,
-    miss: S::Miss,
-) -> Option<()> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    unbarred_backing(stage, backing, ARRAY.frozen_mask, miss)
-}
-
-/// `writable_backing` of an array that is also extensible, which a change of its length
-/// (`push`, `pop`) needs: `Object::holds_ordinary_elements`' integrity bits are all clear.
-#[inline(always)]
-pub(crate) fn resizable_backing<S: Stage>(
-    stage: &mut S,
-    backing: Backing<S::Word>,
-    miss: S::Miss,
-) -> Option<()> {
-    use crate::heap::NATIVE_ARRAY_LAYOUT as ARRAY;
-    unbarred_backing(stage, backing, ARRAY.integrity_mask, miss)
-}
-
-/// `backing` unshared, plain, and with none of the meta bits `barred`.
-#[inline(always)]
-fn unbarred_backing<S: Stage>(
-    stage: &mut S,
-    backing: Backing<S::Word>,
-    barred: u32,
     miss: S::Miss,
 ) -> Option<()> {
     use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
@@ -97,17 +75,6 @@ fn unbarred_backing<S: Stage>(
     );
     let unique = stage.eq_imm(owners, 1u32);
     stage.guard(unique, miss)?;
-    let object = stage.add_imm(backing.record, ARRAY.object_offset as u64);
-    let meta = crate::staged::object::header_u32(
-        stage,
-        Region::ShapeWord.mutable(),
-        object,
-        OBJECT.meta_offset,
-    );
-    let held = stage.and_imm(meta, u64::from(barred));
-    let clear = stage.eq_imm(held, 0u32);
-    stage.guard(clear, miss)?;
-    // Without extras, this word is the backing's header (`array_header`).
     let payload = stage.load_u64(
         Region::Payload.mutable(),
         backing.record,

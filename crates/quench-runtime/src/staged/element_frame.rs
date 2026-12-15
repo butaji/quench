@@ -122,6 +122,14 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
         self.array_records(stage)
     }
 
+    /// Whether the row rests on the ordinary-elements proof of its array (`Heap::holds_ordinary_elements`,
+    /// a `space::INTEGRITY` dependency): a write through a backing reads no integrity bit, so an addition
+    /// (`elements::store_added`) is made only under it. A frame that rests on none leaves additions.
+    #[inline(always)]
+    fn rests_on_ordinary(&self) -> bool {
+        false
+    }
+
     /// The base of the object record table, where an element read finds a direct object's indexed
     /// store (`elements::indexed_header`): the frame's object records.
     #[inline(always)]

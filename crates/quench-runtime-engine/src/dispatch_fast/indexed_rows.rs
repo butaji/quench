@@ -259,7 +259,7 @@ fn quicken_ordinary_store<const TYPED: bool>(
     if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
         return;
     }
-    let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET, TYPED);
+    let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, TYPED);
     requicken(cx, ip, row, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 
