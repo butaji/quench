@@ -90,7 +90,7 @@ pub struct Realm {
     parked: Option<ParkedRealm>,
     pub intrinsics: RealmIntrinsics,
     pub jobs: std::collections::VecDeque<PendingJob>,
-    pub(in crate::vm) template_objects: FxHashMap<(ProgramId, u32, u32), Value>,
+    pub(in crate::vm) template_objects: crate::dense_map::FlatMap<(ProgramId, u32, u32), Value>,
     pub promise: PromiseRuntime,
 }
 
@@ -104,7 +104,7 @@ impl Realm {
             parked: None,
             intrinsics: RealmIntrinsics::default(),
             jobs: std::collections::VecDeque::new(),
-            template_objects: FxHashMap::default(),
+            template_objects: crate::dense_map::FlatMap::new(),
             promise: Default::default(),
         }
     }

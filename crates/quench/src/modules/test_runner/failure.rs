@@ -9,7 +9,6 @@ use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 const TEST_FAILURE_CODE: crate::modules::codes::Code = crate::modules::codes::TEST_FAILURE;
 const FRAME_START: &str = "    at ";
-const ERROR_NAME: &str = "Error";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum FailureType {
@@ -159,7 +158,10 @@ fn name_field(
     let Some(name) = unwrapped_property(c, unwrapped, "name")? else {
         return Ok(None);
     };
-    if c.truthy_rooted(name)? && c.string_text(name)?.as_deref() != Some(ERROR_NAME) {
+    if c.truthy_rooted(name)?
+        && c.string_text(name)?.as_deref()
+            != Some(quench_runtime::staged::error_class::ErrorClass::Error.name())
+    {
         return Ok(yaml(c, name, &mut Vec::new())?.map(|name| ("name".to_owned(), name)));
     }
     Ok(None)
