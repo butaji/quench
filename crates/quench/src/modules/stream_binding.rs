@@ -10,6 +10,7 @@ use std::{
     rc::Rc,
 };
 use crate::host::shared_vm::operation;
+use crate::modules::handle_state::{errno_status, status};
 #[path = "stream_binding/requests.rs"]
 mod requests;
 
@@ -202,16 +203,13 @@ pub(crate) fn write_buffer(
     let admission = net::try_native_write(&mut shared.borrow_mut().tcp, socket, &bytes);
     let (asynchronous, error) = match admission {
         Ok(net::NativeWriteAdmission::Synchronous) => (false, 0),
-        Err(error) => (false, write_errno(&error)),
+        Err(error) => (false, errno_status(&error, libc::EIO)),
         Ok(net::NativeWriteAdmission::Queued { written }) => {
             queue_write(c, receiver, socket, request, &bytes[written..])?
         }
     };
     publish_write_result(c, bytes.len(), asynchronous, error)?;
     Ok(c.number(f64::from(error)))
-}
-fn write_errno(error: &std::io::Error) -> i32 {
-    -error.raw_os_error().unwrap_or(libc::EIO)
 }
 fn release_roots(c: &mut Context<'_>, request: RootId, handle: RootId) {
     c.release_root(request);
@@ -253,7 +251,7 @@ fn queue_write(
             let retired = retire_unqueued_request(c, lease);
             release_roots(c, request, handle);
             retired?;
-            Ok((false, write_errno(&error)))
+            Ok((false, errno_status(&error, libc::EIO)))
         }
     }
 }
@@ -289,10 +287,7 @@ pub(crate) fn read_start(
     if r.is_ok() {
         retain_reader(c, id, receiver)?;
     }
-    Ok(c.number(
-        r.err()
-            .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EINVAL)) as f64,
-    ))
+    Ok(status(c, r, libc::EINVAL))
 }
 pub(crate) fn read_stop(
     c: &mut Context<'_>,

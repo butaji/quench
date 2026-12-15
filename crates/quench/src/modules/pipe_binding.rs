@@ -73,11 +73,6 @@ pub(crate) fn resource_view(c: &mut Context<'_>, r: RootId) -> Result<View, Root
         .map_or(View::Detached, |e| View::Active(e.resource)))
 }
 
-/// The negated errno of a failed operation, `EIO` when the error carries none.
-fn error_status(error: &std::io::Error) -> i32 {
-    -error.raw_os_error().unwrap_or(libc::EIO)
-}
-
 /// `PipeWrap`'s binding, built once per runtime.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0binding:pipe_wrap", build_binding)

@@ -16,13 +16,6 @@ pub(crate) fn identity(c: &mut Context<'_>, receiver: RootId) -> Result<Option<u
 pub(super) fn id(c: &mut Context<'_>, r: RootId) -> Result<u64, RootedError> {
     identity(c, r)?.ok_or_else(|| illegal_invocation(c))
 }
-pub(super) fn status(c: &mut Context<'_>, result: std::io::Result<()>) -> RootId {
-    c.number(
-        result
-            .err()
-            .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EIO)) as f64,
-    )
-}
 // V8 Uint32Value used by UDPWrap::DoBind/DoConnect: truncation modulo
 // the uint32 domain, including NaN/infinity/function coercion to zero.
 pub(super) fn uint32_value(c: &mut Context<'_>, value: RootId) -> Result<u32, RootedError> {

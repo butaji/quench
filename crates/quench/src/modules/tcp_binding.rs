@@ -3,6 +3,7 @@
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::{define_data, define_table};
+use crate::modules::handle_state::status;
 use super::child_process_ipc_shared_vm::destroy_transferred_public_socket;
 use super::net_shared_vm as net;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state};
@@ -19,12 +20,6 @@ const SOCKET: u32 = 0;
 const SERVER: u32 = 1;
 fn id(c: &mut Context<'_>, o: RootId) -> Result<u64, RootedError> {
     super::net_reference_shared_vm::handle_id(c, o).map_err(|_| illegal_invocation(c))
-}
-fn status(c: &mut Context<'_>, r: std::io::Result<()>) -> RootId {
-    c.number(
-        r.err()
-            .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EINVAL)) as f64,
-    )
 }
 /// `UV_TCP_IPV6ONLY`: the bind flag that restricts a server to IPv6.
 const UV_TCP_IPV6ONLY: u32 = 1;
@@ -148,7 +143,7 @@ fn bind(
         std::net::SocketAddr::new(ip, port),
         flags,
     );
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EINVAL))
 }
 pub(crate) fn bind4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     bind(c, r, a, false)
@@ -174,7 +169,7 @@ pub(crate) fn listen(
             .tcp_listeners
             .insert(endpoint, root);
     }
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EINVAL))
 }
 pub(crate) fn name(
     c: &mut Context<'_>,
@@ -195,7 +190,7 @@ pub(crate) fn name(
             define_data(c, out, &[(Key::Name("port"), v)], Attrs::ENUMERABLE)?;
             Ok(c.number(0.0))
         }
-        Err(e) => Ok(status(c, Err(e))),
+        Err(e) => Ok(status(c, Err(e), libc::EINVAL)),
     }
 }
 pub(crate) fn queue(

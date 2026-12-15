@@ -5,7 +5,8 @@
 //! closing".
 
 use crate::host::SharedNodeState;
-use crate::modules::js::{InNodeHost, node_state};
+use crate::modules::js::{Context, InNodeHost, node_state};
+use quench_runtime::RootId;
 
 /// Whether a handle still accepts work or is closing. A closed handle is removed from its
 /// table, so the closed state has no value of its own.
@@ -144,4 +145,14 @@ impl Ends {
             Self::ReadEnded | Self::Both => Self::Both,
         };
     }
+}
+
+/// The negated errno of a failed operation, `fallback` when the error carries none.
+pub(crate) fn errno_status(error: &std::io::Error, fallback: i32) -> i32 {
+    -error.raw_os_error().unwrap_or(fallback)
+}
+
+/// A completed operation as a JS status: zero on success, else its negated errno.
+pub(crate) fn status(c: &mut Context<'_>, result: std::io::Result<()>, fallback: i32) -> RootId {
+    c.number(result.err().map_or(0, |e| errno_status(&e, fallback)) as f64)
 }

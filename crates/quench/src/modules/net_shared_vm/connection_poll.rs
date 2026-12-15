@@ -1,5 +1,6 @@
 //! Readiness of pending connects, accepts, write completions and native connects.
 use super::*;
+use crate::modules::handle_state::errno_status;
 
 pub(super) fn poll_connects(transport: &mut Transport) -> Vec<TransportEvent> {
     let mut events = Vec::new();
@@ -173,7 +174,7 @@ pub(super) fn poll_native_connects(transport: &mut Transport) -> Vec<TransportEv
             Err(error) => {
                 // libuv keeps the actual failed TCP descriptor alive until close.
                 transport.native_tcp_unbound.insert(id, connection.socket);
-                -error.raw_os_error().unwrap_or(libc::EIO)
+                errno_status(&error, libc::EIO)
             }
         };
         events.push(TransportEvent::NativeConnectComplete { request, status });

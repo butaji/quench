@@ -44,7 +44,8 @@ pub(crate) use socket_ops::{
     recv_start, recv_stop, reference, sock_name,
 };
 pub(crate) use teardown::cleanup;
-use wrap::{address, id, status, uint32_value};
+use wrap::{address, id, uint32_value};
+use crate::modules::handle_state::{errno_status, status};
 pub(crate) use wrap::{construct, identity, send_wrap};
 #[derive(Default)]
 pub(crate) struct State {
@@ -137,7 +138,7 @@ fn bind(
         .get_mut(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|s| s.io.bind(address, flags));
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn bind4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     bind(c, r, a, false)
@@ -209,7 +210,7 @@ fn settle_send(
         }
         Err((token, error)) => {
             release_send_token(c, token);
-            Ok(status(c, Err(error)))
+            Ok(status(c, Err(error), libc::EIO))
         }
         Ok(Submission::Asynchronous) => {
             admit_async_send(c, shared, id, request)?;
@@ -341,9 +342,7 @@ fn queued_send(
 }
 /// The errno-style status of a completed send: zero on success.
 fn send_status(result: std::io::Result<usize>) -> i32 {
-    result
-        .err()
-        .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EIO))
+    result.err().map_or(0, |e| errno_status(&e, libc::EIO))
 }
 
 pub(crate) fn poll(
@@ -477,7 +476,7 @@ fn report_buffer_size_error(
     error: std::io::Error,
     recv: bool,
 ) -> Result<RootId, RootedError> {
-    let errno = -error.raw_os_error().unwrap_or(libc::EIO);
+    let errno = errno_status(&error, libc::EIO);
     let number = c.number(errno as f64);
     define_data(c, ctx, &[(Key::Name("errno"), number)], Attrs::ENUMERABLE)?;
     let code = c.string_rooted(&super::util_system_error_shared_vm::system_error_name(

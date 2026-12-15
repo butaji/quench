@@ -25,7 +25,7 @@ fn connect(
         .get_mut(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|s| s.io.connect(address));
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn connect4(
     c: &mut Context<'_>,
@@ -68,7 +68,7 @@ fn name(
             define_data(c, out, &[(Key::Name("port"), port)], Attrs::ENUMERABLE)?;
             Ok(c.number(0.0))
         }
-        Err(e) => Ok(status(c, Err(e))),
+        Err(e) => Ok(status(c, Err(e), libc::EIO)),
     }
 }
 pub(crate) fn sock_name(
@@ -150,7 +150,7 @@ pub(crate) fn recv_start(
             .expect("started native receive")
             .reader = Some(root);
     }
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn recv_stop(
     c: &mut Context<'_>,
@@ -214,7 +214,7 @@ pub(crate) fn disconnect(
         .get(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|socket| socket.io.disconnect());
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 
 pub(crate) fn open(
@@ -229,7 +229,7 @@ pub(crate) fn open(
     let mut state = shared.borrow_mut();
     let result = open_endpoint(&mut state, id, fd);
     drop(state);
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 
 /// Opens the endpoint `id` on `fd`: refused while another endpoint on `fd` is active, sharing the
