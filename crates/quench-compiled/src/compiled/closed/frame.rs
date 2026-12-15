@@ -128,7 +128,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         let write = write?;
         let value = enter(stage, value, from, cell.place.held, write);
         let proof = self.plans.proofs.stored.mint(write.store);
-        staged::sealed::write(stage, record, place, quench_facts::held::StoredValue::with(value, proof));
+        cell.put(stage, record, quench_facts::held::StoredValue::with(value, proof));
         Some(())
     }
     /// The word of a register a row reads, or residue (and a placeholder) where no word holds it.
@@ -157,7 +157,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
         let word = value.word();
-        staged::sealed::write_element(stage, address, place, value);
+        ElementLens(place).put(stage, address, value);
         Some(word)
     }
 

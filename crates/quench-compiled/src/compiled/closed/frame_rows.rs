@@ -345,7 +345,7 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> 
         let proof = self.plans.proofs.stored.mint(write.store);
         let stored = quench_facts::held::StoredValue::with(value, proof);
         let word = stored.word();
-        staged::sealed::write_element(stage, array, write.place, stored);
+        ElementLens(write.place).put(stage, array, stored);
         if let Some(kept) = write.kept {
             stage.builder.def_var(kept, word)
         }

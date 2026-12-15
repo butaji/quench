@@ -2158,6 +2158,7 @@ dependencies = [
 name = "quench-analysis-test"
 version = "0.1.0"
 dependencies = [
+ "quench-facts",
  "quench-runtime",
 ]
 

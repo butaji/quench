@@ -1,9 +1,15 @@
 //! The one fold over the reached rows of a closed program's solve: a catamorphism over the solved IR. A post-solve
-//! analysis that reads each reached row is a `Semantics` (`quench_rows::interpret`) plugged into `fold_forward`; it
-//! never decodes an instruction itself. The fold decodes each row's instruction once, with its call form
-//! (`Invocation::of`), and presents the algebra the row's facts (`RowAt`) as the events of `interpret`.
+//! analysis that reads each reached row is a `Semantics` (`quench_rows::interpret`): `fold_forward` plugs it into the
+//! rows in pc order, and `fold_backward` in reverse pc order, interpreting the reversed stream again for as long as the
+//! state reports a change. The fold decodes each row's instruction once (`Decoded`, with its call form, successors and
+//! the reads it names), and presents the analysis the row's facts (`RowAt`). A semantics never decodes an instruction.
 
-use crate::bytecode::WideInstruction;
+use super::numeric::binary_operation;
+use super::{DecodeContext, NumberOperation, Operation, TruthRule};
+use crate::bytecode::unfold::visit_reads;
+use crate::bytecode::{
+    ImmediateRole, Operand, Register, WideInstruction, instruction_successors,
+};
 use crate::staged::Invocation;
 use crate::staged::abstract_flow::Solved;
 use crate::staged::abstract_frame::{Access, Effect, Snapshot};
@@ -11,8 +17,53 @@ use crate::staged::program_set::ProgramSet;
 use quench_rows::effects::{CallSig, EffectSet};
 use quench_rows::interpret::{M, Semantics, interpret};
 use quench_rows::{Effects, RowRef, Step};
+use smallvec::SmallVec;
 
-/// One reached row of a solved body, as the fold presents it to an algebra.
+/// The registers an instruction reads, as the fold decodes them.
+pub type Reads = SmallVec<[Register; 2]>;
+
+/// What the fold decodes of one reached row, once per fold. Each `RowAt` carries a copy of it.
+#[derive(Clone)]
+pub struct Decoded {
+    /// The call the instruction makes; `None` where the instruction is no call.
+    pub call: Option<Invocation>,
+    /// The pcs control passes to from the row, within the body.
+    pub next: SmallVec<[usize; 2]>,
+    /// The register the instruction defines.
+    pub defined: Option<Register>,
+    /// The defined register of a returning instruction, which its caller observes whole.
+    pub returned: Option<Register>,
+    /// The register a coercive truth test (a branch or `!`) reads for its truthiness alone.
+    pub tested: Option<Register>,
+    /// The registers the instruction reads; `None` where they are unknown, so every register is read whole.
+    pub reads: Option<Reads>,
+    /// Whether `reads` are truncated to their low 32 bits: a bitwise operator's operands are.
+    pub truncates: bool,
+    /// The Number operation the instruction is, if it is one.
+    pub number: Option<NumberOperation>,
+}
+
+impl Decoded {
+    /// Decodes the instruction at `pc` of a body of `len` instructions, under `context`.
+    pub fn of(pc: usize, instruction: WideInstruction, len: usize, context: DecodeContext<'_>) -> Self {
+        let mut next = instruction_successors(pc, instruction);
+        next.retain(|target| *target < len);
+        let (reads, truncates) = reads(instruction);
+        let defined = instruction.defined_register();
+        Self {
+            call: Invocation::of(instruction, context),
+            next,
+            defined,
+            returned: defined.filter(|_| instruction.split_return().1),
+            tested: tested(instruction, context),
+            reads,
+            truncates,
+            number: Operation::number_of(instruction),
+        }
+    }
+}
+
+/// One reached row of a solved body, as the fold presents it to an analysis.
 pub struct RowAt<'a> {
     /// The global function whose body the row belongs to (`Solved::source`).
     pub function: u32,
@@ -24,8 +75,16 @@ pub struct RowAt<'a> {
     pub before: &'a Snapshot,
     /// The effect the solve recorded for the row (`before.effect`).
     pub effect: Option<Effect>,
-    /// The call the instruction makes, decoded once by the fold; `None` where the instruction is no call.
-    pub call: Option<Invocation>,
+    /// What the fold decodes of the row (`Decoded`).
+    pub decoded: Decoded,
+    /// The decode context of the row's function, for the constants its operands name.
+    pub context: DecodeContext<'a>,
+}
+
+/// A reached row as the fold decoded it: its instruction and `Decoded`. A row the solve did not reach has none.
+struct Reached {
+    instruction: WideInstruction,
+    decoded: Decoded,
 }
 
 /// Folds every reached row of every solved body into `acc`, with `semantics`: each body is one `interpret`.
@@ -38,43 +97,85 @@ pub fn fold_forward<'a, S: Semantics<Event = RowAt<'a>>>(
     solved.iter().flatten().fold(acc, |acc, body| fold_body(set, body, semantics, acc))
 }
 
-/// Folds the reached rows of one solved body into `acc`, with `semantics`. The body runs at its function's row
-/// (`function_row`). A row the solve did not reach is skipped.
+/// Folds the reached rows of one solved body into `acc`, with `semantics`, in pc order. The body runs at its
+/// function's row (`function_row`). A row the solve did not reach is skipped.
 pub fn fold_body<'a, S: Semantics<Event = RowAt<'a>>>(
     set: &'a ProgramSet<'_>,
     body: &'a Solved,
     semantics: &S,
     acc: S::State,
 ) -> S::State {
-    let row = function_row(body.source);
-    interpret(&Signed(semantics), row, acc, events(set, body)).into_parts().0
+    let rows = decode(set, body);
+    let events = events(body, set.context(body.source), &rows);
+    interpret(&Signed(semantics), function_row(body.source), acc, events).into_parts().0
 }
 
-/// The row a body's events run at: the function's index, split over the two halves of a `RowRef`.
+/// Folds the reached rows of one solved body into `acc` in reverse pc order. The stream is interpreted again while
+/// `changed` reports that the state moved in the sweep it just ran; `changed` resets that report as it reads it. Each
+/// row is decoded once, before the first sweep.
+pub fn fold_backward<'a, S: Semantics<Event = RowAt<'a>>>(
+    set: &'a ProgramSet<'_>,
+    body: &'a Solved,
+    semantics: &S,
+    mut state: S::State,
+    changed: impl Fn(&mut S::State) -> bool,
+) -> S::State {
+    let rows = decode(set, body);
+    let row = function_row(body.source);
+    loop {
+        let reversed = events(body, set.context(body.source), &rows).into_iter().rev();
+        state = interpret(semantics, row, state, reversed).into_parts().0;
+        if !changed(&mut state) {
+            return state;
+        }
+    }
+}
+
+/// The function's row, split over the two halves of a `RowRef`: the function's index.
 fn function_row(function: u32) -> RowRef {
     RowRef::new((function >> 16) as u16, function as u16)
 }
 
-/// The reached rows of `body`, in pc order, each as the event the fold presents.
-fn events<'a>(set: &'a ProgramSet<'_>, body: &'a Solved) -> impl Iterator<Item = RowAt<'a>> + 'a {
-    let rows = set.record(body.source).instructions().zip(&body.before).enumerate();
-    rows.filter_map(move |(pc, (instruction, row))| {
-        let before = row.as_ref()?;
-        Some(RowAt {
-            function: body.source,
-            pc,
-            instruction,
-            before,
-            effect: before.effect,
-            call: Invocation::of(instruction, set.context(body.source)),
+/// Decodes every row of `body` once, by pc: `None` where the solve did not reach the row.
+fn decode(set: &ProgramSet<'_>, body: &Solved) -> Vec<Option<Reached>> {
+    let context = set.context(body.source);
+    let code: Vec<WideInstruction> = set.record(body.source).instructions().collect();
+    let len = code.len();
+    code.iter()
+        .enumerate()
+        .map(|(pc, &instruction)| {
+            body.before.get(pc)?.as_ref()?;
+            let decoded = Decoded::of(pc, instruction, len, context);
+            Some(Reached { instruction, decoded })
         })
-    })
+        .collect()
+}
+
+/// The reached rows of `body`, in pc order, each as the event the fold presents. The events own their decoding, so an
+/// analysis may hold them past the sweep that produced them.
+fn events<'a>(body: &'a Solved, context: DecodeContext<'a>, rows: &[Option<Reached>]) -> Vec<RowAt<'a>> {
+    rows.iter()
+        .enumerate()
+        .filter_map(|(pc, row)| {
+            let reached = row.as_ref()?;
+            let before = body.before.get(pc)?.as_ref()?;
+            Some(RowAt {
+                function: body.source,
+                pc,
+                instruction: reached.instruction,
+                before,
+                effect: before.effect,
+                decoded: reached.decoded.clone(),
+                context,
+            })
+        })
+        .collect()
 }
 
 /// The effect signature of a row, where the solve records one: a call's, a write's, or an abort's. A row with none
 /// runs as `M::pure`.
 fn signature(at: &RowAt<'_>) -> Option<Effects> {
-    if at.call.is_some() {
+    if at.decoded.call.is_some() {
         return Some(CallSig::EFFECTS);
     }
     match at.effect {
@@ -88,7 +189,7 @@ fn signature(at: &RowAt<'_>) -> Option<Effects> {
     }
 }
 
-/// The algebra's semantics with each row's effect signature first, as one `Atom` step of the trace.
+/// The semantics with each row's effect signature first, as one `Atom` step of the trace.
 struct Signed<'s, S>(&'s S);
 
 impl<'a, S: Semantics<Event = RowAt<'a>>> Semantics for Signed<'_, S> {
@@ -102,5 +203,35 @@ impl<'a, S: Semantics<Event = RowAt<'a>>> Semantics for Signed<'_, S> {
             Some(effects) => M::emit(Step::Atom(effects), ()).bind(|()| next),
             None => next,
         }
+    }
+}
+
+/// The reads of `instruction` and whether they truncate to their low 32 bits. Only a bitwise operation truncates
+/// unconditionally. A reader whose registers the renamer cannot name observes the entire frame (`None`).
+pub fn reads(instruction: WideInstruction) -> (Option<Reads>, bool) {
+    if instruction.op().immediate_role() != ImmediateRole::BinaryOperator {
+        let mut reads = Reads::new();
+        let complete = visit_reads(instruction, &mut |register| reads.push(register));
+        return (complete.then_some(reads), false);
+    }
+    let (left, right) = (instruction.operand_b(), instruction.operand_c());
+    let operation = binary_operation(instruction.binary_operator(), instruction.result_register(), left, right);
+    let registers = [left, right]
+        .into_iter()
+        .filter_map(Operand::register_index)
+        .collect();
+    (
+        Some(registers),
+        matches!(operation, Some(NumberOperation::Bitwise(_))),
+    )
+}
+
+/// The register a coercive truth test (a branch or `!`) reads for its truthiness alone. A nullish-or-false test also
+/// observes nullishness, so it is an ordinary whole read.
+fn tested(instruction: WideInstruction, context: DecodeContext<'_>) -> Option<Register> {
+    match Operation::<(), ()>::decode(instruction, context)? {
+        Operation::JumpIf { register, truth: TruthRule::Coercive, .. } => Some(register),
+        Operation::LogicalNot { source, truth: TruthRule::Coercive, .. } => Some(source),
+        _ => None,
     }
 }
