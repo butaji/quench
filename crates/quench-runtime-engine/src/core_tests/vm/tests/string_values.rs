@@ -21,11 +21,7 @@ fn string_method_reads_follow_the_prototype_values() {
       for (i = 0; i < 300; i++) s += tail("ab").length;
       print(String(s));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "string-read-hints.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["381490"]);
+    assert_eq!(printed_lines(source, "string-read-hints.js"), ["381490"]);
 }
 
 #[test]
@@ -171,16 +167,7 @@ print(out.join("|"));
     let expected = [
         r#"""|0|"a"|1|"Z"|1|"é"|1|"中"|1|"\ud83d"|1|"\ude00"|1|"~"|1|""|0|""|0|Va|1|1|128|true|b|c|300|abcdef0123456789abcdef0123456789abcdef0123456789ab"#,
     ];
-    let program = Engine::specialize(source, "ascii-unit-strings.js").unwrap();
-    for mode in [None, Some(quench_runtime::ExecutionMode::Compiled)] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        if let Some(mode) = mode {
-            vm.set_execution_mode(mode);
-        }
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), expected, "{mode:?}");
-    }
+    assert_output_in_both_modes(source, "ascii-unit-strings.js", &expected);
 }
 
 #[cfg(not(quench_profiled))]
@@ -224,12 +211,8 @@ fn lane_char_code_at_keeps_its_coercions_and_patched_methods() {
       out.push("abc".charCodeAt(1));
       print(out.join(","));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-char-code-at.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-char-code-at.js"),
         [
             "2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,patched1,98"
         ]
@@ -250,12 +233,8 @@ fn ascii_string_building_keeps_text_across_the_inline_length() {
       out.push(joined, joined.length, `${1}${2}${3}`, `${""}`, `${"a".repeat(22)}`.length, `${"a".repeat(23)}`.length);
       print(out.join("|"));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "string-building.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "string-building.js"),
         [
             "16|x18|true|15|233|17|x19|true|16|233|18|x20|true|17|233|19|x21|true|18|233|20|x22|true|19|233|21|x23|true|20|233|22|x24|true|21|233|23|x25|true|22|233|24|x26|true|23|233|abcdefghijklmnopqrstuvwxyz0123|30|123||22|23"
         ]
@@ -272,12 +251,8 @@ class C { "\uD800m"() { return 8; } "ok"() { return 9; } }
 const c = new C();
 print(JSON.stringify(Object.keys(o).map((k) => Array.from(k, (ch) => ch.charCodeAt(0)))) + "|" + o.p + "|" + o["\uD800"] + "|" + c["\uD800m"]() + "|" + c.ok() + "|" + Object.getOwnPropertyNames(C.prototype).map((k) => k.length).join());
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "quoted-keys.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "quoted-keys.js"),
         ["[[97],[55296],[98],[120,9,121],[56320,122]]|4|2|8|9|11,2,2"]
     );
 }

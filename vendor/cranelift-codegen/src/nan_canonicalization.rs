@@ -11,13 +11,13 @@ use crate::opts::MemFlagsData;
 use crate::timing;
 
 /// Perform the NaN canonicalization pass.
-pub fn do_nan_canonicalization(func: &mut Function, has_vector_support: bool) {
+pub fn do_nan_canonicalization(func: &mut Function) {
     let _tt = timing::canonicalize_nans();
     let mut pos = FuncCursor::new(func);
     while let Some(_block) = pos.next_block() {
         while let Some(inst) = pos.next_inst() {
             if is_fp_arith(&mut pos, inst) {
-                add_nan_canon_seq(&mut pos, inst, has_vector_support);
+                add_nan_canon_seq(&mut pos, inst);
             }
         }
     }
@@ -53,7 +53,7 @@ fn is_fp_arith(pos: &mut FuncCursor, inst: Inst) -> bool {
 }
 
 /// Append a sequence of canonicalizing instructions after the given instruction.
-fn add_nan_canon_seq(pos: &mut FuncCursor, inst: Inst, has_vector_support: bool) {
+fn add_nan_canon_seq(pos: &mut FuncCursor, inst: Inst) {
     // Select the instruction result, result type. Replace the instruction
     // result and step forward before inserting the canonicalization sequence.
     let val = pos.func.dfg.first_result(inst);
@@ -96,19 +96,11 @@ fn add_nan_canon_seq(pos: &mut FuncCursor, inst: Inst, has_vector_support: bool)
         }
         types::F32 => {
             let canon_nan = pos.ins().f32const(Ieee32::NAN);
-            if has_vector_support {
-                vectorized_scalar_select(pos, canon_nan, types::F32X4);
-            } else {
-                scalar_select(pos, canon_nan);
-            }
+            vectorized_scalar_select(pos, canon_nan, types::F32X4);
         }
         types::F64 => {
             let canon_nan = pos.ins().f64const(Ieee64::NAN);
-            if has_vector_support {
-                vectorized_scalar_select(pos, canon_nan, types::F64X2);
-            } else {
-                scalar_select(pos, canon_nan);
-            }
+            vectorized_scalar_select(pos, canon_nan, types::F64X2);
         }
         types::F32X4 => {
             let canon_nan = pos.ins().f32const(Ieee32::NAN);

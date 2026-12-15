@@ -2,9 +2,7 @@
 //! and the realm's WebCrypto constructors.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    Attrs, FunctionName, Key, Member, Method, MethodData, install_members,
-};
+use crate::modules::event_target_shared_vm::{Attrs, FunctionName, Key, install_members, plain_method_keyed};
 
 /// `crypto` must be the realm's `Crypto` receiver for its methods to run.
 fn require_crypto(c: &mut Context<'_>, this: RootId) -> Result<(), RootedError> {
@@ -223,13 +221,10 @@ fn define_key_inspect(c: &mut Context<'_>, prototype: RootId) -> Result<(), Root
     let symbol = get(c, global, "Symbol")?;
     let name = c.string_rooted("nodejs.util.inspect.custom");
     let custom = call_method(c, symbol, "for", &[name])?;
-    let inspect = Member::Method(
-        Method::keyed(
-            Key::Rooted(custom),
-            crate::host::shared_vm::marked_operation!("cryptoKeyInspect"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("[nodejs.util.inspect.custom]")),
+    let inspect = plain_method_keyed(
+        Key::Rooted(custom),
+        crate::host::shared_vm::marked_operation!("cryptoKeyInspect"),
+        FunctionName::Exact("[nodejs.util.inspect.custom]"),
     );
     install_members(c, prototype, &[inspect], Attrs::HIDDEN, &[])?;
     Ok(())

@@ -2,10 +2,8 @@
 //! `performed`) or its meaning (`means`), so no tier names an opcode to answer it.
 
 use super::{Meaning, decoded, means, performed};
-use crate::bytecode::{Op, Register, Traits, WideInstruction};
-use crate::staged::numeric::ArithmeticOperation;
+use crate::bytecode::{Op, Register, WideInstruction};
 use crate::staged::{NumberOperation, Operation};
-use crate::vm::operations::NumberArithmetic;
 
 // The family queries of the compiled tiers: each asks the operation the record performs, so a
 // decoded operation outside the family is an exact no and a record with no staged operation is
@@ -200,48 +198,4 @@ pub(crate) fn is_call(instruction: WideInstruction) -> bool {
 #[inline]
 pub fn callee_register(instruction: WideInstruction) -> Option<Register> {
     is_call(instruction).then(|| instruction.register_b())
-}
-
-/// A plain call or construction record of any form, decoded or not, read from the catalog's `PLAIN_CALL` and
-/// `CONSTRUCTION` rows. Unlike `is_call` and `is_construct`, it includes the eval-flag forms those exclude.
-#[inline]
-pub fn is_call_record(instruction: WideInstruction) -> bool {
-    let traits = instruction.op().traits();
-    traits.has(Traits::PLAIN_CALL) || traits.has(Traits::CONSTRUCTION)
-}
-
-/// A Number addition (`NumericAdd`): the Number `+` the record's operator field names.
-#[inline]
-pub fn is_numeric_add(instruction: WideInstruction) -> bool {
-    match performed(instruction).and_then(Operation::as_number).map(|number| number.0) {
-        Some(NumberOperation::Arithmetic(ArithmeticOperation {
-            operation: NumberArithmetic::Add,
-            ..
-        })) => means(instruction, Meaning::NumericArithmetic),
-        _ => false,
-    }
-}
-
-/// A Number multiplication (`NumericMultiply`): the Number `*` the record's operator field names.
-#[inline]
-pub fn is_numeric_multiply(instruction: WideInstruction) -> bool {
-    match performed(instruction).and_then(Operation::as_number).map(|number| number.0) {
-        Some(NumberOperation::Arithmetic(ArithmeticOperation {
-            operation: NumberArithmetic::Multiply,
-            ..
-        })) => means(instruction, Meaning::NumericArithmetic),
-        _ => false,
-    }
-}
-
-/// Pushes an iterator's cleanup record (`IteratorCleanupPush`).
-#[inline]
-pub fn is_iterator_cleanup_push(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_iterator_cleanup_push().is_some())
-}
-
-/// Pops the innermost iterator cleanup record (`IteratorCleanupPop`).
-#[inline]
-pub fn is_iterator_cleanup_pop(instruction: WideInstruction) -> bool {
-    performed(instruction).is_some_and(|op| op.as_iterator_cleanup_pop().is_some())
 }

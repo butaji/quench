@@ -3,6 +3,7 @@
 use super::*;
 use crate::bytecode::Register;
 use crate::staged::protocol_classes::ClassStep;
+use crate::vm::private_slots::refusals::PrivateRefusal;
 use crate::vm::private_slots::refusals::PrivateAccess;
 
 impl Vm {
@@ -112,7 +113,9 @@ impl Vm {
             ClassStep::PrivateIn { atom } => {
                 let object = second.expect("a private `in` names its object");
                 if !self.is_object_like(object) {
-                    return Err(self.private_in_error(p, atom, object));
+                    let name = self.private_display_name(atom);
+                    let value = self.detail_string(object);
+                    return Err(self.type_error(p, PrivateRefusal::InNonObject { name, value }.message()));
                 }
                 Ok(Some(Value::boolean(
                     self.has_private_brand(p, object, atom),

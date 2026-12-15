@@ -124,6 +124,59 @@ fn method_cache_program(mut program: ResidualProgram) -> ResidualProgram {
     program
 }
 
+/// Compiles every function of `program` up front, as the tests that execute released programs expect.
+fn released(program: ResidualProgram) -> ResidualProgram {
+    program.compile_released();
+    program
+}
+
+/// A released program whose `callMethod` calls `method` through a `CallMethod` site.
+fn method_call_program(program: ResidualProgram) -> ResidualProgram {
+    let program = released(method_cache_program(program));
+    assert!(
+        !program.method_sites.is_empty(),
+        "test must exercise CallMethod"
+    );
+    program
+}
+
+/// Runs `source` after `prepare` in both engine modes, checks the printed lines, and runs
+/// `check` on the specialized VM and its program.
+fn assert_output_in_both_modes(
+    source: &str,
+    name: &str,
+    prepare: fn(ResidualProgram) -> ResidualProgram,
+    expected: &[&str],
+    check: impl Fn(&mut Vm, &ResidualProgram),
+) {
+    for (mode, compile) in [
+        ("specialized", Engine::specialize as fn(&str, &str) -> _),
+        ("unspecialized", Engine::specialize_unspecialized),
+    ] {
+        let output = Rc::new(RefCell::new(Vec::new()));
+        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+        let program = prepare(compile(source, name).unwrap());
+        vm.execute(&program).unwrap();
+        assert_eq!(output.borrow().as_slice(), expected, "{mode}");
+
+        if vm.specialized {
+            check(&mut vm, &program);
+        }
+    }
+}
+
+/// Asserts that no field cache entry for `name` recorded a receiver, so reads of it all took
+/// the generic path.
+fn assert_field_reads_generic(vm: &mut Vm, program: &ResidualProgram, name: &str, message: &str) {
+    let atom = vm.intern_atom(name);
+    assert!(
+        field_cache_entries(vm, program, atom)
+            .iter()
+            .all(|entry| entry.receiver == NO_FIELD_RECEIVER),
+        "{message}"
+    );
+}
+
 /// Marks the register roots of `program`, with its method sites as the method caches.
 fn mark_method_roots(program: &mut ResidualProgram) {
     let methods = program

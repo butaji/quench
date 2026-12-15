@@ -169,17 +169,6 @@ impl TargetIsa for X64Backend {
         12
     }
 
-    #[cfg(feature = "disas")]
-    fn to_capstone(&self) -> Result<capstone::Capstone, capstone::Error> {
-        use capstone::prelude::*;
-        Capstone::new()
-            .x86()
-            .mode(arch::x86::ArchMode::Mode64)
-            .syntax(arch::x86::ArchSyntax::Att)
-            .detail(true)
-            .build()
-    }
-
     fn pretty_print_reg(&self, reg: Reg, size: u8) -> String {
         inst::regs::pretty_print_reg(reg, size)
     }
@@ -231,8 +220,6 @@ pub fn emit_unwind_info(
 ) -> CodegenResult<Option<crate::isa::unwind::UnwindInfo>> {
     #[cfg(feature = "unwind")]
     use crate::isa::unwind::{UnwindInfo, UnwindInfoKind};
-    #[cfg(not(feature = "unwind"))]
-    let _ = buffer;
     Ok(match kind {
         #[cfg(feature = "unwind")]
         UnwindInfoKind::SystemV => {

@@ -90,16 +90,7 @@ for (var r = 0; r < 300; r++) {
 print(out.slice(-3).join(",") + " " + out[100] + " " + out[200] + " " + out[250] + " " + out[260]);
     "#;
     let expected = ["458420,459920,461420 162920 275372 339436 -62597521"];
-    let program = Engine::specialize(source, "osr-loaded-receivers.js").unwrap();
-    for mode in [None, Some(quench_runtime::ExecutionMode::Compiled)] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        if let Some(mode) = mode {
-            vm.set_execution_mode(mode);
-        }
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), expected, "{mode:?}");
-    }
+    assert_output_in_both_modes(source, "osr-loaded-receivers.js", &expected);
 }
 
 /// The program source of `shared_osr_drops_only_the_int32_guards_ranges_and_reads_cover`.
@@ -129,27 +120,11 @@ fn shared_osr_drops_only_the_int32_guards_ranges_and_reads_cover() {
     // `m`'s products and sums stay in range and are read only by sums and bitwise
     // operators; `p` is read by a division, which tells -0 from +0, and `big` overflows.
     let source = SHARED_OSR_DROPS_ONLY_THE_INT32_GUARDS_RANGES_AND_READS_COVER_SOURCE;
-    let program = Engine::specialize(source, "osr-int32-facts.js").unwrap();
-    let interpreted_output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(interpreted_output.clone()))
-        .execute(&program)
-        .unwrap();
-    assert_eq!(
-        interpreted_output.borrow().as_slice(),
-        ["-15100555 43 18079553300791296"]
+    assert_compiled_matches_interpreted(
+        source,
+        "osr-int32-facts.js",
+        Some(&["-15100555 43 18079553300791296"]),
     );
-    for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.execute(&program).unwrap();
-        assert_eq!(
-            compiled_output.borrow().as_slice(),
-            interpreted_output.borrow().as_slice(),
-            "{policy:?}"
-        );
-    }
 }
 
 const FIELD_RECEIVERS_EXIT_SOURCE: &str = r#"

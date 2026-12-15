@@ -5,7 +5,7 @@ use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{self, define_data};
 use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError};
@@ -76,7 +76,7 @@ pub(crate) fn define_prototype(c: &mut Context<'_>, prototype: RootId) -> Result
                 } else {
                     c.string_rooted(name)
                 };
-                classes::method(c, prototype, key, operation, name, None)?;
+                host_members::method(c, prototype, key, name, operation, None, Attrs::HIDDEN)?;
             }
             Member::Fd => {
                 let getter = c.host_function_named(

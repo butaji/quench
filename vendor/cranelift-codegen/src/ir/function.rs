@@ -14,61 +14,15 @@ use crate::ir::{
 };
 use crate::isa::CallConv;
 use crate::write::{write_function, write_function_spec};
-#[cfg(feature = "enable-serde")]
-use alloc::string::String;
 use core::fmt;
-
-#[cfg(feature = "enable-serde")]
-use serde::de::{Deserializer, Error};
-#[cfg(feature = "enable-serde")]
-use serde::ser::Serializer;
-#[cfg(feature = "enable-serde")]
-use serde::{Deserialize, Serialize};
 
 use super::entities::UserExternalNameRef;
 use super::extname::UserFuncName;
 use super::{RelSourceLoc, SourceLoc, UserExternalName};
 
-/// A version marker used to ensure that serialized clif ir is never deserialized with a
-/// different version of Cranelift.
-#[derive(Default, Copy, Clone, Debug, PartialEq, Hash)]
-pub struct VersionMarker;
-
-#[cfg(feature = "enable-serde")]
-impl Serialize for VersionMarker {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: Serializer,
-    {
-        crate::VERSION.serialize(serializer)
-    }
-}
-
-#[cfg(feature = "enable-serde")]
-impl<'de> Deserialize<'de> for VersionMarker {
-    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
-    where
-        D: Deserializer<'de>,
-    {
-        let version = String::deserialize(deserializer)?;
-        if version != crate::VERSION {
-            return Err(D::Error::custom(&format!(
-                "Expected a clif ir function for version {}, found one for version {}",
-                crate::VERSION,
-                version,
-            )));
-        }
-        Ok(VersionMarker)
-    }
-}
-
 /// Function parameters used when creating this function, and that will become applied after
 /// compilation to materialize the final `CompiledCode`.
 #[derive(Clone, PartialEq)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct FunctionParameters {
     /// The first `SourceLoc` appearing in the function, serving as a base for every relative
     /// source loc in the function.
@@ -149,7 +103,6 @@ impl FunctionParameters {
 /// retained truth arm unconditionally. The query has no observable effects and
 /// may be removed when unused, but its result may depend on mutable state.
 #[derive(Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(serde_derive::Serialize, serde_derive::Deserialize))]
 pub struct EffectSpecialization {
     /// Side-effect-free query; observing mutable state still prevents motion across effects.
     pub proof: Inst,
@@ -173,17 +126,7 @@ impl EffectSpecialization {
 /// Additionally, these fields can be the same for two functions that would be compiled the same
 /// way, and finalized by applying `FunctionParameters` onto their `CompiledCodeStencil`.
 #[derive(Clone, PartialEq, Hash)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct FunctionStencil {
-    /// A version marker used to ensure that serialized clif ir is never deserialized with a
-    /// different version of Cranelift.
-    // Note: This must be the first field to ensure that Serde will deserialize it before
-    // attempting to deserialize other fields that are potentially changed between versions.
-    pub version_marker: VersionMarker,
-
     /// Signature of this function.
     pub signature: Signature,
 
@@ -230,13 +173,11 @@ pub struct FunctionStencil {
     /// ensure that a trap happens if the stack pointer goes below the
     /// threshold specified here.
     pub stack_limit: Option<ir::GlobalValue>,
-    #[cfg_attr(feature = "enable-serde", serde(default))]
     /// Frontend-proved effects to specialize, or retain when loop versioning is inapplicable.
     pub effect_specializations: alloc::vec::Vec<EffectSpecialization>,
     /// Stores into thread-private language state. The frontend guarantees that
     /// observation requires an explicit IR effect (including an interrupt poll).
     /// Unlike `notrap`, this permits deferring writes across pure computation.
-    #[cfg_attr(feature = "enable-serde", serde(default))]
     pub private_stores: alloc::vec::Vec<Inst>,
 }
 
@@ -407,7 +348,6 @@ impl FunctionStencil {
 /// Functions can be cloned, but it is not a very fast operation.
 /// The clone will have all the same entity numbers as the original.
 #[derive(Clone, PartialEq)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct Function {
     /// Name of this function.
     ///
@@ -443,7 +383,6 @@ impl Function {
         Self {
             name,
             stencil: FunctionStencil {
-                version_marker: VersionMarker,
                 signature: sig,
                 sized_stack_slots: StackSlots::new(),
                 dynamic_stack_slots: DynamicStackSlots::new(),

@@ -9,7 +9,7 @@ fn stdin_reads_pipe_bytes_and_releases_input_at_end() {
 console.log('identity',stream===process.stdin,stream.fd,stream.readable,typeof stream.resume,typeof stream.pause);
 stream.on('data',chunk=>{buffers&&=Buffer.isBuffer(chunk);pieces.push(chunk)});
 stream.on('end',()=>console.log('input',buffers,Buffer.concat(pieces).toString('utf8')));"#;
-    let observations = observe_node_pair(
+    compare_node_command(
         |command| {
             command.args(["-e", source]);
             let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -20,15 +20,6 @@ stream.on('end',()=>console.log('input',buffers,Buffer.concat(pieces).toString('
         },
         Duration::from_secs(10),
     );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(observation.exit_code, Some(0));
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
 }
 
 #[test]
@@ -36,7 +27,7 @@ stream.on('end',()=>console.log('input',buffers,Buffer.concat(pieces).toString('
 fn cli_stdin_preserves_source_arguments_and_commonjs_origin() {
     let source = "console.log(JSON.stringify([process.argv.slice(1),process.execArgv,__filename,__dirname,module.id,require('path').basename(module.filename)]));";
     for arguments in [vec![], vec!["-", "--argument"]] {
-        let observations = observe_node_pair(
+        compare_node_command(
             |command| {
                 command.args(&arguments);
                 let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -47,17 +38,6 @@ fn cli_stdin_preserves_source_arguments_and_commonjs_origin() {
             },
             Duration::from_secs(10),
         );
-        for observation in &observations {
-            assert!(!observation.timed_out);
-            assert_eq!(
-                observation.exit_code,
-                Some(0),
-                "{}",
-                String::from_utf8_lossy(&observation.stderr)
-            );
-            assert!(observation.stderr.is_empty());
-        }
-        assert_eq!(observations[0].stdout, observations[1].stdout);
     }
 }
 
@@ -67,12 +47,7 @@ fn open_stdin_repeats_public_getter_and_preserves_resume_receiver() {
     let source = r#"const trace=[];const second={};const first={resume(){trace.push(this===first)}};let reads=0;
 Object.defineProperty(process,'stdin',{configurable:true,get(){trace.push('get');return ++reads===1?first:second}});
 console.log(JSON.stringify([process.openStdin.call(null)===second,process.openStdin.name,process.openStdin.length,trace]));"#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(source, &[], Duration::from_secs(10));
 }
 
 #[test]
@@ -89,11 +64,8 @@ child.stdin.end(()=>finished=true);
 child.on('close',(code)=>{assert.strictEqual(code,0);assert.strictEqual(callbacks,11);assert(finished);assert.strictEqual(output,'1048586\n');console.log('complete');});
 "#;
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.args(["-e", SOURCE]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let observation =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                 .unwrap();

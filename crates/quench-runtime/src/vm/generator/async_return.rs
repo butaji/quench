@@ -73,22 +73,33 @@ impl Vm {
         })
     }
 
+    /// The `N` values the running native's environment holds: `missing` when no environment is
+    /// active; `subject` names the state the invalid and malformed errors report.
+    fn active_native_env_values<const N: usize>(
+        &self,
+        missing: &str,
+        subject: &str,
+    ) -> Result<[Value; N], JsError> {
+        let environment = self
+            .active_native_env()
+            .ok_or_else(|| JsError(missing.into()))?;
+        let Some(elements) = self.heap.array_elements(environment) else {
+            return Err(JsError(format!("{subject} state is invalid").into()));
+        };
+        let held_values = elements.values_cow(self.heap.element_arena());
+        <[Value; N]>::try_from(&*held_values)
+            .map_err(|_| JsError(format!("{subject} state is malformed").into()))
+    }
+
     pub(in crate::vm) fn async_generator_return_fulfilled(
         &mut self,
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let environment = self
-            .active_native_env()
-            .ok_or_else(|| JsError("async generator return reaction without state".into()))?;
-        let Some(elements) = self.heap.array_elements(environment) else {
-            return Err(JsError("async generator return state is invalid".into()));
-        };
-        let held_values = elements.values_cow(self.heap.element_arena());
-        let [generator, promise] = &*held_values else {
-            return Err(JsError("async generator return state is malformed".into()));
-        };
-        let (generator, promise) = (*generator, *promise);
+        let [generator, promise] = self.active_native_env_values(
+            "async generator return reaction without state",
+            "async generator return",
+        )?;
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
         let resume_body = self.stop_for_return(generator)?;
         if resume_body && self.prepare_generator_return(generator, value)? {
@@ -148,17 +159,10 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let environment = self
-            .active_native_env()
-            .ok_or_else(|| JsError("async generator return rejection without state".into()))?;
-        let Some(elements) = self.heap.array_elements(environment) else {
-            return Err(JsError("async generator return state is invalid".into()));
-        };
-        let held_values = elements.values_cow(self.heap.element_arena());
-        let [generator, promise] = &*held_values else {
-            return Err(JsError("async generator return state is malformed".into()));
-        };
-        let (generator, promise) = (*generator, *promise);
+        let [generator, promise] = self.active_native_env_values(
+            "async generator return rejection without state",
+            "async generator return",
+        )?;
         if let Some(record) = self.generator_record_mut(generator) {
             record.stop();
         }
@@ -177,25 +181,19 @@ impl Vm {
         p: &ResidualProgram,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let environment = self
-            .active_native_env()
-            .ok_or_else(|| JsError("async delegate return without state".into()))?;
-        let Some(elements) = self.heap.array_elements(environment) else {
-            return Err(JsError("async delegate return state is invalid".into()));
-        };
-        let held_values = elements.values_cow(self.heap.element_arena());
-        let [generator, iterator, destination] = &*held_values else {
-            return Err(JsError("async delegate return state is malformed".into()));
-        };
+        let [generator, iterator, destination] = self.active_native_env_values(
+            "async delegate return without state",
+            "async delegate return",
+        )?;
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if let Some(record) = self.heap.iterator(*iterator)
+        if let Some(record) = self.heap.iterator(iterator)
             && record.kind() == IteratorKind::AsyncFromSync
         {
             let source = &record.source;
             return self.return_from_async_from_sync(
                 p,
-                *generator,
-                *iterator,
+                generator,
+                iterator,
                 *source,
                 Register::from_raw(destination.as_number().unwrap_or(0.0) as u16),
                 value,
@@ -203,8 +201,8 @@ impl Vm {
         }
         self.async_generator_delegate(
             p,
-            *generator,
-            *iterator,
+            generator,
+            iterator,
             Register::from_raw(destination.as_number().unwrap_or(0.0) as u16),
             value,
             false,

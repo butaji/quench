@@ -1,7 +1,6 @@
 //! Int32 and Float64 proofs read from a machine word: the interpreter's checked forms, the pair and
 //! exact conversions a stencil or a specializer takes.
 
-use super::super::machine::Staged;
 use super::*;
 
 #[cfg(not(stencil_build))]
@@ -99,24 +98,6 @@ impl<W: Copy> Proved<W, tag::Int32> {
     {
         let (int, exact) = super::super::value::exact_int32(stage, number.word());
         stage.guard(exact, miss)?;
-        Some(Proved::new_proved(int))
-    }
-    /// The int32 a signed 64-bit integer word is, where the word fits one, else leave at `miss`.
-    #[inline]
-    pub fn of_long<S>(
-        stage: &mut S,
-        word: W,
-        miss: <S as Stage>::Miss,
-        _edge: &FactEdge<'_>,
-    ) -> Option<Self>
-    where
-        S: NumericStage<Word = W, Cond = W> + super::super::machine::MachineScalar<Word = W>,
-    {
-        use super::super::machine::{Lane, Relation, Unary};
-        let int = stage.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word);
-        let widened = stage.raw_unary(Staged::WITNESS, Unary::SignExtend(Lane::I64), int);
-        let fits = stage.raw_compare(Staged::WITNESS, Relation::Equal, widened, word);
-        stage.guard(fits, miss)?;
         Some(Proved::new_proved(int))
     }
 }

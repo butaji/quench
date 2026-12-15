@@ -165,7 +165,7 @@ const NATIVES: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
 ];
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:url", |c| {
+    crate::modules::js::memo(c, "\0binding:url", |c| {
         c.with_startup_intrinsics(|c| {
             let binding = c.object_rooted()?;
             let global = c.global_root()?;

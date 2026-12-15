@@ -87,25 +87,29 @@ pub(crate) fn host_str_rep(cx: &mut NativeContext<'_>, _this: RootId, args: &[Ro
     Ok(alloc_lua_bytes(cx, &out))
 }
 
-pub(crate) fn host_str_reverse(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let a1 = check_arg(args, cx, "reverse", 1)?;
-    let mut s = coerce_bytes_arg(cx, a1, "reverse", 1)?;
-    s.reverse();
+/// The string argument `name` (1) as bytes, rewritten in place by `edit` into a new string.
+fn edited_string_arg(
+    cx: &mut NativeContext<'_>,
+    args: &[RootId],
+    name: &str,
+    edit: fn(&mut [u8]),
+) -> Result<RootId, RootedError> {
+    let a1 = check_arg(args, cx, name, 1)?;
+    let mut s = coerce_bytes_arg(cx, a1, name, 1)?;
+    edit(&mut s);
     Ok(alloc_lua_bytes(cx, &s))
+}
+
+pub(crate) fn host_str_reverse(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
+    edited_string_arg(cx, args, "reverse", <[u8]>::reverse)
 }
 
 pub(crate) fn host_str_lower(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let a1 = check_arg(args, cx, "lower", 1)?;
-    let mut s = coerce_bytes_arg(cx, a1, "lower", 1)?;
-    s.make_ascii_lowercase();
-    Ok(alloc_lua_bytes(cx, &s))
+    edited_string_arg(cx, args, "lower", <[u8]>::make_ascii_lowercase)
 }
 
 pub(crate) fn host_str_upper(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let a1 = check_arg(args, cx, "upper", 1)?;
-    let mut s = coerce_bytes_arg(cx, a1, "upper", 1)?;
-    s.make_ascii_uppercase();
-    Ok(alloc_lua_bytes(cx, &s))
+    edited_string_arg(cx, args, "upper", <[u8]>::make_ascii_uppercase)
 }
 
 fn resolve_pos(pos: i64, len: i64) -> i64 {

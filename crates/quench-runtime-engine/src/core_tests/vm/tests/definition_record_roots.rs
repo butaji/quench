@@ -8,10 +8,7 @@ type CompileFn = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
 
 /// The values of the named globals of `vm`, in the order given.
 fn global_values<const N: usize>(vm: &mut Vm, names: [&str; N]) -> [Value; N] {
-    names.map(|name| {
-        let atom = vm.intern_atom(name);
-        vm.own_property(vm.realm.globals, atom).unwrap()
-    })
+    names.map(|name| global_binding(vm, name))
 }
 
 fn legacy_accessor_source(phase: &str) -> String {
@@ -347,12 +344,8 @@ fn lane_in_place_steps_keep_property_definition_records() {
     // place; computed keys coerce in source order, setters and private methods stay exact, a
     // throwing key conversion raises there, and repeated definitions keep their attributes.
     let source = LANE_IN_PLACE_STEPS_KEEP_PROPERTY_DEFINITION_RECORDS_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-property-records.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-property-records.js"),
         [
             "0|lm/true/true/true/undefined/undefined|undefined/undefined/true/true/function/function|lk/true/true/true/undefined/undefined|undefined/undefined/true/true/function/undefined|cm/true/false/true/undefined/undefined|undefined/undefined/false/true/function/function|ck/true/false/true/undefined/undefined|cs/true/false/true/undefined/undefined|undefined/undefined/false/true/function/function|lm|lk|41|cm|ck|sk|h|cs|7|method+accessor+computed0+ga0|||key0,lset3,key0,cset4,sset5|RangeError:key|RangeError:key|RangeError:key|RangeError:key|1|lm/true/true/true/undefined/undefined|undefined/undefined/true/true/function/function|lk/true/true/true/undefined/undefined|undefined/undefined/true/true/function/undefined|cm/true/false/true/undefined/undefined|undefined/undefined/false/true/function/function|ck/true/false/true/undefined/undefined|cs/true/false/true/undefined/undefined|undefined/undefined/false/true/function/function|lm|lk|42|cm|ck|sk|h|cs|7|method+accessor+computed1+ga1|||key1,lset3,key1,cset4,sset5|RangeError:key|RangeError:key|RangeError:key|RangeError:key|2|lm/true/true/true/undefined/undefined|undefined/undefined/true/true/function/function|lk/true/true/true/undefined/undefined|undefined/undefined/true/true/function/undefined|cm/true/false/true/undefined/undefined|undefined/undefined/false/true/function/function|ck/true/false/true/undefined/undefined|cs/true/false/true/undefined/undefined|undefined/undefined/false/true/function/function|lm|lk|43|cm|ck|sk|h|cs|7|method+accessor+computed2+ga2|||key2,lset3,key2,cset4,sset5|RangeError:key|RangeError:key|RangeError:key|RangeError:key"
         ]

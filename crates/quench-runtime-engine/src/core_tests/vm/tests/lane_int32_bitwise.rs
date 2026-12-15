@@ -82,12 +82,8 @@ fn integer_constant_operands_and_counter_loops_keep_number_semantics() {
       var m = 65536; for (j = 0; j < 3; j++) { m = m * 65536; } out.push(m);
       print(out.join("|"));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "integer-constant-operands.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "integer-constant-operands.js"),
         [
             "5,6,15,-2,0,2.5,20|0,1,0,-7,0,0,0|2147483647,2147483648,6442450941,2147483640,2,1073741823.5,-4|-2147483648,-2147483647,-6442450944,-2147483655,-3,-1073741824,0|1,2.5,4.5,-5.5,1.5,0.75,4|0,a1,NaN,NaN,NaN,NaN,0|1410065408,10000000001,30000000000,9999999993,0,5000000000,1345294336|0,NaN,NaN,NaN,NaN,NaN,0|1,2,3,-6,1,0.5,4|0,1,0,-7,0,0,0|0,NaN,NaN,NaN,NaN,NaN,0|TypeError|21474836445|2147483650|0|-2147483650|12.5|5.5|2147483650|18446744073709552000"
         ]
@@ -161,21 +157,12 @@ fn lane_int_stores_to_packed_objects_keep_their_narrow_form_like_the_interpreter
       for (var k = 0; k < 100; k++) total = (total + bump(a, 5, 1)) | 0;
       globalThis.answer = total + a.count + b.count - proto.count;
     })();"#;
-    let program = Engine::specialize(source, "lane-narrow-stores.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
+    let answers = run_in_both_modes(source, "lane-narrow-stores.js", |vm| {
         assert_eq!(vm.heap.unrepresented_slots(), 0);
         let global = vm.realm.globals;
         let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
+        vm.own_property(global, atom).and_then(Value::as_number)
+    });
     // Node's answer for the same program.
     assert_eq!(answers, [Some(598804650.0); 2]);
 }
@@ -208,22 +195,11 @@ fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
     // as the machine leaves it; what is stored, compared or used as a key is canonical: an
     // integral sum is an int (=== and Map keys), a NaN is the one NaN (Map and Object.is).
     let source = LANE_RAW_SUMS_OF_ELEMENT_READS_STORE_CANONICAL_NUMBERS_SOURCE;
-    let program = Engine::specialize(source, "lane-raw-sums.js").unwrap();
-    let mut answers = Vec::new();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        vm.execute(&program).unwrap();
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        answers.push(vm.own_property(global, atom).and_then(Value::as_number));
-    }
     // Node's answer for the same program.
-    assert_eq!(answers, [Some(4162727.0); 2]);
+    assert_eq!(
+        answers_in_both_modes(source, "lane-raw-sums.js"),
+        [Some(4162727.0); 2]
+    );
 }
 
 #[test]
@@ -327,12 +303,8 @@ fn lane_returning_operators_keep_binary_semantics() {
       }
       print(run());
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "returning-operators.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "returning-operators.js"),
         ["11287485 a11.752 18446744073709551617 42 6 5"]
     );
 }

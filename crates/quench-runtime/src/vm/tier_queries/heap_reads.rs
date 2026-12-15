@@ -218,13 +218,6 @@ impl<'a> HeapReads<'a> {
         self.0.array_elements(value).map(|elements| elements.values_cow(arena))
     }
 
-    /// The element at `index` of the array `value` names, as `ArrayElements::get` reads it.
-    #[inline(always)]
-    pub fn array_get(self, value: Value, index: usize) -> Option<Value> {
-        let arena = &self.0.element_arena;
-        self.0.array_elements(value)?.get(arena, index)
-    }
-
     /// The wide values of the array `value` names (`ArrayElements::wide_values`).
     #[inline(always)]
     pub fn array_wide_values(self, value: Value) -> Option<&'a [Value]> {

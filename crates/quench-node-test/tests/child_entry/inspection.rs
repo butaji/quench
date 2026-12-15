@@ -38,27 +38,13 @@ const UTIL_TYPE_PREDICATES_MATCH_NODE_INTERNAL_BRANDS_SOURCE: &str = r#"
 #[test]
 fn util_type_predicates_match_node_internal_brands() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
+    compare_node_command(
         |command| {
             command
                 .current_dir(directory.path())
                 .args(["-e", UTIL_TYPE_PREDICATES_MATCH_NODE_INTERNAL_BRANDS_SOURCE]);
         },
         Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
     );
 }
 
@@ -114,7 +100,7 @@ const DEEP_COMPARISON_MODES_MATCH_NODE_VALUES_KEYS_AND_PROTOTYPES_SOURCE: &str =
 #[test]
 fn deep_comparison_modes_match_node_values_keys_and_prototypes() {
     let directory = tempfile::tempdir().unwrap();
-    let observations = compare_node_command(
+    compare_node_command(
         |command| {
             command.current_dir(directory.path()).args([
                 "-e",
@@ -122,20 +108,6 @@ fn deep_comparison_modes_match_node_values_keys_and_prototypes() {
             ]);
         },
         Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
     );
 }
 
@@ -150,27 +122,8 @@ for(const constructor of [Number,String]){
 result.push((42).constructor.name,'value'.constructor.name,new Number(1).constructor.name,new String('x').constructor.name);
 console.log(JSON.stringify(result));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    let observations = compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
+    assert!(observations.iter().all(|observation| !observation.stdout.is_empty()));
 }
 
 #[test]
@@ -183,27 +136,8 @@ process.emitWarning=warning=>result.push([warning.name,warning.message,warning.e
 const errorValue={};errorValue[Symbol.for('nodejs.util.inspect.custom')]=function(depth,options,fn){calls.push([depth,fn===original]);return 'payload'};try{new EE().emit('error',errorValue)}catch(error){result.push([error.code,error.message,error.context===errorValue])}
 console.log(JSON.stringify({result,calls}));
 "#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-        assert!(!observation.stdout.is_empty());
-    }
-    assert_eq!(
-        String::from_utf8_lossy(&observations[0].stdout),
-        String::from_utf8_lossy(&observations[1].stdout)
-    );
+    let observations = compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
+    assert!(observations.iter().all(|observation| !observation.stdout.is_empty()));
 }
 
 #[test]

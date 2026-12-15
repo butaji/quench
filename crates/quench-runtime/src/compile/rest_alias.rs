@@ -10,13 +10,12 @@
 use super::FunctionOptions;
 use super::early::{ARGUMENTS, is_direct_eval_call};
 use oxc_ast::ast::{
-    Argument, ArrowFunctionExpression, BindingIdentifier, BindingPattern, CallExpression, Class,
-    DoWhileStatement, Expression, ForInStatement, ForOfStatement, ForStatement, Function,
-    IdentifierReference, NewExpression, Statement, TaggedTemplateExpression, TryStatement,
-    VariableDeclaration, WhileStatement, WithStatement,
+    Argument, BindingIdentifier, BindingPattern, CallExpression, DoWhileStatement, Expression,
+    ForInStatement, ForOfStatement, ForStatement, Function, IdentifierReference, NewExpression,
+    Statement, TaggedTemplateExpression, TryStatement, VariableDeclaration, WhileStatement,
+    WithStatement,
 };
 use oxc_ast_visit::{Visit, walk};
-use oxc_syntax::scope::ScopeFlags;
 
 /// The rest parameter's name, where a function compiled with `options` from `body` may read it
 /// as its `arguments` binding: an ordinary function or method, not a constructor, arrow,
@@ -234,17 +233,7 @@ impl<'a> Visit<'a> for RestUses<'_> {
         self.safe = false;
     }
 
-    fn visit_function(&mut self, _: &Function<'a>, _: ScopeFlags) {
-        self.safe = false;
-    }
-
-    fn visit_arrow_function_expression(&mut self, _: &ArrowFunctionExpression<'a>) {
-        self.safe = false;
-    }
-
-    fn visit_class(&mut self, _: &Class<'a>) {
-        self.safe = false;
-    }
+    stop_at_nested_scopes!(safe = false);
 }
 
 impl super::ast::FunctionCompiler<'_, '_> {

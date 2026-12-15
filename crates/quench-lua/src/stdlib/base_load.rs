@@ -104,7 +104,7 @@ pub(crate) fn host_loadfile(
         return cx.return_multiple(&[u, msg]);
     };
     let src_root = alloc_lua_bytes(cx, &data);
-    let name_root = cx.string_rooted(&format!("@{path}"));
+    let name_root = cx.string_rooted(&crate::file_chunk_name(&path));
     let mut call_args = vec![src_root, name_root];
     if let Some(&mode) = args.get(1) {
         call_args.push(mode);

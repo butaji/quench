@@ -3,12 +3,9 @@
 use super::construction::INTERFACE_ARGUMENTS;
 use super::install::{LATE_METHODS, METHODS};
 use super::slot::Slot;
-use super::{slot, text};
-use crate::modules::event_target_shared_vm::{
-    Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData,
-    install_members,
-};
-use crate::modules::js::{Context, Outcome, arg, call_method, first_args, get};
+use super::{arguments, slot, text};
+use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, MethodData, install_members, plain_method_keyed};
+use crate::modules::js::{arg, call_method, get, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
 
@@ -67,13 +64,10 @@ pub(super) fn legacy_interface(c: &mut Context<'_>, base: RootId) -> Outcome {
     install_members(c, prototype, &question_method, Attrs::ENUMERABLE, &[])?;
     let question = get(c, prototype, "question")?;
     let custom = promisify_custom(c)?;
-    let promised = [Member::Method(
-        Method::keyed(
-            Key::Rooted(custom),
-            crate::host::shared_vm::marked_operation!("readlineQuestionPromise"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("question")),
+    let promised = [plain_method_keyed(
+        Key::Rooted(custom),
+        crate::host::shared_vm::marked_operation!("readlineQuestionPromise"),
+        FunctionName::Exact("question"),
     )];
     install_members(c, question, &promised, Attrs::ENUMERABLE, &[])?;
     let base_prototype = get(c, base, "prototype")?;

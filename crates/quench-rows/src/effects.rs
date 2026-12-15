@@ -60,7 +60,6 @@ pub type Reads = Eff<{ Effects::READS_HEAP.bits() }>;
 pub type Writes = Eff<{ Effects::WRITES_HEAP.bits() }>;
 pub type Throws = Eff<{ Effects::MAY_THROW.bits() }>;
 pub type Control = Eff<{ Effects::CONTROL.bits() }>;
-pub type MayExit = Eff<{ Effects::MAY_EXIT.bits() }>;
 /// The effects of a call alone: control, a throw, and any heap access the callee may make.
 pub type CallSig = Union<Union<Control, Throws>, Union<Reads, Writes>>;
 
@@ -81,8 +80,6 @@ impl Effects {
     /// Every effect bit, the flags and every region: what an operation that may do anything has.
     pub const ANY: Effects = Effects(ALL_BITS);
 
-    /// The alias regions a row can name (the same count as `REGION_SLOTS`).
-    pub const REGIONS: u32 = REGION_SLOTS;
     /// The region that is the frame, not heap memory.
     pub const FRAME: u32 = FRAME_REGION;
 

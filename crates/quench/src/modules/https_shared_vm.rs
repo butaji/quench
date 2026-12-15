@@ -53,7 +53,7 @@ static PER_REQUEST_CHECK_INDEX: std::sync::atomic::AtomicU64 = std::sync::atomic
 /// number (`kPerRequestCheckServerIdentity`): such sockets neither share sessions nor
 /// stay alive for reuse.
 fn per_request_check_slot(c: &mut Context<'_>) -> Outcome {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         c,
         "\0https:perRequestCheckServerIdentity",
         |c| Ok(c.symbol_rooted(Some("per-request checkServerIdentity"))),

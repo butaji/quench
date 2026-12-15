@@ -8,7 +8,7 @@ use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::event_target_shared_vm::Attr;
-use crate::modules::js::{get, node_state};
+use crate::modules::js::{get, is_undefined, node_state};
 use codes::Code;
 use quench_runtime::{NativeContext, RootId, RootedError};
 
@@ -195,7 +195,7 @@ pub(crate) fn decorate_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::Error, &[])
+    decorate_coded_error(context, error, code, ErrorClass::Error)
 }
 
 pub(crate) fn decorate_type_error(
@@ -203,7 +203,19 @@ pub(crate) fn decorate_type_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::TypeError, &[])
+    decorate_coded_error(context, error, code, ErrorClass::TypeError)
+}
+
+/// Defines `value` as the own property `name` of `holder` with `attrs`.
+fn define_named(
+    context: &mut NativeContext<'_>,
+    holder: RootId,
+    name: &str,
+    value: RootId,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let key = context.string_rooted(name);
+    define_data(context, holder, &[(Key::Rooted(key), value)], attrs)
 }
 
 /// The `Code` whose text is `text`, for a code that arrives as a string.
@@ -219,7 +231,7 @@ pub(crate) fn build_coded(
     message: &str,
 ) -> Result<RootId, RootedError> {
     let error = class.create(context, message)?;
-    decorate_coded_error(context, error, code, class, &[])?;
+    decorate_coded_error(context, error, code, class)?;
     Ok(error)
 }
 
@@ -230,10 +242,8 @@ pub(crate) fn throw_coded(
     code: Code,
     message: &str,
 ) -> RootedError {
-    match build_coded(context, class, code, message) {
-        Ok(error) => context.throw(error),
-        Err(failure) => failure,
-    }
+    build_coded(context, class, code, message)
+        .map_or_else(|failure| failure, |error| context.throw(error))
 }
 
 /// A thrown `Error` carrying Node's `code`.
@@ -259,7 +269,7 @@ pub(super) fn decorate_range_error(
     error: RootId,
     code: Code,
 ) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::RangeError, &[])
+    decorate_coded_error(context, error, code, ErrorClass::RangeError)
 }
 
 fn decorate_coded_error(
@@ -267,7 +277,6 @@ fn decorate_coded_error(
     error: RootId,
     code: Code,
     class: ErrorClass,
-    fields: &[(&str, RootId)],
 ) -> Result<(), RootedError> {
     let prototype = coded_error_prototype(context, code, class)?;
     context.set_prototype_rooted(error, prototype)?;
@@ -276,14 +285,13 @@ fn decorate_coded_error(
     let message = context.get_property_rooted(error, message_key)?;
     context.delete_property_rooted(error, message_key)?;
     let code = context.string_rooted(code.as_str());
-    let key = context.string_rooted("code");
-    define_data(context, error, &[(Key::Rooted(key), code)], Attrs::ENUMERABLE)?;
-    for &(name, value) in fields {
-        let install_key = context.string_rooted(name);
-        define_data(context, error, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
-    }
-    define_data(context, error, &[(Key::Rooted(message_key), message)], Attrs::HIDDEN)?;
-    Ok(())
+    define_named(context, error, "code", code, Attrs::ENUMERABLE)?;
+    define_data(
+        context,
+        error,
+        &[(Key::Rooted(message_key), message)],
+        Attrs::HIDDEN,
+    )
 }
 
 pub(crate) fn constructor(
@@ -338,19 +346,13 @@ pub(crate) fn source_positions(
         ("lineNumber", line),
         ("startColumn", column),
     ] {
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            result,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_named(context, result, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }
 
 pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         context,
         "\0binding:errors",
         build_binding,
@@ -369,24 +371,12 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         ),
     ] {
         let function = context.host_function_named(operation, name)?;
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            binding,
-            &[(Key::Rooted(install_key), function)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_named(context, binding, name, function, Attrs::ENUMERABLE)?;
     }
     let codes = context.object_rooted()?;
     for &(name, code) in super::node_protocol_constants::EXIT_CODES {
         let value = context.number(f64::from(code));
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            codes,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::of(&[Attr::Enumerable]),
-        )?;
+        define_named(context, codes, name, value, Attrs::of(&[Attr::Enumerable]))?;
     }
     define_data(
         context,
@@ -398,11 +388,10 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
 }
 
 /// `ErrorClass` and `ErrorPresentation` tags, in declaration order.
-const ERROR_CLASSES: [ErrorClass; 4] = [
+const ERROR_CLASSES: [ErrorClass; 3] = [
     ErrorClass::Error,
     ErrorClass::TypeError,
     ErrorClass::RangeError,
-    ErrorClass::SyntaxError,
 ];
 const ERROR_PRESENTATIONS: [ErrorPresentation; 2] = [
     ErrorPresentation::Direct,
@@ -513,6 +502,84 @@ pub(crate) fn plain_text_coded(
     Ok(error)
 }
 
+/// The message of an `AbortError` with no text of its own.
+pub(crate) const ABORTED: &str = "The operation was aborted";
+
+/// The own-property order of an `AbortError`.
+#[derive(Clone, Copy)]
+pub(crate) enum AbortLayout {
+    /// `code`, `name`, then `cause`.
+    CodeName,
+    /// `name`, `code`, then `cause`.
+    NameCode,
+    /// `cause`, `code`, `name`.
+    CauseFirst,
+}
+
+/// The `cause` an `AbortError` is given, and how it is installed.
+#[derive(Clone, Copy)]
+pub(crate) enum Cause {
+    /// This value, non-enumerable.
+    Value(RootId),
+    /// `signal.reason`, non-enumerable.
+    Reason(RootId),
+    /// `signal.reason`, enumerable, and left out when it is `undefined`.
+    EnumerableReason(RootId),
+}
+
+/// Node's `AbortError`: `message`, `code` `ABORT_ERR` and `name` `AbortError`, in `layout`'s order,
+/// with `cause` when given and `prototype` in place of `Error.prototype` when given.
+pub(crate) fn abort_error(
+    context: &mut NativeContext<'_>,
+    message: &str,
+    layout: AbortLayout,
+    cause: Option<Cause>,
+    prototype: Option<RootId>,
+) -> Result<RootId, RootedError> {
+    let error = context.error_rooted(message)?;
+    if let Some(prototype) = prototype {
+        context.set_prototype_rooted(error, prototype)?;
+    }
+    let cause = match cause {
+        None => None,
+        Some(Cause::Value(value)) => Some((value, Attrs::HIDDEN)),
+        Some(Cause::Reason(signal)) => Some((get(context, signal, "reason")?, Attrs::HIDDEN)),
+        Some(Cause::EnumerableReason(signal)) => {
+            let reason = get(context, signal, "reason")?;
+            (!is_undefined(context, reason)).then_some((reason, Attrs::ENUMERABLE))
+        }
+    };
+    let code = context.string_rooted("ABORT_ERR");
+    let name = context.string_rooted("AbortError");
+    let (first, second) = match layout {
+        AbortLayout::NameCode => ((Key::Name("name"), name), (Key::Name("code"), code)),
+        AbortLayout::CodeName | AbortLayout::CauseFirst => {
+            ((Key::Name("code"), code), (Key::Name("name"), name))
+        }
+    };
+    let cause_first = matches!(layout, AbortLayout::CauseFirst);
+    if cause_first {
+        define_cause(context, error, cause)?;
+    }
+    define_data(context, error, &[first, second], Attrs::ENUMERABLE)?;
+    if !cause_first {
+        define_cause(context, error, cause)?;
+    }
+    Ok(error)
+}
+
+/// Installs `cause`, if any, as `cause` with its attributes.
+fn define_cause(
+    context: &mut NativeContext<'_>,
+    error: RootId,
+    cause: Option<(RootId, Attrs)>,
+) -> Result<(), RootedError> {
+    match cause {
+        Some((value, attrs)) => define_data(context, error, &[(Key::Name("cause"), value)], attrs),
+        None => Ok(()),
+    }
+}
+
 /// `plain_coded`, thrown.
 pub(crate) fn throw_plain_coded(
     context: &mut NativeContext<'_>,
@@ -540,10 +607,8 @@ pub(crate) fn throw_plain_text_coded(
     code: &str,
     message: &str,
 ) -> RootedError {
-    match plain_text_coded(context, class, code, message) {
-        Ok(error) => context.throw(error),
-        Err(failure) => failure,
-    }
+    plain_text_coded(context, class, code, message)
+        .map_or_else(|failure| failure, |error| context.throw(error))
 }
 
 /// Gives `error` its own enumerable `code` and throws it.

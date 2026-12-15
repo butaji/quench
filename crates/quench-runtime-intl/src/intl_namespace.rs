@@ -107,18 +107,6 @@ impl Vm {
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
     }
 
-    /// Sets a constructor's `prototype` (fixed, non-writable) and the prototype's `constructor`.
-    pub(crate) fn link_constructor(&mut self, constructor: Value, prototype: Value) -> Result<(), JsError> {
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)
-    }
-
     fn install_number_format_getter(
         &mut self,
         global: Value,
@@ -362,6 +350,29 @@ impl Vm {
             .collect::<Vec<_>>();
         let prototype = self.array_prototype_for_realm(self.realm.globals);
         self.allocate_array_of(prototype, &elements)
+    }
+
+    /// A `formatToParts` array: one `{ type, value }` object per `(kind, value, extra)` part, plus
+    /// the part's optional `(name, text)` property (`source` or `unit`).
+    pub(crate) fn format_parts_array<K: Into<JsString>, V: Into<JsString>>(
+        &mut self,
+        parts: impl IntoIterator<Item = (K, V, Option<(&'static str, String)>)>,
+    ) -> Result<Value, JsError> {
+        let mut values = Vec::new();
+        for (kind, value, extra) in parts {
+            let object = self.object();
+            let kind = self.allocate_string(kind.into());
+            self.set_hidden_value(object, "type", kind)?;
+            let value = self.allocate_string(value.into());
+            self.set_hidden_value(object, "value", value)?;
+            if let Some((name, text)) = extra {
+                let text = self.allocate_string(text.into());
+                self.set_hidden_value(object, name, text)?;
+            }
+            values.push(object);
+        }
+        let prototype = self.array_prototype_for_realm(self.realm.globals);
+        Ok(self.allocate_array_of(prototype, &values))
     }
 
     pub(super) fn intl_supported_values_of(

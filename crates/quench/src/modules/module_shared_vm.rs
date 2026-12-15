@@ -390,14 +390,12 @@ fn file_url_filename(
 
 /// The `ERR_INVALID_ARG_VALUE` error for a `createRequire` filename.
 fn invalid_filename(context: &mut NativeContext<'_>, input: RootId) -> RootedError {
-    match super::util_shared_vm::argument_value_error(
+    super::util_shared_vm::argument_value_error(
         context,
         input,
         "filename",
         "must be a file URL object, file URL string, or absolute path string",
-    ) {
-        Ok(error) | Err(error) => error,
-    }
+    ).unwrap_or_else(|error| error)
 }
 
 pub(crate) fn create_require(

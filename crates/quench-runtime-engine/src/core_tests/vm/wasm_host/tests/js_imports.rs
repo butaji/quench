@@ -300,41 +300,63 @@ fn inline_arguments_module(signature: &WasmSignature) -> quench_runtime::WasmMod
     .unwrap()
 }
 
-#[test]
-fn compiled_js_import_converts_inline_arguments_and_result() {
-    let signature = WasmSignature {
+/// The signature of the compiled js import tests: three `i32` parameters and an `i32` result.
+fn compiled_js_import_signature() -> WasmSignature {
+    WasmSignature {
         params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
         results: vec![WasmType::I32],
-    };
-    let module = inline_arguments_module(&signature);
+    }
+}
+
+/// Runs function 1 of `module` in a compiled VM, after the script `owner_file` ran, with the
+/// import `name` bound to the JS function that `helper` (source, file) evaluates to. Returns the
+/// VM and the invoke result.
+fn invoke_compiled_js_import(
+    module: &quench_runtime::WasmModule,
+    owner_file: &str,
+    name: &str,
+    signature: WasmSignature,
+    helper: (&str, &str),
+) -> (Vm, Option<WasmValue>) {
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let owner = Engine::specialize("void 0", "compiled-js-import-owner.js").unwrap();
+    let owner = Engine::specialize("void 0", owner_file).unwrap();
     vm.execute(&owner).unwrap();
+    let (source, file) = helper;
     let helper = vm
-        .compile_embedding_host_script(
-            "(dest,src,num)=>dest*10000+src*100+num",
-            "compiled-js-import-helper.js",
-            (0, 0),
-        )
+        .compile_embedding_host_script(source, file, (0, 0))
         .unwrap();
     let target = vm.evaluate_embedding_compiled_script(&helper).unwrap();
     let imported = vm
         .create_wasm_host_function(
-            "_emscripten_memcpy_js",
+            name,
             quench_runtime::heap::WasmHostTarget::Js(target),
             signature,
         )
         .unwrap();
     let imported_root = vm.root(imported);
     let instance = vm
-        .instantiate_wasm_module_with_imports(&module, &[imported_root])
+        .instantiate_wasm_module_with_imports(module, &[imported_root])
         .unwrap();
+    let result = vm.invoke_wasm(&instance, 1, &[]).unwrap();
+    (vm, result)
+}
 
-    assert_eq!(
-        vm.invoke_wasm(&instance, 1, &[]).unwrap(),
-        Some(WasmValue::I32(71_113))
+#[test]
+fn compiled_js_import_converts_inline_arguments_and_result() {
+    let signature = compiled_js_import_signature();
+    let module = inline_arguments_module(&signature);
+    let (vm, result) = invoke_compiled_js_import(
+        &module,
+        "compiled-js-import-owner.js",
+        "_emscripten_memcpy_js",
+        signature,
+        (
+            "(dest,src,num)=>dest*10000+src*100+num",
+            "compiled-js-import-helper.js",
+        ),
     );
+    assert_eq!(result, Some(WasmValue::I32(71_113)));
     assert!(vm.host_frame_count() == 0);
     assert!(vm.active.call_roots.is_empty());
     assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
@@ -342,39 +364,19 @@ fn compiled_js_import_converts_inline_arguments_and_result() {
 
 #[test]
 fn compiled_js_import_keeps_opaque_caller_boundary() {
-    let signature = WasmSignature {
-        params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
-        results: vec![WasmType::I32],
-    };
+    let signature = compiled_js_import_signature();
     let module = compiled_js_import_module("compiled-js-import-opaque-caller", signature.clone());
-    let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let owner = Engine::specialize("void 0", "compiled-js-import-caller-owner.js").unwrap();
-    vm.execute(&owner).unwrap();
-    let helper = vm
-        .compile_embedding_host_script(
+    let (vm, result) = invoke_compiled_js_import(
+        &module,
+        "compiled-js-import-caller-owner.js",
+        "jsImport",
+        signature,
+        (
             "(function imported(){ return imported.caller === null ? 1 : 0; })",
             "compiled-js-import-caller.js",
-            (0, 0),
-        )
-        .unwrap();
-    let target = vm.evaluate_embedding_compiled_script(&helper).unwrap();
-    let imported = vm
-        .create_wasm_host_function(
-            "jsImport",
-            quench_runtime::heap::WasmHostTarget::Js(target),
-            signature,
-        )
-        .unwrap();
-    let imported_root = vm.root(imported);
-    let instance = vm
-        .instantiate_wasm_module_with_imports(&module, &[imported_root])
-        .unwrap();
-
-    assert_eq!(
-        vm.invoke_wasm(&instance, 1, &[]).unwrap(),
-        Some(WasmValue::I32(1))
+        ),
     );
+    assert_eq!(result, Some(WasmValue::I32(1)));
     assert!(vm.host_frame_count() == 0);
     assert!(vm.active.call_roots.is_empty());
     assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
@@ -382,39 +384,19 @@ fn compiled_js_import_keeps_opaque_caller_boundary() {
 
 #[test]
 fn compiled_js_import_preserves_strict_undefined_receiver() {
-    let signature = WasmSignature {
-        params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
-        results: vec![WasmType::I32],
-    };
+    let signature = compiled_js_import_signature();
     let module = compiled_js_import_module("compiled-js-import-strict-receiver", signature.clone());
-    let mut vm = Vm::new(quench_runtime::SystemHost);
-    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    let owner = Engine::specialize("void 0", "compiled-js-import-strict-owner.js").unwrap();
-    vm.execute(&owner).unwrap();
-    let helper = vm
-        .compile_embedding_host_script(
+    let (vm, result) = invoke_compiled_js_import(
+        &module,
+        "compiled-js-import-strict-owner.js",
+        "jsImport",
+        signature,
+        (
             "(function imported(){ 'use strict'; return this === undefined ? 1 : 0; })",
             "compiled-js-import-strict.js",
-            (0, 0),
-        )
-        .unwrap();
-    let target = vm.evaluate_embedding_compiled_script(&helper).unwrap();
-    let imported = vm
-        .create_wasm_host_function(
-            "jsImport",
-            quench_runtime::heap::WasmHostTarget::Js(target),
-            signature,
-        )
-        .unwrap();
-    let imported_root = vm.root(imported);
-    let instance = vm
-        .instantiate_wasm_module_with_imports(&module, &[imported_root])
-        .unwrap();
-
-    assert_eq!(
-        vm.invoke_wasm(&instance, 1, &[]).unwrap(),
-        Some(WasmValue::I32(1))
+        ),
     );
+    assert_eq!(result, Some(WasmValue::I32(1)));
     assert!(vm.host_frame_count() == 0);
     assert!(vm.active.call_roots.is_empty());
     assert_eq!(vm.active.program, quench_runtime::vm::ProgramId::MAIN);
@@ -422,10 +404,7 @@ fn compiled_js_import_preserves_strict_undefined_receiver() {
 
 #[test]
 fn compiled_js_import_throw_after_collection_restores_roots_and_vm_state() {
-    let signature = WasmSignature {
-        params: vec![WasmType::I32, WasmType::I32, WasmType::I32],
-        results: vec![WasmType::I32],
-    };
+    let signature = compiled_js_import_signature();
     let module = compiled_js_import_module("compiled-js-import-throw-gc", signature.clone());
     let mut vm = Vm::new(quench_runtime::SystemHost);
     vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);

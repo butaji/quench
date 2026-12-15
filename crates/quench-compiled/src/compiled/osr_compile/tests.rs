@@ -1,45 +1,41 @@
-use crate::compiled::diagnostics::{DumpSite, dump_native_code, native_dump_directory};
-use quench_emit::jit_backend::NativeCompileRejection;
-use crate::compiled::lane_method_ext::publish_body;
+use crate::compiled_ext_traits::*;
+use quench_runtime::ExecutionMode;
+use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::program_store;
-use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
-use std::rc::Rc;
-use crate::compiled::base_region::function::{Body, BodySpec, build_region};
-use crate::compiled::lane_compile::LaneDependencies;
-use crate::compiled::region_facts::StableFacts;
-use crate::compiled::tier_policy::Tiers;
-use crate::compiled::{
-    CompiledOsrRegion, LaneHelpers, LoopRegion, NativeFieldLoad,
-    Observation, lane_unit, };
-use crate::compiled_ext_traits::*;
-use quench_runtime::code_dependencies::Invalidation;
-use crate::compiled::osr_compile::base_pending::loop_pending;
-use crate::compiled::osr_compile::loop_shapes::*;
-use crate::compiled::osr_compile::pending::PendingOsrRegionOps1;
-use crate::compiled::DirectCallee;
-use crate::compiled::osr_compile::calls::{CallCode, RegionCalls};
-use quench_runtime::bytecode::{FieldLookup, Function, ResidualProgram};
-use quench_runtime::vm::global_facts::GlobalTable;
-use quench_runtime::vm::engine_types::OsrFacts;
 
 #[path = "tests/lane_unit_loops.rs"]
 mod lane_unit_loops;
 #[path = "tests/region_specialized_loops.rs"]
 mod region_specialized_loops;
 
+/// A VM in `mode` with the lane's JIT diagnostics on and entry specializations off, and lane
+/// methods on when `lane_methods` is set.
+fn osr_vm(host: TestHost, mode: ExecutionMode, lane_methods: bool) -> quench_runtime::vm::Vm {
+    let mut vm = quench_runtime::test_support::vm(host);
+    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(&mut vm, mode);
+    vm.programs.enable_js_jit_diagnostics();
+    if lane_methods {
+        vm.programs.enable_js_lane_methods();
+    }
+    vm.programs.disable_js_entry_specializations();
+    vm
+}
+
+/// Asserts that the lane OSR path ran in `vm`.
+fn assert_osr_ran(vm: &quench_runtime::vm::Vm) {
+    assert!(
+        vm.tier_events()
+            .count(quench_runtime::vm::tier_events::Event::OsrRun)
+            > 0,
+        "the lane OSR path ran"
+    );
+}
+
 /// Runs `source` compiled, with OSR diagnostics, to the value it throws, and the native
 /// region runs of the function named `name`.
 fn thrown_with_native_runs(source: &str, name: &str) -> (Option<quench_runtime::Value>, u64) {
     let program = quench_runtime::Engine::specialize(source, "lane-osr-views.js").unwrap();
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::default());
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::default(), ExecutionMode::Compiled, false);
     let thrown = quench_runtime::test_support::execute(&mut vm, &program)
         .unwrap_err()
         .thrown_value();
@@ -100,16 +96,7 @@ fn compiled_run(
     std::rc::Rc<std::cell::RefCell<Vec<String>>>,
 ) {
     let output = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
-    let mut vm = quench_runtime::test_support::vm(quench_runtime::test_host::TestHost::writing_to(
-        output.clone(),
-    ));
-    quench_runtime::vm::engine_calls::EngineVm::set_execution_mode(
-        &mut vm,
-        quench_runtime::ExecutionMode::Compiled,
-    );
-    vm.programs.enable_js_jit_diagnostics();
-    vm.programs.enable_js_lane_methods();
-    vm.programs.disable_js_entry_specializations();
+    let mut vm = osr_vm(TestHost::writing_to(output.clone()), ExecutionMode::Compiled, true);
     quench_runtime::test_support::execute(&mut vm, program).unwrap();
     (vm, output)
 }

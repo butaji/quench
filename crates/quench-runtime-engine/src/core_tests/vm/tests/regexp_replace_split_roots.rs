@@ -129,29 +129,18 @@ fn check_split_case(compile: CompileFn, phase: &str, abrupt: bool) {
     vm.execute(&program).unwrap();
     let (receiver, input, limit) = split_case_values(&mut vm, &program);
     let handles = [receiver, input, limit].map(|v| vm.heap.weak_handle(v).unwrap());
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let outcome = vm.regexp_symbol_split(&program, receiver, &[input, limit]);
     assert_eq!(outcome.is_ok(), !abrupt, "{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active.call_roots.len(), calls);
+    assert_eq!(root_census(&vm), census);
     for (handle, value) in handles.iter().zip([receiver, input, limit]) {
         assert_eq!(vm.heap.weak_value(*handle), Some(value), "{phase}/{abrupt}");
     }
     match outcome {
         Ok(array) => assert_split_array(&mut vm, &program, array, phase),
-        Err(error) => {
-            let atom = vm.intern_atom("kind");
-            let kind = vm
-                .own_property(error.thrown_value().unwrap(), atom)
-                .unwrap();
-            assert_eq!(vm.to_string(&program, kind).unwrap(), phase);
-        }
+        Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
-    vm.collect_now(&program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none(), "{phase}/{abrupt}");
-    }
+    assert_collected(&mut vm, &program, handles);
 }
 
 /// Checks the split pieces and the captured tags of a split result, which stays rooted while the program collects.
@@ -210,56 +199,23 @@ fn replace_case_source(callable: bool, phase: &str, abrupt: bool) -> String {
     )
 }
 
-/// The receiver, input and replacer factory values of a replace case, released once returned.
-fn replace_case_values(vm: &mut Vm, program: &quench_runtime::ResidualProgram) -> Vec<Value> {
-    let mut values = Vec::new();
-    let mut owners = Vec::new();
-    for name in ["receiver", "input", "replacement"] {
-        let atom = vm.intern_atom(name);
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-        let value = vm
-            .call_value(program, factory, Value::UNDEFINED, &[])
-            .unwrap();
-        values.push(value);
-        owners.push(vm.heap.root(value));
-    }
-    for owner in owners {
-        vm.heap.release_root(owner);
-    }
-    values
-}
-
 fn check_replace_case(compile: CompileFn, callable: bool, phase: &str, abrupt: bool) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     let source = replace_case_source(callable, phase, abrupt);
     let program = compile(&source, "regexp-replace-roots.js").unwrap();
     vm.execute(&program).unwrap();
-    let values = replace_case_values(&mut vm, &program);
-    let handles = values
-        .iter()
-        .map(|v| vm.heap.weak_handle(*v).unwrap())
-        .collect::<Vec<_>>();
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let values = factory_results(&mut vm, &program, &["receiver", "input", "replacement"]);
+    let handles = weak_handles_of(&vm, &values);
+    let census = root_census(&vm);
     let outcome = vm.regexp_symbol_replace(&program, values[0], &values[1..]);
     assert_eq!(outcome.is_ok(), !abrupt, "{callable}/{phase}/{abrupt}");
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active.call_roots.len(), calls);
+    assert_eq!(root_census(&vm), census);
     for (handle, value) in handles.iter().zip(&values) {
         assert_eq!(vm.heap.weak_value(*handle), Some(*value));
     }
     match outcome {
         Ok(value) => assert_eq!(vm.to_string(&program, value).unwrap(), "X-a"),
-        Err(error) => {
-            let atom = vm.intern_atom("kind");
-            let value = vm
-                .own_property(error.thrown_value().unwrap(), atom)
-                .unwrap();
-            assert_eq!(vm.to_string(&program, value).unwrap(), phase);
-        }
+        Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
-    vm.collect_now(&program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
-    }
+    assert_collected(&mut vm, &program, handles);
 }

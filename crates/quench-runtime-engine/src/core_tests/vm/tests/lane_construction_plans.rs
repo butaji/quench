@@ -25,11 +25,10 @@ fn lane_constructions_forward_plain_loaded_arguments() {
       }
       print(run() + " " + run2());
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-forwarding-construct.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["2003000 2005000"]);
+    assert_eq!(
+        printed_lines(source, "lane-forwarding-construct.js"),
+        ["2003000 2005000"]
+    );
 }
 
 #[test]
@@ -54,12 +53,8 @@ fn returned_forwarded_constructions_finish_in_the_lane() {
       out.push(JSON.stringify(a.add(a)));
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "returned-forwarded-construct.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "returned-forwarded-construct.js"),
         [r#"{"x":2501,"y":2,"z":-4997} 5832.5 {"x":0,"y":1,"z":0} {"r":0.5} x,y,z {"q":5002}"#]
     );
 }
@@ -88,12 +83,8 @@ fn planned_constructions_run_forwarded_initializers_and_their_defaults() {
       out.push(JSON.stringify(new C(7)));
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "planned-forwarded-construct.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "planned-forwarded-construct.js"),
         [
             r#"{"x":1} {"y":3} {"z":3,"w":0.5} {"d":4} 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 4/0.5 {"v":7}"#
         ]
@@ -119,12 +110,8 @@ fn planned_constructions_store_string_literal_fields() {
       out.push(a.type === b.type, a.label === "name", Object.keys(a).join(), sum);
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "planned-string-fields.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "planned-string-fields.js"),
         [concat!(
             r#"{"type":"t0","start":0,"end":0,"loc":null,"label":"name"}{"u":"été","s":0,"k":"x"} "#,
             r#"{"type":"t997","start":997,"end":0,"loc":null,"label":"name"}{"u":"été","s":997,"k":"x"} "#,
@@ -313,9 +300,8 @@ fn materialized_keeping_activations_forward_the_values_they_kept() {
       for (var i = 0; i < 20; i++) { var t = mk(); if (t !== 1546300800000 && bad < 0) bad = i; }
       print(bad);
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-materialized-keeping.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["-1"]);
+    assert_eq!(
+        printed_lines(source, "lane-materialized-keeping.js"),
+        ["-1"]
+    );
 }

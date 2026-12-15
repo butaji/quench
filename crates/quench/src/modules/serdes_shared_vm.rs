@@ -218,7 +218,7 @@ fn class(
 
 /// `internalBinding('serdes')`: `{ Serializer, Deserializer }`.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:serdes", |c| {
+    crate::modules::js::memo(c, "\0binding:serdes", |c| {
         let binding = c.object_rooted()?;
         let serializer = class(
             c,
@@ -240,7 +240,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// The private symbol a serializer or deserializer keeps its handle id under.
 fn handle_key(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:serdes-handle", |c| {
+    crate::modules::js::memo(c, "\0binding:serdes-handle", |c| {
         Ok(c.private_symbol_rooted(Some("serdes handle")))
     })
 }
@@ -394,7 +394,7 @@ fn release_entry(
 /// After a collection: release what collected handles root, through `serdesPrune`.
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(), RootedError> {
     let shared = runtime.host_mut().shared_state();
-    if shared.borrow().modules.serdes.is_empty() {
+    if shared.borrow().modules.serdes.serializers.is_empty() && shared.borrow().modules.serdes.deserializers.is_empty() {
         return Ok(());
     }
     let prune = runtime.host_function(crate::host::shared_vm::operation!("serdesPrune"))?;
@@ -404,23 +404,4 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
     Ok(())
 }
 
-impl State {
-    fn is_empty(&self) -> bool {
-        self.entries.is_empty()
-    }
-
-    pub(crate) fn write_snapshot(
-        &self,
-        _: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        crate::host::startup_snapshot::require_quiescent(self.is_empty(), "a v8 serializer")
-    }
-
-    pub(crate) fn read_snapshot(
-        &mut self,
-        _: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.entries.clear();
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State { next_id, serializers, deserializers } quiescent(serializers.is_empty() && deserializers.is_empty(), "a v8 serializer") snapped(next_id));

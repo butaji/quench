@@ -62,19 +62,11 @@ if(Stamp.has(Stamp.prototype))throw Error('prototype already stamped');
 new Stamp(Stamp.prototype);
 if(!Stamp.has(Stamp.prototype)||Stamp.read(Stamp.prototype)!==7)throw Error('prototype stamp missing');
 "#;
-    for compile in [Engine::specialize, Engine::specialize_unspecialized] {
-        let program = compile(source, "private-brand-initialization.js").unwrap();
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-private-brands-{}-{}",
-            std::process::id(),
-            program.specialized
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
-        Vm::new(TestHost::default()).execute(&decoded).unwrap();
-        std::fs::remove_file(path).unwrap();
-    }
+    run_each_form_and_binary_round_trip(
+        source,
+        "private-brand-initialization.js",
+        "private-brands",
+    );
 }
 
 #[test]
@@ -105,12 +97,8 @@ fn constant_field_initializers_evaluate_in_the_constructor() {
       out.push(order.join());
       print(out.join("|"));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "class-field-constants.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "class-field-constants.js"),
         [
             "||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|||true|str|true||1/two/|true|true|true|2|n,s,b,u,arr,obj,computed,later,e,x|5|true|7|true|1|s|1|1|computed"
         ]
@@ -156,12 +144,8 @@ fn function_field_initializers_keep_their_scope_and_activation() {
     // Arrow and function initializers evaluate inline unless the constructor binds a name
     // they read (their own parameters aside), or they read `new.target` or call `eval`.
     let source = FUNCTION_FIELD_INITIALIZERS_KEEP_THEIR_SCOPE_AND_ACTIVATION_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "class-field-functions.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "class-field-functions.js"),
         [
             "0|10|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|1|11|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e|2|12|outer|undefined|string|base-hello|object|number|named|get|true|outer|true|ctor-param|shadow,self,p|2|2|arg2|outer-x!|ctor-e"
         ]
@@ -190,12 +174,8 @@ fn lane_in_place_steps_keep_private_brands_and_field_definitions() {
       }
       print(out.join("|"));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-private-fields.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-private-fields.js"),
         [
             "1:0:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:1:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h|1:2:1|true|TypeError|true|1|TypeError|true|TypeError|x+y|x,y|f|g|h"
         ]
@@ -249,12 +229,8 @@ fn lane_private_class_factories_keep_other_classes_sites() {
     // evaluated each time, keep answering from shapes, while each factory class still refuses
     // another evaluation's objects. Eval code that sees a name shares that name alone.
     let source = PRIVATE_FACTORIES_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "lane-private-class-factories.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-private-class-factories.js"),
         ["4543500|TypeError|TypeError|TypeError|TypeError|TypeError|5|5|TypeError|16000"]
     );
     assert!(private_name_unique(&vm, "solo"));

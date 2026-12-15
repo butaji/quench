@@ -4,9 +4,7 @@
 use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs as TableAttrs, FunctionName, Key as TableKey,
-};
+use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, FunctionName, Key as TableKey, plain_method_keyed};
 
 /// The `Server` class as the net table's member.
 const EXPORTED_SERVER: [Member; 1] = [Member::Data(Key::Name("Server"), DataValue::Capture(0))];
@@ -75,13 +73,10 @@ pub(super) fn build_class(
         "asyncDispose",
         "nodejs.asyncDispose",
     )?;
-    let dispose = [Member::Method(
-        Method::keyed(
-            Key::Rooted(key),
-            crate::host::shared_vm::marked_operation!("netServerAsyncDispose"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("[Symbol.asyncDispose]")),
+    let dispose = [plain_method_keyed(
+        Key::Rooted(key),
+        crate::host::shared_vm::marked_operation!("netServerAsyncDispose"),
+        FunctionName::Exact("[Symbol.asyncDispose]"),
     )];
     install_members(c, prototype, &dispose, Attrs::HIDDEN, &[])?;
     crate::modules::net_server_listen::install(c, prototype)?;
@@ -282,7 +277,7 @@ pub(crate) fn server_announce_close(c: &mut Context<'_>, _: RootId, _: &[RootId]
 /// `[Symbol.asyncDispose]()`: close the server unless it no longer listens.
 pub(crate) fn server_async_dispose(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     if !truthy(c, this, "_handle")? {
-        return crate::modules::util_module_shared_vm::disposed_promise(c);
+        return crate::modules::js::resolved_undefined(c);
     }
     crate::modules::util_module_shared_vm::close_promise(c, this)
 }

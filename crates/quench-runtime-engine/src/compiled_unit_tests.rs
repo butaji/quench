@@ -50,6 +50,10 @@ pub(crate) mod compiled_base_body_tests;
 #[path = "../../quench-compiled/src/compiled/base_body/forms.rs"]
 pub(crate) mod compiled_base_body_forms;
 
+/// The base-region tests' shared imports.
+#[path = "../../quench-compiled/src/compiled/base_region/fixtures.rs"]
+pub(crate) mod compiled_base_region_fixtures;
+
 #[path = "../../quench-compiled/src/compiled/base_region/region_tests.rs"]
 pub(crate) mod compiled_base_region_region_tests;
 
@@ -100,13 +104,14 @@ pub(crate) mod compiled_lane_unit_tests;
 #[path = "../../quench-compiled/src/compiled/object_slots/emit/ir_predict_tests.rs"]
 pub(crate) mod compiled_object_slots_emit_ir_predict_tests;
 
+/// The `Emit` tests' shared imports.
+#[cfg(feature = "jit")]
+#[path = "../../quench-compiled/src/compiled/object_slots/emit/fixtures.rs"]
+pub(crate) mod compiled_object_slots_emit_fixtures;
+
 #[cfg(feature = "jit")]
 #[path = "../../quench-compiled/src/compiled/object_slots/emit/tier_homomorphism_tests.rs"]
 pub(crate) mod compiled_object_slots_emit_tier_homomorphism_tests;
-
-#[cfg(feature = "jit")]
-#[path = "../../quench-compiled/src/compiled/object_slots/emit/tests.rs"]
-pub(crate) mod compiled_object_slots_emit_tests;
 
 #[path = "../../quench-compiled/src/compiled/object_slots/tests.rs"]
 pub(crate) mod compiled_object_slots_tests;
@@ -150,9 +155,6 @@ pub(crate) mod compiled_instance_context_tests;
 
 #[path = "../../quench-compiled/src/compiled/loop_model_tests.rs"]
 pub(crate) mod compiled_loop_model_tests;
-
-#[path = "../../quench-compiled/src/compiled/closed_code/float_live_tests.rs"]
-pub(crate) mod compiled_closed_code_float_live_tests;
 
 #[path = "../../quench-compiled/src/compiled/closed_code/trivial_params_tests.rs"]
 pub(crate) mod compiled_closed_code_trivial_params_tests;

@@ -1,76 +1,38 @@
 //! The underlying sink of a web writable over a Node writable
 //! (`newWritableStreamFromStreamWritable`): `write` with its backpressure promise, `abort`,
 //! `close`, `drain` and the `finished` callback of the Node stream.
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::steps::react;
 use super::*;
 
-pub(super) fn member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcome {
+pub(super) fn member(c: &mut Context<'_>, member: Sink, args: &[RootId]) -> Outcome {
     match member {
-        Member::SinkWrite => {
+        Sink::SinkWrite => {
             let [state] = captured(c)?;
             let chunk = arg(c, args, 0);
             sink_write(c, state, chunk)
         }
-        Member::SinkBackpressureFulfilled | Member::SinkBackpressureRejected => {
+        Sink::SinkBackpressureFulfilled | Sink::SinkBackpressureRejected => {
             let [state] = captured(c)?;
             let error = arg(c, args, 0);
-            settle_backpressure(c, state, member == Member::SinkBackpressureRejected, error)
+            settle_backpressure(c, state, member == Sink::SinkBackpressureRejected, error)
         }
-        Member::SinkAbort => {
+        Sink::SinkAbort => {
             let [state] = captured(c)?;
             let node = get(c, state, NODE)?;
             let reason = arg(c, args, 0);
             destroyer(c, node, reason)?;
             Ok(c.undefined())
         }
-        Member::SinkClose => {
+        Sink::SinkClose => {
             let [state] = captured(c)?;
             sink_close(c, state)
         }
-        Member::SinkDrain => {
+        Sink::SinkDrain => {
             let [state] = captured(c)?;
             sink_drain(c, state)
         }
-        Member::ReadableToWeb
-        | Member::ReadableFromWeb
-        | Member::WritableToWeb
-        | Member::WritableFromWeb
-        | Member::DuplexToWeb
-        | Member::DuplexFromWeb
-        | Member::SourceStart
-        | Member::SourcePull
-        | Member::SourceCancel
-        | Member::SourceData
-        | Member::SourceFinished
-        | Member::SinkStart
-        | Member::SinkFinished
-        | Member::NodeRead
-        | Member::NodeReadResult
-        | Member::NodeReadFailed
-        | Member::NodeReaderClosed
-        | Member::NodeReaderFailed
-        | Member::NodeWrite
-        | Member::NodeWritev
-        | Member::NodeFinal
-        | Member::NodeWriteReady
-        | Member::NodeWritevReady
-        | Member::NodeWriteDone
-        | Member::NodeWritevDone
-        | Member::NodeWriterClosed
-        | Member::NodeWriterFailed
-        | Member::NodeDestroy
-        | Member::NodeDestroyDone
-        | Member::NodeDestroyLater
-        | Member::NodeThrowLater
-        | Member::Ignore
-        | Member::PumpResult
-        | Member::PumpSyncValue
-        | Member::PumpReady
-        | Member::PumpDrained
-        | Member::PumpClosed
-        | Member::PumpFailed
-        | Member::PumpAborted
-        | Member::PumpAbortFailed => {
+        Sink::SinkFinished => {
             let [state] = captured(c)?;
             let error = arg(c, args, 0);
             sink_finished(c, state, error)
@@ -171,7 +133,7 @@ fn sink_finished(c: &mut Context<'_>, state: RootId, error: RootId) -> Outcome {
         put(c, state, CLOSE, undefined)?;
         return Ok(undefined);
     }
-    let abort = crate::modules::stream_shared_vm::errors::abort_error(c, None)?;
+    let abort = abort_error(c, ABORTED, AbortLayout::CodeName, None, None)?;
     call(c, controller, "error", &[abort])?;
     put(c, state, CONTROLLER, undefined)?;
     Ok(undefined)

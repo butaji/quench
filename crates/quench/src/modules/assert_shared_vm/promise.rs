@@ -59,14 +59,12 @@ fn awaited_target(
     if is_promise_like(c, source)? {
         return Ok(Ok(source));
     }
-    let error = match crate::modules::util_shared_vm::argument_type_error_with_expected(
+    let error = crate::modules::util_shared_vm::argument_type_error_with_expected(
         c,
         source,
         "promiseFn",
         "of type function or an instance of Promise",
-    ) {
-        Ok(error) | Err(error) => error,
-    };
+    ).unwrap_or_else(|error| error);
     Ok(Err(error))
 }
 

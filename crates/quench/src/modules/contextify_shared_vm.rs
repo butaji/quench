@@ -82,7 +82,7 @@ mod record {
 }
 
 fn slots(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:contextify-slots", |c| {
+    crate::modules::js::memo(c, "\0binding:contextify-slots", |c| {
         let slots = c.null_object_rooted()?;
         for name in slot::ALL {
             let symbol = c.private_symbol_rooted(Some(name));
@@ -117,7 +117,7 @@ fn integer_argument(
 use crate::modules::js::type_error;
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:contextify", |c| {
+    crate::modules::js::memo(c, "\0binding:contextify", |c| {
         let binding = c.object_rooted()?;
         define_script_class(c, binding)?;
         functions(

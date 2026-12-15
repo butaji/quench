@@ -228,53 +228,29 @@ pub(crate) enum WasmOperandRoute {
 macro_rules! route_tables {
     ($($name:ident $pc:ident $pl:ident $po:ident $pv:ident $pw:ident $wa:ident $we:ident $wj:ident $wc:ident $wf:ident $wm:ident $wo:ident;)+) => {
     #[inline(always)]
-    pub(crate) const fn protocol_class_route(self) -> crate::bytecode::ProtocolClassRoute {
-        match self { $(Self::$name => crate::bytecode::ProtocolClassRoute::$pc,)+ }
-    }
+    pub(crate) const fn protocol_class_route(self) -> crate::bytecode::ProtocolClassRoute { match self { $(Self::$name => crate::bytecode::ProtocolClassRoute::$pc,)+ } }
     #[inline(always)]
-    pub(crate) const fn protocol_literal_route(self) -> crate::bytecode::ProtocolLiteralRoute {
-        match self { $(Self::$name => crate::bytecode::ProtocolLiteralRoute::$pl,)+ }
-    }
+    pub(crate) const fn protocol_literal_route(self) -> crate::bytecode::ProtocolLiteralRoute { match self { $(Self::$name => crate::bytecode::ProtocolLiteralRoute::$pl,)+ } }
     #[inline(always)]
-    pub(crate) const fn protocol_owned_route(self) -> crate::bytecode::ProtocolOwnedRoute {
-        match self { $(Self::$name => crate::bytecode::ProtocolOwnedRoute::$po,)+ }
-    }
+    pub(crate) const fn protocol_owned_route(self) -> crate::bytecode::ProtocolOwnedRoute { match self { $(Self::$name => crate::bytecode::ProtocolOwnedRoute::$po,)+ } }
     #[inline(always)]
-    pub(crate) const fn protocol_value_route(self) -> crate::bytecode::ProtocolValueRoute {
-        match self { $(Self::$name => crate::bytecode::ProtocolValueRoute::$pv,)+ }
-    }
+    pub(crate) const fn protocol_value_route(self) -> crate::bytecode::ProtocolValueRoute { match self { $(Self::$name => crate::bytecode::ProtocolValueRoute::$pv,)+ } }
     #[inline(always)]
-    pub(crate) const fn protocol_wasm_route(self) -> crate::bytecode::ProtocolWasmRoute {
-        match self { $(Self::$name => crate::bytecode::ProtocolWasmRoute::$pw,)+ }
-    }
+    pub(crate) const fn protocol_wasm_route(self) -> crate::bytecode::ProtocolWasmRoute { match self { $(Self::$name => crate::bytecode::ProtocolWasmRoute::$pw,)+ } }
     #[inline(always)]
-    pub(crate) const fn wasm_atomic_route(self) -> crate::bytecode::WasmAtomicRoute {
-        match self { $(Self::$name => crate::bytecode::WasmAtomicRoute::$wa,)+ }
-    }
+    pub(crate) const fn wasm_atomic_route(self) -> crate::bytecode::WasmAtomicRoute { match self { $(Self::$name => crate::bytecode::WasmAtomicRoute::$wa,)+ } }
     #[inline(always)]
-    pub(crate) const fn wasm_exception_route(self) -> crate::bytecode::WasmExceptionRoute {
-        match self { $(Self::$name => crate::bytecode::WasmExceptionRoute::$we,)+ }
-    }
+    pub(crate) const fn wasm_exception_route(self) -> crate::bytecode::WasmExceptionRoute { match self { $(Self::$name => crate::bytecode::WasmExceptionRoute::$we,)+ } }
     #[inline(always)]
-    pub(crate) const fn wasm_jump_route(self) -> crate::bytecode::WasmJumpRoute {
-        match self { $(Self::$name => crate::bytecode::WasmJumpRoute::$wj,)+ }
-    }
+    pub(crate) const fn wasm_jump_route(self) -> crate::bytecode::WasmJumpRoute { match self { $(Self::$name => crate::bytecode::WasmJumpRoute::$wj,)+ } }
     #[inline(always)]
-    pub(crate) const fn wasm_compare_route(self) -> crate::bytecode::WasmCompareRoute {
-        match self { $(Self::$name => crate::bytecode::WasmCompareRoute::$wc,)+ }
-    }
+    pub(crate) const fn wasm_compare_route(self) -> crate::bytecode::WasmCompareRoute { match self { $(Self::$name => crate::bytecode::WasmCompareRoute::$wc,)+ } }
     #[inline(always)]
-    pub(crate) const fn wasm_float_route(self) -> crate::bytecode::WasmFloatRoute {
-        match self { $(Self::$name => crate::bytecode::WasmFloatRoute::$wf,)+ }
-    }
+    pub(crate) const fn wasm_float_route(self) -> crate::bytecode::WasmFloatRoute { match self { $(Self::$name => crate::bytecode::WasmFloatRoute::$wf,)+ } }
     #[inline(always)]
-    pub(crate) const fn wasm_memory_route(self) -> crate::bytecode::WasmMemoryRoute {
-        match self { $(Self::$name => crate::bytecode::WasmMemoryRoute::$wm,)+ }
-    }
+    pub(crate) const fn wasm_memory_route(self) -> crate::bytecode::WasmMemoryRoute { match self { $(Self::$name => crate::bytecode::WasmMemoryRoute::$wm,)+ } }
     #[inline(always)]
-    pub(crate) const fn wasm_operand_route(self) -> crate::bytecode::WasmOperandRoute {
-        match self { $(Self::$name => crate::bytecode::WasmOperandRoute::$wo,)+ }
-    }
+    pub(crate) const fn wasm_operand_route(self) -> crate::bytecode::WasmOperandRoute { match self { $(Self::$name => crate::bytecode::WasmOperandRoute::$wo,)+ } }
     };
 }
 pub(crate) use route_tables;

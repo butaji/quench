@@ -152,16 +152,12 @@ struct FixedTransfer {
 /// One bit per instruction field, in `InstructionField::ALL` order.
 type FieldSet = ConstBitSet<{ words_for(InstructionField::ALL.len()) }>;
 
-/// Whether `op`'s immediate is a packed operand pair or window, or an indexed one whose reads
-/// are not fixed.
-const fn has_packed_or_indexed_immediate(op: Op) -> bool {
-    op.immediate_layout().packs_registers() || op.immediate_role().indexes_reads()
-}
-
 impl FixedTransfer {
     /// `op`'s fixed transfer, when its layout decides one.
     const fn of(op: Op) -> Option<Self> {
-        if has_packed_or_indexed_immediate(op) {
+        // Whether `op`'s immediate is a packed operand pair or window, or an indexed one whose
+        // reads are not fixed.
+        if op.immediate_layout().packs_registers() || op.immediate_role().indexes_reads() {
             return None;
         }
         let mut reads = FieldSet::empty();

@@ -19,22 +19,6 @@ impl Value {
         Self::from_bits(number_bits(value, truncate_to_i32(value)))
     }
 
-    /// `number` without branches, for loops over many values: the same encoding, chosen by
-    /// selects so that a column of mixed integral and fractional doubles costs the same per value.
-    #[inline(always)]
-    pub fn number_unpredictable(value: f64) -> Self {
-        let integer = truncate_to_i32(value);
-        // `&` and `|`, not `&&` and `||`: no branch between the tests.
-        let integral = (f64::from(integer) == value) & ((integer != 0) | (value.to_bits() == 0));
-        let double =
-            std::hint::select_unpredictable(value.is_nan(), CANONICAL_NAN, value.to_bits());
-        Self::from_bits(std::hint::select_unpredictable(
-            integral,
-            Self::integer(integer).0,
-            double,
-        ))
-    }
-
     /// `number` of a value an `i32` operation overflowed to: outside the `i32` integers and
     /// never NaN, so `number` stores its bits as they are; inline, where `number` is a call.
     #[inline(always)]
@@ -80,13 +64,6 @@ impl Value {
     #[inline(always)]
     pub fn edge(self) -> quench_edge::Value {
         quench_edge::Value::from_raw(self.0)
-    }
-
-    /// The word of an edge value of any fact: the reverse of `edge`, and the one way a proven value re-enters the
-    /// runtime's word type.
-    #[inline(always)]
-    pub fn from_edge<F: quench_edge::Word>(value: quench_edge::Value<F>) -> Self {
-        Self::from_bits(value.word())
     }
 
     /// The 64-bit Wasm payload a value holds in place.

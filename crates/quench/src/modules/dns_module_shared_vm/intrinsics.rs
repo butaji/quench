@@ -1,9 +1,9 @@
 //! The module's fixed members: the cached holder object with the binding, the Resolver
 //! classes and their default instances.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use super::delivery::{method, Delivery};
+use crate::modules::host_members::method;
+use crate::modules::event_target_shared_vm::Attrs;
+use super::delivery::Delivery;
 use super::tables::{ORDERS, QUERIES};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{get, put, Context, Outcome};
@@ -17,7 +17,7 @@ pub(super) struct Intrinsics {
 
 pub(super) fn intrinsics(c: &mut Context<'_>) -> Result<Intrinsics, RootedError> {
     let holder =
-        crate::host::shared_vm::commonjs::cached_native_binding(c, "\0dns:intrinsics", build)?;
+        crate::modules::js::memo(c, "\0dns:intrinsics", build)?;
     let binding = get(c, holder, "binding")?;
     Ok(Intrinsics { holder, binding })
 }
@@ -65,7 +65,8 @@ fn resolver_base_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedEr
             marked_operation!("dnsResolverSetLocalAddress"),
         ),
     ] {
-        method(c, prototype, name, operation.id(), undefined)?;
+        let key = c.string_rooted(name);
+        method(c, prototype, key, name, operation.id(), Some(undefined), Attrs::HIDDEN)?;
     }
     Ok((base, prototype))
 }
@@ -87,12 +88,15 @@ fn resolver_class(
     let resolver_prototype = get(c, resolver, "prototype")?;
     c.set_prototype_rooted(resolver_prototype, prototype)?;
     define_queries(c, resolver_prototype, promise)?;
+    let key = c.string_rooted("resolve");
     method(
         c,
         resolver_prototype,
+        key,
         "resolve",
         crate::host::shared_vm::operation!("dnsResolverResolve"),
-        promise,
+        Some(promise),
+        Attrs::HIDDEN,
     )?;
     let instance = c.construct_rooted(resolver, resolver, &[])?;
     let (class_name, default_name) = match delivery {
@@ -113,13 +117,16 @@ fn define_queries(
     for (name, binding_name, _) in QUERIES {
         let binding_name_root = c.string_rooted(binding_name);
         let data = c.array_rooted(&[promise, binding_name_root])?;
-        let function = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("dnsResolverQuery"),
-            binding_name,
-            data,
-        )?;
         let key = c.string_rooted(name);
-        define_data(c, resolver_prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
+        method(
+            c,
+            resolver_prototype,
+            key,
+            binding_name,
+            crate::host::shared_vm::operation!("dnsResolverQuery"),
+            Some(data),
+            Attrs::HIDDEN,
+        )?;
     }
     Ok(())
 }

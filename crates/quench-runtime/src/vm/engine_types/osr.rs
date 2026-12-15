@@ -227,15 +227,6 @@ pub enum Origin {
     Leave(u32),
 }
 
-/// One operand of a word node: an earlier word node's words (its position), a scalar, or a
-/// column another operation wrote.
-#[derive(Clone, Copy)]
-pub enum WordSource {
-    Word(usize),
-    Scalar(u8),
-    Column(u16),
-}
-
 #[derive(Debug, Default)]
 pub struct OsrDiagnostics {
     pub plain_backward_jump_sites: usize,

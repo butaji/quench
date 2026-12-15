@@ -165,8 +165,6 @@ extern crate alloc;
 #[macro_use]
 extern crate std;
 
-#[cfg(not(feature = "std"))]
-use hashbrown::{HashMap, HashSet};
 /// Quench: a fixed hasher, so a function compiles in the same instructions on every run (the embedder measures
 /// compilation in exact instruction counts).
 #[cfg(feature = "std")]

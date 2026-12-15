@@ -74,17 +74,9 @@ pub(crate) enum Codec {
     Decoder(Box<Decoder>),
 }
 
-fn failure(message: &str, code: Code) -> Failure {
-    Failure {
-        errno: -1,
-        code: FailureCode::Node(code),
-        message: message.into(),
-    }
-}
-
 /// The failure for a parameter the engine rejects.
 fn parameter_failed() -> Failure {
-    failure(
+    Failure::node(
         "Setting parameter failed",
         crate::modules::codes::BROTLI_PARAM_SET_FAILED,
     )
@@ -92,7 +84,7 @@ fn parameter_failed() -> Failure {
 
 /// The failure a compression call reports when the encoder rejects its input.
 fn compression_failed() -> Failure {
-    failure(
+    Failure::node(
         "Compression failed",
         crate::modules::codes::BROTLI_COMPRESSION_FAILED,
     )
@@ -222,7 +214,7 @@ impl Codec {
             }
         }
         if dictionary.is_some() {
-            return Err(failure(
+            return Err(Failure::node(
                 "Failed to attach brotli dictionary",
                 crate::modules::codes::ZLIB_DICTIONARY_LOAD_FAILED,
             ));

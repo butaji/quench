@@ -2,14 +2,14 @@
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{
     ipc_pipe::Pipe,
     native_async_wrap::{Resource, View},
 };
 use crate::host::NodeHost;
 use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::js::{functions, get, node_state, Context};
+use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, functions, get, node_state};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
 
@@ -83,7 +83,7 @@ fn error_status(error: &std::io::Error) -> i32 {
 
 /// `PipeWrap`'s binding, built once per runtime.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:pipe_wrap", build_binding)
+    crate::modules::js::memo(c, "\0binding:pipe_wrap", build_binding)
 }
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -93,7 +93,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("nativePipeConstruct"),
         "Pipe",
     )?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0native:PipeConstructor", |_| {
+    crate::modules::js::memo(c, "\0native:PipeConstructor", |_| {
         Ok(ctor)
     })?;
     let p = get(c, ctor, "prototype")?;
@@ -163,17 +163,7 @@ fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedErr
         ),
     ] {
         let f = c.host_function(op.id())?;
-        install_members(
-            c,
-            p,
-            &[Member::AccessorValues {
-                key: Key::Name(name),
-                get: Some(0),
-                set: None,
-            }],
-            Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-            &[f],
-        )?;
+        accessor(c, p, Key::Name(name), f, None, ENUMERABLE_CONFIGURABLE)?;
     }
     Ok(())
 }
@@ -215,30 +205,4 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     // state.reads drops every not-yet-materialized received OwnedFd.
 }
 
-impl State {
-    pub(crate) fn write_snapshot(
-        &self,
-        writer: &mut quench_runtime::snapshot::Writer<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
-        use crate::host::startup_snapshot::require_quiescent;
-        let Self {
-            identities,
-            entries,
-            reads,
-            next_read,
-        } = self;
-        require_quiescent(
-            identities.is_empty() && entries.is_empty() && reads.is_empty(),
-            "a pipe",
-        )?;
-        next_read.snap(writer)
-    }
-    pub(crate) fn read_snapshot(
-        &mut self,
-        reader: &mut quench_runtime::snapshot::Reader<'_>,
-    ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        self.next_read = quench_runtime::snapshot::Snap::unsnap(reader)?;
-        Ok(())
-    }
-}
+crate::host::startup_snapshot::snap_fields!(State { identities, entries, reads, next_read } quiescent(identities.is_empty() && entries.is_empty() && reads.is_empty(), "a pipe") snapped(next_read));

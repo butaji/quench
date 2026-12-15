@@ -266,7 +266,7 @@ fn decode_escaped_sequence(
 
 /// parseInt of `text` with `radix` (0 when absent): the integer its leading digits spell.
 pub fn parse_integer(text: &str, radix: i32) -> f64 {
-    let text = text.trim_start_matches(super::primitives::is_ecma_whitespace_character);
+    let text = text.trim_start_matches(crate::staged::is_ecma_whitespace_char);
     parse_integer_bytes(text.as_bytes(), radix)
 }
 

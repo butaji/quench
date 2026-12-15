@@ -274,22 +274,6 @@ pub fn object_prototype_has(name: &str) -> bool {
             .any(|row| row.holder == Holder::ObjectPrototype && row.name == name)
 }
 
-/// Whether a property `name` is absent from what the engine installs on every primitive's prototype chain
-/// (`String.prototype`, `Number.prototype`, `Boolean.prototype`, `Object.prototype`) and from a string's own
-/// properties (`length`, its indices).
-pub fn primitive_chain_lacks(name: &str) -> bool {
-    !(object_prototype_has(name)
-        || name == "length"
-        || name.parse::<u32>().is_ok()
-        || NATIVE_ROWS.iter().any(|row| {
-            row.name == name
-                && matches!(
-                    row.holder,
-                    Holder::StringPrototype | Holder::NumberPrototype | Holder::BooleanPrototype
-                )
-        }))
-}
-
 /// The rows a compiled lane runs inline by name (`LANE_METHOD`).
 pub fn method_inlined_in_lane(name: &str) -> Option<NativeRow> {
     NATIVE_ROWS
@@ -387,15 +371,6 @@ pub fn holder_native(holder: Holder, name: &str) -> Option<Native> {
         .into_iter()
         .find(|row| row.holder == holder && row.name == name)
         .map(|row| row.native)
-}
-
-/// `Math`'s functions as their rows state them: name, native, and the Numbers a call reads (the row's `length`).
-/// The residual derives its edge rows and their arity from this, so each fact is stated once, in its row.
-pub fn math_function_rows() -> impl Iterator<Item = (&'static str, Native, u8)> {
-    NATIVE_ROWS
-        .into_iter()
-        .filter(|row| row.holder == Holder::Math)
-        .map(|row| (row.name, row.native, resolved_length(row)))
 }
 
 /// Each native's row flags by discriminant: the union of the flags of the rows that name it.

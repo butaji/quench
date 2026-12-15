@@ -7,43 +7,14 @@ use quench_runtime::{Diagnostic, ResidualProgram};
 /// An engine entry point under test: the specialized or the unspecialized compiler.
 pub(super) type Compile = fn(&str, &str) -> Result<ResidualProgram, Vec<Diagnostic>>;
 
-/// Calls the global factories `names`; each value stays rooted until all are made.
-fn factory_results(vm: &mut Vm, program: &ResidualProgram, names: &[&str]) -> Vec<Value> {
-    let mut values = Vec::new();
-    let mut owners = Vec::new();
-    for &name in names {
-        let atom = vm.intern_atom(name);
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
-        let value = vm
-            .call_value(program, factory, Value::UNDEFINED, &[])
-            .unwrap();
-        values.push(value);
-        owners.push(vm.heap.root(value));
-    }
-    for owner in owners {
-        vm.heap.release_root(owner);
-    }
-    values
-}
-
-/// The weak handles of `values`, taken while they are alive.
-fn weak_handles_of(vm: &Vm, values: &[Value]) -> Vec<WeakHandle> {
-    values
-        .iter()
-        .map(|v| vm.heap.weak_handle(*v).unwrap())
-        .collect()
-}
-
 /// Checks that a native call left the root and active call counts unchanged and every value alive.
 fn assert_call_kept_roots(
     vm: &Vm,
     handles: &[WeakHandle],
     values: &[Value],
-    roots: usize,
-    calls: usize,
+    census: (usize, usize),
 ) {
-    assert_eq!(vm.heap.root_count_for_test(), roots);
-    assert_eq!(vm.active.call_roots.len(), calls);
+    assert_eq!(root_census(vm), census);
     for (handle, value) in handles.iter().zip(values) {
         assert_eq!(vm.heap.weak_value(*handle), Some(*value));
     }
@@ -62,22 +33,6 @@ fn check_after_collection(
     vm.heap.release_root(owner);
 }
 
-/// The `kind` of the value `error` threw: the name of the phase that threw it.
-fn thrown_kind(vm: &mut Vm, program: &ResidualProgram, error: &JsError) -> String {
-    let atom = vm.intern_atom("kind");
-    let value = vm
-        .own_property(error.thrown_value().unwrap(), atom)
-        .unwrap();
-    vm.to_string(program, value).unwrap()
-}
-
-/// After the call, every handle must be dead once the values are unreachable.
-fn assert_handles_collected(vm: &mut Vm, program: &ResidualProgram, handles: Vec<WeakHandle>) {
-    vm.collect_now(program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
-    }
-}
 
 /// The text `replace` must produce for the fallback case `kind`, with or without `all`.
 fn fallback_replacement(all: bool, kind: &str) -> &'static str {
@@ -126,11 +81,10 @@ fn replace_protocol_case(compile: Compile, all: bool, phase: &str, abrupt: bool)
     vm.execute(&program).unwrap();
     let values = factory_results(&mut vm, &program, &["receiver", "search", "replacement"]);
     let handles = weak_handles_of(&vm, &values);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let outcome = vm.string_replace_native(&program, values[0], &values[1..], all);
     assert_eq!(outcome.is_ok(), !abrupt, "{all}/{phase}/{abrupt}");
-    assert_call_kept_roots(&vm, &handles, &values, roots, calls);
+    assert_call_kept_roots(&vm, &handles, &values, census);
     match outcome {
         Ok(value) => check_after_collection(&mut vm, &program, value, |vm| {
             for (key, expected) in ["input", "search", "replacement"].iter().zip(&values) {
@@ -140,7 +94,7 @@ fn replace_protocol_case(compile: Compile, all: bool, phase: &str, abrupt: bool)
         }),
         Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
-    assert_handles_collected(&mut vm, &program, handles);
+    assert_collected(&mut vm, &program, handles);
 }
 
 #[test]
@@ -183,11 +137,10 @@ fn replace_fallback_case(compile: Compile, all: bool, kind: &str, phase: &str, a
     vm.execute(&program).unwrap();
     let values = factory_results(&mut vm, &program, &["receiver", "search", "replacement"]);
     let handles = weak_handles_of(&vm, &values);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let outcome = vm.string_replace_native(&program, values[0], &values[1..], all);
     assert_eq!(outcome.is_ok(), !abrupt, "{all}/{kind}/{phase}/{abrupt}");
-    assert_call_kept_roots(&vm, &handles, &values, roots, calls);
+    assert_call_kept_roots(&vm, &handles, &values, census);
     match outcome {
         Ok(value) => assert_eq!(
             vm.to_string(&program, value).unwrap(),
@@ -196,7 +149,7 @@ fn replace_fallback_case(compile: Compile, all: bool, kind: &str, phase: &str, a
         ),
         Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
-    assert_handles_collected(&mut vm, &program, handles);
+    assert_collected(&mut vm, &program, handles);
 }
 
 #[test]
@@ -232,11 +185,10 @@ fn split_case(compile: Compile, custom: bool, phase: &str, abrupt: bool) {
     vm.execute(&program).unwrap();
     let values = factory_results(&mut vm, &program, &["receiver", "separator", "limit"]);
     let handles = weak_handles_of(&vm, &values);
-    let roots = vm.heap.root_count_for_test();
-    let calls = vm.active.call_roots.len();
+    let census = root_census(&vm);
     let outcome = vm.string_split_native(&program, values[0], &values[1..]);
     assert_eq!(outcome.is_ok(), !abrupt, "{custom}/{phase}/{abrupt}");
-    assert_call_kept_roots(&vm, &handles, &values, roots, calls);
+    assert_call_kept_roots(&vm, &handles, &values, census);
     match outcome {
         Ok(value) => check_after_collection(&mut vm, &program, value, |vm| {
             if custom {
@@ -253,7 +205,7 @@ fn split_case(compile: Compile, custom: bool, phase: &str, abrupt: bool) {
         }),
         Err(error) => assert_eq!(thrown_kind(&mut vm, &program, &error), phase),
     }
-    assert_handles_collected(&mut vm, &program, handles);
+    assert_collected(&mut vm, &program, handles);
 }
 
 #[test]
@@ -304,15 +256,5 @@ fn string_constructor_and_template_coercion_preserve_wtf16_and_original_hooks() 
         if (!caught) throw Error('implicit Symbol conversion accepted');
       }
     "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "wtf16-string-coercion.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "wtf16-string-coercion.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "wtf16-string-coercion.js");
 }

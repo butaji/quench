@@ -24,27 +24,13 @@ fn indirect_call_operators() -> Vec<Operator<'static>> {
 
 /// The loop of function 1: sums the results of two `call 2`s.
 fn repeated_call_operators() -> Vec<Operator<'static>> {
-    vec![
-        Operator::I32Const { value: 2 },
-        Operator::LocalSet { local_index: 0 },
-        Operator::I32Const { value: 0 },
-        Operator::LocalSet { local_index: 1 },
-        Operator::Loop {
-            blockty: wasmparser::BlockType::Empty,
-        },
-        Operator::Call { function_index: 2 },
-        Operator::LocalGet { local_index: 1 },
-        Operator::I32Add,
-        Operator::LocalSet { local_index: 1 },
-        Operator::LocalGet { local_index: 0 },
-        Operator::I32Const { value: -1 },
-        Operator::I32Add,
-        Operator::LocalTee { local_index: 0 },
-        Operator::BrIf { relative_depth: 0 },
-        Operator::End,
-        Operator::LocalGet { local_index: 1 },
-        Operator::End,
-    ]
+    counted_sum_loop(
+        2,
+        [
+            Operator::Call { function_index: 2 },
+            Operator::LocalGet { local_index: 1 },
+        ],
+    )
 }
 
 /// Function 2 calls table entry 0 indirectly; table 0 starts with function 0, the element segment's entry.

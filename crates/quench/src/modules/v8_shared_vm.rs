@@ -57,7 +57,7 @@ pub(crate) fn warn_experimental_once(
     message: &str,
 ) -> Result<(), RootedError> {
     let mut first = false;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, feature, |c| {
+    crate::modules::js::memo(c, feature, |c| {
         first = true;
         Ok(c.undefined())
     })?;
@@ -290,7 +290,7 @@ fn export_gc_profiler(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
 
 /// `internalBinding('v8')`: the members Node's library reads that Quench keeps.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:v8", |c| {
+    crate::modules::js::memo(c, "\0binding:v8", |c| {
         object_with_methods(
             c,
             &[
@@ -317,7 +317,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// `internalBinding('heap_utils')`.
 pub(crate) fn heap_utils_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:heap_utils", |c| {
+    crate::modules::js::memo(c, "\0binding:heap_utils", |c| {
         object_with_methods(
             c,
             &[
@@ -336,7 +336,7 @@ pub(crate) fn heap_utils_binding(c: &mut Context<'_>) -> Result<RootId, RootedEr
 
 /// `internalBinding('internal_only_v8')`.
 pub(crate) fn internal_only_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:internal_only_v8", |c| {
+    crate::modules::js::memo(c, "\0binding:internal_only_v8", |c| {
         object_with_methods(
             c,
             &[(

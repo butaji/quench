@@ -125,14 +125,12 @@ fn server_name(c: &mut Context<'_>, options: RootId, request: RootId) -> Outcome
     let name = if c.truthy_rooted(host_header)? {
         if !is_string(c, host_header) {
             return Err(
-                match crate::modules::util_shared_vm::argument_type_error(
+                crate::modules::util_shared_vm::argument_type_error(
                     c,
                     host_header,
                     "options.headers.host",
                     "string",
-                ) {
-                    Ok(error) | Err(error) => error,
-                },
+                ).unwrap_or_else(|error| error),
             );
         }
         let header = c.to_string(host_header)?;

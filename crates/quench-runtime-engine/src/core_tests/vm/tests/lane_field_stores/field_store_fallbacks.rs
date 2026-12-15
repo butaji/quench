@@ -20,12 +20,8 @@ fn lane_polymorphic_field_stores_keep_assignment_semantics() {
       const acc = { a: 1, set x(v) { out.push("setter " + v); } }; set(acc, 5);
       print(out.join(" "));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "lane-polymorphic-stores.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "lane-polymorphic-stores.js"),
         ["4950,4950,4950,4950,4950,4950 added 49,49,49 1 setter 5"]
     );
 }

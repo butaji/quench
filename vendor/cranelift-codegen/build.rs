@@ -30,30 +30,24 @@ fn main() {
     let out_dir = std::path::Path::new(&out_dir);
     let target_triple = env::var("TARGET").expect("The TARGET environment variable must be set");
 
-    let all_arch = env::var("CARGO_FEATURE_ALL_ARCH").is_ok();
-    let all_native_arch = env::var("CARGO_FEATURE_ALL_NATIVE_ARCH").is_ok();
-
     let mut isas = meta::isa::Isa::all()
         .iter()
         .cloned()
         .filter(|isa| {
-            let env_key = match isa {
-                meta::isa::Isa::Pulley32 | meta::isa::Isa::Pulley64 => {
-                    "CARGO_FEATURE_PULLEY".to_string()
-                }
-                _ => format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase()),
-            };
-            all_arch || env::var(env_key).is_ok()
+            is_vendored_isa(isa)
+                && env::var(format!("CARGO_FEATURE_{}", isa.to_string().to_uppercase())).is_ok()
         })
         .collect::<Vec<_>>();
 
-    // Don't require host isa if under 'all-arch' feature.
-    let host_isa = env::var("CARGO_FEATURE_HOST_ARCH").is_ok() && !all_native_arch;
+    let host_isa = env::var("CARGO_FEATURE_HOST_ARCH").is_ok();
 
     if isas.is_empty() || host_isa {
         // Try to match native target.
         let target_name = target_triple.split('-').next().unwrap();
-        if let Ok(isa) = meta::isa_from_arch(&target_name) {
+        if let Some(isa) = meta::isa_from_arch(&target_name)
+            .ok()
+            .filter(is_vendored_isa)
+        {
             println!("cargo:rustc-cfg=feature=\"{isa}\"");
             isas.push(isa);
         }
@@ -135,6 +129,27 @@ fn main() {
     .unwrap();
 }
 
+/// Backends whose sources are not vendored in this crate, matched by name. The meta crate still
+/// lists them in `Isa::all()` and in its ISLE compilations, so they are filtered out wherever
+/// an ISA or an ISLE compilation is selected.
+const REMOVED_BACKENDS: [&str; 3] = ["riscv64", "s390x", "pulley"];
+
+fn is_vendored_isa(isa: &meta::isa::Isa) -> bool {
+    !REMOVED_BACKENDS
+        .iter()
+        .any(|backend| isa.to_string().contains(backend))
+}
+
+/// Whether a path of an ISLE compilation lies in a backend that is not vendored in this crate.
+fn is_removed_backend_path(path: &std::path::Path) -> bool {
+    path.components().any(|component| {
+        let name = component.as_os_str().to_string_lossy();
+        REMOVED_BACKENDS
+            .iter()
+            .any(|backend| name.contains(backend))
+    })
+}
+
 /// Strip the current directory from the file paths, because `islec`
 /// includes them in the generated source, and this helps us maintain
 /// deterministic builds that don't include those local file paths.
@@ -154,10 +169,17 @@ fn build_isle(
     isle_dir: &std::path::Path,
 ) -> Result<(), Box<dyn std::error::Error + 'static>> {
     let cur_dir = std::env::current_dir()?;
-    let isle_compilations = meta::isle::get_isle_compilations(
+    let mut isle_compilations = meta::isle::get_isle_compilations(
         &make_isle_source_path_relative(&cur_dir, &crate_dir),
         &make_isle_source_path_relative(&cur_dir, &isle_dir),
     );
+    isle_compilations.items.retain(|compilation| {
+        !compilation
+            .tracked_inputs
+            .iter()
+            .chain(std::iter::once(&compilation.output))
+            .any(|path| is_removed_backend_path(path))
+    });
 
     let mut had_error = false;
     for compilation in &isle_compilations.items {
@@ -169,13 +191,6 @@ fn build_isle(
             had_error = true;
             eprintln!("Error building ISLE files:");
             eprintln!("{e}");
-            #[cfg(not(feature = "isle-errors"))]
-            {
-                eprintln!("To see a more detailed error report, run: ");
-                eprintln!();
-                eprintln!("    $ cargo check -p cranelift-codegen --features isle-errors");
-                eprintln!();
-            }
         }
     }
 
@@ -210,28 +225,17 @@ fn run_compilation(compilation: &IsleCompilation) -> Result<(), Errors> {
         // https://github.com/rust-lang/rust/issues/47995.)
         options.exclude_global_allow_pragmas = true;
 
-        // When `cranelift-codegen` is built with detailed tracing enabled, also
-        // ask the ISLE compiler to emit `log::{debug,trace}!` invocations in
-        // the generated code to help debug rule matching.
-        options.emit_logging = std::env::var("CARGO_FEATURE_TRACE_LOG").is_ok();
-
-        // Enable optional match-arm splitting in iterator terms for
-        // faster compile times in release builds.
-        //
-        // In debug builds, *always* split with an aggressive
-        // threshold, because we cannot rely on rustc doing regalloc
-        // on all of the local bindings to shrink the stack frame to a
-        // reasonable size.
+        // In debug builds, *always* split match arms with an aggressive threshold, because we
+        // cannot rely on rustc doing regalloc on all of the local bindings to shrink the stack
+        // frame to a reasonable size. Release builds keep the arms whole unless a threshold is
+        // given.
         if cfg!(debug_assertions) {
             options.split_match_arms = true;
             options.match_arm_split_threshold = Some(4);
-        } else {
-            options.split_match_arms = std::env::var("CARGO_FEATURE_ISLE_SPLIT_MATCH").is_ok();
-            if let Ok(value) = std::env::var("ISLE_SPLIT_MATCH_THRESHOLD") {
-                options.match_arm_split_threshold = Some(value.parse().unwrap_or_else(|err| {
-                    panic!("invalid ISLE_SPLIT_MATCH_THRESHOLD value '{value}': {err}");
-                }));
-            }
+        } else if let Ok(value) = std::env::var("ISLE_SPLIT_MATCH_THRESHOLD") {
+            options.match_arm_split_threshold = Some(value.parse().unwrap_or_else(|err| {
+                panic!("invalid ISLE_SPLIT_MATCH_THRESHOLD value '{value}': {err}");
+            }));
         }
 
         if let Ok(out_dir) = std::env::var("OUT_DIR") {

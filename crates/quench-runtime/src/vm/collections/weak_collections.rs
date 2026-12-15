@@ -25,9 +25,8 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        let ctor = match native {
-            Native::WeakMap => KeyedCtor::WeakMap,
-            Native::WeakSet => KeyedCtor::WeakSet,
+        let ctor = match KeyedCtor::of(native) {
+            Some(ctor @ (KeyedCtor::WeakMap | KeyedCtor::WeakSet)) => ctor,
             _ => return Err(JsError("invalid weak collection constructor".into())),
         };
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {

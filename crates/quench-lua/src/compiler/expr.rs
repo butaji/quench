@@ -367,31 +367,52 @@ enum BinaryForm {
     Apply(Eager),
 }
 
-// Comparison fusion belongs to the code buffer when the jump consumes a temporary.
-fn binary_form(op: BinOp) -> BinaryForm {
-    BinaryForm::Apply(Eager(match op {
-        BinOp::And => return BinaryForm::And,
-        BinOp::Or => return BinaryForm::Or,
-        BinOp::Add => BINARY_OP_EXACT_ADD,
-        BinOp::Sub => BINARY_OP_EXACT_SUB,
-        BinOp::Mul => BINARY_OP_EXACT_MUL,
-        BinOp::Div => BINARY_OP_FLOAT_DIV,
-        BinOp::IDiv => BINARY_OP_FLOOR_DIVIDE,
-        BinOp::Mod => BINARY_OP_FLOOR_REMAINDER,
-        BinOp::Pow => BINARY_OP_FLOAT_POW,
-        BinOp::Concat => BINARY_OP_CONCAT,
-        BinOp::Band => BINARY_OP_INT64_AND,
-        BinOp::Bor => BINARY_OP_INT64_OR,
-        BinOp::Bxor => BINARY_OP_INT64_XOR,
-        BinOp::Shl => BINARY_OP_INT64_SHL,
-        BinOp::Shr => BINARY_OP_INT64_SHR,
-        BinOp::Eq => BINARY_OP_VALUE_EQUAL,
-        BinOp::Ne => BINARY_OP_VALUE_NOT_EQUAL,
-        BinOp::Lt => binary_operator::LessThan,
-        BinOp::Le => binary_operator::LessEqualThan,
-        BinOp::Gt => binary_operator::GreaterThan,
-        BinOp::Ge => binary_operator::GreaterEqualThan,
-    }))
+// One operator list projects both the eager form and the comparison-only form.
+macro_rules! binary_forms {
+    (values { $($op:ident => $code:expr,)* } comparisons { $($cmp:ident => $test:expr,)* }) => {
+        fn binary_form(op: BinOp) -> BinaryForm {
+            match op {
+                BinOp::And => BinaryForm::And,
+                BinOp::Or => BinaryForm::Or,
+                $(BinOp::$op => BinaryForm::Apply(Eager($code)),)*
+                $(BinOp::$cmp => BinaryForm::Apply(Eager($test)),)*
+            }
+        }
+
+        fn comparison(op: BinOp) -> Option<Eager> {
+            match op {
+                BinOp::And | BinOp::Or => None,
+                $(BinOp::$op => None,)*
+                $(BinOp::$cmp => Some(Eager($test)),)*
+            }
+        }
+    };
+}
+
+binary_forms! {
+    values {
+        Add => BINARY_OP_EXACT_ADD,
+        Sub => BINARY_OP_EXACT_SUB,
+        Mul => BINARY_OP_EXACT_MUL,
+        Div => BINARY_OP_FLOAT_DIV,
+        IDiv => BINARY_OP_FLOOR_DIVIDE,
+        Mod => BINARY_OP_FLOOR_REMAINDER,
+        Pow => BINARY_OP_FLOAT_POW,
+        Concat => BINARY_OP_CONCAT,
+        Band => BINARY_OP_INT64_AND,
+        Bor => BINARY_OP_INT64_OR,
+        Bxor => BINARY_OP_INT64_XOR,
+        Shl => BINARY_OP_INT64_SHL,
+        Shr => BINARY_OP_INT64_SHR,
+    }
+    comparisons {
+        Eq => BINARY_OP_VALUE_EQUAL,
+        Ne => BINARY_OP_VALUE_NOT_EQUAL,
+        Lt => binary_operator::LessThan,
+        Le => binary_operator::LessEqualThan,
+        Gt => binary_operator::GreaterThan,
+        Ge => binary_operator::GreaterEqualThan,
+    }
 }
 
 /// Canonical and exact arithmetic agree on int32 inputs with an int32

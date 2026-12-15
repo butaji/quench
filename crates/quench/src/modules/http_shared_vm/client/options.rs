@@ -70,14 +70,13 @@ fn merged_options(c: &mut Context<'_>, input: RootId, options: RootId) -> Outcom
 pub(super) fn validate_host(c: &mut Context<'_>, host: RootId, name: &str) -> Outcome {
     if !is_nullish(c, host) && !is_string(c, host) {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error_with_expected(
+            crate::modules::util_shared_vm::argument_type_error_with_expected(
                 c,
                 host,
                 &format!("options.{name}"),
                 "of type string or one of undefined or null",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            )
+            .unwrap_or_else(|error| error),
         );
     }
     Ok(host)
@@ -131,14 +130,12 @@ fn given_method(c: &mut Context<'_>, method: RootId) -> Result<Option<String>, R
         return Ok(c.string_text(method)?.filter(|text| !text.is_empty()));
     }
     Err(
-        match crate::modules::util_shared_vm::argument_type_error(
+        crate::modules::util_shared_vm::argument_type_error(
             c,
             method,
             "options.method",
             "string",
-        ) {
-            Ok(error) | Err(error) => error,
-        },
+        ).unwrap_or_else(|error| error),
     )
 }
 
@@ -177,14 +174,13 @@ fn boolean_option(c: &mut Context<'_>, options: RootId, name: &str) -> Outcome {
             .is_none()
     {
         return Err(
-            match crate::modules::util_shared_vm::argument_type_error(
+            crate::modules::util_shared_vm::argument_type_error(
                 c,
                 value,
                 &format!("options.{name}"),
                 "boolean",
-            ) {
-                Ok(error) | Err(error) => error,
-            },
+            )
+            .unwrap_or_else(|error| error),
         );
     }
     Ok(value)

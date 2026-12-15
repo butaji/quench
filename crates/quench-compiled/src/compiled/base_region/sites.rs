@@ -44,19 +44,19 @@ enum Origin {
 }
 
 /// The PCs some jump of `code` goes to.
-fn joins(code: &[WideInstruction]) -> Bits {
-    let mut joins = Bits::default();
+fn joins(code: &[WideInstruction]) -> BitSet {
+    let mut joins = BitSet::default();
     for instruction in code
         .iter()
         .filter(|instruction| instruction.op().control_flow_layout().jumps())
     {
-        joins.insert(instruction.jump_target() as usize);
+        joins.insert_growing(instruction.jump_target() as usize);
     }
     joins
 }
 
 /// The origin of `register` at `pc` of `code`, whose jump targets are `joins`.
-fn origin(code: &[WideInstruction], joins: &Bits, pc: usize, register: Register) -> Origin {
+fn origin(code: &[WideInstruction], joins: &BitSet, pc: usize, register: Register) -> Origin {
     for at in (0..pc).rev() {
         let instruction = code[at];
         if instruction

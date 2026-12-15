@@ -4,7 +4,8 @@ use super::code_units::{char_length_at, char_length_left};
 use super::cursor::{clear_screen_down, command, cursor_to};
 use super::line_edit::{line_and_cursor, saw_return_at};
 use super::slot::Slot;
-use super::{abort_error, call_slot, now, units_of, NO_HISTORY_ENTRY};
+use super::{call_slot, now, units_of, NO_HISTORY_ENTRY};
+use crate::modules::node_errors_shared_vm::{AbortLayout, abort_error};
 use crate::modules::js::{
     arg, call_method, get, get_slot, is_null, is_nullish, is_string, put_slot, Context, Outcome,
 };
@@ -249,7 +250,7 @@ fn insert_lines(c: &mut Context<'_>, this: RootId, s: RootId) -> Result<(), Root
 fn reject_question(c: &mut Context<'_>, this: RootId, message: &str) -> Result<(), RootedError> {
     let reject = get_slot(c, this, Slot::QuestionReject)?;
     if !is_nullish(c, reject) {
-        let error = abort_error(c, message)?;
+        let error = abort_error(c, message, AbortLayout::CodeName, None, None)?;
         let undefined = c.undefined();
         c.call_rooted(reject, undefined, &[error])?;
     }

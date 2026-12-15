@@ -229,13 +229,6 @@ pub const fn requires_iterator_result(op: Op) -> bool {
 pub const fn stores_field(op: Op) -> bool {
     op.is_field_store()
 }
-/// Computes a numeric binary operator (`JsDenotation::NumericBinary`).
-pub fn computes_numeric_binary(op: Op) -> bool {
-    matches!(
-        op.js_denotation(),
-        crate::bytecode::JsDenotation::NumericBinary
-    )
-}
 
 // Class families: the record families a tier's lowering and lane handlers select by. Each answers
 // exactly its catalog class, so a family query and the class it names agree on every opcode.

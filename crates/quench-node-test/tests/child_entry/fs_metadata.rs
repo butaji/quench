@@ -31,12 +31,7 @@ result.push(path.resolve('relative'),path.resolve('/root','..','leaf'),calls);
 for(const args of [[],['.'],['']]) {let reads=0;process.cwd=()=>++reads===1?'relative':'/second';result.push(path.resolve(...args),reads)}
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]

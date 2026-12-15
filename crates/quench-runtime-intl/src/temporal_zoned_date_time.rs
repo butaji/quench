@@ -3,7 +3,9 @@ const ZERO_OFFSET_TIME_ZONES: [&str; 5] = ["UTC", "+00", "-00", "+00:00", "-00:0
 use chrono::{Datelike, Duration, Offset, TimeZone, Timelike, Utc};
 
 pub(super) const MAX_EPOCH_NANOSECONDS: i128 = 8_640_000_000_000_000_000_000;
-use quench_runtime::units::NANOSECONDS_PER_SECOND;
+use quench_runtime::units::{
+    NANOSECONDS_PER_DAY, NANOSECONDS_PER_HOUR, NANOSECONDS_PER_MINUTE, NANOSECONDS_PER_SECOND,
+};
 const OFFSET_MATCH_TOLERANCE_NANOSECONDS: i128 = 30 * NANOSECONDS_PER_SECOND;
 const START_OF_DAY_SEARCH_LIMIT_MINUTES: i64 = 180;
 const SKIPPED_START_OF_DAY_SEARCH_LIMIT_DAYS: usize = 4;
@@ -27,8 +29,6 @@ const ISO_HOUR_LIMIT: u32 = 23;
 const ISO_MINUTE_LIMIT: u32 = 59;
 const ISO_SECOND_LIMIT: u32 = 59;
 const ISO_LEAP_SECOND: u32 = ISO_SECOND_LIMIT + 1;
-const NANOSECONDS_PER_MINUTE: i128 = SECONDS_PER_MINUTE as i128 * NANOSECONDS_PER_SECOND;
-const NANOSECONDS_PER_HOUR: i128 = SECONDS_PER_HOUR as i128 * NANOSECONDS_PER_SECOND;
 const HOURS_PER_DAY: i128 = 24;
 const TIME_ZONE_TRANSITION_SEARCH_LIMIT: usize = 200_000;
 const ZONED_DATE_TIME_ROUND_UNITS: [(&str, i128, i128); 7] = [
@@ -48,7 +48,6 @@ const ZONED_DATE_TIME_ROUND_UNITS: [(&str, i128, i128); 7] = [
     ),
     ("nanosecond", NANOSECOND, MAX_SUBSECOND_ROUNDING_INCREMENT),
 ];
-pub(super) const NANOSECONDS_PER_DAY: i128 = HOURS_PER_DAY * NANOSECONDS_PER_HOUR;
 use crate::option_read::{read_option, read_string_option};
 use crate::temporal_difference_options::{DEFAULT_ROUNDING_MODE, DifferenceOptions};
 use crate::temporal_instant_difference::TEMPORAL_DURATION_FIELDS;

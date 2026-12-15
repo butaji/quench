@@ -23,7 +23,7 @@ pub(super) fn flat_layouts(row: &Decoded, layouts: LayoutSet) -> bool {
 pub(super) fn settle(
     rows: &mut [Decoded],
     span: &Span,
-    reached: &Bits,
+    reached: &BitSet,
     before: &mut [Option<Proved>],
     exact: &[(Register, ExactShape)],
 ) {

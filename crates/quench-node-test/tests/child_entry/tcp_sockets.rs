@@ -66,11 +66,8 @@ fn tcp_peer_reset_preserves_os_errno_syscall_and_error_message() {
         let port = listener.local_addr().unwrap().port();
         let peer = spawn_linger_reset_peer(listener);
         let source = peer_reset_source(port);
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.args(["-e", &source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         observations.push(
             quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
                 .unwrap(),
@@ -103,12 +100,7 @@ const missing=net.connect(path);missing.on('error',error=>{assert.strictEqual(er
  const server=net.createServer(socket=>socket.end('ok'));server.listen({path},()=>{assert.strictEqual(server.address(),path);const socket=net.connect({path},()=>{assert.strictEqual(socket.connecting,false)});let output='';socket.setEncoding('utf8');socket.on('data',data=>output+=data);socket.on('end',()=>{assert.strictEqual(output,'ok');socket.end()});socket.on('close',()=>server.close(()=>{assert.strictEqual(fs.existsSync(path),false);console.log('local overload and actual ENOENT')}));});
 });
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[cfg(unix)]
@@ -122,12 +114,7 @@ const first=net.createServer();first.listen(path,()=>{
  });});second.listen(path);returned=true;
 });
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]

@@ -27,9 +27,6 @@ mod trapcode;
 pub mod types;
 mod user_stack_maps;
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 pub use crate::ir::atomic_rmw_op::AtomicRmwOp;
 pub use crate::ir::builder::{
     InsertBuilder, InstBuilder, InstBuilderBase, InstInserterBase, ReplaceBuilder,
@@ -85,13 +82,11 @@ pub(crate) type SourceLocs = SecondaryMap<Inst, RelSourceLoc>;
 
 /// Marked with a label value.
 #[derive(Copy, Clone, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct ValueLabel(u32);
 entity_impl!(ValueLabel, "VL");
 
 /// A label of a Value.
 #[derive(Debug, Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct ValueLabelStart {
     /// Source location when it is in effect
     pub from: RelSourceLoc,
@@ -102,7 +97,6 @@ pub struct ValueLabelStart {
 
 /// Value label assignments: label starts or value aliases.
 #[derive(Debug, Clone, PartialEq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub enum ValueLabelAssignments {
     /// Original value labels assigned at transform.
     Starts(alloc::vec::Vec<ValueLabelStart>),

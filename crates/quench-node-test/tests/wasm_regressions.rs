@@ -2,8 +2,7 @@
 
 mod support;
 
-use quench_stack::verdict::Verdict;
-use support::{observe_node_source, observe_source};
+use support::matches_node;
 
 #[test]
 fn webassembly_namespace_links_converts_and_shares_memory_like_node() {
@@ -32,11 +31,7 @@ console.log(table.get(0) === e.add, table.grow(1), table.get(1));
 WebAssembly.instantiate(m, { env: { log() {} } })
   .then(instance => console.log(instance instanceof WebAssembly.Instance));
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+    matches_node(source);
 }
 
 /// Exported, constructed and `JSTag` tags are all `WebAssembly.Tag` objects: .NET's runtime
@@ -51,11 +46,7 @@ for (const tag of [exported, new WebAssembly.Tag({ parameters: ['i32'] }), WebAs
   console.log(tag instanceof WebAssembly.Tag, Object.getPrototypeOf(tag) === WebAssembly.Tag.prototype, String(tag));
 }
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+    matches_node(source);
 }
 
 #[test]
@@ -71,11 +62,7 @@ const object = {};
 console.log(e.i31(), e.wide(), e.nullAny(), e.nullNone(), JSON.stringify(e.pair()), e.g.value);
 console.log(e.host(object) === object, e.host('s'), e.host(1.5), e.host(42), e.host(null));
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+    matches_node(source);
 }
 
 #[test]
@@ -97,11 +84,7 @@ t('gopd', () => Object.getOwnPropertyDescriptor(r, 'x')); t('spread', () => ({ .
 t('json', () => JSON.stringify([r])); t('sym', () => { 'use strict'; r[Symbol.iterator] = 1; });
 console.log(out.join(' '));
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+    matches_node(source);
 }
 
 #[test]
@@ -132,11 +115,7 @@ for (const ty of ['anyfunc', 'funcref', 'externref', 'anyref', 'eqref', 'i31ref'
 }
 console.log(out.join(' '));
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+    matches_node(source);
 }
 
 /// A Wasm export called from a lane's frameless activations runs beside them
@@ -171,11 +150,7 @@ function calls(x) { return middle(x); }
 calls(1);
 try { calls(0); } catch (e) { console.log(e.constructor.name, e.message, callers(e.stack)); }
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+    matches_node(source);
 }
 
 /// A shared memory's plain loads and stores address its bytes in place, in the lane and in
@@ -205,9 +180,5 @@ console.log(Atomics.add(grown, 2, 1), e.get(8));
 for (let k = 0; k < 300; k++) total = e.sum(1000);
 console.log(total);
 "#;
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout);
+    matches_node(source);
 }

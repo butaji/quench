@@ -25,11 +25,10 @@ fn forwarded_construct_plans_retire_when_their_prototype_or_method_changes() {
       out.push(run(10));
       print(out.join());
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "retiring-construct-plans.js").unwrap();
-    vm.execute(&program).unwrap();
-    assert_eq!(output.borrow().as_slice(), ["65,470,-25,1045"]);
+    assert_eq!(
+        printed_lines(source, "retiring-construct-plans.js"),
+        ["65,470,-25,1045"]
+    );
 }
 
 /// The `source` text of `polymorphic_method_reads_follow_their_holder_hint`.

@@ -89,34 +89,7 @@ impl Native {
     /// The methods of `Date.prototype` (`Vm::date_native`): they read and write their receiver's
     /// time value, and call guest code only as conversions (`valueOf`, `toJSON`'s `toISOString`).
     pub const fn is_date_method(self) -> bool {
-        Self::is_date_read(self) || Self::is_date_write(self) || Self::is_date_conversion(self)
-    }
-
-    /// Date reads: the time value and its local and UTC fields.
-    const fn is_date_read(self) -> bool {
-        matches!(
-            self,
-            Self::DateGetTime
-                | Self::DateValueOf
-                | Self::DateGetTimezoneOffset
-                | Self::DateGetFullYear
-                | Self::DateGetMonth
-                | Self::DateGetDate
-                | Self::DateGetDay
-                | Self::DateGetHours
-                | Self::DateGetMinutes
-                | Self::DateGetSeconds
-                | Self::DateGetMilliseconds
-                | Self::DateGetUTCFullYear
-                | Self::DateGetUTCMonth
-                | Self::DateGetUTCDate
-                | Self::DateGetUTCDay
-                | Self::DateGetUTCHours
-                | Self::DateGetUTCMinutes
-                | Self::DateGetUTCSeconds
-                | Self::DateGetUTCMilliseconds
-                | Self::DateGetYear
-        )
+        crate::vm::date::date_reads(self) || Self::is_date_write(self) || Self::is_date_conversion(self)
     }
 
     /// Date writes: the setters of the time value and its fields.
@@ -179,7 +152,7 @@ impl Native {
 
     /// `Array.prototype.forEach` and the other array methods that call a callback per index
     /// (`Vm::array_callback_native`), the reducers (`Native::is_array_reducer`) among them.
-    pub fn is_array_callback(self) -> bool {
+    pub const fn is_array_callback(self) -> bool {
         matches!(
             self,
             Self::ArrayForEach
@@ -277,28 +250,13 @@ impl Native {
                 | Self::ArrayReverse
                 | Self::MathRandom
                 | Self::ArraySlice
-                | Self::ArrayMap
-                | Self::ArrayForEach
         )
     }
 
     /// Array and Map natives that call a guest callback for each element.
     const fn callback_natives(self) -> bool {
-        matches!(
-            self,
-            Self::ArrayFilter
-                | Self::ArraySome
-                | Self::ArrayEvery
-                | Self::ArrayFind
-                | Self::ArrayFindIndex
-                | Self::ArrayFindLast
-                | Self::ArrayFindLastIndex
-                | Self::ArrayReduce
-                | Self::ArrayReduceRight
-                | Self::ArrayFlatMap
-                | Self::ArraySort
-                | Self::MapForEach
-        )
+        self.is_array_callback()
+            || matches!(self, Self::ArrayFlatMap | Self::ArraySort | Self::MapForEach)
     }
 
     /// Other natives that run beside activations: builtins, typed arrays, promises and Wasm exports.

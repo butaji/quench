@@ -7,9 +7,6 @@ use crate::{CodegenError, binemit::CodeOffset};
 use alloc::vec::Vec;
 use gimli::write::{Address, FrameDescriptionEntry};
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 type Register = u16;
 
 /// Enumerate the errors possible in mapping Cranelift registers to their DWARF equivalent.
@@ -45,7 +42,6 @@ impl core::fmt::Display for RegisterMappingError {
 // https://github.com/gimli-rs/gimli/issues/513.
 // TODO: if gimli ever adds serialization support, remove this type
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub(crate) enum CallFrameInstruction {
     Cfa(Register, i32),
     CfaRegister(Register),
@@ -152,7 +148,6 @@ pub(crate) trait RegisterMapper<Reg> {
 ///
 /// This representation is not ISA specific.
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct UnwindInfo {
     instructions: Vec<(u32, CallFrameInstruction)>,
     len: u32,

@@ -63,9 +63,6 @@ use cranelift_entity::PrimaryMap;
 use regalloc2::VReg;
 use smallvec::{SmallVec, smallvec};
 
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
-
 /// Guaranteed to use "natural alignment" for the given type.
 const BIT_ALIGNED: u16 = 1 << 0;
 
@@ -93,7 +90,6 @@ const BIT_CAN_MOVE: u16 = 1 << 15;
 ///
 /// Unlike [`ir::MemFlagsData`], this does not carry alias-region metadata.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct MachMemFlags {
     // Bit layout:
     //
@@ -586,7 +582,6 @@ pub trait MachInstEmitState<I: VCodeInst>: Default + Clone + Debug {
 /// The result of a `MachBackend::compile_function()` call. Contains machine
 /// code (as bytes) and a disassembly, if requested.
 #[derive(PartialEq, Debug, Clone)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct CompiledCode {
     /// Machine code.
     pub buffer: MachBufferFinalized,
@@ -612,7 +607,6 @@ pub struct CompiledCode {
 ///
 /// Only used internally, in a transient manner, for the incremental compilation cache.
 #[derive(PartialEq, Debug, Clone)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct CompiledCodeStencil(pub(crate) CompiledCode);
 
 impl CompiledCodeStencil {
@@ -634,129 +628,6 @@ impl CompiledCode {
     /// Returns a reference to the machine code generated for this function compilation.
     pub fn code_buffer(&self) -> &[u8] {
         self.buffer.data()
-    }
-
-    /// Get the disassembly of the buffer, using the given capstone context.
-    #[cfg(feature = "disas")]
-    pub fn disassemble(
-        &self,
-        params: Option<&crate::ir::function::FunctionParameters>,
-        cs: &capstone::Capstone,
-    ) -> Result<String, anyhow::Error> {
-        use core::fmt::Write;
-
-        let mut buf = String::new();
-
-        let relocs = self.buffer.relocs();
-        let traps = self.buffer.traps();
-        let mut patchables = self.buffer.patchable_call_sites().peekable();
-
-        // Normalize the block starts to include an initial block of offset 0.
-        let mut block_starts = Vec::new();
-        if self.bb_starts.first().copied() != Some(0) {
-            block_starts.push(0);
-        }
-        block_starts.extend_from_slice(&self.bb_starts);
-        block_starts.push(self.buffer.data().len() as u32);
-
-        // Iterate over block regions, to ensure that we always produce block labels
-        for (n, (&start, &end)) in block_starts
-            .iter()
-            .zip(block_starts.iter().skip(1))
-            .enumerate()
-        {
-            writeln!(buf, "block{n}: ; offset 0x{start:x}")?;
-
-            let buffer = &self.buffer.data()[start as usize..end as usize];
-            let insns = cs.disasm_all(buffer, start as u64).map_err(map_caperr)?;
-            for i in insns.iter() {
-                write!(buf, "  ")?;
-
-                let op_str = i.op_str().unwrap_or("");
-                if let Some(s) = i.mnemonic() {
-                    write!(buf, "{s}")?;
-                    if !op_str.is_empty() {
-                        write!(buf, " ")?;
-                    }
-                }
-
-                write!(buf, "{op_str}")?;
-
-                let end = i.address() + i.bytes().len() as u64;
-                let contains = |off| i.address() <= off && off < end;
-
-                for reloc in relocs.iter().filter(|reloc| contains(reloc.offset as u64)) {
-                    write!(
-                        buf,
-                        " ; reloc_external {} {} {}",
-                        reloc.kind,
-                        reloc.target.display(params),
-                        reloc.addend,
-                    )?;
-                }
-
-                if let Some(trap) = traps.iter().find(|trap| contains(trap.offset as u64)) {
-                    write!(buf, " ; trap: {}", trap.code)?;
-                }
-
-                if let Some(patchable) = patchables.peek()
-                    && patchable.ret_addr == end as u32
-                {
-                    write!(
-                        buf,
-                        " ; patchable call: NOP out last {} bytes",
-                        patchable.len
-                    )?;
-                    patchables.next();
-                }
-
-                writeln!(buf)?;
-            }
-
-            // `disasm_all` stops at the first instruction it cannot decode and
-            // reports success rather than an error, so without this the rest of
-            // the block would silently vanish from the listing. That matters
-            // most for `precise-output` filetests, whose expectations would
-            // then assert nothing at all about those bytes. Print them as
-            // `.byte` directives instead, the same form capstone itself
-            // produces for undecodable s390x instructions.
-            let decoded: usize = insns.iter().map(|i| i.bytes().len()).sum();
-            for (chunk_idx, chunk) in buffer[decoded..].chunks(8).enumerate() {
-                let addr = start as u64 + decoded as u64 + (chunk_idx * 8) as u64;
-                let chunk_end = addr + chunk.len() as u64;
-                let contains = |off| addr <= off && off < chunk_end;
-
-                write!(buf, "  .byte ")?;
-                for (i, byte) in chunk.iter().enumerate() {
-                    if i > 0 {
-                        write!(buf, ", ")?;
-                    }
-                    write!(buf, "{byte:#04x}")?;
-                }
-
-                for reloc in relocs.iter().filter(|reloc| contains(reloc.offset as u64)) {
-                    write!(
-                        buf,
-                        " ; reloc_external {} {} {}",
-                        reloc.kind,
-                        reloc.target.display(params),
-                        reloc.addend,
-                    )?;
-                }
-
-                if let Some(trap) = traps.iter().find(|trap| contains(trap.offset as u64)) {
-                    write!(buf, " ; trap: {}", trap.code)?;
-                }
-
-                writeln!(buf)?;
-            }
-        }
-
-        return Ok(buf);
-
-        fn map_caperr(err: capstone::Error) -> anyhow::Error {
-            anyhow::format_err!("{err}")
-        }
     }
 
     /// If available, return information about the code layout in the

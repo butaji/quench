@@ -148,8 +148,7 @@ fn throw_error_event(
     context: &mut NativeContext<'_>,
     arguments: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = context.undefined();
-    let error = arguments.first().copied().unwrap_or(missing);
+    let error = arg(context, arguments, 0);
     if context.is_error_rooted(error)? {
         return Err(context.throw(error));
     }

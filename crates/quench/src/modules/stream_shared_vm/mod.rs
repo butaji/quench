@@ -284,9 +284,7 @@ pub(crate) fn await_then(
     let promise = if promise_resolves_to_itself(c, value, intrinsics.promise)? {
         value
     } else {
-        let promise = c.pending_promise_rooted()?;
-        c.resolve_promise_rooted(promise, value)?;
-        promise
+        crate::modules::js::new_resolved(c, value)?
     };
     c.call_rooted(intrinsics.promise_then, promise, &[fulfilled, rejected])?;
     Ok(())

@@ -1,28 +1,3 @@
-use crate::compiled::diagnostics::{DumpSite, dump_native_code, native_dump_directory};
-use quench_emit::jit_backend::NativeCompileRejection;
-use crate::compiled::lane_method_ext::publish_body;
-use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
-use std::rc::Rc;
-use crate::compiled::base_region::function::{Body, BodySpec, build_region};
-use crate::compiled::lane_compile::LaneDependencies;
-use crate::compiled::region_facts::StableFacts;
-use crate::compiled::tier_policy::Tiers;
-use crate::compiled::{
-    CompiledOsrRegion, LaneHelpers, LoopRegion, NativeFieldLoad,
-    Observation, lane_unit, };
-use crate::compiled_ext_traits::*;
-use quench_runtime::code_dependencies::Invalidation;
-use crate::compiled::osr_compile::base_pending::loop_pending;
-use crate::compiled::osr_compile::loop_shapes::*;
-use crate::compiled::osr_compile::pending::PendingOsrRegionOps1;
-use crate::compiled::DirectCallee;
-use crate::compiled::osr_compile::calls::{CallCode, RegionCalls};
-use quench_runtime::bytecode::{FieldLookup, Function, ResidualProgram};
-use quench_runtime::vm::global_facts::GlobalTable;
-use quench_runtime::vm::engine_types::OsrFacts;
-
 use crate::compiled_unit_tests::compiled_osr_compile_tests::osr_run;
 
 /// The result of `run(200000)` where `Math.floor(i & 1023)` is the identity for the first 150000 iterations and a constant 1000 after:

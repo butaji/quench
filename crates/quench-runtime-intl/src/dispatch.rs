@@ -182,8 +182,10 @@ impl Vm {
                 self.temporal_zoned_date_time_more_route(p, c, this)
             }
             IntlCall::Instant(c) => self.temporal_instant_route(p, c, this, args),
-            IntlCall::Now(c) => self.temporal_now_route(p, c, args),
-            IntlCall::ProjectionString(c) => self.temporal_projection_route(p, c, this, args),
+            IntlCall::Now(c) => self.temporal_now_native(p, c, args),
+            IntlCall::ProjectionString(c) => {
+                crate::temporal_date_projection::native(self, p, c, this, args)
+            }
             _ => unreachable!("the families before this one route their natives"),
         }
     }

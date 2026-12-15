@@ -86,9 +86,7 @@ pub(in crate::modules) fn type_error_arg(
     name: &str,
     expected: &str,
 ) -> RootedError {
-    match crate::modules::util_shared_vm::argument_type_error(c, value, name, expected) {
-        Ok(error) | Err(error) => error,
-    }
+    crate::modules::util_shared_vm::argument_type_error(c, value, name, expected).unwrap_or_else(|error| error)
 }
 
 /// `${value}`, a symbol throwing.

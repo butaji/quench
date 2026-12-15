@@ -390,6 +390,11 @@ if(Object.getPrototypeOf(async function(){})!==asyncPrototype||Object.getPrototy
 
 #[test]
 fn completed_generator_creation_origin_retains_then_releases_its_function_identity() {
+    let steps = [
+        ("createIterator", true),
+        ("closeIterator", true),
+        ("dropIterator", false),
+    ];
     let source = r#"
 var state;
 function createIterator(){function* Creator(){};rememberConstructor(Creator);const value=Creator();state={value,next:value.next};Object.setPrototypeOf(value,null);Object.defineProperty(Creator,'name',{value:'Changed'})}
@@ -400,24 +405,7 @@ function dropIterator(){state=null}
         Engine::specialize_unspecialized(source, "generator-origin-roots.js").unwrap(),
         Engine::specialize(source, "generator-origin-roots.js").unwrap(),
     ] {
-        let mut runtime = Runtime::new(constructor_provenance_host());
-        runtime.execute(&program).unwrap();
-        for (operation, alive) in [
-            ("createIterator", true),
-            ("closeIterator", true),
-            ("dropIterator", false),
-        ] {
-            let global = runtime.global_root().unwrap();
-            let key = runtime.string_rooted(operation);
-            let function = runtime.get_property_rooted(global, key).unwrap();
-            let result = runtime.call_rooted(function, global, &[]).unwrap();
-            for root in [result, function, key, global] {
-                assert!(runtime.release_root(root));
-            }
-            runtime.collect(&program).unwrap();
-            let weak = runtime.host_mut().state::<Remembered>().get().unwrap();
-            assert_eq!(runtime.host_weak_root_is_live(weak), alive, "{operation}");
-        }
+        assert_remembered_liveness(constructor_provenance_host, &program, &steps);
     }
 }
 
@@ -431,6 +419,11 @@ pub(super) fn boxed_primitive_host() -> TestHost {
 
 #[test]
 fn boxed_primitive_internal_values_survive_collection_and_release_with_the_wrapper() {
+    let steps = [
+        ("createWrapper", true),
+        ("readWrapper", true),
+        ("dropWrapper", false),
+    ];
     let source = r#"
 var wrapper;
 function createWrapper(){const value=Symbol('payload');rememberPayload(value);wrapper=Object(value);Object.setPrototypeOf(wrapper,null)}
@@ -441,27 +434,6 @@ function dropWrapper(){wrapper=null}
         Engine::specialize_unspecialized(source, "boxed-primitive-roots.js").unwrap(),
         Engine::specialize(source, "boxed-primitive-roots.js").unwrap(),
     ] {
-        let mut runtime = Runtime::new(boxed_primitive_host());
-        runtime.execute(&program).unwrap();
-        for (operation, alive) in [
-            ("createWrapper", true),
-            ("readWrapper", true),
-            ("dropWrapper", false),
-        ] {
-            let global = runtime.global_root().unwrap();
-            let key = runtime.string_rooted(operation);
-            let function = runtime.get_property_rooted(global, key).unwrap();
-            let result = runtime.call_rooted(function, global, &[]).unwrap();
-            for root in [result, function, key, global] {
-                assert!(runtime.release_root(root));
-            }
-            runtime.collect(&program).unwrap();
-            let payload = runtime.host_mut().state::<Remembered>().get().unwrap();
-            assert_eq!(
-                runtime.host_weak_root_is_live(payload),
-                alive,
-                "{operation}"
-            );
-        }
+        assert_remembered_liveness(boxed_primitive_host, &program, &steps);
     }
 }

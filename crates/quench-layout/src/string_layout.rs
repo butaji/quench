@@ -83,7 +83,6 @@ pub const STRING_LEN_OFFSET: i32 =
     (offset_of!(StringRecordHead, text) + offset_of!(StringText, len)) as i32;
 pub const STRING_RUN_OFFSET: i32 =
     (offset_of!(StringRecordHead, text) + offset_of!(StringText, run)) as i32;
-pub const STRING_ASCII_OFFSET: i32 = offset_of!(StringRecordHead, ascii) as i32;
 
 /// The bytes of one Latin-1 unit, and of one wide unit: the stride of each arena's runs.
 pub const STRING_LATIN1_UNIT_BYTES: u64 = size_of::<u8>() as u64;

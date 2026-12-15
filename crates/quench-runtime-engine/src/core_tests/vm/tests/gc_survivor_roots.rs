@@ -43,12 +43,8 @@ const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
 #[test]
 fn promoted_locals_preserve_order_and_survive_collection() {
     let source = PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "promoted-parameter.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "promoted-parameter.js"),
         [
             "42",
             "3",
@@ -281,12 +277,8 @@ fn fused_field_reads_of_promoted_locals_see_undefined_before_assignment() {
       for (var r = 0; r < 3; r++) out.push(String(beforeDecl(1, 2)));
       print(out.join(','));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(source, "fused-read-before-assignment.js").unwrap();
-    vm.execute(&program).unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "fused-read-before-assignment.js"),
         ["TypeError,TypeError,TypeError"]
     );
 }
@@ -312,24 +304,15 @@ fn lane_bodies_keep_the_callees_they_inline_across_collections() {
       }
       globalThis.answer = sum;
     })();"#;
-    let program = Engine::specialize(source, "lane-callee-roots.js").unwrap();
-    for mode in [
-        quench_runtime::ExecutionMode::Interpreted,
-        quench_runtime::ExecutionMode::Compiled,
-    ] {
-        let mut vm = Vm::new(TestHost::default());
-        vm.programs.enable_js_lane_methods();
-        vm.set_execution_mode(mode);
-        if let Err(error) = vm.execute(&program) {
-            panic!("{mode:?}: {error:?}");
-        }
+    let answers = run_in_both_modes(source, "lane-callee-roots.js", |vm| {
         let atom = vm.intern_atom("answer");
-        assert_eq!(
-            vm.own_property(vm.realm.globals, atom)
-                .and_then(Value::as_number),
-            Some((0..40).map(|round| f64::from(200 * round + 300)).sum())
-        );
-    }
+        vm.own_property(vm.realm.globals, atom)
+            .and_then(Value::as_number)
+    });
+    assert_eq!(
+        answers,
+        [Some((0..40).map(|round| f64::from(200 * round + 300)).sum::<f64>()); 2]
+    );
 }
 
 #[test]

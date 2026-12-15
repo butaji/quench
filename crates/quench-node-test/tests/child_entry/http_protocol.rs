@@ -100,11 +100,8 @@ server.listen(0,'127.0.0.1',()=>http.get({host:'127.0.0.1',port:server.address()
 "#;
     let mut observations = Vec::new();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.args(["-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let result =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                 .unwrap();
@@ -144,14 +141,11 @@ console.log(JSON.stringify(rows));
 fn headers_and_host_clone_markers_match_the_node_oracle() {
     let mut observations = Vec::new();
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.args([
             "-e",
             HEADERS_AND_HOST_CLONE_MARKERS_MATCH_THE_NODE_ORACLE_SOURCE,
         ]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let result =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
                 .unwrap();

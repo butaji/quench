@@ -3,7 +3,7 @@
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::js::{Context, get, memo, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
@@ -136,24 +136,7 @@ pub(crate) fn global_set(
 /// observation loads `buffer.js`; when `buffer.js` is the loader, its first write to the
 /// prototype materializes them.
 fn fast_buffer_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    let shared = node_state(c);
-    if let Some(buffer) = shared
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(FAST_BUFFER_CACHE)
-        .copied()
-    {
-        return Ok(buffer);
-    }
-    let buffer = super::buffer_module::build_class(c)?;
-    let buffer = c.retain(buffer)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(FAST_BUFFER_CACHE.to_owned(), buffer);
-    Ok(buffer)
+    memo(c, FAST_BUFFER_CACHE, super::buffer_module::build_class)
 }
 
 /// Whether `Buffer.allocUnsafe(size)` takes its bytes from the shared pool

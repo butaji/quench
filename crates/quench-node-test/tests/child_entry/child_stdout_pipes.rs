@@ -26,12 +26,7 @@ const server=net.createServer(socket=>{let received=0;
 });
 process.on('exit',()=>console.log(JSON.stringify(result.map(value=>JSON.stringify(value)).sort())));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["--expose-gc", "-e", source]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(source, &["--expose-gc"], Duration::from_secs(10));
 }
 
 #[test]
@@ -45,7 +40,7 @@ const record=[child.stdin===null,child.stdout===null,child.stderr===null,child.s
 child.stdout?.on('data',chunk=>output+=chunk);if(child.stdin)child.stdin.end('piped');
 child.on('error',error=>{throw error});child.on('close',(code,signal)=>{record.push(code,signal,output);results.push(record);next()});}next();
 "#;
-    let observations = observe_node_pair(
+    compare_node_command(
         |command| {
             command.args(["-e", source]);
             let (reader, mut writer) = std::os::unix::net::UnixStream::pair().unwrap();
@@ -56,17 +51,6 @@ child.on('error',error=>{throw error});child.on('close',(code,signal)=>{record.p
         },
         Duration::from_secs(10),
     );
-    for observation in &observations {
-        assert!(!observation.timed_out);
-        assert_eq!(
-            observation.exit_code,
-            Some(0),
-            "{}",
-            String::from_utf8_lossy(&observation.stderr)
-        );
-        assert!(observation.stderr.is_empty());
-    }
-    assert_eq!(observations[0].stdout, observations[1].stdout);
 }
 
 #[test]
@@ -83,12 +67,7 @@ Object.defineProperty(options,'end',{value:true});
 setImmediate(()=>setImmediate(()=>{events.push(['target',content,target.writableEnded,target.destroyed]);
 process.stdout.end=stdoutEnd;process.stdout.destroy=stdoutDestroy;process.stderr.end=stderrEnd;process.stderr.destroy=stderrDestroy;
 console.log(JSON.stringify(events));}));"#;
-    let observations = compare_node_command(
-        |command| {
-            command.args(["-e", source]);
-        },
-        Duration::from_secs(5),
-    );
+    let observations = compare_node_source_within(source, &[], Duration::from_secs(5));
     assert_eq!(observations[0].stderr, observations[1].stderr);
 }
 
@@ -124,11 +103,8 @@ fn child_stdio_stream_forwarding_matches_node_pipe_ownership() {
     ];
     for source in SOURCES {
         for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
+            let mut command = runner_command(executable);
             command.args(["-e", source]);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
             let observation =
                 quench_node_test::case_process::observe_command(command, Duration::from_secs(10))
                     .unwrap();
@@ -175,12 +151,7 @@ let gets=0;const source=new Stream(),destination=new Stream();source.readable=tr
 observations.push([gets,process.stdout._isStdio,process.stderr._isStdio]);
 console.log(JSON.stringify(observations));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]

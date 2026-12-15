@@ -116,7 +116,7 @@ impl DeserializerDelegate for IpcDeserializer {
 /// lib/internal/child_process/serialization.js: `serialize(message, Buffer)` frames one
 /// message into a Buffer, and `deserialize(view)` reads a frame's payload.
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:ipc_serdes", |c| {
+    crate::modules::js::memo(c, "\0binding:ipc_serdes", |c| {
         let module = c.object_rooted()?;
         functions(
             c,

@@ -38,7 +38,7 @@ pub(super) struct Proofs<'a> {
     pub(super) ending: Ending,
     pub(super) stitched: &'a Stitched,
     pub(super) span: &'a Span<'a>,
-    pub(super) reached: &'a Bits,
+    pub(super) reached: &'a BitSet,
 }
 
 /// Decodes the stitched rows, and proves the operand types, receiver shapes and stores of the decoded rows over the span
@@ -210,7 +210,7 @@ pub(super) fn reached_rows(
     span: &Span,
     ending: Ending,
     helpers: LaneHelpers,
-) -> Result<(Vec<Decoded>, Bits), Refusal> {
+) -> Result<(Vec<Decoded>, BitSet), Refusal> {
     let reached = reachable(span, stitched_rows)?;
     // An image body covers every function of its program: one whose first record leaves runs it in the lane's interpreter.
     if ending == Ending::Body

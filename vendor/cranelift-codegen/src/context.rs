@@ -26,14 +26,8 @@ use crate::trace;
 use crate::unreachable_code::eliminate_unreachable_code;
 use crate::verifier::{VerifierErrors, VerifierResult, verify_context};
 use crate::{CompileError, timing};
-#[cfg(feature = "souper-harvest")]
-use alloc::string::String;
 use alloc::vec::Vec;
 use cranelift_control::ControlPlane;
-use target_lexicon::Architecture;
-
-#[cfg(feature = "souper-harvest")]
-use crate::souper_harvest::do_souper_harvest;
 
 /// Persistent data structures and compilation pipeline.
 pub struct Context {
@@ -312,15 +306,7 @@ impl Context {
 
     /// Perform NaN canonicalizing rewrites on the function.
     pub fn canonicalize_nans(&mut self, isa: &dyn TargetIsa) -> CodegenResult<()> {
-        // Currently only RiscV64 is the only arch that may not have vector support.
-        let has_vector_support = match isa.triple().architecture {
-            Architecture::Riscv64(_) => match isa.isa_flags().iter().find(|f| f.name == "has_v") {
-                Some(value) => value.as_bool().unwrap_or(false),
-                None => false,
-            },
-            _ => true,
-        };
-        do_nan_canonicalization(&mut self.func, has_vector_support);
+        do_nan_canonicalization(&mut self.func);
         self.verify_if(isa)
     }
 
@@ -366,16 +352,6 @@ impl Context {
     pub fn replace_redundant_loads(&mut self) -> CodegenResult<()> {
         let mut analysis = AliasAnalysis::new(&self.func, &self.domtree);
         analysis.compute_and_update_aliases(&mut self.func, &self.cfg);
-        Ok(())
-    }
-
-    /// Harvest candidate left-hand sides for superoptimization with Souper.
-    #[cfg(feature = "souper-harvest")]
-    pub fn souper_harvest(
-        &mut self,
-        out: &mut std::sync::mpsc::Sender<String>,
-    ) -> CodegenResult<()> {
-        do_souper_harvest(&self.func, out);
         Ok(())
     }
 

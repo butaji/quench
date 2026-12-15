@@ -94,12 +94,7 @@ fn resource_execution(
             return Err(error);
         }
     };
-    Ok(Some(super::super::shared_event_loop::CallbackExecution {
-        lifetime: crate::modules::shared_event_loop::CallbackLifetime::Operation,
-        optional_callback: None,
-        id,
-        resource,
-    }))
+    Ok(Some(super::super::shared_event_loop::CallbackExecution::operation(None, id, resource)))
 }
 /// Drops the running-resource record of an async id, releasing its job identity.
 fn release_resource(c: &mut Context<'_>, id: u64) {

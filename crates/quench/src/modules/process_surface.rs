@@ -28,8 +28,8 @@ pub(crate) const LAZY_MEMBERS: &[&str] = &[
 mod node_flags;
 pub(crate) use node_flags::NODE_FLAGS;
 
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
-use crate::modules::js::{Context, get, node_state};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{Context, accessor, get, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{
     ErrorClass, throw_plain_coded, throw_plain_text_coded,
@@ -103,17 +103,14 @@ fn define_proto_throw(
     object_prototype: RootId,
     proto_key: RootId,
 ) -> Result<(), RootedError> {
-    let accessor = c.host_function(crate::host::shared_vm::operation!("processProtoAccess"))?;
-    install_members(
+    let function = c.host_function(crate::host::shared_vm::operation!("processProtoAccess"))?;
+    accessor(
         c,
         object_prototype,
-        &[Member::AccessorValues {
-            key: Key::Rooted(proto_key),
-            get: Some(0),
-            set: Some(0),
-        }],
+        Key::Rooted(proto_key),
+        function,
+        Some(function),
         Attrs::CONFIGURABLE,
-        &[accessor],
     )
 }
 

@@ -19,7 +19,7 @@ use quench_runtime::dataflow::{self, Dataflow};
 pub fn prove(
     span: &Span,
     rows: &mut [Decoded],
-    reached: &Bits,
+    reached: &BitSet,
     entry: &[Register],
     shaped: &[Register],
     loops: &[Register],

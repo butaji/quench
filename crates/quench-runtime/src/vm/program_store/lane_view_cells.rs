@@ -95,6 +95,35 @@ pub fn derived_lane_view(cell: &LaneViewCell) -> Option<&crate::vm::engine_types
     cell.get().map(|view| unsafe { view.as_ref() })
 }
 
+impl ProgramEntry {
+    /// `function`'s lane view made from its `code` by `derive`, over this entry's constants, kind,
+    /// key rule, field sites and register masks.
+    pub(super) fn derive_lane_view<'s>(
+        &'s self,
+        function: u32,
+        code: &crate::bytecode::Function,
+        derive: impl FnOnce(
+            &crate::bytecode::Function,
+            &[Value],
+            crate::bytecode::ProgramKind,
+            bool,
+            &dyn Fn() -> Option<&'s std::rc::Rc<crate::compile::liveness::RegisterMasks>>,
+            &[crate::bytecode::FieldSite],
+        ) -> crate::vm::engine_types::LaneView,
+    ) -> crate::vm::engine_types::LaneView {
+        // Only a loop tier reads the masks; a collection derives them otherwise.
+        let live = || self.residual.shared_register_root_masks(function);
+        derive(
+            code,
+            &self.constants,
+            self.residual.kind,
+            self.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
+            &live,
+            &self.residual.field_sites,
+        )
+    }
+}
+
 /// `function`'s view in its cell `view`, which `derive` makes from `code` if it has none yet.
 pub(super) fn store_lane_view<'s>(
     entry: &'s ProgramEntry,
@@ -111,18 +140,8 @@ pub(super) fn store_lane_view<'s>(
     ) -> crate::vm::engine_types::LaneView,
 ) -> *const crate::vm::engine_types::LaneView {
     view.get_or_init(|| {
-        // Only a loop tier reads the masks; a collection derives them otherwise.
-        let live = || entry.residual.shared_register_root_masks(function);
         entry.residual.pin_tier0(function as usize);
-        let view = derive(
-            code,
-            &entry.constants,
-            entry.residual.kind,
-            entry.residual.key_rule == crate::bytecode::KeyRule::TypedValue,
-            &live,
-            &entry.residual.field_sites,
-        );
-        entry.views_in_lane.store(view)
+        entry.views_in_lane.store(entry.derive_lane_view(function, code, derive))
     })
     .as_ptr()
 }

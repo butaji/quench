@@ -165,7 +165,7 @@ fn entry_state(span: &Span, homes: &Homes, webs: &Webs, reads: &EntryReads, row:
 pub fn proven_operands(
     span: &Span,
     decoded: &[Decoded],
-    reached: &Bits,
+    reached: &BitSet,
     homes: &Homes,
     webs: &Webs,
     reads: &EntryReads,
@@ -225,7 +225,7 @@ fn operand_states(
 pub fn proven_int_operands(
     span: &Span,
     decoded: &[Decoded],
-    reached: &Bits,
+    reached: &BitSet,
     homes: &Homes,
     webs: &Webs,
     key: &ArgFacts,

@@ -1,8 +1,8 @@
 //! `util.debuglog` (lib/internal/util/debuglog.js): loggers a `NODE_DEBUG` pattern enables.
 use crate::modules::host_members::define_data;
 use super::util_module_shared_vm::{process, type_of};
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
-use crate::modules::js::{arg, get, Context};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, arg, get};
 use crate::modules::util_inspect_shared_vm as inspect;
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -27,17 +27,7 @@ pub(crate) fn debuglog(
         "get",
         state,
     )?;
-    install_members(
-        c,
-        logger,
-        &[Member::AccessorValues {
-            key: Key::Name("enabled"),
-            get: Some(0),
-            set: None,
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[getter],
-    )?;
+    accessor(c, logger, Key::Name("enabled"), getter, None, ENUMERABLE_CONFIGURABLE)?;
     Ok(logger)
 }
 

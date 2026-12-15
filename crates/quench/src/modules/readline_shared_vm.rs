@@ -61,9 +61,7 @@ pub(crate) use readline_class::{
 };
 pub(crate) use tty_write::tty_write;
 
-use crate::modules::js::{Context, Outcome, get, get_slot, node_state, put};
-use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
-use crate::modules::js::number_option;
+use crate::modules::js::{Context, Outcome, arg, first_args, get, get_slot, memo, put};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 const MODULE_CACHE: &str = "\0builtin:readline";
@@ -94,24 +92,7 @@ const CLEAR_LINE: &str = "\x1b[2K";
 const CLEAR_SCREEN_DOWN: &str = "\x1b[0J";
 
 fn slot(c: &mut Context<'_>, which: Slot) -> Outcome {
-    let shared = node_state(c);
-    let found = shared
-        .borrow()
-        .apis
-        .builtin_cache
-        .get(&which.cache_key())
-        .copied();
-    if let Some(symbol) = found {
-        return Ok(symbol);
-    }
-    let symbol = c.symbol_rooted(Some(which.description()));
-    let retained = c.retain(symbol)?;
-    shared
-        .borrow_mut()
-        .apis
-        .builtin_cache
-        .insert(which.cache_key(), retained);
-    Ok(symbol)
+    memo(c, &which.cache_key(), |c| Ok(c.symbol_rooted(Some(which.description()))))
 }
 
 impl crate::modules::js::SlotKey for Slot {
@@ -127,9 +108,6 @@ fn call_slot(c: &mut Context<'_>, object: RootId, which: Slot, args: &[RootId]) 
     c.call_rooted(method, object, args)
 }
 
-fn text(c: &mut Context<'_>, value: &str) -> RootId {
-    c.string_rooted(value)
-}
 
 fn units_of(c: &mut Context<'_>, value: RootId) -> Result<Vec<u16>, RootedError> {
     match c.string_code_units(value)? {
@@ -178,14 +156,6 @@ use super::util_shared_vm::invalid_type;
 
 fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str) -> RootedError {
     super::util_shared_vm::invalid_value(c, value, name, "is invalid")
-}
-
-/// `new AbortError(message)`.
-fn abort_error(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = plain_text_coded(c, ErrorClass::Error, "ABORT_ERR", message)?;
-    let name = text(c, "AbortError");
-    put(c, error, "name", name)?;
-    Ok(error)
 }
 
 /// `ERR_USE_AFTER_CLOSE('readline')`.

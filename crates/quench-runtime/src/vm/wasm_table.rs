@@ -135,11 +135,6 @@ impl Vm {
         }
     }
 
-    pub fn wasm_table_index(&self, table: Value, value: Value) -> Result<u64, JsError> {
-        let ty = self.wasm_table_index_type(table)?;
-        self.wasm_index_operand(value, ty)
-    }
-
     #[inline(always)]
     pub fn wasm_index_operand(&self, value: Value, ty: crate::WasmType) -> Result<u64, JsError> {
         match (ty, value.as_int(), value.bits64()) {

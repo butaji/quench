@@ -35,9 +35,7 @@ pub(crate) use predicates::legacy_is;
 pub(crate) use primordials::{
     build_primordials, color_alias_get, color_alias_set, inspect_defaults_get, inspect_defaults_set,
 };
-pub(crate) use promisify::{
-    close_promise, disposed_promise, promisified, promisify, promisify_settle,
-};
+pub(crate) use promisify::{close_promise, promisified, promisify, promisify_settle};
 pub(crate) use system_errors::{
     errno_exception, exception_with_host_port, get_system_error_map, get_system_error_message,
     get_system_error_name,

@@ -173,15 +173,15 @@ impl Vm {
         self.set_named(p, result, "useGrouping", grouping)?;
         let notation =
             hidden_option(self, this, NUMBER_FORMAT_NOTATION_SLOT).unwrap_or(Notation::Standard);
-        self.set_intl_string_property(result, "notation", notation.name())?;
+        self.set_hidden_string(result, "notation", notation.name())?;
         if compact {
             let display = hidden_option(self, this, NUMBER_FORMAT_COMPACT_DISPLAY_SLOT)
                 .unwrap_or(CompactDisplay::Short);
-            self.set_intl_string_property(result, "compactDisplay", display.name())?;
+            self.set_hidden_string(result, "compactDisplay", display.name())?;
         }
         let sign_display =
             hidden_option(self, this, NUMBER_FORMAT_SIGN_DISPLAY_SLOT).unwrap_or(SignDisplay::Auto);
-        self.set_intl_string_property(result, "signDisplay", sign_display.name())?;
+        self.set_hidden_string(result, "signDisplay", sign_display.name())?;
         let increment = self
             .hidden_value(this, NUMBER_FORMAT_ROUNDING_INCREMENT_SLOT)
             .unwrap_or_else(|| Value::number(1.0));
@@ -193,12 +193,12 @@ impl Vm {
     fn resolved_rounding_fields(&mut self, result: Value, this: Value) -> Result<(), JsError> {
         let mode = hidden_option(self, this, NUMBER_FORMAT_ROUNDING_MODE_SLOT)
             .unwrap_or(RoundingMode::HalfExpand);
-        self.set_intl_string_property(result, "roundingMode", mode.name())?;
+        self.set_hidden_string(result, "roundingMode", mode.name())?;
         let priority = hidden_option(self, this, NUMBER_FORMAT_ROUNDING_PRIORITY_SLOT)
             .unwrap_or(RoundingPriority::Auto);
-        self.set_intl_string_property(result, "roundingPriority", priority.name())?;
+        self.set_hidden_string(result, "roundingPriority", priority.name())?;
         let trailing_zero = hidden_option(self, this, NUMBER_FORMAT_TRAILING_ZERO_SLOT)
             .unwrap_or(TrailingZeroDisplay::Auto);
-        self.set_intl_string_property(result, "trailingZeroDisplay", trailing_zero.name())
+        self.set_hidden_string(result, "trailingZeroDisplay", trailing_zero.name())
     }
 }

@@ -1,5 +1,6 @@
 //! `events.once` and `events.on`: an emitter's events as a promise and as an async iterator,
 //! over EventEmitters and EventTargets alike (`eventTargetAgnosticAddListener`).
+use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::event_target_shared_vm::{api, flag, put_flag};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, put, Context};
 use quench_runtime::{RootId, RootedError};
@@ -49,10 +50,7 @@ fn callable(
 }
 
 fn invalid_emitter(c: &mut Context<'_>, emitter: RootId) -> RootedError {
-    match crate::modules::util_shared_vm::argument_type_error(c, emitter, "emitter", "EventEmitter")
-    {
-        Ok(error) | Err(error) => error,
-    }
+    crate::modules::util_shared_vm::argument_type_error(c, emitter, "emitter", "EventEmitter").unwrap_or_else(|error| error)
 }
 
 /// `eventTargetAgnosticAddListener`: `on`/`once` of an EventEmitter, else `addEventListener`
@@ -120,10 +118,6 @@ fn signal_aborted(c: &mut Context<'_>, signal: RootId) -> Result<bool, RootedErr
     Ok(!is_nullish(c, signal) && crate::modules::abort_controller_shared_vm::aborted(c, signal)?)
 }
 
-fn abort_error(c: &mut Context<'_>, signal: RootId) -> Result<RootId, RootedError> {
-    crate::modules::timers_shared_vm::abort_error(c, signal)
-}
-
 fn string(c: &mut Context<'_>, text: &str) -> RootId {
     c.string_rooted(text)
 }
@@ -152,7 +146,7 @@ fn start_once(c: &mut Context<'_>, promise: RootId, args: &[RootId]) -> Result<(
     let options = arg(c, args, EMITTER_OPTIONS_ARG);
     let signal = options_signal(c, options)?;
     if signal_aborted(c, signal)? {
-        let error = abort_error(c, signal)?;
+        let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
         return Err(c.throw(error));
     }
     let state = once_state(c, emitter, name, signal, promise)?;
@@ -286,6 +280,6 @@ pub(crate) fn once_abort(
     let error_listener = get(c, state, field::ERROR_LISTENER)?;
     remove_listener(c, emitter, event, error_listener)?;
     let signal = get(c, state, field::SIGNAL)?;
-    let error = abort_error(c, signal)?;
+    let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
     settle_once(c, state, Err(error))
 }

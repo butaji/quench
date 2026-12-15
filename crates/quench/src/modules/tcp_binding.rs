@@ -36,7 +36,7 @@ const UV_TCP_IPV6ONLY: u32 = 1;
 const UV_TCP_REUSEPORT: u32 = 2;
 
 pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:tcp_wrap", build_binding)
+    crate::modules::js::memo(c, "\0binding:tcp_wrap", build_binding)
 }
 
 /// The `tcp_wrap` binding: the `TCP` and `TCPConnectWrap` classes and the socket constants.
@@ -46,7 +46,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         crate::host::shared_vm::operation!("nativeTcpConstruct"),
         "TCP",
     )?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0native:TCPConstructor", |_| {
+    crate::modules::js::memo(c, "\0native:TCPConstructor", |_| {
         Ok(tcp)
     })?;
     let (tp, lp, hp) = native_prototypes(c, tcp)?;
@@ -79,7 +79,7 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// guest edits to a constructor's public prototype property or prototype chain.
 fn canonical_prototype(c: &mut Context<'_>, key: &'static str) -> Result<RootId, RootedError> {
     binding(c)?;
-    crate::host::shared_vm::commonjs::cached_native_binding(c, key, |_| {
+    crate::modules::js::memo(c, key, |_| {
         Err(RootedError::host("native TCP prototype authority missing"))
     })
 }
@@ -364,7 +364,7 @@ pub(crate) fn from_owned_descriptor(
     fd: std::os::fd::OwnedFd,
 ) -> Result<RootId, RootedError> {
     binding(c)?;
-    let ctor = crate::host::shared_vm::commonjs::cached_native_binding(
+    let ctor = crate::modules::js::memo(
         c,
         "\0native:TCPConstructor",
         |_| Err(RootedError::host("TCP constructor authority missing")),

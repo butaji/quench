@@ -104,9 +104,22 @@ impl<'a> BinaryReader<'a> {
     pub(crate) fn restore_atom_order(&self, bindings: &mut [EvalBinding]) {
         if self.atoms.is_some() { EvalBinding::sort_by_atom(bindings); }
     }
+    /// A presence tag, then the payload `read` decodes when it is set; any other tag is `error`.
+    #[inline]
+    pub(crate) fn tagged<T>(
+        &mut self,
+        error: &str,
+        read: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<Option<T>, String> {
+        match self.u8()? {
+            0 => Ok(None),
+            1 => Ok(Some(read(self)?)),
+            _ => Err(error.into()),
+        }
+    }
     #[inline]
     pub(crate) fn optional_atom_pair(&mut self) -> Result<Option<(Atom, u16)>, String> {
-        match self.u8()? { 0 => Ok(None), 1 => Ok(Some(self.atom_pair()?)), _ => Err("invalid residual option".into()) }
+        self.tagged("invalid residual option", Self::atom_pair)
     }
     /// The immediate of an instruction of `op` with field `b`, an atom when it names one.
     #[inline]
@@ -201,11 +214,7 @@ impl<'a> BinaryReader<'a> {
     }
     #[inline]
     pub(crate) fn optional_source_offset(&mut self) -> Result<Option<u32>, String> {
-        match self.u8()? {
-            0 => Ok(None),
-            1 => Ok(Some(self.u32()?)),
-            _ => Err("invalid residual source option".into()),
-        }
+        self.tagged("invalid residual source option", Self::u32)
     }
     /// A counted list, allocated at its exact length: collecting through `Result` would
     /// lose the count and leave each list with doubling slack. Every element takes at least

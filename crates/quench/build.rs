@@ -156,13 +156,13 @@ fn link_linux_binaries(static_runtime: bool, inputs: &mut BinaryInputs) {
     }
 }
 
-/// The x86_64 huge page, 2 MiB (`host::start_text::HUGE_PAGE_BYTES`).
+/// The x86_64 huge page, 2 MiB.
 const HUGE_PAGE_OPTION: &str = "-Wl,-z,max-page-size=0x200000";
 
 /// Starts each of the CLI's segments on a huge page boundary, in the file as in memory, so the
-/// trained order's start block, first in the code segment, lies in one huge page
-/// (`host::start_text`). The file grows by the padding, which no run reads (P0, 2026-11-29:
-/// 104 -> 108 MB); compiled images keep the default layout.
+/// trained order's start block, first in the code segment, lies in one huge page. The file grows
+/// by the padding, which no run reads (P0, 2026-11-29: 104 -> 108 MB); compiled images keep the
+/// default layout.
 fn align_code_to_huge_pages() {
     println!("cargo:rustc-link-arg-bin=quench={HUGE_PAGE_OPTION}");
     println!("cargo:rustc-link-arg-bin=quench=-Wl,-z,separate-loadable-segments");

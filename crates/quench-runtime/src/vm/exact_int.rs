@@ -37,7 +37,7 @@ pub(crate) fn exact_int64_float_cmp(int: i64, float: f64) -> Option<Ordering> {
 
 /// Floored signed 64-bit integer division (`floor(left / right)`), wrapping `i64::MIN / -1`.
 #[inline]
-pub(crate) const fn floor_div_i64(left: i64, right: i64) -> Option<i64> {
+pub const fn floor_div_i64(left: i64, right: i64) -> Option<i64> {
     if right == 0 {
         return None;
     }
@@ -52,7 +52,7 @@ pub(crate) const fn floor_div_i64(left: i64, right: i64) -> Option<i64> {
 
 /// Floored signed 64-bit integer remainder, matching `floor_div_i64`.
 #[inline]
-pub(crate) const fn floor_rem_i64(left: i64, right: i64) -> Option<i64> {
+pub const fn floor_rem_i64(left: i64, right: i64) -> Option<i64> {
     if right == 0 {
         return None;
     }
@@ -69,13 +69,13 @@ pub(crate) const fn floor_rem_i64(left: i64, right: i64) -> Option<i64> {
 
 /// Floored floating-point division `floor(left / right)`.
 #[inline]
-pub(crate) fn floor_div_f64(left: f64, right: f64) -> f64 {
+pub fn floor_div_f64(left: f64, right: f64) -> f64 {
     (left / right).floor()
 }
 
 /// Floored floating-point remainder `left - floor(left / right) * right`.
 #[inline]
-pub(crate) fn floor_rem_f64(left: f64, right: f64) -> f64 {
+pub fn floor_rem_f64(left: f64, right: f64) -> f64 {
     let mut rem = left % right;
     if (rem > 0.0 && right < 0.0) || (rem < 0.0 && right > 0.0) {
         rem += right;

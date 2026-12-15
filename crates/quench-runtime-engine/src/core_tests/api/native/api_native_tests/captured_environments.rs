@@ -129,33 +129,17 @@ function exposeSites(){sites=error.stack;if(sites[0].getFunctionName()!=='Frame'
 function dropError(){error=null}
 function dropSites(){sites=null}
 "#;
+    let steps = [
+        ("createStack", true),
+        ("exposeSites", true),
+        ("dropError", true),
+        ("dropSites", false),
+    ];
     for program in [
         Engine::specialize_unspecialized(source, "stack-name-roots.js").unwrap(),
         Engine::specialize(source, "stack-name-roots.js").unwrap(),
     ] {
-        let mut runtime = Runtime::new(constructor_provenance_host());
-        runtime.execute(&program).unwrap();
-        for (operation, alive) in [
-            ("createStack", true),
-            ("exposeSites", true),
-            ("dropError", true),
-            ("dropSites", false),
-        ] {
-            let global = runtime.global_root().unwrap();
-            let key = runtime.string_rooted(operation);
-            let function = runtime.get_property_rooted(global, key).unwrap();
-            let result = runtime.call_rooted(function, global, &[]).unwrap();
-            for root in [result, function, key, global] {
-                assert!(runtime.release_root(root));
-            }
-            runtime.collect(&program).unwrap();
-            let weak = runtime
-                .host_mut()
-                .state::<Remembered>()
-                .get()
-                .expect("remembered frame");
-            assert_eq!(runtime.host_weak_root_is_live(weak), alive, "{operation}");
-        }
+        assert_remembered_liveness(constructor_provenance_host, &program, &steps);
     }
 }
 

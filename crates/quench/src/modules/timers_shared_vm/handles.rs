@@ -4,6 +4,7 @@ use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::handle_state::RefState;
+use crate::modules::event_target_shared_vm::plain_method_keyed;
 use quench_runtime::{HostFunctionId, HostWeakRoot, Runtime};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -365,31 +366,22 @@ fn install_symbol_methods(
     let to_primitive = get(context, symbol, "toPrimitive")?;
     let members = if owner == "Timeout" {
         vec![
-            Member::Method(
-                Method::keyed(
-                    Key::Rooted(dispose),
-                    marked_operation!("timerDispose"),
-                    MethodData::Plain,
-                )
-                .with_function_name(FunctionName::Exact("[Symbol.dispose]")),
+            plain_method_keyed(
+                Key::Rooted(dispose),
+                marked_operation!("timerDispose"),
+                FunctionName::Exact("[Symbol.dispose]"),
             ),
-            Member::Method(
-                Method::keyed(
-                    Key::Rooted(to_primitive),
-                    marked_operation!("timerToPrimitive"),
-                    MethodData::Plain,
-                )
-                .with_function_name(FunctionName::Exact("[Symbol.toPrimitive]")),
+            plain_method_keyed(
+                Key::Rooted(to_primitive),
+                marked_operation!("timerToPrimitive"),
+                FunctionName::Exact("[Symbol.toPrimitive]"),
             ),
         ]
     } else {
-        vec![Member::Method(
-            Method::keyed(
-                Key::Rooted(dispose),
-                marked_operation!("immediateDispose"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("[Symbol.dispose]")),
+        vec![plain_method_keyed(
+            Key::Rooted(dispose),
+            marked_operation!("immediateDispose"),
+            FunctionName::Exact("[Symbol.dispose]"),
         )]
     };
     install_members(context, prototype, &members, Attrs::ENUMERABLE, &[])

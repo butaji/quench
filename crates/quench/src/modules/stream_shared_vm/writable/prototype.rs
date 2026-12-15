@@ -1,59 +1,39 @@
 //! The `Writable` constructor and prototype: Node's inheritance links, methods and accessors.
 
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, FunctionName, Key as MemberKey, Member, Method, MethodData,
-};
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, DataValue, FunctionName, Key as MemberKey, Member, plain_method_keyed};
 
 /// `Writable.prototype`'s methods before its accessors, as Node defines them.
 const PROTOTYPE_METHODS: &[Member] = &[
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("pipe"),
-            crate::host::shared_vm::marked_operation!("streamWritablePipe"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "pipe",
+        crate::host::shared_vm::marked_operation!("streamWritablePipe"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("write"),
-            crate::host::shared_vm::marked_operation!("streamWritableWrite"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "write",
+        crate::host::shared_vm::marked_operation!("streamWritableWrite"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("cork"),
-            crate::host::shared_vm::marked_operation!("streamWritableCork"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "cork",
+        crate::host::shared_vm::marked_operation!("streamWritableCork"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("uncork"),
-            crate::host::shared_vm::marked_operation!("streamWritableUncork"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "uncork",
+        crate::host::shared_vm::marked_operation!("streamWritableUncork"),
+        FunctionName::Empty,
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("setDefaultEncoding"),
-            crate::host::shared_vm::marked_operation!("streamWritableSetDefaultEncoding"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("setDefaultEncoding")),
+    plain_method(
+        "setDefaultEncoding",
+        crate::host::shared_vm::marked_operation!("streamWritableSetDefaultEncoding"),
+        FunctionName::Exact("setDefaultEncoding"),
     ),
-    Member::Method(
-        Method::keyed(
-            MemberKey::Name("_write"),
-            crate::host::shared_vm::marked_operation!("streamWritableDefaultWrite"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    plain_method(
+        "_write",
+        crate::host::shared_vm::marked_operation!("streamWritableDefaultWrite"),
+        FunctionName::Empty,
     ),
 ];
 
@@ -85,13 +65,10 @@ fn link_constructor(
     )];
     install_members(c, constructor, &members, Attrs::ENUMERABLE, &[state_class])?;
     let key = intrinsic(c, |i| i.slot(Slot::HasInstance))?;
-    let has_instance = [Member::Method(
-        Method::keyed(
-            MemberKey::Rooted(key),
-            crate::host::shared_vm::marked_operation!("streamWritableHasInstance"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Exact("value")),
+    let has_instance = [plain_method_keyed(
+        MemberKey::Rooted(key),
+        crate::host::shared_vm::marked_operation!("streamWritableHasInstance"),
+        FunctionName::Exact("value"),
     )];
     install_members(c, constructor, &has_instance, Attrs::of(&[]), &[])?;
     Ok(())
@@ -99,32 +76,23 @@ fn link_constructor(
 
 /// The methods `Writable.prototype` defines to destroy and recover a stream.
 fn define_destroy_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Name("destroy"),
-            crate::host::shared_vm::marked_operation!("streamWritableDestroy"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    let members = [plain_method(
+        "destroy",
+        crate::host::shared_vm::marked_operation!("streamWritableDestroy"),
+        FunctionName::Empty,
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     crate::modules::stream_shared_vm::destroy::define_default_destroy_methods(c, prototype)?;
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::Rejection))?),
-                crate::host::shared_vm::marked_operation!("streamCaptureRejection"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method_keyed(
+            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::Rejection))?),
+            crate::host::shared_vm::marked_operation!("streamCaptureRejection"),
+            FunctionName::Empty,
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncDispose))?),
-                crate::host::shared_vm::marked_operation!("streamWritableAsyncDispose"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method_keyed(
+            MemberKey::Rooted(intrinsic(c, |i| i.slot(Slot::AsyncDispose))?),
+            crate::host::shared_vm::marked_operation!("streamWritableAsyncDispose"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
@@ -139,13 +107,10 @@ pub(crate) fn build(c: &mut Context<'_>, stream: RootId, state_class: RootId) ->
     link_constructor(c, constructor, prototype, stream, state_class)?;
     install_members(c, prototype, PROTOTYPE_METHODS, Attrs::ENUMERABLE, &[])?;
     install_members(c, prototype, &WRITEV_NULL, Attrs::ENUMERABLE, &[])?;
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Name("end"),
-            crate::host::shared_vm::marked_operation!("streamWritableEnd"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    let members = [plain_method(
+        "end",
+        crate::host::shared_vm::marked_operation!("streamWritableEnd"),
+        FunctionName::Empty,
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     utils::define_stream_accessors(c, prototype, utils::WRITABLE_ACCESSORS)?;

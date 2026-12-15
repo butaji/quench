@@ -50,7 +50,6 @@ pub mod shape_stability;
 pub mod shape_transitions;
 pub mod snapshot;
 pub mod startup_intrinsics;
-pub mod switches;
 pub mod memo_entry;
 pub mod tier_events;
 pub mod tier_machine;
@@ -134,6 +133,7 @@ pub use coroutine::{CoroutineResume, CoroutineStatus};
 pub(crate) mod counted_loop;
 pub(crate) mod exact_int;
 pub use exact_int::number_text::float_text as exact_float_text;
+pub use exact_int::{floor_div_f64, floor_div_i64, floor_rem_f64, floor_rem_i64};
 pub mod meta_hooks;
 mod multi_return;
 pub use meta_hooks::{HookSet, META_HOOK_COUNT, MetaHook};
@@ -452,3 +452,8 @@ pub use state_records::*;
 
 /// The build an image belongs to, which `native_link` checks a runtime library against.
 pub(crate) use engine_types::AHEAD_BUILD_ID_PREFIX;
+
+/// The `index`th of the call's arguments `args`, or `undefined` past its end.
+fn argument_or_undefined(args: &[Value], index: usize) -> Value {
+    args.get(index).copied().unwrap_or(Value::UNDEFINED)
+}

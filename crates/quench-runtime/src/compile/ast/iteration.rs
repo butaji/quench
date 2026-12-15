@@ -30,10 +30,6 @@ impl FunctionCompiler<'_, '_> {
         result
     }
 
-    pub(super) fn for_of_statement(&mut self, item: &ForOfStatement<'_>) {
-        self.for_of_statement_labeled(item, None);
-    }
-
     pub(super) fn for_of_statement_labeled(
         &mut self,
         item: &ForOfStatement<'_>,
@@ -64,10 +60,6 @@ impl FunctionCompiler<'_, '_> {
         if scoped {
             self.pop_lexical_scope();
         }
-    }
-
-    pub(super) fn for_in_statement(&mut self, item: &ForInStatement<'_>) {
-        self.for_in_statement_labeled(item, None);
     }
 
     /// Binds the initializers of a `var` head, which a `for ... in` statement evaluates before its right side.

@@ -63,7 +63,7 @@ pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) ->
 
 /// The private slot holding a peer certificate's issuer, which only a TLS chain knows.
 fn issuer_slot(c: &mut Context<'_>) -> Outcome {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0x509:issuer", |c| {
+    crate::modules::js::memo(c, "\0x509:issuer", |c| {
         Ok(c.private_symbol_rooted(Some("issuerCertificate")))
     })
 }

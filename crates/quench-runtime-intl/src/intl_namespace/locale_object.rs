@@ -317,7 +317,7 @@ impl Vm {
             "ltr"
         };
         let result = self.object();
-        self.set_intl_string_property(result, "direction", direction)?;
+        self.set_hidden_string(result, "direction", direction)?;
         Ok(result)
     }
 

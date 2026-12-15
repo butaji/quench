@@ -259,17 +259,7 @@ for(const [kind,read] of Object.entries(changes)) {
 const fn=Function('return new Error().stack[0]');delete fn.length;Object.setPrototypeOf({},fn);void fn.name;
 if(fn().getFunctionName()!=='anonymous')throw Error('deleted length layout');
 "#;
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest {
-            source,
-            name: "function-info-lookup.js",
-            kind: quench_runtime::SourceKind::Script,
-        })
-        .unwrap(),
-        Engine::specialize(source, "function-info-lookup.js").unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
+    run_both_forms(source, "function-info-lookup.js");
 }
 
 #[test]

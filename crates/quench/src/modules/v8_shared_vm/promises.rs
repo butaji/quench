@@ -15,7 +15,7 @@ const PROMISE_HOOKS: [(&str, &str, &str); 4] = [
 
 /// The registry `promise_hooks_shared_vm` emits to: each kind's hooks, and `emit`.
 fn promise_hook_registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0builtin:v8-promise-hooks", |c| {
+    crate::modules::js::memo(c, "\0builtin:v8-promise-hooks", |c| {
         let registry = c.null_object_rooted()?;
         for (kind, _, _) in PROMISE_HOOKS {
             let hooks = c.array_rooted(&[])?;

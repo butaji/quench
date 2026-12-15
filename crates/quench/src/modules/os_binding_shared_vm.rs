@@ -39,17 +39,17 @@ fn define_functions(
     Ok(())
 }
 pub(crate) fn os_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(c, "\0binding:os", build_os_binding)
+    crate::modules::js::memo(c, "\0binding:os", build_os_binding)
 }
 pub(crate) fn credentials_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         c,
         "\0binding:credentials",
         build_credentials_binding,
     )
 }
 pub(crate) fn constants(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::host::shared_vm::commonjs::cached_native_binding(
+    crate::modules::js::memo(
         c,
         "\0binding:os.constants",
         build_constants,

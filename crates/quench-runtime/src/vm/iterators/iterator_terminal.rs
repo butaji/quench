@@ -13,42 +13,9 @@ impl Vm {
             IteratorNative::IteratorZip => return self.iterator_zip(p, false, args),
             IteratorNative::IteratorZipKeyed => return self.iterator_zip(p, true, args),
             IteratorNative::IteratorConcat => {}
-            IteratorNative::IteratorNext |
-            IteratorNative::StringIteratorNext |
-            IteratorNative::RegExpStringIteratorNext |
-            IteratorNative::IteratorProtocolNext |
-            IteratorNative::IteratorProtocolReturn |
-            IteratorNative::IteratorFrom |
-            IteratorNative::IteratorDispose |
-            IteratorNative::IteratorHelperNext |
-            IteratorNative::IteratorHelperReturn |
-            IteratorNative::IteratorMap |
-            IteratorNative::IteratorFilter |
-            IteratorNative::IteratorTake |
-            IteratorNative::IteratorDrop |
-            IteratorNative::IteratorFlatMap |
-            IteratorNative::IteratorReduce |
-            IteratorNative::IteratorToArray |
-            IteratorNative::IteratorForEach |
-            IteratorNative::IteratorEvery |
-            IteratorNative::IteratorFind |
-            IteratorNative::IteratorSome |
-            IteratorNative::IteratorPrototypeConstructorGetter |
-            IteratorNative::IteratorPrototypeToStringTagGetter |
-            IteratorNative::IteratorPrototypeConstructorSetter |
-            IteratorNative::IteratorPrototypeToStringTagSetter |
-            IteratorNative::ArrayIteratorNext |
-            IteratorNative::IteratorClose |
-            IteratorNative::IteratorSelf |
-            IteratorNative::AsyncIteratorSelf |
-            IteratorNative::IteratorReturn |
-            IteratorNative::IteratorThrow |
-            IteratorNative::GeneratorNext |
-            IteratorNative::GeneratorReturn |
-            IteratorNative::GeneratorThrow |
-            IteratorNative::AsyncGeneratorNext |
-            IteratorNative::AsyncGeneratorReturn |
-            IteratorNative::AsyncGeneratorThrow => {
+            iterator_lazy_natives!()
+            | iterator_terminal_natives!()
+            | iterator_plain_natives!() => {
                 return Err(self.expected_error(p, Expected::UnsupportedIteratorStaticMethod));
             }
         }
@@ -110,39 +77,9 @@ impl Vm {
             IteratorNative::IteratorEvery => IteratorConsumer::Every,
             IteratorNative::IteratorFind => IteratorConsumer::Find,
             IteratorNative::IteratorSome => IteratorConsumer::Some,
-            IteratorNative::IteratorNext |
-            IteratorNative::StringIteratorNext |
-            IteratorNative::RegExpStringIteratorNext |
-            IteratorNative::IteratorProtocolNext |
-            IteratorNative::IteratorProtocolReturn |
-            IteratorNative::IteratorFrom |
-            IteratorNative::IteratorDispose |
-            IteratorNative::IteratorHelperNext |
-            IteratorNative::IteratorHelperReturn |
-            IteratorNative::IteratorMap |
-            IteratorNative::IteratorFilter |
-            IteratorNative::IteratorTake |
-            IteratorNative::IteratorDrop |
-            IteratorNative::IteratorFlatMap |
-            IteratorNative::IteratorConcat |
-            IteratorNative::IteratorZip |
-            IteratorNative::IteratorZipKeyed |
-            IteratorNative::IteratorPrototypeConstructorGetter |
-            IteratorNative::IteratorPrototypeToStringTagGetter |
-            IteratorNative::IteratorPrototypeConstructorSetter |
-            IteratorNative::IteratorPrototypeToStringTagSetter |
-            IteratorNative::ArrayIteratorNext |
-            IteratorNative::IteratorClose |
-            IteratorNative::IteratorSelf |
-            IteratorNative::AsyncIteratorSelf |
-            IteratorNative::IteratorReturn |
-            IteratorNative::IteratorThrow |
-            IteratorNative::GeneratorNext |
-            IteratorNative::GeneratorReturn |
-            IteratorNative::GeneratorThrow |
-            IteratorNative::AsyncGeneratorNext |
-            IteratorNative::AsyncGeneratorReturn |
-            IteratorNative::AsyncGeneratorThrow => unreachable!("not a terminal iterator consumer"),
+            iterator_lazy_natives!()
+            | iterator_static_natives!()
+            | iterator_plain_natives!() => unreachable!("not a terminal iterator consumer"),
         };
         let callback = args.first().copied().unwrap_or(Value::UNDEFINED);
         if !matches!(consumer, IteratorConsumer::ToArray) && !self.is_function(callback) {

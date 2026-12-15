@@ -41,10 +41,7 @@ impl JsString {
             return joined;
         }
         // Wide text built by appends (a decode that met a unit past ASCII) grows the same way.
-        if let Some(joined) = self.appended_latin1_prefix(text) {
-            return joined;
-        }
-        if let Some(joined) = self.appended_wide_prefix(text) {
+        if let Some(joined) = self.appended_narrow_or_wide_prefix(text) {
             return joined;
         }
         let mut joined = self.clone();
@@ -65,35 +62,24 @@ impl JsString {
         None
     }
 
-    /// This Latin-1 prefix with `text` appended past its end in its buffer, if `text` is narrow
-    /// and it fits.
-    fn appended_latin1_prefix(&self, text: &Self) -> Option<Self> {
-        if let Repr::Shared(inner) = &self.repr
-            && let Some(FlatUnits::Latin1Prefix(buffer, length)) = inner.flat.get()
-            && let Some(tail) = text.existing_units()
-            && let Some(length) = latin1_tail_length(buffer, *length, tail)
-        {
-            return Some(Self::from_flat(FlatUnits::Latin1Prefix(
-                buffer.clone(),
-                length,
-            )));
-        }
-        None
-    }
-
-    /// This wide prefix with `text` appended past its end in its buffer, if it fits.
-    fn appended_wide_prefix(&self, text: &Self) -> Option<Self> {
-        if let Repr::Shared(inner) = &self.repr
-            && let Some(FlatUnits::WidePrefix(buffer, length)) = inner.flat.get()
-            && let Some(tail) = text.existing_units()
-            && let Some(length) = wide_tail_length(buffer, *length, tail)
-        {
-            return Some(Self::from_flat(FlatUnits::WidePrefix(
-                buffer.clone(),
-                length,
-            )));
-        }
-        None
+    /// This Latin-1 or wide prefix with `text` appended past its end in its buffer, if `text`
+    /// fits: narrow `text` for a Latin-1 prefix, any `text` for a wide one.
+    fn appended_narrow_or_wide_prefix(&self, text: &Self) -> Option<Self> {
+        let Repr::Shared(inner) = &self.repr else {
+            return None;
+        };
+        let joined = match inner.flat.get()? {
+            FlatUnits::Latin1Prefix(buffer, length) => {
+                let length = latin1_tail_length(buffer, *length, text.existing_units()?)?;
+                FlatUnits::Latin1Prefix(buffer.clone(), length)
+            }
+            FlatUnits::WidePrefix(buffer, length) => {
+                let length = wide_tail_length(buffer, *length, text.existing_units()?)?;
+                FlatUnits::WidePrefix(buffer.clone(), length)
+            }
+            _ => return None,
+        };
+        Some(Self::from_flat(joined))
     }
 
     pub(crate) fn push_js_string(&mut self, text: &Self) {

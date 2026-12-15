@@ -4,8 +4,6 @@
 //! location when instructions are transformed.
 
 use core::fmt;
-#[cfg(feature = "enable-serde")]
-use serde_derive::{Deserialize, Serialize};
 
 /// A source location.
 ///
@@ -16,7 +14,6 @@ use serde_derive::{Deserialize, Serialize};
 /// that can't be given a real source location. The high bit is reserved for
 /// distinguishing relative and absolute locations in [`MaybeRelSourceLoc`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct SourceLoc(u32);
 
 impl SourceLoc {
@@ -54,7 +51,6 @@ impl fmt::Display for SourceLoc {
 
 /// Source location relative to another base source location.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(feature = "enable-serde", derive(Serialize, Deserialize))]
 pub struct RelSourceLoc(u32);
 
 impl RelSourceLoc {
@@ -120,10 +116,6 @@ impl fmt::Display for RelSourceLoc {
 /// `enum` (8 bytes rather than 4 in a large array), so we bitpack
 /// this representation.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "enable-serde",
-    derive(serde_derive::Serialize, serde_derive::Deserialize)
-)]
 pub struct MaybeRelSourceLoc(u32);
 
 impl MaybeRelSourceLoc {

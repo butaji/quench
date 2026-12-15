@@ -73,12 +73,8 @@ fn proved_element_records_keep_semantics_when_array_storage_changes() {
     // to the array, an in-lane append or truncation, another array or a non-array in the
     // same register each retire the proof or miss it, with Node's results.
     let source = PROVED_ELEMENT_RECORDS_KEEP_SEMANTICS_WHEN_ARRAY_STORAGE_CHANGES_SOURCE;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "proved-element-records.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "proved-element-records.js"),
         [
             "truncate,NaN:NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,NaN,1|3|NaN|NaN|NaN|NaN|NaN|NaN,grow,36:36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,undefined,36,1|3|6|10|15|21|28|36|9|0|1|2|3|4|5|6|7|8|9|10|11,36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,freeze,36:36,1|3|3|4|5|6|7|8,undefined,36,1|3|3|4|5|6|7|8|9,TypeError,1|2|3|4|5|6|7|8,share,36:36,1|3|6|10|15|21|28|36,1,3,3,4,5,6,7,8,36,1|3|6|10|15|21|28|36|9,36,1|3|6|10|15|21|28|36,set1010,accessor,1031:1031,1|3|6|10|1000|1016|1023|1031,undefined,set1010,1031,1|3|6|10|1000|1016|1023|1031|9,set1010,1031,1|3|6|10|1000|1016|1023|1031,hole,NaN:NaN,1|3|6|10|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|10|NaN|NaN|NaN|NaN|9,NaN,1|3|6|10|NaN|NaN|NaN|NaN,splice,NaN:NaN,1|4|6|12|19|27|NaN|NaN,undefined,NaN,1|4|6|12|19|27|36|NaN,NaN,1|3|8|14|21|29|NaN|NaN,inherit,37:37,1|3|6|10|15|22|29|37,undefined,37,1|3|6|10|15|22|29|37|9,37,1|3|6|10|15|22|29|37,1|1|1|1|1|1|1|1|0|-3|-6,2|3|4|5|1|-2|NaN|-5|NaN|NaN|-8|NaN,NaN:1|2|3,2:4,3:6,3:3,0ab:NaN,truncate,NaN:NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|NaN|NaN|NaN|NaN|NaN,NaN,1|3|NaN|NaN|NaN|NaN|NaN|NaN,grow,36:36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,undefined,36,1|3|6|10|15|21|28|36|9|0|1|2|3|4|5|6|7|8|9|10|11,36,1|3|6|10|15|21|28|36|0|1|2|3|4|5|6|7|8|9|10|11,freeze,36:36,1|3|3|4|5|6|7|8,undefined,36,1|3|3|4|5|6|7|8|9,TypeError,1|2|3|4|5|6|7|8,share,36:36,1|3|6|10|15|21|28|36,1,3,3,4,5,6,7,8,36,1|3|6|10|15|21|28|36|9,36,1|3|6|10|15|21|28|36,set1010,accessor,1031:1031,1|3|6|10|1000|1016|1023|1031,undefined,set1010,1031,1|3|6|10|1000|1016|1023|1031|9,set1010,1031,1|3|6|10|1000|1016|1023|1031,hole,NaN:NaN,1|3|6|10|NaN|NaN|NaN|NaN,undefined,NaN,1|3|6|10|NaN|NaN|NaN|NaN|9,NaN,1|3|6|10|NaN|NaN|NaN|NaN,splice,NaN:NaN,1|4|6|12|19|27|NaN|NaN,undefined,NaN,1|4|6|12|19|27|36|NaN,NaN,1|3|8|14|21|29|NaN|NaN,inherit,37:37,1|3|6|10|15|22|29|37,undefined,37,1|3|6|10|15|22|29|37|9,37,1|3|6|10|15|22|29|37,1|1|1|1|1|1|1|1|0|-3|-6,2|3|4|5|1|-2|NaN|-5|NaN|NaN|-8|NaN,NaN:1|2|3,2:4,3:6,3:3,0ab:NaN"
         ]
@@ -275,12 +271,8 @@ fn constant_stores_route_proxy_indices_through_set_once() {
         store(new Proxy(forwarded, {}), 5);
         print([forwarded.length, forwarded[0], forwarded[4]].join(','));
     "#;
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, "proxy-indices.js").unwrap())
-        .unwrap();
     assert_eq!(
-        output.borrow().as_slice(),
+        printed_lines(source, "proxy-indices.js"),
         ["TypeError", "1501,1,0,undefined", "5,true,true"]
     );
 }

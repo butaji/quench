@@ -26,14 +26,11 @@ pub use compile::{
     release_before_entry_compile, release_main_text_at_phase_boundary,
     NativeCompilation,
 };
-pub use pacing::{hold_read_only_pages, ADOPTED_HOLD_WORK};
 pub(crate) use phase::COMPILED_ENTRY_SYMBOL;
 pub use phase::quench_entry_compiled;
 pub use touched::map_touched_pages_only;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use tracked::{
-    map_read_only_file, release_read_record, release_tracked_bytes, unmap_tracked_mapping,
-};
+pub use tracked::{release_read_record, release_tracked_bytes};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use pacing::{held, record_release, released_within, released_within_pace, LOAD_RELEASE_INTERVAL};
@@ -42,7 +39,7 @@ use residency::{file_pages_weigh, NEW_HIGH};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use segments::{loaded_segments, unwritten_relro_pages, ReleasedSegment};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use tracked::{Arena, TRACKED_MAPPINGS};
+use tracked::TRACKED_MAPPINGS;
 
 /// Releases the read-only pages after a library load unless they were released less than
 /// `LOAD_RELEASE_INTERVAL` ago.
@@ -141,11 +138,11 @@ pub(super) fn release_when_due<const PERIODIC: bool>() {
 }
 
 /// Discards the pages of `start..start + length`: a private file mapping that is never written,
-/// or the arena's reserved pages, so the next touch reads the file's contents back.
+/// so the next touch reads the file's contents back.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) fn discard_file_pages(start: usize, length: usize) {
-    // SAFETY: the range is a private file mapping that is never written, or reserved pages
-    // nothing uses; discarding them loses nothing.
+    // SAFETY: the range is a private file mapping that is never written; discarding its pages
+    // loses nothing.
     unsafe {
         libc::madvise(start as *mut libc::c_void, length, libc::MADV_DONTNEED);
     }
@@ -158,8 +155,7 @@ fn release_tracked_mappings() {
     if let Ok(mut mappings) = TRACKED_MAPPINGS.lock() {
         mappings.pending.clear();
         mappings.pending_bytes = 0;
-        let spans = mappings.arena.as_ref().map(Arena::used).into_iter();
-        for (start, length) in spans.chain(mappings.outside.iter().copied()) {
+        for (start, length) in mappings.outside.iter().copied() {
             discard_file_pages(start, length);
         }
     }
@@ -208,30 +204,6 @@ pub fn release_free_heap_pages() {
 
 #[cfg(not(all(target_os = "linux", target_env = "gnu")))]
 pub fn release_free_heap_pages() {}
-
-#[cfg(all(unix, not(all(target_os = "linux", target_arch = "x86_64"))))]
-pub fn map_read_only_file(fd: libc::c_int, length: usize) -> Option<usize> {
-    // SAFETY: a fresh read-only private mapping of an open file.
-    let address = unsafe {
-        libc::mmap(
-            std::ptr::null_mut(),
-            length,
-            libc::PROT_READ,
-            libc::MAP_PRIVATE,
-            fd,
-            0,
-        )
-    };
-    (address != libc::MAP_FAILED).then_some(address as usize)
-}
-
-#[cfg(all(unix, not(all(target_os = "linux", target_arch = "x86_64"))))]
-pub fn unmap_tracked_mapping(start: usize, length: usize) {
-    // SAFETY: the caller owns the mapping.
-    unsafe {
-        libc::munmap(start as *mut libc::c_void, length);
-    }
-}
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn release_read_only_pages() {}

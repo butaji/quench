@@ -29,23 +29,12 @@ fn deterministic_hash_random_preserves_es5_bitwise_semantics() {
 
 #[test]
 fn numeric_dispatch_class_is_data_derived_and_semantics_neutral() {
-    let body = r#"
-      function dense(a, b) {
-        var x = a + b;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        return x;
-      }
-      print(dense(2, 3));
-    "#;
+    let chain = "        x = x * b; x = x + a; x = x * b; x = x + a;\n".repeat(8);
+    let body = format!(
+        "\n      function dense(a, b) {{\n        var x = a + b;\n{chain}        return x;\n      }}\n      print(dense(2, 3));\n    "
+    );
     let edited = format!("var irrelevant = 1; {body}");
-    for source in [body, edited.as_str()] {
+    for source in [body.as_str(), edited.as_str()] {
         let program = Engine::specialize(source, "dispatch-class.js").unwrap();
         assert!(
             program
@@ -96,31 +85,18 @@ fn assert_tdz_bindings_run_under_numeric_dispatch() {
 
 #[test]
 fn numeric_method_arguments_flow_directly_from_caller_registers() {
-    let source = r#"
-      function Holder() {}
-      Holder.prototype.dense = function(a, b) {
-        var x = a + b;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        x = x * b; x = x + a; x = x * b; x = x + a;
-        return x;
-      };
-      var holder = new Holder();
-      print(holder.dense(2, 3));
-    "#;
-    let program = Engine::specialize(source, "numeric-method.js").unwrap();
+    let chain = "        x = x * b; x = x + a; x = x * b; x = x + a;\n".repeat(8);
+    let source = format!(
+        "\n      function Holder() {{}}\n      Holder.prototype.dense = function(a, b) {{\n        var x = a + b;\n{chain}        return x;\n      }};\n      var holder = new Holder();\n      print(holder.dense(2, 3));\n    "
+    );
+    let program = Engine::specialize(&source, "numeric-method.js").unwrap();
     assert!(
         program
             .disassemble()
             .lines()
             .any(|line| line.ends_with("dispatch=Numeric"))
     );
-    assert_eq!(output(source), ["258280325"]);
+    assert_eq!(output(&source), ["258280325"]);
 }
 
 #[test]

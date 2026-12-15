@@ -3,7 +3,7 @@
 use super::string_decoder_codec::ENCODINGS;
 use crate::modules::buffer_codec as codec;
 use crate::modules::buffer_shared_vm::view_bytes;
-use crate::modules::js::{Context, THIRD_ARGUMENT, arg};
+use crate::modules::js::{Context, THIRD_ARGUMENT, arg, is_undefined};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_out_of_range, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
@@ -127,9 +127,7 @@ fn parse_array_index(
     value: RootId,
     default: usize,
 ) -> Result<Option<usize>, RootedError> {
-    if c.rooted_value(value)
-        .is_some_and(|value| value.is_undefined())
-    {
+    if is_undefined(c, value) {
         return Ok(Some(default));
     }
     let integer = integer(c, value)?;

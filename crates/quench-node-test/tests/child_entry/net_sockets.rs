@@ -14,12 +14,7 @@ for(const value of [-1,NaN,Infinity,-Infinity,1.5,65536,'65536','']) {
 }
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]
@@ -43,12 +38,7 @@ for(const mode of ['before','after','ref']) {
 }
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(15));
 }
 
 #[test]
@@ -71,12 +61,7 @@ const marker={};assert.throws(()=>new net.Socket({get objectMode(){throw marker}
 let lookupReads=0;capture(()=>net.connect({port:0,host:'localhost',get lookup(){lookupReads++;return lookupReads===1?function(){}:1}}));result.push(lookupReads);
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(15));
 }
 
 #[test]
@@ -94,12 +79,7 @@ for(const name of ['isIP','isIPv4','isIPv6']){
 }
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]
@@ -132,12 +112,7 @@ for(const hadError of [false,true])await new Promise(resolve=>{
 console.log(JSON.stringify(result));
 })().catch(error=>{console.error(error);process.exitCode=1});
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(15),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(15));
 }
 
 #[test]
@@ -170,12 +145,7 @@ for(const host of ['127.0.0.1','validation.invalid']) {
 }
 console.log(JSON.stringify(result));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(10),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(10));
 }
 
 #[test]

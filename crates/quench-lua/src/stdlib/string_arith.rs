@@ -2,6 +2,7 @@
 
 use super::helpers::{LuaNum, check_arg, lookup_meta_field, opt_lua_num, raise_msg};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberArithmeticStage, NumberF64Stage};
+use quench_runtime::vm::{floor_div_f64, floor_div_i64, floor_rem_f64, floor_rem_i64};
 use quench_runtime::{MetaHook, NativeContext, RootId, RootedError, ValueType};
 
 #[derive(Clone, Copy)]
@@ -127,50 +128,24 @@ fn int_arith(
 ) -> Result<Option<RootId>, RootedError> {
     let val = match op {
         StrArithOp::Arith(operation) => operation.apply(&mut WrappingInt64, x, y),
-        StrArithOp::Idiv => Some(floor_div_i64(cx, x, y)?),
-        StrArithOp::Mod => Some(floor_mod_i64(cx, x, y)?),
+        StrArithOp::Idiv => Some(
+            floor_div_i64(x, y).ok_or_else(|| raise_msg(cx, "attempt to divide by zero"))?,
+        ),
+        StrArithOp::Mod => Some(
+            floor_rem_i64(x, y).ok_or_else(|| raise_msg(cx, "attempt to perform 'n%0'"))?,
+        ),
         StrArithOp::Pow => None,
     };
     Ok(val.map(|val| cx.exact_int64(val)))
 }
 
-fn floor_div_i64(cx: &mut NativeContext<'_>, x: i64, y: i64) -> Result<i64, RootedError> {
-    if y == 0 {
-        return Err(raise_msg(cx, "attempt to divide by zero"));
-    }
-    if x == i64::MIN && y == -1 {
-        return Ok(i64::MIN);
-    }
-    let (q, r) = (x / y, x % y);
-    Ok(q - i64::from(r != 0 && (r ^ y) < 0))
-}
-
-fn floor_mod_i64(cx: &mut NativeContext<'_>, x: i64, y: i64) -> Result<i64, RootedError> {
-    if y == 0 {
-        return Err(raise_msg(cx, "attempt to perform 'n%0'"));
-    }
-    if x == i64::MIN && y == -1 {
-        return Ok(0);
-    }
-    let r = x % y;
-    Ok(if r != 0 && (r ^ y) < 0 { r + y } else { r })
-}
-
 fn float_arith(op: StrArithOp, fa: f64, fb: f64) -> f64 {
     match op {
         StrArithOp::Arith(operation) => operation.apply(&mut NumberF64Stage, fa, fb),
-        StrArithOp::Idiv => (fa / fb).floor(),
+        StrArithOp::Idiv => floor_div_f64(fa, fb),
         StrArithOp::Pow => fa.powf(fb),
-        StrArithOp::Mod => floor_mod_f64(fa, fb),
+        StrArithOp::Mod => floor_rem_f64(fa, fb),
     }
-}
-
-fn floor_mod_f64(fa: f64, fb: f64) -> f64 {
-    let mut r = fa % fb;
-    if (r > 0.0 && fb < 0.0) || (r < 0.0 && fb > 0.0) {
-        r += fb;
-    }
-    r
 }
 
 fn try_other_meta(

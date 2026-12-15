@@ -87,6 +87,17 @@ pub(super) struct LexScope {
 }
 
 impl LexScope {
+    fn new(block_id: u32, kind: ScopeKind, saved_next_reg: Register) -> Self {
+        Self {
+            block_id,
+            vars: Vec::new(),
+            close_slots: Vec::new(),
+            close_try_starts: Vec::new(),
+            kind,
+            saved_next_reg,
+        }
+    }
+
     /// The receiver follows the promoted parameters, outside all temporary windows.
     fn root(params: u16, rest: bool, scan: &FnScan) -> Self {
         let promoted = if rest || scan.makes_closure {
@@ -94,14 +105,7 @@ impl LexScope {
         } else {
             params
         };
-        Self {
-            block_id: 0,
-            vars: Vec::new(),
-            close_slots: Vec::new(),
-            close_try_starts: Vec::new(),
-            kind: ScopeKind::Block,
-            saved_next_reg: Register::from_raw(promoted + 1),
-        }
+        Self::new(0, ScopeKind::Block, Register::from_raw(promoted + 1))
     }
 }
 
@@ -267,14 +271,7 @@ impl FnState {
     pub(super) fn push_scope(&mut self, kind: ScopeKind) {
         let block_id = self.next_block_id;
         self.next_block_id += 1;
-        self.scopes.push(LexScope {
-            block_id,
-            vars: Vec::new(),
-            close_slots: Vec::new(),
-            close_try_starts: Vec::new(),
-            kind,
-            saved_next_reg: self.next_reg,
-        });
+        self.scopes.push(LexScope::new(block_id, kind, self.next_reg));
     }
 
     pub(super) fn scope_path(&self) -> Vec<u32> {

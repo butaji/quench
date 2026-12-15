@@ -32,16 +32,7 @@ print(out.slice(-3).join(";") + " " + out[100] + " " + out[250] + " " + out[270]
         "215276322,17936126,26904137,20245649,70677662 214709172,17936126,26904137,20245649,70677662 ",
         "215106897,17936126,26904137,20245649,70677662 214990047,17936126,26904137,20245649,70677662"
     )];
-    let program = Engine::specialize(source, "osr-parking.js").unwrap();
-    for mode in [None, Some(quench_runtime::ExecutionMode::Compiled)] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        if let Some(mode) = mode {
-            vm.set_execution_mode(mode);
-        }
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), expected, "{mode:?}");
-    }
+    assert_output_in_both_modes(source, "osr-parking.js", &expected);
 }
 
 /// The program source of `shared_osr_reads_initialized_captured_environment_locals_and_deopts_non_numbers`.

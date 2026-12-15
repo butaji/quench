@@ -278,37 +278,8 @@ pub fn admit_region(
     native_call: &dyn Fn(usize) -> bool,
 ) -> Result<LoopRegion, RegionAnalysisFailure> {
     let stencil_only = stencil_only_region(&instructions, header, method_calls, native_call)?;
-    let roles = admit_roles(
-        instructions,
-        registers,
-        constants,
-        sites,
-        live,
-        header_live,
-        header,
-        objects,
-        method_calls,
-    );
-    roles.map(|region| LoopRegion {
-        stencil_only,
-        ..region
-    })
-}
-
-/// The region of the loop's roles: the register analysis's, else the renamed one (`admit_renamed_roles`).
-#[allow(clippy::too_many_arguments)]
-fn admit_roles(
-    instructions: Vec<WideInstruction>,
-    registers: usize,
-    constants: &[Value],
-    sites: &[FieldSite],
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-    header_live: Option<RegisterSet>,
-    header: u32,
-    objects: &std::collections::BTreeSet<Register>,
-    method_calls: MethodCalls,
-) -> Result<LoopRegion, RegionAnalysisFailure> {
-    admit_register_roles(
+    // The region of the loop's roles: the register analysis's, else the renamed one.
+    let roles = admit_register_roles(
         instructions.clone(),
         registers,
         constants,
@@ -331,6 +302,10 @@ fn admit_roles(
             method_calls,
             failure,
         )
+    });
+    roles.map(|region| LoopRegion {
+        stencil_only,
+        ..region
     })
 }
 

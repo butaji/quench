@@ -90,12 +90,7 @@ fn before_exit_restarts_referenced_work_and_precedes_exit() {
     const SOURCE: &str = r#"
 const result=[];let visits=0;process.on('beforeExit',code=>{result.push(['beforeExit',code]);if(visits++===0)setImmediate(()=>result.push(['immediate']));});process.on('exit',code=>{result.push(['exit',code]);console.log(JSON.stringify(result))});
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -106,12 +101,7 @@ process.on('beforeExit',()=>{result.push('before');if(calls++===0)throw marker})
 process.on('uncaughtException',error=>{result.push(error===marker);setImmediate(()=>result.push('immediate'))});
 process.on('exit',()=>console.log(JSON.stringify(result)));
 "#;
-    compare_node_command(
-        |command| {
-            command.args(["-e", SOURCE]);
-        },
-        Duration::from_secs(5),
-    );
+    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
 }
 
 #[test]
@@ -121,11 +111,8 @@ fn fatal_before_exit_errors_retain_diagnostics_and_final_exit_status() {
             "process.on('exit',()=>{{process.exitCode={status}}});process.on('beforeExit',()=>{{throw new Error('before-exit-marker')}})"
         );
         for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-            let mut command = Command::new(executable);
+            let mut command = runner_command(executable);
             command.args(["-e", &source]);
-            if executable != "node" {
-                command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-            }
             let observation =
                 quench_node_test::case_process::observe_command(command, Duration::from_secs(5))
                     .unwrap();
@@ -161,13 +148,10 @@ fn assert_fatal_rejection(executable: &str, mode: &str, primitive: bool) {
     } else {
         "const error=new Error('original-rejection-marker');error.stack='Error: original-rejection-marker\\n    at preserved-origin';globalThis.Error=function(){throw 'constructor-poison'};Promise.reject(error);"
     };
-    let mut command = Command::new(executable);
+    let mut command = runner_command(executable);
     command
         .arg(format!("--unhandled-rejections={mode}"))
         .args(["--no-warnings", "-e", source]);
-    if executable != "node" {
-        command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-    }
     let observation =
         quench_node_test::case_process::observe_command(command, Duration::from_secs(10)).unwrap();
     assert!(!observation.timed_out);
@@ -299,11 +283,8 @@ fn native_exit_listener_accepts_owned_dns_and_crypto_work_without_callbacks() {
 fn native_exit_listener_throw_still_abandons_owned_work_without_callbacks() {
     let source = include_str!("../../node-tests/test-native-exit-work-throw.js");
     for executable in ["node", env!("CARGO_BIN_EXE_run-parallel")] {
-        let mut command = Command::new(executable);
+        let mut command = runner_command(executable);
         command.args(["--no-warnings", "-e", source]);
-        if executable != "node" {
-            command.env(quench::shared_run::CHILD_RUNNER_ENV, "1");
-        }
         let observation =
             quench_node_test::case_process::observe_command(command, Duration::from_secs(15))
                 .unwrap();

@@ -17,20 +17,13 @@ fn custom_prototype_fallback_tracks_changes_and_rejects_cycles() {
       catch (error) { print("cycle-rejected"); }
       print(Object.getPrototypeOf(receiver) === second);
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "field-cache-prototype.js").unwrap();
-        vm.execute(&program).unwrap();
-        assert_eq!(
-            output.borrow().as_slice(),
-            ["1", "1", "2", "cycle-rejected", "true"],
-            "{mode}"
-        );
-    }
+    assert_output_in_both_modes(
+        source,
+        "field-cache-prototype.js",
+        std::convert::identity,
+        &["1", "1", "2", "cycle-rejected", "true"],
+        |_, _| {},
+    );
 }
 
 #[test]
@@ -73,18 +66,12 @@ const DIRECT_OBJECT_FIELD_CACHE_PROBES_NONORDINARY_PROTOTYPE_HOLDER_SOURCE: &str
 #[test]
 fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
     let source = DIRECT_OBJECT_FIELD_CACHE_PROBES_NONORDINARY_PROTOTYPE_HOLDER_SOURCE;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "direct-object-holder-cache.js").unwrap();
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["41", "41", "41"], "{mode}");
-
-        if vm.specialized {
+    assert_output_in_both_modes(
+        source,
+        "direct-object-holder-cache.js",
+        released,
+        &["41", "41", "41"],
+        |vm, program| {
             let receiver_atom = vm.intern_atom("receiver");
             let holder_atom = vm.intern_atom("holder");
             let receiver = vm.own_property(vm.realm.globals, receiver_atom).unwrap();
@@ -94,12 +81,12 @@ fn direct_object_field_cache_probes_nonordinary_prototype_holder() {
 
             let inherited = vm.intern_atom("inherited");
             assert!(
-                field_cache_entries(&vm, &program, inherited)
+                field_cache_entries(vm, program, inherited)
                     .iter()
                     .any(|entry| entry.holder != NO_FIELD_HOLDER)
             );
-        }
-    }
+        },
+    );
 }
 
 /// The `source` text of `direct_object_field_cache_probes_megamorphic_prototype_holders`.
@@ -176,20 +163,13 @@ fn custom_prototype_fallback_reads_live_data_and_keeps_accessor_fallback() {
       receiver.value = 9;
       print(readValue(receiver));
     "#;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "inherited-field-cache.js").unwrap();
-        vm.execute(&program).unwrap();
-        assert_eq!(
-            output.borrow().as_slice(),
-            ["1", "1", "2", "3", "4", "2", "8", "9"],
-            "{mode}"
-        );
-    }
+    assert_output_in_both_modes(
+        source,
+        "inherited-field-cache.js",
+        std::convert::identity,
+        &["1", "1", "2", "3", "4", "2", "8", "9"],
+        |_, _| {},
+    );
 }
 
 /// The `source` text of `inherited_builtin_fields_cache_array_and_object_prototypes`.
@@ -218,33 +198,22 @@ const INHERITED_BUILTIN_FIELDS_CACHE_ARRAY_AND_OBJECT_PROTOTYPES_SOURCE: &str = 
 #[test]
 fn inherited_builtin_fields_cache_array_and_object_prototypes() {
     let source = INHERITED_BUILTIN_FIELDS_CACHE_ARRAY_AND_OBJECT_PROTOTYPES_SOURCE;
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "inherited-builtin-fields.js").unwrap();
-        program.compile_released();
-        vm.execute(&program).unwrap();
-        assert_eq!(
-            output.borrow().as_slice(),
-            [
-                "true", "true", "true", "true", "true", "true", "1", "7", "true"
-            ],
-            "{mode}"
-        );
-        if vm.specialized {
+    assert_output_in_both_modes(
+        source,
+        "inherited-builtin-fields.js",
+        released,
+        &["true", "true", "true", "true", "true", "true", "1", "7", "true"],
+        |vm, program| {
             for atom in [vm.intern_atom("push"), vm.intern_atom("hasOwnProperty")] {
                 assert!(
-                    field_cache_entries(&vm, &program, atom)
+                    field_cache_entries(vm, program, atom)
                         .iter()
                         .any(|entry| entry.holder != NO_FIELD_HOLDER),
                     "inherited builtin reads should cache their immediate prototype"
                 );
             }
-        }
-    }
+        },
+    );
 }
 
 #[test]
@@ -264,16 +233,13 @@ fn assign_rechecks_the_chain_after_a_warm_copy() {
       src.assignKey = "again";
       print(copy().assignKey);
     "#;
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, "assign-retire.js").unwrap();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), ["7", "7", "false", "again"]);
-    }
+    assert_output_in_both_modes(
+        source,
+        "assign-retire.js",
+        std::convert::identity,
+        &["7", "7", "false", "again"],
+        |_, _| {},
+    );
 }
 
 #[test]
