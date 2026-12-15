@@ -1,4 +1,5 @@
 use super::*;
+use crate::staged::Sloppy;
 
 mod array_literals;
 mod dense_storage;
@@ -82,7 +83,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        self.set_index_mode(p, object, key, value, false)
+        self.set_index_mode::<Sloppy>(p, object, key, value)
     }
 }
 

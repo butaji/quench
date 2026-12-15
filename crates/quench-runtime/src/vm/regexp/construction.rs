@@ -1,6 +1,7 @@
 //! RegExp builtins: construction.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     /// The compiled matcher for `source` and `flags`, shared by every RegExp created from them.
@@ -377,7 +378,7 @@ impl Vm {
         meta.flags = RegExpFlags::validated(&flags);
         meta.matcher = crate::heap::RegExpMatcher::compiled(matcher);
         let last_index = self.atom.runtime.last_index;
-        self.set_property_with_program_mode(p, receiver, last_index, Value::number(0.0), true)?;
+        self.set_property_with_program_mode::<Strict>(p, receiver, last_index, Value::number(0.0))?;
         Ok(receiver)
     }
 

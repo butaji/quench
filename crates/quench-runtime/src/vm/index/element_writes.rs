@@ -1,17 +1,17 @@
 //! array index access: element writes.
 
 use super::*;
+use crate::staged::Strictness;
 
 mod array_store;
 
 impl Vm {
-    pub fn set_index_mode(
+    pub fn set_index_mode<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         key: Value,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if object.is_null() || object.is_undefined() {
             let property = self.detail_string(key);
@@ -24,7 +24,7 @@ impl Vm {
             return self.typed_index_write(p, object, key, value);
         }
         if let Some(index) = self.array_index_key_for(key, p.key_rule)
-            && self.set_array_index(p, object, index as usize, value, strict)?
+            && self.set_array_index::<S>(p, object, index as usize, value)?
         {
             return Ok(());
         }
@@ -35,18 +35,17 @@ impl Vm {
         {
             return Ok(());
         }
-        self.set_index_slow(p, object, key, value, strict)
+        self.set_index_slow::<S>(p, object, key, value)
     }
 
     /// The store at array index `index`: `Ok(true)` once settled, `Ok(false)` where no element,
     /// descriptor or refusal decides it and the key falls to `set_index_slow`.
-    fn set_array_index(
+    fn set_array_index<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         index: usize,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         if self.heap.array(object).is_some_and(|array| {
             index < array.origin(&self.heap.extras_arena, &self.heap.element_arena)
@@ -70,8 +69,8 @@ impl Vm {
         if !self.is_element_store_owner(object) {
             return Ok(false);
         }
-        if self.set_described_index(p, object, index, value, strict)?
-            || self.settle_refused_array_store(p, object, index, value, strict)?
+        if self.set_described_index::<S>(p, object, index, value)?
+            || self.settle_refused_array_store::<S>(p, object, index, value)?
         {
             return Ok(true);
         }
@@ -80,18 +79,17 @@ impl Vm {
 
     /// The store at `index` that an own accessor, a claiming prototype or a non-writable element
     /// decides. `Ok(false)` when the element's own descriptors say nothing about it.
-    fn set_described_index(
+    fn set_described_index<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         index: usize,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         if let Some((atom, attributes)) = self.array_descriptor_entry(object, index)
             && attributes.accessor
         {
-            if strict && attributes.setter.is_none() {
+            if S::STRICT && attributes.setter.is_none() {
                 return Err(self.type_error(p, "array index has no setter".into()));
             }
             return self
@@ -103,14 +101,14 @@ impl Vm {
         if self.is_unclaimed_array_index(object, index) {
             let atom = self.index_key_atom(index);
             return self
-                .set_property_with_program_mode(p, object, atom, value, strict)
+                .set_property_with_program_mode::<S>(p, object, atom, value)
                 .map(|()| true);
         }
         if self
             .array_descriptor(object, index)
             .is_some_and(|attributes| !attributes.writable)
         {
-            return self.refuse_non_writable_index(p, strict);
+            return self.refuse_non_writable_index::<S>(p);
         }
         Ok(false)
     }
@@ -135,13 +133,12 @@ impl Vm {
     }
 
     #[inline(never)]
-    pub(super) fn set_index_slow(
+    pub(super) fn set_index_slow<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         key: Value,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if p.key_rule == crate::bytecode::KeyRule::TypedValue {
             return self.typed_index_write(p, object, key, value);
@@ -152,21 +149,20 @@ impl Vm {
             self.to_property_key(p, key)?
         };
         if self.heap.is_symbol(key) {
-            return self.set_symbol_key(p, object, key, value, strict);
+            return self.set_symbol_key::<S>(p, object, key, value);
         }
-        self.set_string_key(p, object, key, value, strict)
+        self.set_string_key::<S>(p, object, key, value)
     }
 
-    fn set_symbol_key(
+    fn set_symbol_key<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         key: Value,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         let succeeded = self.set_symbol_property_with_receiver(p, object, key, value, object)?;
-        if succeeded || !strict {
+        if succeeded || !S::STRICT {
             Ok(())
         } else {
             Err(self.type_error(p, "cannot assign symbol property".into()))
@@ -175,23 +171,22 @@ impl Vm {
 
     /// The [[Set]] of a string key of `set_index_slow`: an array index named by the key first,
     /// then the named property.
-    fn set_string_key(
+    fn set_string_key<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         key_value: Value,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         let key = self.coerce_js_string(p, key_value)?;
         if self.is_element_store_owner(object) && self.prototype_chain_contains_proxy(object) {
             let atom = self.intern_js_atom(&key);
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
+            return self.set_property_with_program_mode::<S>(p, object, atom, value);
         }
         // An index named by the string settles through the index store, as `set_array_index` does.
         if let Some(index) = super::super::object_static::array_index(key.host_string())
             && self.is_element_store_owner(object)
-            && self.set_array_index(p, object, index as usize, value, strict)?
+            && self.set_array_index::<S>(p, object, index as usize, value)?
         {
             return Ok(());
         }
@@ -199,16 +194,15 @@ impl Vm {
             Some(atom) => atom,
             None => self.intern_js_atom(&key),
         };
-        self.set_property_with_program_mode(p, object, atom, value, strict)
+        self.set_property_with_program_mode::<S>(p, object, atom, value)
     }
 
     /// A store to a non-writable array element: strict mode throws, otherwise the store is skipped.
-    fn refuse_non_writable_index(
+    fn refuse_non_writable_index<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
-        strict: bool,
     ) -> Result<bool, JsError> {
-        if strict {
+        if S::STRICT {
             Err(self.type_error(p, "array index is not writable".into()))
         } else {
             Ok(true)

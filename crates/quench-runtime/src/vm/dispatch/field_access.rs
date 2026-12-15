@@ -1,6 +1,7 @@
 //! Vm dispatch: field access.
 
 use super::*;
+use crate::staged::{Strict, Sloppy};
 
 impl Vm {
     pub(in crate::vm) fn module_import_value(
@@ -49,7 +50,10 @@ impl Vm {
         let value = self.read(f, i.result_register());
         let strict = p.function(self.frames[f].function as usize).strict;
         self.with_field_source(f, site, crate::bytecode::FieldPart::Sink, |vm| {
-            vm.set_field_cached(p, vm.frames[f].this, sink.0, value, sink.1, strict)
+            match strict {
+                true => vm.set_field_cached::<Strict>(p, vm.frames[f].this, sink.0, value, sink.1),
+                false => vm.set_field_cached::<Sloppy>(p, vm.frames[f].this, sink.0, value, sink.1),
+            }
         })
     }
 

@@ -1,6 +1,7 @@
 //! iterator protocol: next methods.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -298,12 +299,11 @@ impl Vm {
                 let input_string = self.heap.string(input).expect("the input is a string");
                 let units = input_string.units();
                 let next = super::super::regexp::advance_string_index_units(units, index, unicode);
-                self.set_property_with_program_mode(
+                self.set_property_with_program_mode::<Strict>(
                     p,
                     source,
                     last_index_atom,
                     Value::number(next as f64),
-                    true,
                 )?;
             }
         } else if let Some(record) = self.heap.iterator_mut(this) {

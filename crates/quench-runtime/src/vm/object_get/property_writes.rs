@@ -1,7 +1,7 @@
 //! Vm object get: property writes.
 
 use super::*;
-use crate::staged::{Sloppy, Strict, Strictness};
+use crate::staged::{Sloppy, Strictness};
 
 impl Vm {
     #[quench_macros::test_visible]
@@ -15,25 +15,6 @@ impl Vm {
         value: Value,
     ) -> Result<bool, JsError> {
         self.proxy_set_mode::<Sloppy>(p, target, handler, receiver, property, value)
-    }
-
-    /// `proxy_set_mode` of the store's strictness `strict`, which the store's code fixes: the one edge that
-    /// names the `Strictness` marker the set runs under.
-    pub(in crate::vm) fn proxy_set_as(
-        &mut self,
-        p: &ResidualProgram,
-        target: Value,
-        handler: Value,
-        receiver: Value,
-        property: PropertyKey,
-        value: Value,
-        strict: bool,
-    ) -> Result<bool, JsError> {
-        if strict {
-            self.proxy_set_mode::<Strict>(p, target, handler, receiver, property, value)
-        } else {
-            self.proxy_set_mode::<Sloppy>(p, target, handler, receiver, property, value)
-        }
     }
 
     pub(in crate::vm) fn proxy_set_mode<S: Strictness>(

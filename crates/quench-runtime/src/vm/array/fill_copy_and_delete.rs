@@ -1,6 +1,7 @@
 //! Array builtins: fill copy and delete.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     pub(in crate::vm) fn delete_array_like_property(
@@ -28,7 +29,7 @@ impl Vm {
         let destination_key = Value::number(destination as f64);
         if self.has_property(p, object, source_key)? {
             let value = self.get_index(p, object, source_key)?;
-            self.set_index_mode(p, object, destination_key, value, true)
+            self.set_index_mode::<Strict>(p, object, destination_key, value)
         } else {
             self.delete_array_like_property(p, object, destination_key)
         }
@@ -65,7 +66,7 @@ impl Vm {
             return Ok(object);
         }
         for index in start..end {
-            self.set_index_mode(p, object, Value::number(index as f64), value, true)?;
+            self.set_index_mode::<Strict>(p, object, Value::number(index as f64), value)?;
         }
         Ok(object)
     }

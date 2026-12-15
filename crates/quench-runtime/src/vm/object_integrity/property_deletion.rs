@@ -2,6 +2,7 @@
 
 use super::*;
 use std::ops::ControlFlow;
+use crate::staged::Strictness;
 
 impl Vm {
     /// `delete atom` in the activation `owner` (`DeleteName`): its result.
@@ -227,15 +228,14 @@ impl Vm {
         self.object_delete_property(p, &[target, key])
     }
 
-    pub(in crate::vm) fn delete_reference_property_mode(
+    pub(in crate::vm) fn delete_reference_property_mode<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         base: Value,
         key: Value,
-        strict: bool,
     ) -> Result<Value, JsError> {
         let result = self.delete_reference_property(p, base, key)?;
-        if strict && !self.truthy(result) {
+        if S::STRICT && !self.truthy(result) {
             // V8 names the object the delete reached: a primitive base by its wrapper.
             let target = self.box_object(base)?;
             let receiver = self.diagnostic_object_receiver(target);

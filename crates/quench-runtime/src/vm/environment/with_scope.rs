@@ -1,6 +1,7 @@
 //! Vm environment: with scope.
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     pub(in crate::vm) fn with_binding(
@@ -211,18 +212,17 @@ impl Vm {
         )
     }
 
-    pub(in crate::vm) fn store_with_binding(
+    pub(in crate::vm) fn store_with_binding<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         owner: VarOwner,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         let Some((object, _)) = self.find_with_binding(p, owner, atom)? else {
             return Ok(false);
         };
-        self.set_property_with_program_mode(p, object, atom, value, strict)?;
+        self.set_property_with_program_mode::<S>(p, object, atom, value)?;
         Ok(true)
     }
 

@@ -1,7 +1,7 @@
 //! The host frame of staged rows: the VM answers a row's call-out in place, with no suspension.
 
 use super::*;
-use crate::staged::Arenas;
+use crate::staged::{Arenas, Sloppy, Strict};
 
 /// Where a host frame's row reads and writes its registers and call-out operands: the site owner's
 /// (`OwnerRegisters`, a VM frame or window), or a register file its runner keeps, such as a lane
@@ -266,9 +266,10 @@ impl<R: HostRegisters> crate::staged::HostStepFrame<Concrete<Arenas>> for HostFr
             self.register_value(stage, key),
         );
         let strict = strict || self.program.function(self.site.function as usize).strict;
-        let value = self
-            .vm
-            .delete_reference_property_mode(self.program, base, key, strict);
+        let value = match strict {
+            true => self.vm.delete_reference_property_mode::<Strict>(self.program, base, key),
+            false => self.vm.delete_reference_property_mode::<Sloppy>(self.program, base, key),
+        };
         self.answer(value.map(Some))
     }
 

@@ -3,6 +3,7 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     /// The slot of `receiver`'s own writable data `lastIndex`, proven once per receiver shape.
@@ -97,6 +98,6 @@ impl Vm {
             self.heap.property_set(receiver, slot, value);
             return Ok(());
         }
-        self.set_property_with_program_mode(p, receiver, self.atom.runtime.last_index, value, true)
+        self.set_property_with_program_mode::<Strict>(p, receiver, self.atom.runtime.last_index, value)
     }
 }

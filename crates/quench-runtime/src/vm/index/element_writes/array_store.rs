@@ -1,17 +1,17 @@
 //! array index access: dense and sparse array and object element backing store helpers.
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     /// The refusals of a store at `index` by a frozen or non-extensible object, and by an
     /// array's non-writable length. `Ok(false)` leaves the store to the element write.
-    pub(super) fn settle_refused_array_store(
+    pub(super) fn settle_refused_array_store<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         index: usize,
         value: Value,
-        strict: bool,
     ) -> Result<bool, JsError> {
         let Some(data) = self.heap.object(object) else {
             return Ok(false);
@@ -20,13 +20,13 @@ impl Vm {
         if self.integrity_refuses_store(object, existing) {
             let atom = self.index_key_atom(index);
             return self
-                .set_property_with_program_mode(p, object, atom, value, strict)
+                .set_property_with_program_mode::<S>(p, object, atom, value)
                 .map(|()| true);
         }
         // An array cannot gain an index at or past a non-writable length
         // (ArrayDefineOwnProperty step 3.f), so the store fails.
         if !existing && self.index_past_read_only_length(object, index) {
-            return if strict {
+            return if S::STRICT {
                 Err(self.type_error(p, "array length is not writable".into()))
             } else {
                 Ok(true)

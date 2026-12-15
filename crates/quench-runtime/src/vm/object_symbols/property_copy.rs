@@ -4,6 +4,7 @@ use quench_rows::ShapeId;
 
 use super::*;
 use crate::api::DescriptorFields;
+use crate::staged::Strict;
 
 #[path = "property_copy/memo.rs"]
 mod memo;
@@ -165,7 +166,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         match kind {
-            PropertyCopyKind::Set => self.set_index_mode(p, target, key, value, true)?,
+            PropertyCopyKind::Set => self.set_index_mode::<Strict>(p, target, key, value)?,
             PropertyCopyKind::CreateDataProperty => self.define_property_or_throw(
                 p,
                 target,

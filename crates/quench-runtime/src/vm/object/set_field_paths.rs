@@ -3,74 +3,72 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     /// `set_field_cached` past the inline own-data store hits, so only the add half of the cache
     /// can still hit.
     #[inline(never)]
-    pub(super) fn set_field_polymorphic(
+    pub(super) fn set_field_polymorphic<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
     ) -> Result<(), JsError> {
         // Only an ordinary object reaches the shape cache: a nullish base falls through to the uncached path's TypeError.
         if self.set_field_cache_hit(p, object, atom, value, site) {
             return Ok(());
         }
         if self.is_typed_array_element(object, atom) {
-            return self.set_property_with_program_mode(p, object, atom, value, strict);
+            return self.set_property_with_program_mode::<S>(p, object, atom, value);
         }
-        self.set_field_uncached(p, object, atom, value, site, strict)
+        self.set_field_uncached::<S>(p, object, atom, value, site)
     }
 
     /// The shape-cache miss path of `set_field_cached`: nullish and primitive bases, proxies,
     /// private names and generic property assignment.
     #[inline(never)]
-    pub(super) fn set_field_uncached(
+    pub(super) fn set_field_uncached<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
     ) -> Result<(), JsError> {
         if self.set_field_base_checks(p, object, atom, value)? {
             return Ok(());
         }
         if let Some((target, handler)) = self.proxy_parts(object) {
-            return self.set_field_through_proxy(p, object, target, handler, atom, value, strict);
+            return self.set_field_through_proxy::<S>(p, object, target, handler, atom, value);
         }
-        if let Some(res) = self.set_field_intercepted_target(p, object, atom, value, strict) {
+        if let Some(res) = self.set_field_intercepted_target::<S>(p, object, atom, value) {
             return res;
         }
         let own = self.own_property(object, atom).is_some();
-        if self.set_accessor_or_refusal(p, object, atom, value, site, strict, own)? {
+        if self.set_accessor_or_refusal::<S>(p, object, atom, value, site, own)? {
             return Ok(());
         }
         if self.is_array_length_store(object, atom) {
-            return self.set_array_length_field(p, object, value, strict);
+            return self.set_array_length_field::<S>(p, object, value);
         }
         self.set_field_store(p, object, atom, value, site)
     }
 
-    fn set_field_intercepted_target(
+    fn set_field_intercepted_target<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Option<Result<(), JsError>> {
         if !self.is_object_like(object) {
             return Some(if p.key_rule == crate::bytecode::KeyRule::TypedValue {
-                self.set_property_with_program_mode(p, object, atom, value, strict)
+                self.set_property_with_program_mode::<S>(p, object, atom, value)
             } else {
-                self.set_field_on_primitive(p, object, atom, value, strict)
+                self.set_field_on_primitive::<S>(p, object, atom, value)
             });
         }
         let own_val = self.own_property(object, atom);
@@ -83,7 +81,7 @@ impl Vm {
         // in its public prototype chain cannot observe or mediate that write.
         let chain_proxy = !own && !self.is_private_name(atom) && self.prototype_chain_contains_proxy(object);
         (typed_meta || chain_proxy)
-            .then(|| self.set_property_with_program_mode(p, object, atom, value, strict))
+            .then(|| self.set_property_with_program_mode::<S>(p, object, atom, value))
     }
 
     /// The store `set_field_uncached` makes once the accessor and refusal checks pass: a private name

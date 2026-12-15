@@ -3,17 +3,17 @@
 use quench_rows::ShapeId;
 
 use super::*;
+use crate::staged::Strictness;
 
 impl Vm {
     #[inline(always)]
-    pub fn set_field_cached(
+    pub fn set_field_cached<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
     ) -> Result<(), JsError> {
         let typed = p.key_rule == crate::bytecode::KeyRule::TypedValue;
         let bypass_fast = self.is_meta_hook_write_atom(atom)
@@ -21,7 +21,7 @@ impl Vm {
         if !bypass_fast && self.cached_own_store_hit(p, object, value, site) {
             return Ok(());
         }
-        self.set_field_polymorphic(p, object, atom, value, site, strict)
+        self.set_field_polymorphic::<S>(p, object, atom, value, site)
     }
 
     /// Stores `value` when it is an own-data store hit, which writes the cached slot in place

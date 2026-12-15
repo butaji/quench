@@ -3,6 +3,7 @@
 use super::*;
 use crate::bytecode::{Register, RegisterWindow};
 use crate::staged::protocol_values::ValueStep;
+use crate::staged::{Sloppy, Strict};
 
 impl Vm {
     /// The by-name, environment, string and iteration-cleanup `step` of its operand values (`first` is the first operand register's
@@ -28,7 +29,10 @@ impl Vm {
             }
             ValueStep::StoreResolvedName { atom, strict } => {
                 let value = first.unwrap_or(Value::UNDEFINED);
-                self.store_resolved_name(p, operand, atom, value, strict)?;
+                match strict {
+                    true => self.store_resolved_name::<Strict>(p, operand, atom, value)?,
+                    false => self.store_resolved_name::<Sloppy>(p, operand, atom, value)?,
+                }
                 Ok(None)
             }
             ValueStep::CloneEnv { plan } => self.clone_env_step(p, plan).map(|()| None),

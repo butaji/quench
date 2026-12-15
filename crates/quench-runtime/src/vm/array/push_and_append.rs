@@ -1,6 +1,7 @@
 //! Array builtins: push and append.
 
 use super::*;
+use crate::staged::Strict;
 
 impl Vm {
     pub(in crate::vm) fn array_push_native(
@@ -318,12 +319,11 @@ impl Vm {
             .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
             .ok_or_else(|| self.type_error(p, "array-like length exceeds safe integer".into()))?;
         for (offset, value) in args.iter().copied().enumerate() {
-            self.set_index_mode(
+            self.set_index_mode::<Strict>(
                 p,
                 object,
                 Value::number((length + offset) as f64),
                 value,
-                true,
             )?;
         }
         self.set_array_like_length(p, object, final_length)?;

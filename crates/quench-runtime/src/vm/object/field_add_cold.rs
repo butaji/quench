@@ -4,6 +4,7 @@ use quench_rows::ShapeId;
 
 use super::field_cache_steps::retire_field_step;
 use super::*;
+use crate::staged::Strictness;
 use crate::vm::private_slots::refusals::PrivateAccess;
 
 impl Vm {
@@ -30,7 +31,7 @@ impl Vm {
 
     /// The store of `set_field_uncached` on a proxy base, which the proxy mediates unless the name
     /// is private.
-    pub(super) fn set_field_through_proxy(
+    pub(super) fn set_field_through_proxy<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
@@ -38,21 +39,19 @@ impl Vm {
         handler: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
             return self.set_private_field_on_object(p, object, atom, value);
         }
-        let written = self.proxy_set_as(
+        let written = self.proxy_set_mode::<S>(
             p,
             target,
             handler,
             object,
             PropertyKey::string(atom),
             value,
-            strict,
         )?;
-        if written || !strict {
+        if written || !S::STRICT {
             Ok(())
         } else {
             Err(self.type_error(p, "cannot assign property through proxy".into()))
@@ -60,20 +59,19 @@ impl Vm {
     }
 
     /// The store of `set_field_uncached` on a primitive base, which writes through its box.
-    pub(super) fn set_field_on_primitive(
+    pub(super) fn set_field_on_primitive<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         if self.is_private_name(atom) {
             self.check_private_brand(p, object, atom, PrivateAccess::Write)?;
         }
         let boxed = self.box_primitive_object(object)?;
         let succeeded = self.set_property_with_receiver(p, boxed, atom, value, object)?;
-        if succeeded || !strict {
+        if succeeded || !S::STRICT {
             Ok(())
         } else {
             Err(self.primitive_assignment_error(p, object, atom))
@@ -83,54 +81,52 @@ impl Vm {
     /// The writes `set_field_uncached` settles before the ordinary store: an accessor the object
     /// or its chain holds, and a data property the write cannot change. `true` where the write is
     /// settled.
-    pub(super) fn set_accessor_or_refusal(
+    pub(super) fn set_accessor_or_refusal<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
         own: bool,
     ) -> Result<bool, JsError> {
         if let Some(attributes) = self.property_accessor(object, atom) {
-            return self.write_accessor(p, object, atom, value, site, strict, attributes);
+            return self.write_accessor::<S>(p, object, atom, value, site, attributes);
         }
         if own
             && self
                 .property_attributes(object, PropertyKey::string(atom))
                 .is_some_and(|attributes| !attributes.writable)
         {
-            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
+            return self.refuse_assignment(p, object, atom, S::STRICT || self.is_private_name(atom));
         }
         if !own && self.inherited_write_blocked(object, atom) {
-            return self.refuse_assignment(p, object, atom, strict || self.is_private_name(atom));
+            return self.refuse_assignment(p, object, atom, S::STRICT || self.is_private_name(atom));
         }
         if !own
             && self
                 .object_data(object)
                 .is_some_and(|object| !object.is_extensible(&self.heap.extras_arena))
         {
-            return self.refuse_assignment(p, object, atom, strict);
+            return self.refuse_assignment(p, object, atom, S::STRICT);
         }
         Ok(false)
     }
 
     /// The write of `set_accessor_or_refusal` to an accessor: its setter is called, or the write is
     /// refused where it has none and must throw. Always settles.
-    pub(super) fn write_accessor(
+    pub(super) fn write_accessor<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         atom: Atom,
         value: Value,
         site: u16,
-        strict: bool,
         attributes: PropertyAttributes,
     ) -> Result<bool, JsError> {
         if let Some(setter) = attributes.setter {
             self.call_stored_setter(p, site, setter, object, value)?;
-        } else if strict || self.is_private_name(atom) {
+        } else if S::STRICT || self.is_private_name(atom) {
             return Err(self.rejected_assignment_error(p, object, atom, false));
         }
         Ok(true)
@@ -162,15 +158,14 @@ impl Vm {
     }
 
     /// The store of `set_field_uncached` to an array's length.
-    pub(super) fn set_array_length_field(
+    pub(super) fn set_array_length_field<S: Strictness>(
         &mut self,
         p: &ResidualProgram,
         object: Value,
         value: Value,
-        strict: bool,
     ) -> Result<(), JsError> {
         let succeeded = self.set_array_length(p, object, value)?;
-        if succeeded || !strict {
+        if succeeded || !S::STRICT {
             Ok(())
         } else {
             Err(self.type_error(p, "cannot delete non-configurable array element".into()))

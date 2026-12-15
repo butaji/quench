@@ -7,7 +7,7 @@ use super::*;
 use crate::compiled::{LANE_CALL_BRANCHED, LANE_CALL_COMPLETED, LANE_CALL_MISSED};
 use quench_runtime::bytecode::ValueStep;
 use quench_runtime::staged::meaning_fast::{ElementAccess, element_access};
-use quench_runtime::staged::{DecodeContext, Operation};
+use quench_runtime::staged::{DecodeContext, Operation, Sloppy, Strict};
 
 /// A value step's operands: left and right (a unary step's is its operand twice).
 const OPERANDS: usize = 2;
@@ -293,7 +293,10 @@ unsafe fn set_field_in_lane(
     let value = r.get(value);
     let ip = unsafe { (*cx).base.add(call_pc as usize) };
     if in_place_in_lane(cx, ip, |vm, code| {
-        vm.set_field_cached(code, receiver, atom, value, site, strict)
+        match strict {
+            true => vm.set_field_cached::<Strict>(code, receiver, atom, value, site),
+            false => vm.set_field_cached::<Sloppy>(code, receiver, atom, value, site),
+        }
     })
     .is_none()
     {
@@ -417,7 +420,10 @@ unsafe fn element_write_in_lane(
     }
     let (key, value) = (r.get(key), r.get(value));
     if in_place_in_lane(cx, ip, |vm, code| {
-        vm.set_index_mode(code, object, key, value, strict)
+        match strict {
+            true => vm.set_index_mode::<Strict>(code, object, key, value),
+            false => vm.set_index_mode::<Sloppy>(code, object, key, value),
+        }
     })
     .is_none()
     {

@@ -2,6 +2,7 @@ use super::promise::ThenCapability;
 use super::*;
 use crate::api::DescriptorFields;
 use crate::heap::{ArrayFromAsyncAwait, ArrayFromAsyncState};
+use crate::staged::Strict;
 
 mod array_from;
 mod array_from_async;
@@ -334,15 +335,14 @@ impl Vm {
         length: usize,
     ) -> Result<(), JsError> {
         for (index, value) in values.iter().enumerate() {
-            self.set_index_mode(p, object, Value::number(index as f64), *value, true)?;
+            self.set_index_mode::<Strict>(p, object, Value::number(index as f64), *value)?;
         }
         for index in sorted_count..sorted_count + undefined_count {
-            self.set_index_mode(
+            self.set_index_mode::<Strict>(
                 p,
                 object,
                 Value::number(index as f64),
                 Value::UNDEFINED,
-                true,
             )?;
         }
         for index in sorted_count + undefined_count..length {
