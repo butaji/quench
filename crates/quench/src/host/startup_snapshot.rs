@@ -57,6 +57,27 @@ macro_rules! snap_state {
 }
 pub(crate) use snap_state;
 
+/// Snapshot methods for a state written field by field: `quiescent` must hold at the snapshot
+/// point, and each `snapped` field is written, and restored, by its `Snap`, in order. The
+/// other fields are the restoring process's own.
+macro_rules! snap_fields {
+    ($ty:ty { $($field:ident),* $(,)? } quiescent($quiescent:expr, $what:literal) snapped($($snapped:ident),* $(,)?)) => {
+        impl $ty {
+            pub(crate) fn write_snapshot(&self, writer: &mut quench_runtime::snapshot::Writer<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
+                let Self { $($field),* } = self;
+                $crate::host::startup_snapshot::require_quiescent($quiescent, $what)?;
+                $(quench_runtime::snapshot::Snap::snap($snapped, writer)?;)*
+                Ok(())
+            }
+            pub(crate) fn read_snapshot(&mut self, reader: &mut quench_runtime::snapshot::Reader<'_>) -> quench_runtime::snapshot::SnapshotResult<()> {
+                $(self.$snapped = quench_runtime::snapshot::Snap::unsnap(reader)?;)*
+                Ok(())
+            }
+        }
+    };
+}
+pub(crate) use snap_fields;
+
 /// Environment variables that give the process a channel of its own (an IPC descriptor): a
 /// native image's bootstrap is built and restored without them.
 const REFUSED_VARIABLES: &[&str] = &["NODE_CHANNEL_FD", "NODE_CHANNEL_SERIALIZATION_MODE"];
