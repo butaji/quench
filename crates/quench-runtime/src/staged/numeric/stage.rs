@@ -109,4 +109,25 @@ pub trait NumericStage: Stage {
     fn cond_word(&mut self, cond: Self::Cond) -> Self::Word;
     /// Continue only where `cond` is false.
     fn guard_false(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()>;
+    /// The equality of two absent-capable Numbers (`PairFact::Absent`) as the stage's absent-capable rule
+    /// (`closed_words::absent_equal`). A stage whose words hold no such Numbers declines.
+    fn absent_equal_words(
+        &mut self,
+        _words: [Self::Word; 2],
+        _maybe: bool,
+        _strict: bool,
+    ) -> Option<Self::Cond> {
+        None
+    }
+    /// Whether a Number that may be absent is the absent sentinel `missing` (`closed_words::number_is_absent`).
+    /// A stage whose words hold no such Numbers declines.
+    fn absent_sentinel_words(
+        &mut self,
+        _number: Self::Word,
+        _maybe: bool,
+        _missing: Self::Word,
+        _strict: bool,
+    ) -> Option<Self::Cond> {
+        None
+    }
 }
