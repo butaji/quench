@@ -1,6 +1,7 @@
 //! The staged frame of a row's places: the `Frame` impl over the places (`places.rs` holds the representation rules).
 
 use super::*;
+use crate::layout::JS_STEP_FOR_IN_FLAGS;
 
 impl Frame<Concrete> for Places {
     type Fact = Representation;

@@ -3,7 +3,7 @@
 
 use crate::layout::JS_STEP_VM;
 use crate::staged::Concrete;
-use crate::numeric::{HOLE_A, HOLE_B, S};
+use crate::words::{HOLE_A, HOLE_B, S};
 use crate::words::{HOLE_FOURTH, hole, hole64, payload, word_at};
 
 /// Whether an interrupt was requested: the staged `gated_poll` row over the process-wide attention
