@@ -202,6 +202,8 @@ impl Escapes<'_> {
     fn row(&mut self, set: &ProgramSet<'_>, instruction: WideInstruction, snapshot: &Snapshot) {
         match Invocation::of(instruction, set.context(self.function)) {
             Some(call) if call.forwards => self.unknown = true,
+            // A parent entered with the derived `this` may keep it: every parameter then escapes.
+            Some(_) if matches!(snapshot.effect, Some(Effect::Super(_) | Effect::SuperError(_))) => self.unknown = true,
             Some(call) => self.call(set, snapshot, &call),
             None if matches!(snapshot.effect, Some(Effect::Direct(_) | Effect::Pack(_))) => self.unknown = true,
             None => self.operation(snapshot),

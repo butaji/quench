@@ -404,8 +404,11 @@ impl ValueLayout {
     /// int32 either, with a low half of 0 too, so ToInt32 and truthiness read it as `undefined`'s; a relation and
     /// arithmetic read it as 0 (`optional_null_zero`).
     pub const NULL_INT32: i64 = i64::MIN + (1 << 32);
-    /// `undefined`'s word where a word holds it among objects and `null` (0): apart from `null`'s, so a strict equality
-    /// tells them apart, and on the first page, so a field access through it faults as through `null`.
+    /// `null`'s word where a word holds it among objects and strings: 0, below every record's address. The one home of
+    /// the fact; closed, edge and replay code name this constant rather than a literal 0.
+    pub const NULL_WORD: i64 = 0;
+    /// `undefined`'s word where a word holds it among objects and `null` (`NULL_WORD`): apart from `null`'s, so a strict
+    /// equality tells them apart, and on the first page, so a field access through it faults as through `null`.
     pub const UNDEFINED_WORD: i64 = 1;
     /// Bytes of a string value's length word, before its bytes.
     pub const STRING_LENGTH_BYTES: i64 = 8;

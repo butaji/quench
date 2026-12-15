@@ -4,24 +4,13 @@
 //! record (the saved frame pointer, then the return address), so the path that throws nothing pays nothing.
 //! Shared by the support object (`replay_support`) and the process's own residual run (`host`): one definition.
 
+use super::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD};
 use super::site_layout::{FRAMED, HEADER_BYTES, HEADER_COUNTS, SITE_BYTES, SPAN_BYTES};
 use super::thrown_kind;
+use super::value_encoding::ValueLayout;
 
 /// The exit status of a process an uncaught throw ends.
 pub(crate) const UNCAUGHT_STATUS: i32 = 1;
-
-/// The names of the errors a residual program builds (`kinds::Val::Failure`), by the class word of the record.
-pub(crate) const ERROR_NAMES: [&str; 4] = ["Error", "TypeError", "RangeError", "ReferenceError"];
-/// The class word of an Error: Lua's `error` raises one (`Emitter::lua_error`).
-pub(crate) const ERROR: usize = 0;
-/// The class word of a ReferenceError: a read of a name no binding holds raises one.
-pub(crate) const REFERENCE_ERROR: usize = 3;
-/// The class word of a TypeError: a null object's field read raises one.
-pub(crate) const TYPE_ERROR: usize = 1;
-/// The words of an error's record: its class word (`ERROR_NAMES`), its message's bytes and their length.
-pub(crate) const ERROR_WORDS: usize = 3;
-/// The word of an error's record that holds its message's length.
-const MESSAGE_LENGTH_WORD: usize = 2;
 
 /// A function's span: its code's address, its code's bytes (with `FRAMED` where it keeps a frame record, clear for a
 /// leaf that runs on its caller's), and the end of its sites, which follow the previous span's
@@ -246,17 +235,18 @@ extern "C" fn throw_from(error: usize, kind: i32, pc: usize, fp: usize) -> ! {
     // SAFETY: the throw edge passes its own call's return address and frame pointer.
     match unsafe { table().resume_call(pc, fp) } {
         // SAFETY: the handler's frame is live: every frame above it is abandoned.
-        Some(resume) => unsafe { resume_at(&resume, error) },
+        Some(resume) => unsafe { resume_at(&resume, error, kind as usize) },
         None => super::uncaught(error, kind),
     }
 }
 
-/// Jumps to `resume`'s handler with its frame's stack and frame pointers, `error` in the first payload register.
+/// Jumps to `resume`'s handler with its frame's stack and frame pointers, the thrown `error` in the first payload
+/// register and its `kind` in the second (`rdx`), as the handler's two exception payloads read them.
 ///
 /// # Safety
 /// `resume` must name a live frame's handler.
 #[cfg(target_arch = "x86_64")]
-unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
+unsafe fn resume_at(resume: &Resume, error: usize, kind: usize) -> ! {
     // SAFETY: the caller's contract.
     unsafe {
         core::arch::asm!(
@@ -267,17 +257,19 @@ unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
             fp = in(reg) resume.fp,
             pc = in(reg) resume.pc,
             in("rax") error,
+            in("rdx") kind,
             options(noreturn),
         )
     }
 }
 
-/// Jumps to `resume`'s handler with its frame's stack and frame pointers, `error` in the first payload register.
+/// Jumps to `resume`'s handler with its frame's stack and frame pointers, the thrown `error` in the first payload
+/// register and its `kind` in the second (`x1`), as the handler's two exception payloads read them.
 ///
 /// # Safety
 /// `resume` must name a live frame's handler.
 #[cfg(target_arch = "aarch64")]
-unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
+unsafe fn resume_at(resume: &Resume, error: usize, kind: usize) -> ! {
     // SAFETY: the caller's contract.
     unsafe {
         core::arch::asm!(
@@ -288,6 +280,7 @@ unsafe fn resume_at(resume: &Resume, error: usize) -> ! {
             fp = in(reg) resume.fp,
             pc = in(reg) resume.pc,
             in("x0") error,
+            in("x1") kind,
             options(noreturn),
         )
     }
@@ -301,7 +294,10 @@ pub(super) mod context {
     pub(crate) const FP: usize = GREGS + 10 * 8;
     pub(crate) const SP: usize = GREGS + 15 * 8;
     pub(crate) const PC: usize = GREGS + 16 * 8;
+    /// The first payload register (`rax`): the thrown word.
     pub(crate) const PAYLOAD: usize = GREGS + 13 * 8;
+    /// The second payload register (`rdx`): the thrown word's kind.
+    pub(crate) const KIND: usize = GREGS + 12 * 8;
     /// x86-64's `call` leaves the return address at the stack pointer.
     pub(crate) const LINK: Option<usize> = None;
 }
@@ -314,7 +310,10 @@ pub(super) mod context {
     pub(crate) const FP: usize = REGS + 29 * 8;
     pub(crate) const SP: usize = REGS + 31 * 8;
     pub(crate) const PC: usize = REGS + 32 * 8;
+    /// The first payload register (`x0`): the thrown word.
     pub(crate) const PAYLOAD: usize = REGS;
+    /// The second payload register (`x1`): the thrown word's kind.
+    pub(crate) const KIND: usize = REGS + 8;
     /// AArch64's `bl` leaves the return address in the link register.
     pub(crate) const LINK: Option<usize> = Some(REGS + 30 * 8);
 }
@@ -344,6 +343,8 @@ pub(crate) unsafe fn resume_fault(context: *mut u8, error: usize) -> bool {
         *word(context::SP) = resume.sp;
         *word(context::FP) = resume.fp;
         *word(context::PAYLOAD) = error;
+        // A fault is the TypeError of a null object's read (`NULL_READ`), an Error record.
+        *word(context::KIND) = thrown_kind::ERROR_RECORD as usize;
         true
     }
 }
@@ -359,8 +360,8 @@ pub(crate) unsafe fn resume_fault(_context: *mut u8, _error: usize) -> bool {
 
 /// What an uncaught throw prints, by its kind.
 pub(crate) enum Described<'a> {
-    /// An error record's class name and message (`ERROR_WORDS`).
-    Record(&'static [u8], &'static [u8]),
+    /// An error record's class name and message text.
+    Record(&'static [u8], &'a [u8]),
     /// A string's text.
     Text(&'a [u8]),
     /// A Number's value.
@@ -384,51 +385,63 @@ pub(crate) unsafe fn describe<'a>(error: usize, kind: i32) -> Described<'a> {
     }
 }
 
-/// An error record's class name and message (`ERROR_WORDS`).
+/// An error record's class name and message text, in the layout `error_class` names: the class word, then the message's
+/// string value.
 ///
 /// # Safety
 /// `error` must address an error record.
-unsafe fn record(error: usize) -> (&'static [u8], &'static [u8]) {
-    // SAFETY: the caller's contract: three words, the message's bytes live for the run.
+unsafe fn record<'a>(error: usize) -> (&'static [u8], &'a [u8]) {
+    // SAFETY: the caller's contract: the class word, then the message word, a string value that lives for the run.
     unsafe {
         let words = error as *const usize;
-        let name = ERROR_NAMES.get(*words).copied().unwrap_or(ERROR_NAMES[0]);
-        let (bytes, length) = (*words.add(1) as *const u8, *words.add(MESSAGE_LENGTH_WORD));
-        let message = if bytes.is_null() {
-            &[][..]
-        } else {
-            core::slice::from_raw_parts(bytes, length)
-        };
-        (name.as_bytes(), message)
+        let class = ErrorClass::of_word(*words.add(CLASS_WORD)).unwrap_or(ErrorClass::Error);
+        let message = super::edges::string_text(*words.add(MESSAGE_WORD) as *const u8);
+        (class.name().as_bytes(), message)
     }
 }
 
-/// The TypeError a null object's field read raises, as an error record.
+/// A static error record: its class word, then the address of its message's static string value, as `record` reads it.
 #[repr(C)]
 pub(crate) struct Record {
     class: usize,
-    bytes: *const u8,
-    length: usize,
+    message: *const u8,
 }
 
-// SAFETY: the record is immutable and its bytes are static.
+// SAFETY: the record is immutable and its message is static.
 unsafe impl Sync for Record {}
 
-/// The message of the TypeError a null object's field read raises.
-const NULL_READ_MESSAGE: &[u8] = b"Cannot read properties of null";
+/// A static string value of `N` ASCII bytes, in the layout the closed program's string values take: the length word
+/// (`ValueLayout::string_length_word`), then the bytes.
+#[repr(C)]
+pub(crate) struct Text<const N: usize> {
+    length: u64,
+    bytes: [u8; N],
+}
 
-pub(crate) static NULL_READ: Record = Record {
-    class: TYPE_ERROR,
-    bytes: NULL_READ_MESSAGE.as_ptr(),
-    length: NULL_READ_MESSAGE.len(),
-};
+impl<const N: usize> Text<N> {
+    const fn new(bytes: [u8; N]) -> Self {
+        Self {
+            length: ValueLayout::string_length_word(N as u64, false),
+            bytes,
+        }
+    }
+}
 
-/// The message of the TypeError a call edge's failed argument test raises.
-const TYPE_MISMATCH_MESSAGE: &[u8] = b"Argument does not match its declared type";
+/// A static error record of class `$class` whose message is the ASCII literal `$text`.
+macro_rules! static_error {
+    ($class:expr, $text:literal) => {{
+        static TEXT: Text<{ $text.len() }> = Text::new(*$text);
+        Record {
+            class: $class.word(),
+            message: core::ptr::addr_of!(TEXT).cast(),
+        }
+    }};
+}
+
+/// The TypeError a null object's field read raises.
+pub(crate) static NULL_READ: Record =
+    static_error!(ErrorClass::TypeError, b"Cannot read properties of null");
 
 /// The TypeError a call edge raises where its argument fails the test of its declared type (`quench_type_error`).
-static TYPE_MISMATCH: Record = Record {
-    class: TYPE_ERROR,
-    bytes: TYPE_MISMATCH_MESSAGE.as_ptr(),
-    length: TYPE_MISMATCH_MESSAGE.len(),
-};
+static TYPE_MISMATCH: Record =
+    static_error!(ErrorClass::TypeError, b"Argument does not match its declared type");

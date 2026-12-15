@@ -5,7 +5,7 @@
 //! outcomes and no transfer function is written for any opcode (Van Horn and Might, "Abstracting
 //! Abstract Machines", ICFP 2010; Cousot and Cousot, POPL 1977, for the widening at joins).
 
-use super::abstract_calls::realize;
+use super::abstract_calls::{realize, realize_super};
 use super::abstract_frame::{AbstractControl, AbstractFrame, Constants, Effect, Slot, Snapshot, TableEntries};
 use super::int32_facts::{Demand, Int32Facts};
 use super::abstract_program::Calls;
@@ -15,7 +15,7 @@ use super::abstract_word::AbstractCond;
 use super::{DecodeContext, Edge, Operation};
 use rows::step;
 use crate::bytecode::{
-    ControlEdge, Successors, WideInstruction,
+    ControlEdge, Successors, ThrownValueSlot, WideInstruction,
     branch_table_entries,
 };
 use crate::compile::aot_facts::Blocks;
@@ -25,6 +25,7 @@ use crate::dataflow;
 mod induction;
 mod propagation;
 use propagation::refined;
+mod escape;
 mod results;
 mod rows;
 type LiveMasks = std::cell::OnceCell<Option<crate::compile::liveness::RegisterMasks>>;
@@ -50,6 +51,9 @@ pub struct Solved {
     pub returned: Slot,
     /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
     pub exits: Exits,
+    /// The kinds a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
+    /// (`Flow::caught_targets`). A handler no throw enters has no entry.
+    pub caught: Vec<(u32, crate::staged::thrown::Caught)>,
     pub count: Count,
     /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
     /// computes none, so every reader observes its value whole.
@@ -115,7 +119,8 @@ impl<'code> Body<'code> {
             entries: Vec::new(),
             before: Vec::new(),
             returned: flow.returned,
-            exits: Exits::of(flow.returned, flow.thrown),
+            exits: Exits::of(flow.returned, flow.thrown, flow.thrown_kinds),
+            caught: flow.caught_targets(),
             count: flow.count,
             demand: super::demand::Demands::default(),
             edge_checks: Vec::new(),
@@ -140,13 +145,15 @@ impl<'code> Body<'code> {
             speculated: false,
             demand: Demand::Frame,
         };
-        let (entries, before, returned, thrown, count) = {
+        let (entries, before, returned, thrown, kinds, caught, count) = {
             let mut flow = Flow::new(self, context, stage, (index, entry));
             flow.before = vec![None; self.code.len()];
             flow.program = program;
             flow.open = Some(&mut open);
             let entries = dataflow::solve(&mut flow);
-            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, flow.count)
+            let caught = flow.caught_targets();
+            let kinds = flow.thrown_kinds;
+            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, kinds, caught, flow.count)
         };
         // The demands run after the forward solve, so an additive op passes its result's demand to its operands only where
         // the int32 facts prove them exact integers.
@@ -157,7 +164,8 @@ impl<'code> Body<'code> {
             entries,
             before,
             returned,
-            exits: Exits::of(returned, thrown),
+            exits: Exits::of(returned, thrown, kinds),
+            caught,
             count,
             demand,
             edge_checks: Vec::new(),
@@ -180,6 +188,12 @@ struct Flow<'a> {
     returned: Slot,
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
+    /// The kinds of the values in `thrown` (`escape`).
+    thrown_kinds: crate::staged::thrown::Caught,
+    /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
+    caught: Vec<Slot>,
+    /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
+    caught_kinds: Vec<crate::staged::thrown::Caught>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -213,6 +227,9 @@ impl<'a> Flow<'a> {
             induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
+            thrown_kinds: crate::staged::thrown::Caught::NONE,
+            caught: vec![Slot::UNSET; blocks.ranges.len()],
+            caught_kinds: vec![crate::staged::thrown::Caught::NONE; blocks.ranges.len()],
             count: Count::Pending,
             masks,
             open: None,
@@ -260,7 +277,7 @@ impl<'a> Flow<'a> {
             if missed && !speculated {
                 self.missed_int(frame, pc);
             }
-            let call = matches!(frame.effect, Some(Effect::Call(..)));
+            let call = matches!(frame.effect, Some(Effect::Call(..) | Effect::SuperCall(_)));
             self.realize_effect(pc, frame);
             self.escape_callee(block, pc, call);
             if !self.resume(pc, frame) {
@@ -409,12 +426,32 @@ impl<'a> Flow<'a> {
             .filter(|(_, kind)| **kind == ControlEdge::Handler)
             .map(|(&target, _)| target)
             .collect();
+        let thrown = self.caught[block];
         for target in handlers {
             let mut raised = input.clone();
             raised.join(self.stage.get_mut(), out);
             raised.refinements.clear();
             raised.bounds.clear();
+            self.bind_caught(target, thrown, &mut raised);
             push(target, raised);
+        }
+    }
+
+    /// Stores `thrown`, what the block's raises leave to the handler that enters `target`, in that handler's binding
+    /// register (`Handler::slot`): the catch overwrites the register, so its slot is what is thrown.
+    fn bind_caught(&self, target: usize, thrown: Slot, frame: &mut AbstractFrame) {
+        let Some((set, source)) = self.owner() else {
+            return;
+        };
+        let at = self.blocks.ranges[target].start as u32;
+        let slot = set
+            .record(source)
+            .handlers
+            .iter()
+            .find(|handler| handler.target == at)
+            .and_then(|handler| handler.slot);
+        if let Some(ThrownValueSlot::Register(register)) = slot {
+            frame.slots[usize::from(register)] = thrown;
         }
     }
 }

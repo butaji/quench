@@ -43,8 +43,10 @@ pub mod edge_checks;
 pub mod abstract_modules;
 #[cfg(not(stencil_build))]
 pub mod exits;
+pub mod host_edges;
 pub mod thrown;
 mod thrown_kind;
+pub mod error_class;
 mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]
@@ -60,6 +62,7 @@ pub mod abstract_program;
 #[cfg(not(stencil_build))]
 pub mod abstract_host;
 pub mod abstract_realm;
+mod abstract_errors;
 pub mod program_set;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;

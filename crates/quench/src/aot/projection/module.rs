@@ -15,10 +15,12 @@ use quench_layers::engine::closed_code::ir::{self, AbiParam, types};
 use quench_layers::engine::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature, emit_native_module_with_sites};
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::{LinkedFile, ModuleLinks};
+use quench_runtime::staged::host_edges;
 use quench_runtime::staged::closed_world::{self, ClosedWorld};
 use quench_runtime::staged::lifetime::StaticProof;
 use quench_runtime::staged::program_set::{ProgramSet, TextId};
 use quench_runtime::staged::proofs::Site;
+use quench_runtime::staged::thrown::Caught;
 use quench_runtime::vm::native_code::NativeTarget;
 use std::collections::HashMap;
 
@@ -29,10 +31,11 @@ pub(super) const FIRST_FILE: u32 = 0;
 /// The status a `main` of several files returns when every file's body returns zero.
 const STATUS_OK: i64 = 0;
 
-// The order of the support imports is the order of their declarations.
-// Keep symbol, signature and declaration index together.
+// The order of the support imports is the order of their declarations. Each row names the import's symbol, its ABI, and
+// what it may throw out of itself (`host_edges`): an import that throws nothing is called plain, and one that may throw
+// is called under its handler (`ImageCalls::call_edge_at`), with its throws the solve's exits.
 macro_rules! support_edges {
-    ($($name:ident => $abi:expr),+ $(,)?) => {
+    ($($name:ident => ($symbol:expr, $params:expr, $returns:expr, $throws:expr)),+ $(,)?) => {
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         #[repr(u32)]
         pub(super) enum Edge { $($name),+ }
@@ -41,33 +44,39 @@ macro_rules! support_edges {
             const ALL: &'static [Self] = &[$(Self::$name),+];
 
             fn row(self) -> Abi {
-                const ROWS: &[Abi] = &[$($abi),+];
+                const ROWS: &[Abi] = &[$(($symbol, $params, $returns)),+];
                 ROWS[self as usize]
+            }
+
+            /// What the import may throw out of itself, declared by its family (`quench_runtime::staged::host_edges`).
+            fn throws(self) -> Caught {
+                const THROWS: &[Caught] = &[$($throws),+];
+                THROWS[self as usize]
             }
         }
     };
 }
 
 support_edges! {
-    LineInteger => ("quench_line_integer", &[types::I64], &[]),
-    LineNumber => ("quench_line_number", &[types::F64], &[]),
-    LineString => ("quench_line_string", &[WORD], &[]),
-    LineSpace => ("quench_line_space", &[], &[]),
-    LineEnd => ("quench_line_end", &[], &[]),
-    ArgumentCount => ("quench_argument_count", &[], &[types::I32]),
-    ArgumentString => ("quench_argument_string", &[types::F64], &[WORD]),
-    StringsEqual => ("quench_strings_equal", &[WORD, WORD], &[types::I8]),
-    StringNumber => ("quench_string_value_number", &[WORD], &[types::F64]),
-    TextBegin => ("quench_text_begin", &[], &[]),
-    TextString => ("quench_text_string_value", &[WORD], &[]),
-    TextNumber => ("quench_text_number", &[types::F64], &[]),
-    TextValue => ("quench_text_string", &[], &[WORD]),
-    Allocate => ("quench_arena_allocate", &[WORD], &[WORD]),
-    TimeValue => ("quench_time_value", &[], &[types::F64]),
-    Sites => ("quench_sites", &[WORD, WORD], &[]),
-    Throw => ("quench_throw", &[WORD, types::I32], &[]),
+    LineInteger => ("quench_line_integer", &[types::I64], &[], host_edges::LINE),
+    LineNumber => ("quench_line_number", &[types::F64], &[], host_edges::LINE),
+    LineString => ("quench_line_string", &[WORD], &[], host_edges::LINE),
+    LineSpace => ("quench_line_space", &[], &[], host_edges::LINE),
+    LineEnd => ("quench_line_end", &[], &[], host_edges::LINE),
+    ArgumentCount => ("quench_argument_count", &[], &[types::I32], host_edges::INPUT),
+    ArgumentString => ("quench_argument_string", &[types::F64], &[WORD], host_edges::INPUT),
+    StringsEqual => ("quench_strings_equal", &[WORD, WORD], &[types::I8], host_edges::TEXT),
+    StringNumber => ("quench_string_value_number", &[WORD], &[types::F64], host_edges::TEXT),
+    TextBegin => ("quench_text_begin", &[], &[], host_edges::TEXT),
+    TextString => ("quench_text_string_value", &[WORD], &[], host_edges::TEXT),
+    TextNumber => ("quench_text_number", &[types::F64], &[], host_edges::TEXT),
+    TextValue => ("quench_text_string", &[], &[WORD], host_edges::TEXT),
+    Allocate => ("quench_arena_allocate", &[WORD], &[WORD], host_edges::ALLOCATE),
+    TimeValue => ("quench_time_value", &[], &[types::F64], host_edges::CLOCK),
+    Sites => ("quench_sites", &[WORD, WORD], &[], host_edges::IMAGE),
+    Throw => ("quench_throw", &[WORD, types::I32], &[], host_edges::THROW),
     // Raises the TypeError of a call edge's failed test (`EdgeTest::WordIn`, `EdgeTest::Never`): it never returns.
-    TypeError => ("quench_type_error", &[], &[]),
+    TypeError => ("quench_type_error", &[], &[], host_edges::TYPE_ERROR),
 }
 
 /// The address of the image's data symbol.
@@ -148,6 +157,22 @@ impl Image {
     ) -> Vec<ir::Value> {
         let reference = import(builder, edge as u32, self.edge_abi(edge));
         quench_layers::engine::closed_code::call(builder, reference, arguments)
+    }
+
+    /// `call_edge`, under the handler `handler` where the row lies in a try and the edge may throw (`Edge::throws`): the
+    /// edge's throw resumes there. An edge that throws nothing is called plain.
+    pub(super) fn call_edge_at(
+        &self,
+        builder: &mut Builder<'_>,
+        edge: Edge,
+        arguments: &[ir::Value],
+        handler: Option<ir::Block>,
+    ) -> Vec<ir::Value> {
+        let Some(handler) = handler.filter(|_| !edge.throws().is_empty()) else {
+            return self.call_edge(builder, edge, arguments);
+        };
+        let reference = import(builder, edge as u32, self.edge_abi(edge));
+        quench_layers::engine::closed_code::call_protected(builder, reference, arguments, handler)
     }
 
     /// The ABI signature of `edge`.

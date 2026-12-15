@@ -7,7 +7,7 @@ use quench_layers::engine::closed_code::frontend::{Builder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};
-use quench_runtime::staged::proofs::{Fit, HeldClass, RepResult, RowFacts};
+use quench_runtime::staged::proofs::{Fit, HeldClass, RegisterFacts, RepResult, RowFacts};
 
 use quench_layers::engine::closed::{convert, join};
 use super::refusal::Missing;
@@ -199,21 +199,28 @@ impl Registers<'_> {
         self.wrapped.is_some_and(|(wraps, proof)| wraps.reads_low(proof, register))
     }
 
-    /// The home holding `register`'s value before the step: the one its slot's class names.
-    fn home(&self, register: Register) -> Option<(Variable, Rep)> {
+    /// The facts the solve proves of `register` before the step, asked once for the whole read (`Proofs::register_facts`).
+    fn facts(&self, register: Register) -> RegisterFacts {
+        let (function, pc) = self.at;
+        self.module.world.proven(|proofs| proofs.register_facts(function, pc, register))
+    }
+
+    /// The home holding `register`'s value before the step: the one its slot's class names, read from its `facts`.
+    fn home(&self, register: Register, facts: RegisterFacts) -> Option<(Variable, Rep)> {
         let at = usize::from(register);
         if self.wraps(register) {
             return var_for(self.vars.get(at)?, Rep::Int32);
         }
-        let (function, pc) = self.at;
-        let (class, unproven) = self.module.world.proven(|proofs| {
-            (proofs.held_class(function, pc, register), proofs.word_unproven(function, pc, register))
-        });
-        let rep = self.reps.get(at)?.at(class?)?;
-        if rep == Rep::Word && unproven {
+        let rep = self.reps.get(at)?.at(facts.class()?)?;
+        if rep == Rep::Word && facts.unproven() {
             return None;
         }
         var_for(self.vars.get(at)?, rep)
+    }
+
+    /// The representation of `register`'s home, given its `facts`: `Static` where it has none.
+    fn fact_of(&self, register: Register, facts: RegisterFacts) -> Rep {
+        self.home(register, facts).map_or(Rep::Static, |(_, rep)| rep)
     }
 
     /// A read of `register` where the solve proves it holds a value the build holds whole while its home keeps words
@@ -223,16 +230,13 @@ impl Registers<'_> {
         &self,
         builder: &mut Builder<'_>,
         register: Register,
+        facts: RegisterFacts,
     ) -> Option<Option<(ir::Value, Rep)>> {
-        let home = self.fact(register);
-        let (function, pc) = self.at;
-        let (absent, object) = self.module.world.proven(|proofs| {
-            (proofs.held_absent(function, pc, register), proofs.object_valued(function, pc, register))
-        });
-        if let Some(absent) = absent {
+        let home = self.fact_of(register, facts);
+        if let Some(absent) = facts.absent() {
             return Some(Some((code::absent(builder, absent), Rep::Word)));
         }
-        (home != Rep::Word && object).then_some(None)
+        (home != Rep::Word && facts.object()).then_some(None)
     }
 
     /// The word and representation of the constant `index` of the function's own file.
@@ -280,7 +284,7 @@ impl Homes for Registers<'_> {
     }
 
     fn fact(&self, register: Register) -> Rep {
-        self.home(register).map_or(Rep::Static, |(_, rep)| rep)
+        self.fact_of(register, self.facts(register))
     }
 
     fn fit(&self, register: Register) -> Fit {
@@ -299,10 +303,11 @@ impl Homes for Registers<'_> {
         match operand.kind()? {
             OperandKind::Register => {
                 let register = operand.payload();
-                if let Some(held) = self.held(builder, register) {
+                let facts = self.facts(register);
+                if let Some(held) = self.held(builder, register, facts) {
                     return held;
                 }
-                let (variable, rep) = self.home(register)?;
+                let (variable, rep) = self.home(register, facts)?;
                 Some((builder.use_var(variable), rep))
             }
             OperandKind::Constant => self.constant(builder, usize::from(operand.payload())),

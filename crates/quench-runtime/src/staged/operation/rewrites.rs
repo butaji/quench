@@ -4,6 +4,28 @@
 use super::*;
 
 impl<W, P> Operation<W, P> {
+    /// The `super(...)` construction this operation is, where it passes its arguments as a window of registers: the
+    /// call of the frame's `this` the flow and the closed step realize (`Effect::SuperCall`, `Stepped::Call`).
+    pub fn super_invocation(&self) -> Option<crate::staged::Invocation> {
+        let Self::SuperCall {
+            destination,
+            callee,
+            arguments,
+            passing: crate::staged::spread::Passing::Values,
+        } = self
+        else {
+            return None;
+        };
+        Some(crate::staged::Invocation {
+            callee: crate::staged::Callee::Register(*callee),
+            receiver: crate::staged::Receiver::This { path: None },
+            arguments: *arguments,
+            result: *destination,
+            returns: false,
+            forwards: false,
+        })
+    }
+
     /// Substitute an applied register window before specializing the call
     /// itself. The callee, receiver and destination belong to the original row.
     #[cfg(not(stencil_build))]

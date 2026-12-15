@@ -124,8 +124,9 @@ impl Definer<'_, '_, '_> {
         Ok(true)
     }
 
-    /// Calls the support object's `edge` with `arguments`: its results.
+    /// Calls the support object's `edge` with `arguments`: its results. Under the handler of the row's try, where it
+    /// may throw (`Definer::catching`).
     pub(super) fn edge(&mut self, edge: Edge, arguments: &[ir::Value]) -> Vec<ir::Value> {
-        self.module.image.call_edge(self.builder, edge, arguments)
+        self.module.image.call_edge_at(self.builder, edge, arguments, self.catching)
     }
 }

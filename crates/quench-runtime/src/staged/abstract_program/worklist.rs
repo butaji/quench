@@ -36,7 +36,7 @@ pub(super) fn solve_worklist(
         );
         function.edge_checks = calls.take_edges();
         calls.returns(stage, index, &function);
-        calls.throws(stage, index, function.exits.abrupt);
+        calls.throws(stage, index, &function.exits);
         solved.resize_with(calls.entries.len(), || None);
         solved[index] = Some(function);
         enter_released(stage, set, calls);

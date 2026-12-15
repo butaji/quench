@@ -2,7 +2,7 @@
 //! `Flow::run`): the operation it decodes to, or the allocation it makes, run by the abstract stage.
 use super::Owner;
 use crate::bytecode::WideInstruction;
-use crate::staged::abstract_frame::{AbstractControl, AbstractFrame, Slot};
+use crate::staged::abstract_frame::{AbstractControl, AbstractFrame, Effect, Slot};
 use crate::staged::abstract_stage::{Abstract, AbstractValue};
 use crate::staged::{DecodeContext, Frame, Operation, Step};
 
@@ -38,7 +38,13 @@ fn row(
     // (nil). Analyze that channel separately. Emit still needs the count
     // proof computed from all reachable effects after convergence.
     let discard = stage.bare.is_some() || stage.unobserved_return_count(frame.at.0);
-    let stepped = decoded((instruction, following), context, discard, owner)
+    let operation = decoded((instruction, following), context, discard, owner);
+    // A `super(...)` is realized by the flow, which resolves its parent (`abstract_calls::realize_super`).
+    if let Some(site) = operation.as_ref().and_then(Operation::super_invocation) {
+        frame.effect = Some(Effect::SuperCall(site));
+        return None;
+    }
+    let stepped = operation
         .map(|operation| crate::staged::step(stage, frame, operation))
         // An equality the Number relation leaves (a test of objects, `null`, a Boolean) is the
         // Equality row's, as a tier's equality row takes it.

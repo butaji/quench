@@ -9,10 +9,13 @@ use super::edge_checks::parameter_entry;
 use super::{Allocation, Frame, Invocation};
 
 mod elements;
+mod heritage;
 mod passed;
 mod site;
+mod super_call;
 use elements::array_elements;
 pub(super) use passed::Passed;
+pub(super) use super_call::realize_super;
 use crate::bytecode::Register;
 use crate::heap::Native;
 use crate::staged::program_set::ProgramSet;
@@ -151,6 +154,9 @@ fn realm_construction(stage: &mut Abstract, call: &Call, (made, passed): (Made, 
             stage.definite_fields(record, &[TIME_VALUE]);
             record
         }
+        // `new Error(message)` and a plain `Error(message)` both make the record: the realm's Error constructors make one
+        // whatever the receiver, and a missing message is the empty string (`abstract_errors::message_of`).
+        Made::Error(class) => stage.error_construction(record, class, passed.at(0)),
         Made::Wraps | Made::Opaque => record,
     }
 }
@@ -236,7 +242,8 @@ fn native_call(
         let returned = script_call((stage, calls), set, call, arguments);
         return callbacks::answer(stage, callback, (receiver, at), returned);
     }
-    native_effect(stage, natives, receiver, &passed)
+    heritage::prototype_effect(stage, natives, &passed)
+        .or_else(|| native_effect(stage, natives, receiver, &passed))
         .unwrap_or_else(|| released(stage, &call, &passed))
 }
 
@@ -396,7 +403,7 @@ pub(super) fn entered(
         let index = usize::from(parameter);
         let value = if index < function.fixed_parameters() {
             match edge {
-                Some(at) => parameter_entry(calls, set, callee, (parameter, passed.at(index)), at),
+                Some(at) => parameter_entry(stage, calls, set, callee, (parameter, passed.at(index)), at),
                 None => passed.at(index),
             }
         } else if function.rest_view() {

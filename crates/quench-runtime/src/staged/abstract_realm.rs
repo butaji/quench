@@ -8,6 +8,8 @@ use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
 use super::abstract_word::AbstractWord;
+use super::abstract_errors::{error_native, native_error};
+use super::error_class::ErrorClass;
 use super::{Allocation, Constant};
 use crate::heap::{Native, TYPED_ARRAYS, TypedArrayKind};
 use crate::typed_ir::Type;
@@ -244,7 +246,10 @@ impl Abstract {
         else {
             return match TYPED_ARRAYS.iter().find(|row| row.name == &*name) {
                 Some(row) => Some(self.native_value(row.native)),
-                None => self.host_global(&name),
+                None => match ErrorClass::named(&name) {
+                    Some(class) => Some(self.native_value(error_native(class))),
+                    None => self.host_global(&name),
+                },
             };
         };
         Some(self.holder_object(holder))
@@ -377,6 +382,7 @@ impl Abstract {
                         Some(Global::Constructor(_, made)) => Some(made),
                         _ => None,
                     },
+                    Position::Native(native) => native_error(native).map(Made::Error),
                     _ => None,
                 });
         let first = made.next()??;

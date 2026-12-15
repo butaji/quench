@@ -114,14 +114,47 @@ impl HeldLifetime {
     }
 }
 
+/// A word with the sealed proof that its value may cross the boundary it is emitted at. Only `Passable::carry` and
+/// `Returnable::carry` build one, so an emitter that takes a `Proven` cannot be handed a word its proof does not cover.
+/// `into_word` is the hand-off to the backend, the one place the proof is spent.
+#[derive(Clone, Copy, Debug)]
+pub struct Proven<W, P> {
+    word: W,
+    proof: P,
+}
+
+impl<W, P: Copy> Proven<W, P> {
+    /// The proof the word carries.
+    pub fn proof(&self) -> P {
+        self.proof
+    }
+}
+
+impl<W, P> Proven<W, P> {
+    /// The word, for the backend that emits it. The proof is consumed here.
+    pub fn into_word(self) -> W {
+        self.word
+    }
+}
+
 impl Returnable {
     /// The lifetime the returned value holds.
     pub fn held(self) -> HeldLifetime {
         self.0
     }
+
+    /// The word a return leaves the activation with, under this proof.
+    pub fn carry<W>(self, word: W) -> Proven<W, Returnable> {
+        Proven { word, proof: self }
+    }
 }
 
 impl Passable {
+    /// The word a call passes its callee, under this proof.
+    pub fn carry<W>(self, word: W) -> Proven<W, Passable> {
+        Proven { word, proof: self }
+    }
+
     /// The argument proof for a region value, given the evidence that every callee the call may enter confines the
     /// parameter the value is bound to (`Confined::evidence`). The region's activation outlives the call, and the
     /// callee keeps no reference past it.

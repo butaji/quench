@@ -33,6 +33,7 @@ impl Objects {
         let proto_atom = atom("__proto__");
         let nullish = [atom("undefined"), atom("null")];
         let value_of = atom("valueOf");
+        let message = atom("message");
         Self {
             key_rule: program.key_rule,
             literals: set
@@ -48,6 +49,8 @@ impl Objects {
             length,
             nullish,
             value_of,
+            message,
+            empty: Some(set.empty_text()),
             string_keys: crate::staged::abstract_keys::string_keys(set.texts(), program.key_rule, &mut names),
             texts: set.texts().to_vec(),
             names,

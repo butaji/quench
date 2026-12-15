@@ -9,7 +9,7 @@ use super::abstract_program::callees_of;
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
 use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoredProof};
-use super::thrown::Thrown;
+use super::thrown::{Caught, Thrown};
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::staged::demand::{self, Wraps};
 use crate::staged::edge_checks::EdgeCheck;
@@ -21,8 +21,12 @@ pub use super::abstract_host::Input;
 pub use super::abstract_stage::Site;
 
 mod answers;
+mod call_target;
+mod facts;
 mod rep;
 mod row;
+pub use call_target::Target;
+pub use facts::RegisterFacts;
 pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, join_reps, rep_of_slot};
 pub use row::{EnvironmentCell, Fit, RowFacts};
 use rep::held_class_of;
@@ -36,24 +40,6 @@ pub struct Proofs<'a> {
     plans: &'a Plans,
 }
 
-/// What the solve proves of the call a row makes (`Effect`'s call families), in the lowering's terms.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Target {
-    /// The host row proved the call only writes a line.
-    Line,
-    /// The one closed body the call's callee names.
-    Direct(u32),
-    /// A clock sample.
-    Clock,
-    /// An array construction with a dense length, held at its site.
-    Allocated(Site),
-    /// The callee is a finite set of known closures: the source functions of each, in site order.
-    Among(Vec<u32>),
-    /// The callee is read but its body is not one the solve names.
-    Ambiguous,
-    /// The row proves no callee at all.
-    Unresolved,
-}
 
 /// How a closed body leaves: where it returns, or where it throws out of itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -62,8 +48,8 @@ pub enum Exit {
     Returns,
     /// No path returns normally: every path leaves abruptly or never leaves.
     NoReturn,
-    /// It throws out of itself on some path, the kind of value the throws carry (the join of all of them).
-    Throws(Thrown),
+    /// It throws out of itself on some path, with the kinds of the values the throws carry (the join of all of them).
+    Throws(Caught),
 }
 
 /// Frequency of a body: how often one run of the program enters it.
@@ -185,6 +171,8 @@ impl<'a> Proofs<'a> {
         match self.effect(function, pc) {
             Some(Effect::Line) => Target::Line,
             Some(Effect::Direct(body)) => Target::Direct(body),
+            Some(Effect::Super(body)) => Target::Super(body),
+            Some(Effect::SuperError(site)) => Target::SuperError(site),
             Some(Effect::Clock) => Target::Clock,
             Some(Effect::Allocated(site)) => Target::Allocated(site),
             Some(Effect::Callee(_)) => self.callees_at(function, pc).map_or(Target::Ambiguous, Target::Among),
@@ -201,7 +189,7 @@ impl<'a> Proofs<'a> {
     pub fn exit_of(&self, function: u32) -> Option<Exit> {
         let exits = self.body(function)?.exits;
         Some(match (exits.abrupt, exits.normal) {
-            (Some(thrown), _) => Exit::Throws(Thrown::of(thrown)),
+            (Some(_), _) => Exit::Throws(exits.kinds),
             (None, Some(_)) => Exit::Returns,
             (None, None) => Exit::NoReturn,
         })
@@ -212,8 +200,15 @@ impl<'a> Proofs<'a> {
     pub fn thrown_at(&self, function: u32, pc: usize, register: Register) -> Thrown {
         match self.effect(function, pc) {
             Some(Effect::Abrupt) => Thrown::Other,
-            _ => self.slot(function, pc, register).map_or(Thrown::Other, Thrown::of),
+            _ => self.slot(function, pc, register).map_or(Thrown::Other, |slot| Thrown::of(self.stage, slot)),
         }
+    }
+
+    /// The kinds a handler at `target` (its target pc) of `function` binds: the join of the kinds of every throw that
+    /// enters it (`Solved::caught`). None where no throw enters it, which binds as a word.
+    pub fn caught_at(&self, function: u32, target: usize) -> Caught {
+        let caught = self.body(function).and_then(|solved| solved.caught.iter().find(|(at, _)| *at as usize == target));
+        caught.map_or(Caught::NONE, |&(_, kinds)| kinds)
     }
 
     /// What the host row at `pc` proved of its effect.
@@ -424,6 +419,16 @@ impl<'a> Proofs<'a> {
         } else {
             None
         }
+    }
+
+    /// Whether register `register` holds `undefined` as a constant word before row `pc` of `function`: the criterion
+    /// `abstract_errors` reads a construction's missing message by, so the message word the lowering writes is the
+    /// empty string exactly where the solve holds one.
+    pub fn held_undefined(&self, function: u32, pc: usize, register: Register) -> bool {
+        self.slot(function, pc, register).is_some_and(|slot| {
+            slot.value.word.as_constant().is_some()
+                && slot.ty.is_subtype(Type::language(ValueType::Undefined))
+        })
     }
 
     /// Whether register `register` holds an object or function value before row `pc` of `function`.

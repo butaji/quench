@@ -7,7 +7,6 @@ use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::{Flow, Rep};
 use quench_layers::engine::closed_code as code;
-use quench_layers::engine::closed_code::ir;
 use quench_layers::engine::closed_code::ir::types;
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::lifetime::Returnable;
@@ -31,18 +30,10 @@ impl Definer<'_, '_, '_> {
         Ok(false)
     }
 
-    /// Whether row `pc` lies in a try: a throw or a throwing call there resumes at a handler the image does not lower.
-    pub(super) fn in_try(&self, pc: usize) -> bool {
-        self.module.set.record(self.source).handler_at(pc as u32).is_some()
-    }
-
     /// Raises `register`'s value through the throw edge, which resumes at the handler the caller frames name, or ends
     /// the run uncaught. The value's word is its representation's (a Number passes its bits); a value no kind names is
     /// refused.
     fn raise(&mut self, register: Register, before: &RowFacts) -> Result<(), Missing> {
-        if self.in_try(self.row) {
-            return Err(Missing::InTry);
-        }
         let thrown = self.proven(|proofs| proofs.thrown_at(self.index, self.row, register));
         let kind = thrown.kind().ok_or(Missing::ThrowOf(thrown))?;
         let word = match thrown {
@@ -51,6 +42,13 @@ impl Definer<'_, '_, '_> {
                 code::number_bits(self.builder, number)
             }
             Thrown::Text | Thrown::Other => self.operand(Operand::register(register), Rep::Word, before)?,
+            // A raise's kind is one of `Thrown::of`'s, never a join's, so `kind` refused it above.
+            Thrown::Mixed => return Err(Missing::ThrowOf(thrown)),
+            // An Error record leaves the activation with the throw, so its lifetime must allow it, as a return's does.
+            Thrown::ErrorRecord => {
+                self.returnable_at(register)?;
+                self.operand(Operand::register(register), Rep::Word, before)?
+            }
         };
         let kind = code::constant(self.builder, types::I32, i64::from(kind));
         self.edge(Edge::Throw, &[word, kind]);
@@ -87,12 +85,8 @@ impl Definer<'_, '_, '_> {
             return Ok(());
         };
         let word = self.operand(Operand::register(register), rep, before)?;
-        code::ret(self.builder, &[returning(returnable, word)]);
+        let returned = returnable.carry(word);
+        code::ret(self.builder, &[returned.into_word()]);
         Ok(())
     }
-}
-
-/// The word a return leaves the activation with, under the proof that its record may leave it.
-fn returning(_returnable: Returnable, word: ir::Value) -> ir::Value {
-    word
 }

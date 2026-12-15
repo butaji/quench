@@ -28,6 +28,8 @@ pub enum Missing {
     UnresolvedCallee,
     /// A call whose caller takes no `this` for the callee's `this`.
     NoThis,
+    /// A store of `name` into an Error record: its printer reads the record's class word where the name would be.
+    ErrorClassName,
     /// A parameter the call does not pass.
     UnpassedParameter,
     /// A construction whose site keeps no unique layout.
@@ -38,9 +40,17 @@ pub enum Missing {
     NoReturnValue,
     /// A throw of a value no throw edge prints (`Thrown::Other`), or a call of a callee that throws one.
     ThrowOf(Thrown),
-    /// A throw, or a call of a callee that may throw out of itself (`Exit::Throws`), inside a try: the handler's
-    /// resumption is exception flow the image does not lower.
-    InTry,
+    /// A handler whose thrown values mix a Number with another kind, where the solve does not home the caught register as
+    /// a word: no closed home holds a boxed Number beside another kind, so the kind's binding has no representation.
+    MixedCatch,
+    /// A handler whose `finally` a generator's `return()` resumes inside the handler's range (`return_target` with a
+    /// suspension in range), or one that unwinds `with` scopes (`with_depth`): dynamic exception flow the image does
+    /// not lower.
+    Finally,
+    /// A catch whose binding the solve does not prove a word where the handler enters, or that binds a frame local.
+    CatchBinding,
+    /// A catch whose target no block starts, though the solve reaches it.
+    CatchTarget,
     /// A branch table: multi-way control flow the image does not lower.
     BranchTable,
     /// A call whose argument the closed solve tests against a declared parameter type (`EdgeCheck`) in a test the closed
@@ -97,12 +107,16 @@ impl fmt::Display for Missing {
             Self::AmbiguousCallee => f.write_str("a callee the facts name no one function of"),
             Self::UnresolvedCallee => f.write_str("a call without a resolved target"),
             Self::NoThis => f.write_str("a `this` the caller takes none of"),
+            Self::ErrorClassName => f.write_str("a store of `name` into an Error record, whose printer reads its class word"),
             Self::UnpassedParameter => f.write_str("a parameter its call does not pass"),
             Self::NoLayout => f.write_str("a construction without a unique layout"),
             Self::Unread => f.write_str("a construction whose result no instruction reads"),
             Self::NoReturnValue => f.write_str("a fused return without a normal result"),
             Self::ThrowOf(kind) => write!(f, "a throw of a {kind:?}, which no throw edge prints"),
-            Self::InTry => f.write_str("a throw, or a call that throws, inside a try"),
+            Self::MixedCatch => f.write_str("a catch whose thrown values mix a Number with another kind"),
+            Self::Finally => f.write_str("a finally a generator resumes at a suspension, or a handler that unwinds with scopes"),
+            Self::CatchBinding => f.write_str("a catch binding the solve does not prove a word at its handler"),
+            Self::CatchTarget => f.write_str("a catch whose target no block starts"),
             Self::BranchTable => f.write_str("a branch table"),
             Self::UntestedEdge { argument } => {
                 write!(f, "argument {argument} of a call tested against its declared type by no closed test")
