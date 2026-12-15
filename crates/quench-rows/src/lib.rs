@@ -34,7 +34,6 @@ pub mod abstraction;
 pub mod admission;
 pub mod algebra;
 pub mod binding;
-pub mod call_facts;
 pub mod combinator;
 pub mod cost;
 pub mod depth;

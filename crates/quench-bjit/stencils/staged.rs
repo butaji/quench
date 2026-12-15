@@ -199,6 +199,6 @@ pub(crate) mod poll;
 #[path = "../../quench-runtime/src/staged/edge.rs"]
 mod edge;
 pub(crate) use edge::Edge;
-#[path = "../../quench-runtime/src/staged/fact_edge.rs"]
+#[path = "../../quench-facts/src/fact_edge.rs"]
 mod fact_edge;
 pub(crate) use fact_edge::{EdgeEvent, FactEdge};

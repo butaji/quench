@@ -111,12 +111,11 @@ pub(crate) fn jit_lane_body(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
-    let entered = quench_rows::call_facts::ArgFacts::forget(quench_rows::call_facts::Forget::Entry);
-    vm.base_body_work(code, function, parameters, own, &direct, entered)
+    vm.base_body_work(code, function, parameters, own, &direct, quench_facts::call_facts::ArgFacts::UNKNOWN)
 }
 
 /// Whether `own` holds the keyed body of `key`.
-fn keyed_held(own: &LaneView, key: quench_rows::call_facts::ArgFacts) -> bool {
+fn keyed_held(own: &LaneView, key: quench_facts::call_facts::ArgFacts) -> bool {
     own.keyed.borrow().as_deref().is_some_and(|body| body.key == key)
 }
 

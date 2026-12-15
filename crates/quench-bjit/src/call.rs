@@ -3,7 +3,7 @@
 //! record the direct rows read is `call_record::CallRecord`.
 
 use crate::Stencil;
-use crate::call_record::MAX_DIRECT_ARGC;
+use quench_facts::call_facts::MAX_DIRECT_ARGC;
 use crate::numeric::Place;
 use std::sync::OnceLock;
 

@@ -47,7 +47,7 @@ pub fn field_value<S: NumericStage>(
             Some(stage.select(truthy, passed, fallback))
         }
         FieldClass::Computed => {
-            let edge = super::FactEdge::core_check_debt();
+            let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
             let passed = argument(stage);
             let passed = Float64::guard(stage, passed, miss, &edge)?;
             let constant = fallback_word(stage);

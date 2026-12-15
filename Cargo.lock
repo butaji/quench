@@ -2175,6 +2175,7 @@ name = "quench-bjit"
 version = "0.1.0"
 dependencies = [
  "iced-x86",
+ "quench-facts",
  "quench-stencils",
 ]
 
@@ -2191,6 +2192,7 @@ dependencies = [
  "quench-bjit",
  "quench-edge",
  "quench-emit",
+ "quench-facts",
  "quench-macros",
  "quench-regexp",
  "quench-rows",
@@ -2215,6 +2217,10 @@ dependencies = [
  "quench-runtime",
  "smallvec",
 ]
+
+[[package]]
+name = "quench-facts"
+version = "0.1.0"
 
 [[package]]
 name = "quench-fuzz"
@@ -2323,8 +2329,8 @@ dependencies = [
 name = "quench-rows"
 version = "0.1.0"
 dependencies = [
- "quench-bjit",
  "quench-edge",
+ "quench-facts",
  "quench-stack",
 ]
 
@@ -2355,6 +2361,7 @@ dependencies = [
  "quench-alloc",
  "quench-bjit",
  "quench-edge",
+ "quench-facts",
  "quench-intl",
  "quench-macros",
  "quench-regexp",
@@ -2392,6 +2399,7 @@ dependencies = [
  "quench-compiled",
  "quench-edge",
  "quench-emit",
+ "quench-facts",
  "quench-macros",
  "quench-regexp",
  "quench-rows",

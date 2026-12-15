@@ -11,7 +11,8 @@
 //! - a row's own result (`pub(crate)` constructors), and a constant the row folds (`constant`).
 
 use super::machine::{Machine, Staged};
-use super::{FactEdge, NumericStage, Stage};
+use quench_facts::fact_edge::FactEdge;
+use super::{NumericStage, Stage};
 use crate::typed_ir::{Representation, Type};
 
 #[path = "proof/arrays.rs"]

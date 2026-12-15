@@ -295,7 +295,7 @@ pub fn is_plain_array<S: ArenaStage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let edge = super::FactEdge::core_check_debt();
+    let edge = quench_facts::fact_edge::FactEdge::core_check_debt();
     super::proof::ArrayRecord::guard(stage, value, miss, &edge)?
         .plain_header(stage, miss, &edge)?;
     Some(stage.constant(Value::boolean(true).to_bits()))

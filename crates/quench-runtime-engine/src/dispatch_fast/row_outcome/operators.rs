@@ -11,7 +11,8 @@ use crate::dispatch_fast::lane_frame::{
     operator_frame, operator_row, step_binary_number,
 };
 use quench_runtime::bytecode::{Operand, OperandKind};
-use quench_runtime::staged::{EdgeEvent, FactEdge, NumberOperation, Step};
+use quench_facts::fact_edge::{EdgeEvent, FactEdge};
+use quench_runtime::staged::{NumberOperation, Step};
 
 /// The operand kinds `form` states, asserted to the optimizer: `specialize_plain_operators` chose the
 /// form from the record's own operand kinds.

@@ -139,9 +139,9 @@ impl ArithFrame<Concrete<Arenas>> for Probe {
         operand: Operand,
         _miss: (),
     ) -> Option<crate::staged::Float64<u64>> {
-        use crate::staged::{EdgeEvent, FactEdge, Float64};
+        use crate::staged::Float64;
         let value = Value::from_bits(self.registers[usize::from(operand.register_index()?)]);
-        Float64::checked(value, &FactEdge::at(EdgeEvent::Miss))
+        Float64::checked(value, &quench_facts::fact_edge::FactEdge::at(quench_facts::fact_edge::EdgeEvent::Miss))
     }
     fn tagged_number_fact(&self) -> Option<()> {
         Some(())

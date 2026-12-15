@@ -114,7 +114,7 @@ impl Registers {
     fn int(
         self,
         register: u16,
-        edge: &quench_runtime::staged::FactEdge<'_>,
+        edge: &quench_facts::fact_edge::FactEdge<'_>,
     ) -> Option<quench_runtime::staged::Int32<u64>> {
         // SAFETY: as for `get`; a Value is two dwords, the tag in the high one (little endian).
         let halves = unsafe { self.0.add(usize::from(register)) }.cast::<u32>();

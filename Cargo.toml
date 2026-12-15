@@ -1,3 +1,16 @@
+## Layers
+#
+# A crate may depend only on crates of its own layer or an inner one: an inner crate cannot name an outer one
+# because Cargo dependencies point inward. Inner to outer:
+#   stack/macros/alloc: quench-stack, quench-macros, quench-alloc
+#   edge:               quench-edge
+#   facts:              quench-facts
+#   rows:               quench-rows
+#   projections:        quench-bjit, quench-emit, quench-compiled, quench-stencils, quench-regexp
+#   runtime:            quench-runtime, quench-runtime-engine, quench-layers, quench
+# Crates outside this vocabulary (quench-intl, quench-temporal, ...) are not yet assigned a layer.
+# Still outer: quench-emit and quench-compiled (projections) depend on quench-runtime (runtime).
+
 [workspace]
 resolver = "2"
 # The vendored oxc crates are patches ([patch.crates-io]), not members: as members their
@@ -22,6 +35,7 @@ members = [
     "crates/quench-stack",
     "crates/quench-rows",
     "crates/quench-edge",
+    "crates/quench-facts",
     "crates/quench-tier-order",
     "crates/quench-tier-corpus",
     "crates/quench-bjit",
@@ -55,6 +69,7 @@ default-members = [
     "crates/quench-stack",
     "crates/quench-rows",
     "crates/quench-edge",
+    "crates/quench-facts",
     "crates/quench-tier-corpus",
     "crates/quench-bjit",
     "crates/quench-stencils",
