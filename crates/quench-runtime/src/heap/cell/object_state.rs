@@ -231,13 +231,6 @@ impl Object {
     /// The shape with its exotic bit and without its dictionary bit: a recorded shape
     /// matches it exactly when it matches the shape of an ordinary object, in whatever
     /// storage (`ValueVec::EXOTIC_ACCESS`).
-    #[inline(always)]
-    pub(crate) fn ordinary_shape(&self) -> u32 {
-        self.aux()
-            & !(crate::value_vec::DICTIONARY_STORAGE
-                | crate::value_vec::STORAGE_FORM
-                | crate::value_vec::CONSTANT_FORM)
-    }
 
     /// An in-place layout change (prototype, integrity, storage, mark or extras).
     #[inline(always)]

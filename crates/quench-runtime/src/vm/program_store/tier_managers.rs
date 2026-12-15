@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::vm::memo_entry::MemoEntry;
+use crate::vm::tier_policy::{Depth, Unit, promotion_due};
 use std::convert::Infallible;
 
 /// A JavaScript function's memo entry. No JS residual is installed yet, so its residual types are uninhabited: the
@@ -77,7 +78,7 @@ impl Default for WasmModuleTier {
 
 /// Whether a Wasm function with `runs` entries is due its root compile (`Interpreter -> Stencil`).
 fn wasm_root_due(tiers: &Tiers, runs: u32) -> bool {
-    runs >= u32::from(tiers.wasm.promotion_entries)
+    promotion_due(runs, Unit::Function, Depth::Interpreter, Depth::Stencil, tiers)
 }
 
 impl JitTierManager {

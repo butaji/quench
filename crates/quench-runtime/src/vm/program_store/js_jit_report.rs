@@ -67,13 +67,6 @@ fn write_list<W: Write, T>(
     write!(out, "]")
 }
 
-fn write_optional_string(out: &mut impl Write, value: Option<&str>) -> io::Result<()> {
-    match value {
-        Some(value) => write_json_string(out, value),
-        None => write!(out, "null"),
-    }
-}
-
 fn rejection_name(reason: RegionRejection) -> &'static str {
     match reason {
         RegionRejection::RegionTooLarge => "region-too-large",
