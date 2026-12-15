@@ -1,7 +1,7 @@
 //! `internalBinding('performance')`: the milestones, observer counts and loop metrics, and
 //! the `perf_hooks` group's host state (its shared data and timeline).
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Attr, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use super::perf_hooks::UNREACHED_MILESTONE;
 use crate::host::NodeHost;
 use crate::modules::js::{Context, functions, node_state};
@@ -74,13 +74,7 @@ fn define_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedErr
         } else {
             Attrs::of(&[])
         };
-        install_members(
-            c,
-            constants,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            attrs,
-            &[value],
-        )?;
+        define_data(c, constants, &[(Key::Rooted(key), value)], attrs)?;
     }
     let key = c.string_rooted("constants");
     define_data(c, module, &[(Key::Rooted(key), constants)], Attrs::of(&[Attr::Enumerable]))?;
