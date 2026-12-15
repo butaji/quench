@@ -124,25 +124,36 @@ impl Combinator {
         }
     }
 
-    /// The ordered trace of this combinator: its steps in the order they run. `seq` concatenates; a guard's exit comes
-    /// before its row; a kernel is one loop step over its body's summary; a call is one opaque step.
-    pub fn trace(&self, table: &impl RowTable) -> Trace {
+    /// Emit in execution order. Sequential composition appends into the same
+    /// consumer, and a loop projects its body directly to a summary.
+    fn steps(&self, table: &impl RowTable, out: &mut impl Extend<Step>) {
         match self {
-            Combinator::Id => Trace::pure(),
-            Combinator::Leaf(row) => Trace::of(Step::Atom(table.effects(*row))),
-            Combinator::Run(rows) => Trace::atoms(rows.iter().map(|row| table.effects(*row))),
-            Combinator::Seq(a, b) => a.trace(table).then(b.trace(table)),
-            Combinator::Guard { row, .. } => Trace::of(Step::Atom(Effects::MAY_EXIT)).then(row.trace(table)),
-            Combinator::Kernel { body, .. } => {
-                Trace::of(Step::Loop(body.trace(table).summary().union(Effects::CONTROL)))
+            Self::Id => {}
+            Self::Leaf(row) => out.extend([Step::Atom(table.effects(*row))]),
+            Self::Run(rows) => out.extend(rows.iter().map(|row| Step::Atom(table.effects(*row)))),
+            Self::Seq(first, then) => {
+                first.steps(table, out);
+                then.steps(table, out);
             }
-            Combinator::Call(_) => Trace::of(Step::Opaque(CALL_EFFECTS)),
+            Self::Guard { row, .. } => {
+                out.extend([Step::Atom(Effects::MAY_EXIT)]);
+                row.steps(table, out);
+            }
+            Self::Kernel { body, .. } => out.extend([Step::Loop(body.effects(table) | Effects::CONTROL)]),
+            Self::Call(_) => out.extend([Step::Opaque(CALL_EFFECTS)]),
         }
     }
 
-    /// The union of the trace's steps: a derived helper, which forgets the order `trace` keeps.
+    pub fn trace(&self, table: &impl RowTable) -> Trace {
+        let mut trace = Trace::pure();
+        self.steps(table, &mut trace);
+        trace
+    }
+
     pub fn effects(&self, table: &impl RowTable) -> Effects {
-        self.trace(table).summary()
+        let mut effects = Effects::PURE;
+        self.steps(table, &mut effects);
+        effects
     }
 
     /// The rows this combinator runs, in order.

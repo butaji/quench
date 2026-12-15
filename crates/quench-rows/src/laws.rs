@@ -137,3 +137,18 @@ fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
     let open = Exits { guards: 1, statuses: 0, misses: 0 };
     assert_eq!(certify(Counted(open)).err(), Some(open));
 }
+
+#[test]
+fn projecting_the_summary_preserves_composition_and_loop_boundaries() {
+    for a in samples() {
+        for b in samples() {
+            let expected = a.effects(&Table) | b.effects(&Table);
+            let pair = Combinator::seq(a.clone(), b);
+            assert_eq!(pair.effects(&Table), expected);
+            assert_eq!(pair.trace(&Table).summary(), expected);
+            let kernel = Combinator::kernel(1, 2, pair);
+            assert_eq!(kernel.trace(&Table).steps(), &[Step::Loop(expected | Effects::CONTROL)]);
+            assert_eq!(kernel.effects(&Table), kernel.trace(&Table).summary());
+        }
+    }
+}

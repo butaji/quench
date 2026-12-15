@@ -49,8 +49,10 @@ mod tests {
 
     #[test]
     fn a_proof_exists_only_where_the_fact_holds() {
-        let proof = check(Int32, 3).expect("3 is an int32");
-        assert_eq!(*proof.subject(), 3);
+        let word = crate::encoding::int_bits(3);
+        let proof = check(Int32, word).expect("3 is an int32");
+        assert_eq!(*proof.subject(), word);
+        assert!(check(Int32, 3).is_none());
         assert!(check(Int32, 0.5f64.to_bits()).is_none());
     }
 }
