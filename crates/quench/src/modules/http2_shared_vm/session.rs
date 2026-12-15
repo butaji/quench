@@ -237,22 +237,6 @@ fn session_type_value(c: &mut Context<'_>, value: RootId) -> Result<SessionType,
     })
 }
 
-fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    range: &str,
-    value: RootId,
-) -> Result<RootedError, RootedError> {
-    let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-    let message =
-        format!("The value of \"{name}\" is out of range. It must be {range}. Received {received}");
-    Ok(crate::modules::http_shared_vm::throw_coded(
-        c,
-        crate::modules::http_shared_vm::ErrorClass::RangeError,
-        crate::modules::codes::OUT_OF_RANGE,
-        &message,
-    ))
-}
 
 /// Node's `AbortError` with `cause`.
 fn abort_error(c: &mut Context<'_>, cause: RootId) -> Outcome {

@@ -139,7 +139,7 @@ pub(crate) fn construct_params(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(c, "URLSearchParams")?;
+    crate::modules::util_shared_vm::require_new(c, "URLSearchParams", None)?;
     let init = arg(c, args, 0);
     let pairs = match type_of(c, init) {
         ValueType::Undefined | ValueType::Null => Pairs::new(),

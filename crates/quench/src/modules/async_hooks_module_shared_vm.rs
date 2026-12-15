@@ -24,7 +24,7 @@ pub(crate) fn storage_constructor(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AsyncLocalStorage")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncLocalStorage", None)?;
     super::async_local_storage_shared_vm::initialize_storage(c, receiver, &[])?;
     Ok(c.undefined())
 }
@@ -86,7 +86,7 @@ pub(crate) fn resource_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AsyncResource")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncResource", None)?;
     super::async_hooks_shared_vm::initialize_resource(c, receiver, args)?;
     let manual = get(c, receiver, super::async_hooks_shared_vm::MANUAL_DESTROY)?;
     if !c.truthy_rooted(manual)? {
@@ -254,7 +254,7 @@ pub(crate) fn hook_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "AsyncHook")?;
+    crate::modules::util_shared_vm::require_new(c, "AsyncHook", None)?;
     let callbacks = arg(c, args, 0);
     if is_nullish(c, callbacks) {
         let shown = c.to_string(callbacks)?;

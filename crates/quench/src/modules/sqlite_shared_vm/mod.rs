@@ -268,16 +268,3 @@ pub(crate) fn boolean_argument(
     c.truthy_rooted(value)
 }
 
-/// The new target of a class constructor, or the `TypeError` for a call without `new`.
-pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Result<RootId, RootedError> {
-    match c.new_target_rooted() {
-        Some(target) => Ok(target),
-        None => {
-            let message = format!("Class constructor {name} cannot be invoked without 'new'");
-            Err(throw(
-                c,
-                Failure::Type(crate::modules::codes::CONSTRUCT_CALL_REQUIRED, message),
-            ))
-        }
-    }
-}

@@ -130,7 +130,7 @@ pub(crate) fn constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    require_new(c, "DOMException")?;
+    crate::modules::util_shared_vm::require_new(c, "DOMException", None)?;
     let message = arg(c, args, 0);
     let message = if c
         .rooted_value(message)

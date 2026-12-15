@@ -68,7 +68,7 @@ pub(super) fn writer_member(
 }
 
 pub(super) fn construct_writer(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    super::super::require_new(c, Brand::Writer.name())?;
+    crate::modules::util_shared_vm::require_new(c, Brand::Writer.name(), None)?;
     let stream = arg(c, args, 0);
     let Some(stream) = state_of(c, stream, Brand::WritableStream)? else {
         return Err(throw(

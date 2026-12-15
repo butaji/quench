@@ -16,7 +16,7 @@ pub(crate) fn tracing_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Outcome {
-    require_new(c, "TracingChannel")?;
+    crate::modules::util_shared_vm::require_new(c, "TracingChannel", None)?;
     let source = arg(c, args, 0);
     let prefix = c.string_text(source)?;
     for &event in TRACE_EVENTS {

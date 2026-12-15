@@ -9,7 +9,7 @@ pub(crate) fn observer_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Outcome {
-    crate::modules::event_target_shared_vm::require_new(c, "PerformanceObserver")?;
+    crate::modules::util_shared_vm::require_new(c, "PerformanceObserver", None)?;
     let callback = arg(c, args, 0);
     validate_function(c, callback, "callback")?;
     let undefined = c.undefined();

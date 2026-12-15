@@ -1,7 +1,6 @@
 //! `node:v8` heap snapshots: V8's format holding only its synthetic root.
 
-use super::validate_boolean_option;
-use crate::modules::util_shared_vm::validate_object;
+use crate::modules::util_shared_vm::{validate_object, validate_optional_boolean};
 use crate::modules::js::{Context, arg, call_method, get, is_undefined, node_state, put};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::{RootId, RootedError};
@@ -38,8 +37,10 @@ fn validate_snapshot_options(c: &mut Context<'_>, options: RootId) -> Result<(),
         return Ok(());
     }
     validate_object(c, options, "options")?;
-    validate_boolean_option(c, options, "exposeInternals")?;
-    validate_boolean_option(c, options, "exposeNumericValues")
+    let expose_internals = get(c, options, "exposeInternals")?;
+    validate_optional_boolean(c, expose_internals, "options.exposeInternals")?;
+    let expose_numeric = get(c, options, "exposeNumericValues")?;
+    validate_optional_boolean(c, expose_numeric, "options.exposeNumericValues").map(|_| ())
 }
 
 /// `getHeapSnapshot(options)`: a Readable of the snapshot's JSON.

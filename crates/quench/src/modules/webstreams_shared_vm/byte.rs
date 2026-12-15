@@ -238,12 +238,12 @@ fn construct_illegal(c: &mut Context<'_>, member: Member) -> Outcome {
     } else {
         Brand::ByobRequest
     };
-    super::require_new(c, brand.name())?;
+    crate::modules::util_shared_vm::require_new(c, brand.name(), None)?;
     Err(throw(c, WebError::IllegalConstructor))
 }
 
 fn reader_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    super::require_new(c, Brand::ByobReader.name())?;
+    crate::modules::util_shared_vm::require_new(c, Brand::ByobReader.name(), None)?;
     let stream = arg(c, args, 0);
     readable::construct_byob_reader(c, this, stream)?;
     Ok(c.undefined())

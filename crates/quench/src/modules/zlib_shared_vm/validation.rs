@@ -1,5 +1,6 @@
 //! Errors thrown by the zlib module and the argument validators that raise them.
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use crate::modules::js::{get, is_undefined, Context, Outcome};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
@@ -29,22 +30,6 @@ pub(super) fn plain_error(c: &mut Context<'_>, message: &str, code: Code) -> Out
     Ok(error)
 }
 
-/// `ERR_OUT_OF_RANGE(name, range, value)`.
-pub(super) fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    range: &str,
-    value: RootId,
-) -> RootedError {
-    let built =
-        crate::modules::util_shared_vm::range_error_received(c, value).and_then(|received| {
-            let message = format!(
-                "The value of \"{name}\" is out of range. It must be {range}. Received {received}"
-            );
-            range_error(c, &message, crate::modules::codes::OUT_OF_RANGE)
-        });
-    thrown(c, built)
-}
 
 pub(super) use crate::modules::util_shared_vm::invalid_type;
 
@@ -79,7 +64,7 @@ pub(super) fn finite_number(
     } else if number.is_nan() {
         Ok(None)
     } else {
-        Err(out_of_range(c, name, "a finite number", value))
+        Err(out_of_range(c, name, "a finite number", value, Decoration::Shown))
     }
 }
 
@@ -97,8 +82,7 @@ pub(super) fn in_range_or(
             c,
             name,
             &format!(">= {lower} and <= {upper}"),
-            value,
-        )),
+            value, Decoration::Shown)),
         Some(number) => Ok(number),
     }
 }

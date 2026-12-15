@@ -47,24 +47,16 @@ fn copy_options(c: &mut Context<'_>, copy: RootId, options: RootId) -> Result<()
     Ok(())
 }
 
-/// A truthy `encoding` other than `buffer` must be one Node's `isEncoding` accepts.
+/// A truthy `encoding` must be a text encoding Node's `isEncoding` accepts, or `buffer`.
 fn validate_encoding(c: &mut Context<'_>, copy: RootId) -> Result<(), RootedError> {
     let encoding = get(c, copy, "encoding")?;
-    let is_buffer = c.string_text(encoding)?.as_deref() == Some("buffer");
-    if !is_buffer && c.truthy_rooted(encoding)? {
-        let undefined = c.undefined();
-        let known = crate::modules::buffer_module::is_encoding(c, undefined, &[encoding])?;
-        if !c.truthy_rooted(known)? {
-            let error = crate::modules::util_shared_vm::argument_value_error(
-                c,
-                encoding,
-                "encoding",
-                "is invalid encoding",
-            );
-            return Err(match error {
-                Ok(error) | Err(error) => error,
-            });
-        }
+    if c.truthy_rooted(encoding)? {
+        crate::modules::util_shared_vm::validate_encoding(
+            c,
+            encoding,
+            "encoding",
+            crate::modules::util_shared_vm::Accepts::TextOrBuffer,
+        )?;
     }
     Ok(())
 }

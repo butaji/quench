@@ -9,7 +9,7 @@ pub(crate) fn broadcast_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    events::require_new(c, member::BROADCAST_CHANNEL)?;
+    crate::modules::util_shared_vm::require_new(c, member::BROADCAST_CHANNEL, None)?;
     if args.is_empty() {
         return Err(events::missing_args(c, &["name"]));
     }

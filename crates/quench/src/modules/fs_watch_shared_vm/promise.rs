@@ -64,8 +64,7 @@ fn max_queue(context: &mut NativeContext<'_>, value: RootId) -> Result<(), Roote
     if let Some(rule) = max_queue_rule(number) {
         let received = crate::modules::util_shared_vm::range_error_received(context, value)?;
         let message = format!("The value of \"options.maxQueue\" is out of range. It must be {rule}. Received {received}");
-        let error = crate::modules::node_errors_shared_vm::out_of_range_error(context, &message)?;
-        return Err(context.throw(error));
+        return Err(crate::modules::util_shared_vm::out_of_range_message(context, &message, crate::modules::util_shared_vm::Decoration::Hidden));
     }
     Ok(())
 }
@@ -82,7 +81,7 @@ pub(super) fn create(
     let ignore = get(context, saved, "ignore")?;
     let matcher = super::ignore_matcher(context, ignore)?;
     let encoding = get(context, saved, "encoding")?;
-    let encoding = super::validate_encoding(context, encoding)?;
+    let encoding = super::watch_encoding(context, encoding)?;
     reject_if_aborted(context, signal)?;
     let data = watch_data(context, saved, matcher)?;
     let callback = context.host_function_with_data(

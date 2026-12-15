@@ -133,7 +133,7 @@ pub(crate) fn decoder_constructor(
     this: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    crate::modules::js::require_new(context, "TextDecoder")?;
+    crate::modules::util_shared_vm::require_new(context, "TextDecoder", None)?;
     let label = constructor_label(context, args)?;
     let missing = context.undefined();
     let encoding = canonical_encoding(context, missing, &[label])?;

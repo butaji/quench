@@ -230,7 +230,7 @@ pub(crate) fn channel_constructor(
     receiver: RootId,
     _: &[RootId],
 ) -> Result<RootId, RootedError> {
-    events::require_new(c, member::MESSAGE_CHANNEL)?;
+    crate::modules::util_shared_vm::require_new(c, member::MESSAGE_CHANNEL, None)?;
     let (first, second) = super::super::channel(c)?;
     for (name, port) in [("port1", first), ("port2", second)] {
         let key = c.string_rooted(name);

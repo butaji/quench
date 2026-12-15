@@ -159,7 +159,7 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
 
 /// `new DatabaseSync(path, options)`.
 fn construct(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
-    let target = super::require_new(c, "DatabaseSync")?;
+    let target = crate::modules::util_shared_vm::require_new(c, "DatabaseSync", Some(crate::modules::codes::CONSTRUCT_CALL_REQUIRED))?;
     let path = arg(c, args, 0);
     let path = string_argument(c, path, "path")?;
     let options = arg(c, args, 1);

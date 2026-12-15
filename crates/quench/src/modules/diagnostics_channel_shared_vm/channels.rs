@@ -14,7 +14,7 @@ pub(crate) fn channel_constructor(
     receiver: RootId,
     args: &[RootId],
 ) -> Outcome {
-    require_new(c, "Channel")?;
+    crate::modules::util_shared_vm::require_new(c, "Channel", None)?;
     let name = arg(c, args, 0);
     let undefined = c.undefined();
     put(c, receiver, SUBSCRIBERS, undefined)?;

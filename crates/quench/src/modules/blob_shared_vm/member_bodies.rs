@@ -48,14 +48,14 @@ fn construction_member(
 }
 
 fn blob_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    web::require_new(c, BLOB)?;
+    crate::modules::util_shared_vm::require_new(c, BLOB, None)?;
     let (sources, options) = (arg(c, args, 0), arg(c, args, 1));
     construct_blob(c, this, sources, options)?;
     Ok(c.undefined())
 }
 
 fn file_construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    web::require_new(c, FILE)?;
+    crate::modules::util_shared_vm::require_new(c, FILE, None)?;
     if args.len() < FILE_REQUIRED_ARGS {
         return missing_arguments(
             c,

@@ -211,29 +211,6 @@ pub(crate) fn plain(c: &mut Context<'_>, code: Code, message: &str, range: bool)
     }
 }
 
-/// `ERR_OUT_OF_RANGE`: `The value of "name" is out of range. It must be requirement.`
-pub(crate) fn out_of_range(
-    c: &mut Context<'_>,
-    name: &str,
-    requirement: &str,
-    value: RootId,
-) -> RootedError {
-    let built = (|| -> Result<RootedError, RootedError> {
-        let received = crate::modules::util_shared_vm::range_error_received(c, value)?;
-        let message = format!(
-            "The value of \"{name}\" is out of range. It must be {requirement}. Received {received}"
-        );
-        Ok(plain(
-            c,
-            crate::modules::codes::OUT_OF_RANGE,
-            &message,
-            true,
-        ))
-    })();
-    match built {
-        Ok(error) | Err(error) => error,
-    }
-}
 
 /// `new AbortError(undefined, { cause: signal.reason })`.
 pub(crate) fn aborted(c: &mut Context<'_>, signal: RootId) -> RootedError {

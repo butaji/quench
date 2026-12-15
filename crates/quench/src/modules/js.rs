@@ -238,18 +238,6 @@ pub(crate) fn call_method(
     c.call_rooted(method, object, args)
 }
 
-/// A class constructor's call without `new`: `TypeError: Class constructor {name} cannot be
-/// invoked without 'new'`, as V8 throws for a `class` called as a function.
-pub(crate) fn require_new(c: &mut Context<'_>, name: &str) -> Done {
-    if c.new_target_rooted().is_some() {
-        return Ok(());
-    }
-    let error = c.type_error_rooted(&format!(
-        "Class constructor {name} cannot be invoked without 'new'"
-    ))?;
-    Err(c.throw(error))
-}
-
 /// A captured-class constructor called without `new` on a receiver that is not its instance:
 /// the class, for the caller to construct (`if (!(this instanceof C)) return new C(...)`).
 pub(crate) fn needs_new(c: &mut Context<'_>, this: RootId) -> Result<Option<RootId>, RootedError> {

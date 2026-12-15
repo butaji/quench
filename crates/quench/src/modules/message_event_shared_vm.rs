@@ -394,7 +394,7 @@ fn slots(c: &mut Context<'_>, this: RootId, event: Event) -> Outcome {
 
 fn construct(c: &mut Context<'_>, event: Event, args: &[RootId]) -> Outcome {
     let interface = event.interface();
-    web::require_new(c, interface.name)?;
+    crate::modules::util_shared_vm::require_new(c, interface.name, None)?;
     if args.is_empty() {
         return Err(type_error(
             c,

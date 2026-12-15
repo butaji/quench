@@ -5,6 +5,7 @@ mod primes;
 
 pub(crate) use primes::{check_prime, check_prime_sync, generate_prime, generate_prime_sync};
 
+use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
 use crate::modules::js::{
@@ -46,7 +47,7 @@ fn number_in_range(
     };
     if number.is_nan() || !(0.0..=maximum).contains(&number) {
         let range = format!(">= 0 && <= {maximum}");
-        return Err(errors::out_of_range(c, name, &range, value));
+        return Err(out_of_range(c, name, &range, value, Decoration::Shown));
     }
     Ok(number)
 }
@@ -65,12 +66,11 @@ fn offset_argument(
     let maximum = (length as f64).min(MAX_LENGTH);
     if bytes.is_nan() || bytes > maximum || bytes < 0.0 {
         let bytes = c.number(bytes);
-        return Err(errors::out_of_range(
+        return Err(out_of_range(
             c,
             "offset",
             &format!(">= 0 && <= {maximum}"),
-            bytes,
-        ));
+            bytes, Decoration::Shown));
     }
     Ok(bytes as usize)
 }
@@ -89,21 +89,19 @@ fn size_argument(
     let bytes = number * element as f64;
     if bytes.is_nan() || !(0.0..=MAX_LENGTH).contains(&bytes) {
         let bytes = c.number(bytes);
-        return Err(errors::out_of_range(
+        return Err(out_of_range(
             c,
             "size",
             &format!(">= 0 && <= {MAX_LENGTH}"),
-            bytes,
-        ));
+            bytes, Decoration::Shown));
     }
     if bytes + offset as f64 > length {
         let total = c.number(bytes + offset as f64);
-        return Err(errors::out_of_range(
+        return Err(out_of_range(
             c,
             "size + offset",
             &format!("<= {length}"),
-            total,
-        ));
+            total, Decoration::Shown));
     }
     Ok(bytes as usize)
 }
@@ -285,18 +283,17 @@ fn sample_span(
     let high = safe_integer(c, max, "max")?;
     if high <= low {
         let range = format!("greater than the value of \"min\" ({})", c.to_string(min)?);
-        return Err(errors::out_of_range(c, "max", &range, max));
+        return Err(out_of_range(c, "max", &range, max, Decoration::Shown));
     }
     let range = high - low;
     if range > RANDOM_INT_MAX as f64 {
         let name = if min_unspecified { "max" } else { "max - min" };
         let value = c.number(range);
-        return Err(errors::out_of_range(
+        return Err(out_of_range(
             c,
             name,
             &format!("<= {RANDOM_INT_MAX}"),
-            value,
-        ));
+            value, Decoration::Shown));
     }
     Ok((low, range))
 }

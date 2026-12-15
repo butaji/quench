@@ -331,7 +331,7 @@ pub(crate) fn time_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Ou
 
 /// `class StatFs { constructor(type, bsize, frsize, blocks, bfree, bavail, files, ffree) }`.
 pub(crate) fn construct_statfs(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    classes::require_new(c, "StatFs")?;
+    crate::modules::util_shared_vm::require_new(c, "StatFs", None)?;
     assign(c, this, &STATFS_FIELDS, args)?;
     Ok(c.undefined())
 }

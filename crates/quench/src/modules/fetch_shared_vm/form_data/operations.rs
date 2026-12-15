@@ -3,7 +3,7 @@
 use super::*;
 
 pub(super) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    crate::modules::webstreams_shared_vm::require_new(c, "FormData")?;
+    crate::modules::util_shared_vm::require_new(c, "FormData", None)?;
     let form = arg(c, args, 0);
     if !is_undefined(c, form) {
         return Err(type_error(

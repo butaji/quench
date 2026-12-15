@@ -21,7 +21,7 @@ pub(crate) use filters::{ignore, ignore_pattern, ignore_regexp};
 pub(crate) use handles::*;
 use kernel::{EventKind, WatchDescriptor};
 use matcher::ignore_matcher;
-use options::{clone_options, validate_encoding};
+use options::{clone_options, watch_encoding};
 use registration::register;
 
 const FIRST_WATCH_ID: u64 = 1;
@@ -268,7 +268,7 @@ pub(crate) fn watch(
         return recursive::watch(context, filename, options, listener);
     }
     let encoding = get(context, options, "encoding")?;
-    let encoding = validate_encoding(context, encoding)?;
+    let encoding = watch_encoding(context, encoding)?;
     let signal = watch_signal(context, options)?;
     let (pathname, filename) = path(context, filename)?;
     let ignore = get(context, options, "ignore")?;

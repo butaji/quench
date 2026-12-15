@@ -61,7 +61,7 @@ fn initialize_dirent(
 
 /// `class Dirent { constructor(name, type, path) }`.
 pub(crate) fn construct_dirent(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    classes::require_new(c, "Dirent")?;
+    crate::modules::util_shared_vm::require_new(c, "Dirent", None)?;
     let (name, kind, parent) = (
         arg(c, args, 0),
         arg(c, args, 1),
@@ -169,7 +169,7 @@ pub(crate) fn dir_class(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedE
 
 /// `new Dir(handle, path, options)`: only `opendir` makes one.
 pub(crate) fn construct_dir(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    classes::require_new(c, "Dir")?;
+    crate::modules::util_shared_vm::require_new(c, "Dir", None)?;
     let handle = arg(c, args, 0);
     if crate::modules::js::is_nullish(c, handle) {
         let error = c.type_error_rooted("The \"handle\" argument must be specified")?;
