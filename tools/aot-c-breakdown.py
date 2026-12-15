@@ -16,28 +16,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import callgrind
 from board import C_DIR, CLEAN_ENV, fresh_copy, js_program, profile_run
+import census
 from callgrind import CallgrindError
 PROFILE_JOBS = 2
-OTHER = "other"
 Verdict = namedtuple("Verdict", "residue typing j failures")
 JONES_BUCKETS = ("residue", "typing")  # the buckets that must be specialized away
 
-# Ordered: the first matching bucket wins (case-insensitive).
-BUCKETS = [
-    ("residue", r"dispatch_fast|interpret|lane_|bjit|base_region|osr_|stencil|run_nested|enter_published|bytecode"),
-    ("typing", r"box|unbox|tag|nan_box|to_number|to_numeric|to_int32|to_uint32|to_primitive|to_string|to_boolean|is_number|is_int|is_double|is_smi|is_object|is_string|typeof|coerce|value_kind|kind_of|untag|check_type|guard"),
-    ("gc", r"collect|mark|sweep|gc|barrier|remember|card|evacuat"),
-    ("alloc", r"alloc|malloc|free|realloc|bump|slab|arena"),
-    ("property/shape", r"shape|field|property|prototype|inline_cache|ic_|atom|lookup"),
-    ("call/frame", r"call|frame|activation|invoke|apply|closure|return"),
-    ("array/elements", r"array|element|dense|holes|typed"),
-    ("string", r"string|str_|utf|rope|concat|char"),
-    ("regexp", r"regex|regexp|matcher"),
-    ("number/math", r"number|double|f64|int32|math|fmod|sqrt|pow|to_int|to_number"),
-    ("libc", r"memcpy|memmove|memset|__libc|_dl_|strlen"),
-    ("program", r"aot_|jsfn|js_fn|residual|image_fn|unit_"),
-]
-BUCKET_RES = [(bucket, re.compile(rx, re.I)) for bucket, rx in BUCKETS]
 CALL_LOOP = re.compile(r"for \(int j = 0; j < ([0-9]+); j\+\+\)")
 
 
@@ -68,7 +52,7 @@ def parse_args():
 
 
 def bucket_of(name):
-    return next((bucket for bucket, rx in BUCKET_RES if rx.search(name)), OTHER)
+    return census.family_of("buckets", name)
 
 
 def c_inner(text):
@@ -127,8 +111,8 @@ def per_run(profile_at, lo, hi, inner=1):
 
 
 def bucket_totals(funcs):
-    totals = {bucket: 0.0 for bucket, _ in BUCKETS}
-    totals[OTHER] = 0.0
+    totals = {bucket: 0.0 for bucket in census.names("buckets")}
+    totals[census.OTHER] = 0.0
     for name, ir in funcs.items():
         totals[bucket_of(name)] += ir
     return sorted(totals.items(), key=lambda kv: -kv[1])

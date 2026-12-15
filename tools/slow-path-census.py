@@ -9,14 +9,10 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 import callgrind
+import census
+FALLBACKS = dict(census.compiled("fallbacks"))
 PRIMITIVES = os.path.join(ROOT, "quench-bench", "lua", "primitives")
-# Generic fallbacks: function-name suffixes as callgrind shows them.
-FALLBACKS = {
-    "lane miss": re.compile(r"miss_handlers::general_step(_in_lane)?('\d+)?$"),
-    "general step": re.compile(r"<quench_runtime::vm::Vm>::step_unlisted('\d+)?$"),
-    "generic binary": re.compile(r"<quench_runtime::vm::Vm>::binary_without_guest('\d+)?$"),
-    "boxed number": re.compile(r"<quench_runtime::heap::heap_state::Heap>::alloc_in_new_slot('\d+)?$"),
-}
+
 
 
 def calls(argv):
