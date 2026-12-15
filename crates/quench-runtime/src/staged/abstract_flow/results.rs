@@ -9,6 +9,17 @@ use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
 use crate::staged::program_set::TextId;
 
+/// The join of an optional kind with the kind of one more raise, where `None` is no raise yet.
+fn join_kind(
+    joined: Option<crate::staged::thrown::Thrown>,
+    kind: Option<crate::staged::thrown::Thrown>,
+) -> Option<crate::staged::thrown::Thrown> {
+    match (joined, kind) {
+        (Some(a), Some(b)) => Some(a.join(b)),
+        (a, b) => a.or(b),
+    }
+}
+
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
     /// A fused return reads the post-write frame inside the same instruction.
@@ -238,9 +249,33 @@ impl Flow<'_> {
             .any(|(_, kind)| *kind == ControlEdge::Handler);
         if caught {
             self.caught[block] = self.caught[block].join(self.stage.get_mut(), thrown);
+            let kind = crate::staged::thrown::Thrown::raised(self.stage.get_mut(), thrown);
+            self.caught_kinds[block] = join_kind(self.caught_kinds[block], kind);
         } else {
             self.thrown = self.thrown.join(self.stage.get_mut(), thrown);
         }
+    }
+
+    /// The kind each handler binds: the join of the kinds of the raises of every block whose handler edges enter it,
+    /// keyed by the handler's target pc (`Solved::caught`).
+    pub(super) fn caught_targets(&self) -> Vec<(u32, crate::staged::thrown::Thrown)> {
+        let mut targets: Vec<(u32, crate::staged::thrown::Thrown)> = Vec::new();
+        for (block, kind) in self.caught_kinds.iter().enumerate() {
+            let Some(kind) = *kind else { continue };
+            let handlers = self.blocks.targets[block]
+                .iter()
+                .zip(&self.blocks.kinds[block])
+                .filter(|(_, kind)| **kind == ControlEdge::Handler)
+                .map(|(&target, _)| target);
+            for target in handlers {
+                let at = self.blocks.ranges[target].start as u32;
+                match targets.iter().position(|(pc, _)| *pc == at) {
+                    Some(slot) => targets[slot].1 = targets[slot].1.join(kind),
+                    None => targets.push((at, kind)),
+                }
+            }
+        }
+        targets
     }
 
     #[cold]

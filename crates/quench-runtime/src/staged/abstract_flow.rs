@@ -50,6 +50,9 @@ pub struct Solved {
     pub returned: Slot,
     /// The normal and abrupt exits the solve proves (`returned`, and what the function throws out of itself).
     pub exits: Exits,
+    /// The kind a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
+    /// (`Flow::caught_targets`). A handler no throw enters has no entry.
+    pub caught: Vec<(u32, crate::staged::thrown::Thrown)>,
     pub count: Count,
     /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
     /// computes none, so every reader observes its value whole.
@@ -116,6 +119,7 @@ impl<'code> Body<'code> {
             before: Vec::new(),
             returned: flow.returned,
             exits: Exits::of(flow.returned, flow.thrown),
+            caught: flow.caught_targets(),
             count: flow.count,
             demand: super::demand::Demands::default(),
             edge_checks: Vec::new(),
@@ -140,13 +144,14 @@ impl<'code> Body<'code> {
             speculated: false,
             demand: Demand::Frame,
         };
-        let (entries, before, returned, thrown, count) = {
+        let (entries, before, returned, thrown, caught, count) = {
             let mut flow = Flow::new(self, context, stage, (index, entry));
             flow.before = vec![None; self.code.len()];
             flow.program = program;
             flow.open = Some(&mut open);
             let entries = dataflow::solve(&mut flow);
-            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, flow.count)
+            let caught = flow.caught_targets();
+            (entries, std::mem::take(&mut flow.before), flow.returned, flow.thrown, caught, flow.count)
         };
         // The demands run after the forward solve, so an additive op passes its result's demand to its operands only where
         // the int32 facts prove them exact integers.
@@ -158,6 +163,7 @@ impl<'code> Body<'code> {
             before,
             returned,
             exits: Exits::of(returned, thrown),
+            caught,
             count,
             demand,
             edge_checks: Vec::new(),
@@ -205,6 +211,8 @@ struct Flow<'a> {
     thrown: Slot,
     /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
     caught: Vec<Slot>,
+    /// The kind of each block's raises that reach a handler, `None` where none does (`escape`).
+    caught_kinds: Vec<Option<crate::staged::thrown::Thrown>>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -239,6 +247,7 @@ impl<'a> Flow<'a> {
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
             caught: vec![Slot::UNSET; blocks.ranges.len()],
+            caught_kinds: vec![None; blocks.ranges.len()],
             count: Count::Pending,
             masks,
             open: None,

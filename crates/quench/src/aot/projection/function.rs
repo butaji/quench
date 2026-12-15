@@ -87,7 +87,7 @@ fn reps(module: &Unit<'_>, index: u32) -> Result<(Vec<Reps>, Wraps), Refused> {
         reps[at] = definition_reps(module, index, (pc, *instruction), (register, returning), reps[at])
             .map_err(|why| Refused::at_instruction(pc, op, why))?;
     }
-    catch::bind_reps(&function.handlers, &mut reps)?;
+    catch::bind_reps(module, index, &function.handlers, &mut reps)?;
     let wraps = match function.handlers.is_empty() {
         true => wrapped(module, index, &code, &reps),
         false => Wraps::default(),

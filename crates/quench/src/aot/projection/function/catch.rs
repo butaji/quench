@@ -1,17 +1,21 @@
 //! The handlers of a function's try regions, realized as catch blocks: a call or throw inside a region is a protected
 //! call (`Builder::call_protected`), whose exception edge enters the region's catch block with the thrown word. The
 //! unwinder (`aot::unwind`) resumes there with that word in the payload register. The catch block binds the word to
-//! the handler's register and continues at the handler's target. A thrown Number is refused: its word is bits, and a
-//! catch cannot tell it from a pointer, so the bound register would be read as the wrong class.
+//! the handler's register and continues at the handler's target. What the word is comes from the solve's join of the
+//! kinds that enter the handler (`Proofs::caught_at`): a Number that every throw into it is, the word's bits as a
+//! binary64 (`bound`); a Mixed join, which no closed home holds, is refused.
 use super::super::homes::{self, Reps};
+use super::super::module::Unit;
 use super::super::refusal::{Missing, Refused};
-use super::Definer;
-use quench_layers::engine::closed::Rep;
+use super::{Definer, proven};
+use quench_layers::engine::closed::{Rep, convert};
 use quench_layers::engine::closed_code::frontend::Builder;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
-use quench_runtime::bytecode::{Handler, ThrownValueSlot};
+use quench_runtime::bytecode::{Handler, Register, ThrownValueSlot};
+use quench_runtime::staged::proofs::Proofs;
+use quench_runtime::staged::thrown::Thrown;
 
-/// The representation a catch binds its thrown word as: the word the unwinder passes.
+/// The representation a catch binds its thrown word as when the thrown values are words: the word the unwinder passes.
 const BOUND: Rep = Rep::Word;
 
 /// Each handler of a function with its catch block, which takes the thrown word as its one parameter.
@@ -29,16 +33,38 @@ pub(super) fn catch_blocks(
         .collect()
 }
 
-/// Every handler's binding register holds the thrown word: a definition of the word class, so the register has its
-/// home (`Reps`). The solve's proof at the handler's target decides whether a catch may bind it (`Definer::catch_body`).
-pub(super) fn bind_reps(handlers: &[Handler], reps: &mut [Reps]) -> Result<(), Missing> {
+/// Every handler's binding register holds the thrown payload, as the class `bound` names: a definition of that class,
+/// so the register has its home (`Reps`). The solve's proof at the handler's target decides whether a catch may bind it
+/// (`Definer::bind_catch`).
+pub(super) fn bind_reps(
+    module: &Unit<'_>,
+    index: u32,
+    handlers: &[Handler],
+    reps: &mut [Reps],
+) -> Result<(), Missing> {
     for handler in handlers {
         if let Some(ThrownValueSlot::Register(register)) = handler.slot {
             let at = usize::from(register);
-            reps[at] = reps[at].with(Some(BOUND))?;
+            let rep = proven(module, |proofs| bound(proofs, index, handler.target as usize, register))?;
+            reps[at] = reps[at].with(Some(rep))?;
         }
     }
     Ok(())
+}
+
+/// The representation the handler at `target` binds its register `register` as. A Number every throw into the handler
+/// is binds its binary64 (an int32 where the solve proves the register one), but only where no edge test can raise a
+/// TypeError the kinds do not type: such an Error record's pointer would be read as bits. A Mixed join is refused.
+fn bound(proofs: &Proofs<'_>, index: u32, target: usize, register: Register) -> Result<Rep, Missing> {
+    match proofs.caught_at(index, target) {
+        Thrown::Mixed => Err(Missing::MixedCatch),
+        Thrown::Number if !proofs.edge_tests_absent() => Err(Missing::EdgeTestCatch),
+        Thrown::Number => match homes::proven_rep(proofs.rep_at(index, target, register))? {
+            Some(rep @ (Rep::Int32 | Rep::Float64)) => Ok(rep),
+            _ => Err(Missing::CatchBinding),
+        },
+        Thrown::Text | Thrown::ErrorRecord | Thrown::Other => Ok(BOUND),
+    }
 }
 
 impl Definer<'_, '_, '_> {
@@ -82,18 +108,28 @@ impl Definer<'_, '_, '_> {
         Ok(())
     }
 
-    /// Stores the thrown `payload` in the handler's `slot`, where the solve proves the register holds the word at the
-    /// handler's target. A local binding, a binding the solve does not type as the word, or one with no home refuses.
+    /// Stores the thrown `payload` in the handler's `slot` as `bound` names: a word as it is, a Number's bits read back
+    /// as the binary64 (`number_from_bits`) and converted to the home the solve proves. A local binding, a binding with
+    /// no home, or a representation the conversion does not reach refuses.
     fn bind_catch(&mut self, slot: ThrownValueSlot, target: usize, payload: ir::Value) -> Result<(), Missing> {
         let ThrownValueSlot::Register(register) = slot else {
             return Err(Missing::CatchBinding);
         };
-        let held = self.proven(|proofs| proofs.rep_at(self.index, target, register));
-        if homes::proven_rep(held)? != Some(BOUND) {
+        let index = self.index;
+        let rep = self.proven(|proofs| bound(proofs, index, target, register))?;
+        let held = self.proven(|proofs| homes::proven_rep(proofs.rep_at(index, target, register)))?;
+        if held != Some(rep) {
             return Err(Missing::CatchBinding);
         }
+        let value = match rep {
+            Rep::Word => payload,
+            number => {
+                let binary64 = code::number_from_bits(self.builder, payload);
+                convert(self.builder, binary64, Rep::Float64, number).map_err(|_| Missing::CatchBinding)?
+            }
+        };
         let vars = &self.vars[usize::from(register)];
-        match homes::define(self.builder, vars, payload, BOUND) {
+        match homes::define(self.builder, vars, value, rep) {
             Ok(Some(_)) => Ok(()),
             _ => Err(Missing::CatchBinding),
         }

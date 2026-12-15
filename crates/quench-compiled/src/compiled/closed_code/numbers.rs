@@ -94,6 +94,11 @@ pub fn number_bits(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::number_bits(builder, number)
 }
 
+/// The binary64 whose IEEE bits are `bits` (`number_bits`'s inverse): a thrown Number's payload, read back.
+pub fn number_from_bits(builder: &mut Builder<'_>, bits: ir::Value) -> ir::Value {
+    staged::number_from_bits(builder, bits)
+}
+
 /// Whether the Number-or-absent binary64 `number` is `null` (`ValueLayout::NULL_NUMBER`).
 pub fn null_number(builder: &mut Builder<'_>, number: ir::Value) -> ir::Value {
     staged::null_number(builder, number)

@@ -31,26 +31,20 @@ impl Definer<'_, '_, '_> {
         Ok(false)
     }
 
-    /// Whether row `pc` lies in a try: a throw or a throwing call there resumes at the row's catch block (`catch_at`).
-    pub(super) fn in_try(&self, pc: usize) -> bool {
-        self.module.set.record(self.source).handler_at(pc as u32).is_some()
-    }
-
     /// Raises `register`'s value through the throw edge, which resumes at the handler the caller frames name, or ends
     /// the run uncaught. The value's word is its representation's (a Number passes its bits); a value no kind names is
     /// refused.
     fn raise(&mut self, register: Register, before: &RowFacts) -> Result<(), Missing> {
         let thrown = self.proven(|proofs| proofs.thrown_at(self.index, self.row, register));
         let kind = thrown.kind().ok_or(Missing::ThrowOf(thrown))?;
-        if thrown == Thrown::Number && self.in_try(self.row) {
-            return Err(Missing::NumberInTry);
-        }
         let word = match thrown {
             Thrown::Number => {
                 let number = self.operand(Operand::register(register), Rep::Float64, before)?;
                 code::number_bits(self.builder, number)
             }
             Thrown::Text | Thrown::Other => self.operand(Operand::register(register), Rep::Word, before)?,
+            // A raise's kind is one of `Thrown::of`'s, never a join's, so `kind` refused it above.
+            Thrown::Mixed => return Err(Missing::ThrowOf(thrown)),
             // An Error record leaves the activation with the throw, so its lifetime must allow it, as a return's does.
             Thrown::ErrorRecord => {
                 self.returnable_at(register)?;

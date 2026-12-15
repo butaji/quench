@@ -216,6 +216,19 @@ impl<'a> Proofs<'a> {
         }
     }
 
+    /// The kind a handler at `target` (its target pc) of `function` binds: the join of the kinds of every throw that
+    /// enters it (`Solved::caught`). `Other` where no throw enters it, which binds as a word as before.
+    pub fn caught_at(&self, function: u32, target: usize) -> Thrown {
+        let caught = self.body(function).and_then(|solved| solved.caught.iter().find(|(at, _)| *at as usize == target));
+        caught.map_or(Thrown::Other, |&(_, kind)| kind)
+    }
+
+    /// Whether no body of the program tests a call edge (`Solved::edge_checks`). A test that fails raises a TypeError,
+    /// an Error record the solve does not type as a thrown kind, so a handler binds no Number while one is set.
+    pub fn edge_tests_absent(&self) -> bool {
+        self.bodies.iter().flatten().all(|solved| solved.edge_checks.is_empty())
+    }
+
     /// What the host row at `pc` proved of its effect.
     pub fn host_at(&self, function: u32, pc: usize) -> Host {
         match self.effect(function, pc) {
