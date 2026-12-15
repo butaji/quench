@@ -315,3 +315,15 @@ fn operator_steps_resume_after_guest_conversion_and_throw() {
         }
     }
 }
+
+#[test]
+#[cfg(all(feature = "jit", target_arch = "x86_64"))]
+fn recursive_side_effects_survive_an_unproductive_entry_trial() {
+    let (expected, _) = fixture_events(Some("--no-jit"), "recursive_visits.lua");
+    assert_eq!(expected, b"60000\t80000\n");
+    let (actual, [_, entered, _, _, completed]) = fixture_events(None, "recursive_visits.lua");
+    assert_eq!(actual, expected);
+    // If the projection learns this branch, native completions also satisfy the law.
+    // A body that never completes must stop retrying before every outer call pays for it.
+    assert!(completed > 0 || entered < 20_000, "{entered} fruitless entries");
+}

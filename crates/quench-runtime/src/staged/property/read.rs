@@ -397,6 +397,10 @@ pub(in crate::staged) fn get_field<S: Stage, F: PropertyFrame<S>>(
     if let Some(word) = frame.entry_field(stage, lookup) {
         return Some(word);
     }
+    // An entry or hoisted value above needs no site plan.
+    if const { F::Plans::ALWAYS_EMPTY } {
+        return None;
+    }
     if base.0 == FieldBase::NESTED {
         return nested_field(stage, frame, miss);
     }

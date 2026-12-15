@@ -1,6 +1,6 @@
 //! Float width projections share declarations while preserving IEEE bits.
 
-use crate::staged::wasm_simd_lanes::wasm_lists::{float_binary_list, float_unary_list};
+use crate::staged::wasm_scalar_lists::{float_binary_list, float_unary_list};
 
 #[cfg(not(stencil_build))]
 #[cfg(test)]

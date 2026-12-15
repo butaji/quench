@@ -1,5 +1,5 @@
 //! Propagate the staged rows' frames along the shared block graph.
-use super::{AbstractFrame, Flow};
+use super::{AbstractFrame, Edge, Flow};
 use crate::dataflow::Dataflow;
 
 impl Dataflow for Flow<'_> {
@@ -31,6 +31,7 @@ impl Dataflow for Flow<'_> {
     ) -> bool {
         let back = self.edges(from)[index] <= from;
         into.join_round(&mut self.stage.borrow_mut(), &self.sent[index], back)
+            || self.induction.changed(self.edges[index])
     }
     fn transfer(&mut self, block: usize, state: &AbstractFrame) -> AbstractFrame {
         let mut frame = state.clone();
@@ -41,4 +42,18 @@ impl Dataflow for Flow<'_> {
     fn transfer_edge_at(&self, _block: usize, index: usize, _out: &AbstractFrame) -> AbstractFrame {
         self.sent[index].clone()
     }
+}
+
+/// `out` sent along `edge`: the registers its row proved a narrower type of there.
+pub(super) fn refined(out: &AbstractFrame, edge: Edge) -> AbstractFrame {
+    let mut frame = out.clone();
+    let proved = std::mem::take(&mut frame.refinements);
+    for (register, ty, _) in proved.into_iter().filter(|refinement| refinement.2 == edge) {
+        frame.narrow(register, ty);
+    }
+    let bounded = std::mem::take(&mut frame.bounds);
+    for (register, reals, _) in bounded.into_iter().filter(|bound| bound.2 == edge) {
+        frame.bound(register, reals);
+    }
+    frame
 }

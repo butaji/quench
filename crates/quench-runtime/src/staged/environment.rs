@@ -358,7 +358,7 @@ pub unsafe fn concrete_environment_slot_store(
 mod tests {
     use super::*;
     use crate::Value;
-    use crate::heap::{EnvironmentRun, EnvironmentRuns};
+    use crate::heap::{EnvironmentRead, EnvironmentRun, EnvironmentRuns};
 
     #[test]
     fn a_dense_capture_reads_ordinary_values_and_leaves_past_the_run_or_at_a_marker() {
@@ -408,7 +408,7 @@ mod tests {
         let store = |slot| unsafe {
             concrete_environment_slot_store(
                 runs.base(),
-                run.storage_word(),
+                runs.header_address(run) as u64,
                 slot,
                 Value::number(9.0),
             )
@@ -429,16 +429,18 @@ mod tests {
         let (runs, run) = runs_of(
             [Value::number(7.0), Value::DELETED, Value::UNDEFINED].into_iter(),
         );
-        for slot in 0..4u16 {
-            // SAFETY: `runs` is live.
-            let read = unsafe {
-                concrete_environment_slot(runs.base(), run.storage_word(), slot)
-            };
-            assert_eq!(
-                read.map(Value::to_bits),
-                runs.dense_plain(run, usize::from(slot)).map(Value::to_bits),
-                "slot {slot}"
-            );
+        let header = runs.header_address(run) as u64;
+        let tagged = (u64::from(run.raw()) << 1) | ENVIRONMENT_RUN_TAG;
+        for storage in [header, tagged] {
+            for slot in 0..4u16 {
+                // SAFETY: both forms name the same live run in this arena.
+                let read = unsafe { concrete_environment_slot(runs.base(), storage, slot) };
+                assert_eq!(
+                    read.map(Value::to_bits),
+                    runs.dense_plain(run, usize::from(slot)).map(Value::to_bits),
+                    "slot {slot}"
+                );
+            }
         }
     }
 
@@ -471,7 +473,7 @@ mod tests {
         let define = |runs: &EnvironmentRuns, slot| unsafe {
             concrete_environment_slot_define(
                 runs.base(),
-                run.storage_word(),
+                runs.header_address(run) as u64,
                 slot,
                 Value::number(9.0),
             )
@@ -481,7 +483,7 @@ mod tests {
         assert!(!define(&runs, 2), "a shared slot is the helper's");
         assert!(!define(&runs, 3), "past the run leaves");
         // SAFETY: as above.
-        assert!(unsafe { concrete_environment_slot_open(runs.base(), run.storage_word(), 0) });
+        assert!(unsafe { concrete_environment_slot_open(runs.base(), runs.header_address(run) as u64, 0) });
         assert_eq!(runs.dense_plain(run, 0).map(Value::to_bits), None, "the dead zone is open");
         assert_eq!(
             runs.dense_plain(run, 1).map(Value::to_bits),

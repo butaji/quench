@@ -140,7 +140,7 @@ pub(super) fn base_args() -> Vec<String> {
             "--check-cfg",
             "cfg(stencil_build)",
             "--check-cfg",
-            "cfg(stencil_family, values(\"js\", \"wasm\", \"regexp\"))",
+            catalog::FAMILY_CFG,
             "--cfg",
             "stencil_build",
         ]

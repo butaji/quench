@@ -271,12 +271,7 @@ impl Vm {
     /// object and the last key's exhaustion take.
     #[inline(always)]
     fn for_in_staged_step(&self, state: Value) -> Option<Value> {
-        concrete_for_in_next(
-            self.heap.array_record_base()?,
-            self.heap.object_record_base()?,
-            state,
-            self.heap.collection_epoch(),
-        )
+        concrete_for_in_next(&self.heap, state, self.heap.collection_epoch())
     }
 
     /// The state's object, snapshot, key at the cursor and cursor; `None` past the last key.
@@ -365,11 +360,12 @@ impl Vm {
     }
 
     /// `object` as an ordinary object whose own keys and attributes its shape alone decides:
-    /// no side descriptors, module namespace or boxed primitive.
+    /// indexed storage can differ between receivers of the same shape.
     #[inline(always)]
     fn shape_keyed_object(&self, object: Value) -> Option<&Object> {
         self.heap.ordinary_object(object).filter(|data| {
-            !data.has_side_descriptors(self.heap.extras_arena())
+            !data.holds_index_keys(self.heap.extras_arena(), self.heap.element_arena())
+                && !data.has_side_descriptors(self.heap.extras_arena())
                 && !data.is_module_namespace(self.heap.extras_arena())
                 && self.heap.object_boxed_primitive(object).is_none()
                 && self.heap.object_deferred_module(object).is_none()

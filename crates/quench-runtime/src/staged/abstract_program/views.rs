@@ -1,11 +1,12 @@
-//! A view construction is unobservable when every use just reads a
-//! proven dimension. Reject escaping sites independently, including uses
+//! Elide views when every observer has a proven result. Reject escaping sites independently, including uses
 //! through joins that no longer retain a unique receiver.
 use super::{Abstract, BitSet, Effect, ResidualProgram, Slot, Solved, Type};
 use crate::bytecode::{Op, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
+use crate::staged::Operation;
 use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_host::numbers::exact_number;
+use crate::staged::abstract_objects::Contents;
 use crate::staged::abstract_stage::Site;
 
 impl Abstract {
@@ -35,9 +36,13 @@ pub(super) fn scalarize(
     if stage.objects.views.is_empty() || stage.objects.exposed_view_prototype || stage.escaped() {
         return;
     }
+    let keep = candidates(stage);
     let mut demand = Demand {
-        keep: candidates(stage),
+        folded: keep.clone(),
+        local: keep.clone(),
+        keep,
         inputs: Vec::new(),
+        contents: Contents::default(),
     };
     let mut edits = Vec::new();
     for (index, body) in solved.iter().enumerate() {
@@ -48,11 +53,15 @@ pub(super) fn scalarize(
             return;
         }
     }
-    let keep = demand.resolve();
+    let (keep, folded) = demand.resolve();
     for (index, pc, site, effect) in edits {
         if keep.contains(site as usize) {
             let body = solved[index].as_mut().unwrap();
-            body.before[pc].as_mut().unwrap().effect = Some(effect);
+            body.before[pc].as_mut().unwrap().effect = Some(if folded.contains(site as usize) {
+                effect.0
+            } else {
+                effect.1
+            });
         }
     }
     stage.objects.virtual_views = keep;
@@ -80,9 +89,14 @@ fn candidates(stage: &Abstract) -> BitSet {
 
 /// A materialized copy needs its source. The source can be observable
 /// independently, so demand flows only from the destination to its inputs.
+/// Every use of a backing must agree on one representation. Prefer
+/// constants to local bytes, and keep escaping objects materialized.
 struct Demand {
+    folded: BitSet,
+    local: BitSet,
     keep: BitSet,
     inputs: Vec<(Site, Site)>,
+    contents: Contents,
 }
 
 impl Demand {
@@ -100,8 +114,33 @@ impl Demand {
         }
     }
 
-    fn resolve(mut self) -> BitSet {
+    fn observe_inputs(
+        &mut self,
+        stage: &Abstract,
+        program: &ResidualProgram,
+        instruction: WideInstruction,
+        row: &Snapshot,
+        allowed: Option<Site>,
+    ) {
+        let (reads, _) = transfer(
+            instruction,
+            program,
+            &program.field_sites,
+            &program.superinstructions,
+        );
+        for index in reads.members() {
+            let Some(&slot) = row.slots.get(index) else {
+                continue;
+            };
+            self.observe(stage, slot, allowed);
+        }
+    }
+
+    fn resolve(mut self) -> (BitSet, BitSet) {
         // Keep only actual copy edges. Most sites have no view at all.
+        self.contents.invalidate(&mut self.folded);
+        self.local.union_with(&self.folded);
+        self.keep.intersect_with(&self.local);
         self.inputs.sort_unstable();
         self.inputs.dedup();
         let mut pending = BitSet::default();
@@ -125,7 +164,7 @@ impl Demand {
                 }
             }
         });
-        self.keep
+        (self.keep, self.folded)
     }
 }
 
@@ -134,7 +173,7 @@ fn check_body(
     program: &ResidualProgram,
     body: &Solved,
     demand: &mut Demand,
-    mut edit: impl FnMut(usize, Site, Effect),
+    mut edit: impl FnMut(usize, Site, (Effect, Effect)),
 ) -> bool {
     let function = program.function(body.source as usize);
     if u32::from(function.registers) > RegisterSet::BITS {
@@ -145,26 +184,19 @@ fn check_body(
         demand.observe(stage, thrown, None);
     }
     for (pc, instruction) in function.instructions().enumerate() {
+        if pc == 0 || body.leaders.contains(pc) {
+            demand.contents.enter_block();
+        }
         let Some(row) = &body.before[pc] else {
             continue;
         };
-        let allowed =
-            candidate(stage, program, body, (pc, instruction), row).map(|(site, effect)| {
+        let allowed = candidate(stage, program, body, (pc, instruction), row, demand).map(
+            |(site, effect)| {
                 edit(pc, site, effect);
                 site
-            });
-        let (reads, _) = transfer(
-            instruction,
-            program,
-            &program.field_sites,
-            &program.superinstructions,
+            },
         );
-        for index in reads.members() {
-            let Some(&slot) = row.slots.get(index) else {
-                continue;
-            };
-            demand.observe(stage, slot, allowed);
-        }
+        demand.observe_inputs(stage, program, instruction, row, allowed);
     }
     true
 }
@@ -175,13 +207,26 @@ fn candidate(
     body: &Solved,
     (pc, instruction): (usize, WideInstruction),
     row: &Snapshot,
-) -> Option<(Site, Effect)> {
-    if instruction.op() == Op::GetIndex {
-        return element(stage, program, instruction, row);
+    demand: &mut Demand,
+) -> Option<(Site, (Effect, Effect))> {
+    if let Some(operation) = Operation::decode_element(instruction) {
+        return element(stage, program, operation, row, demand);
     }
     if let Some(Effect::FreshView(site)) = row.effect {
-        return Some((stage.backing(site)?, Effect::Virtual));
+        demand.contents.fresh(stage, site);
+        let backing = stage.backing(site)?;
+        return demand.choose(backing, Some(Effect::Virtual), stage.local_bytes(site));
     }
+    let (site, effect) = transport(stage, body, (pc, instruction), row)?;
+    Some((site, (effect, effect)))
+}
+
+fn transport(
+    stage: &Abstract,
+    body: &Solved,
+    (pc, instruction): (usize, WideInstruction),
+    row: &Snapshot,
+) -> Option<(Site, Effect)> {
     if instruction.op().is_define_array_element() {
         let slot = *row.slots.get(usize::from(instruction.register_b()))?;
         let site = single(stage, slot)?;
@@ -230,16 +275,54 @@ fn getter(
     Some((backing, Effect::Constant(exact_number(result)?)))
 }
 
+impl Demand {
+    fn choose(
+        &mut self,
+        site: Site,
+        folded: Option<Effect>,
+        local: Option<Effect>,
+    ) -> Option<(Site, (Effect, Effect))> {
+        if folded.is_none() {
+            self.folded.remove(site as usize);
+        }
+        if local.is_none() {
+            self.local.remove(site as usize);
+        }
+        Some((site, (folded.or(local)?, local.or(folded)?)))
+    }
+}
+
 fn element(
     stage: &Abstract,
     program: &ResidualProgram,
-    instruction: WideInstruction,
+    operation: Operation<(), ()>,
     row: &Snapshot,
-) -> Option<(Site, Effect)> {
-    let base = instruction.operand_b().register_index()?;
-    let key = instruction.operand_c().register_index()?;
-    let site = single(stage, *row.slots.get(usize::from(base))?)?;
-    let range = row.slots.get(usize::from(key))?.integer_range()?;
-    let number = stage.initial_read(program, site, range)?;
-    Some((stage.backing(site)?, Effect::Constant(number)))
+    demand: &mut Demand,
+) -> Option<(Site, (Effect, Effect))> {
+    let slot = |register: crate::bytecode::Register| row.slots.get(usize::from(register)).copied();
+    let (base, key, value) = match operation {
+        Operation::ElementRead { base, key, .. } => (base, key.register_index()?, None),
+        Operation::ElementWrite {
+            value, base, key, ..
+        } => (base, key, Some(slot(value)?)),
+        _ => return None,
+    };
+    let site = single(stage, slot(base)?)?;
+    let range = slot(key)?.integer_range()?;
+    let local = stage.local_element(site, range, value.is_some());
+    let folded = if let Some(value) = value {
+        if value.ty == Type::NEVER || !value.ty.is_subtype(Type::NUMBER) {
+            return None;
+        }
+        exact_number(value)
+            .and_then(|n| n.as_number())
+            .and_then(|number| demand.contents.write(stage, site, range, number))
+            .map(|_| Effect::Virtual)
+    } else {
+        demand
+            .contents
+            .read(stage, program, site, range)
+            .map(|(_, number)| Effect::Constant(number))
+    };
+    demand.choose(stage.backing(site)?, folded, local)
 }

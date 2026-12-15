@@ -20,14 +20,12 @@
 //! Holes in assembly: ELF patches four `movz`/`movk` groups (`R_AARCH64_MOVW_UABS_G*`), Mach-O a
 //! literal word the code loads and branches over (`words.rs` `hole_word!`, the same two forms).
 
-use crate::Row;
 use crate::layout::call_record::NATIVE_JS_STOPPED;
 use crate::layout::{CALL_CONTEXT_ADAPTER_PAYLOAD, CONTEXT_BODY, JS_STEP_RETURNED_PC};
 use crate::staged::frame;
 use crate::words::HOLE_V0;
 
 unsafe extern "C" {
-    static HOLE_NEXT: u8;
     static HOLE_V1: u8;
     static HOLE_V2: u8;
 }
@@ -129,7 +127,7 @@ macro_rules! body_thunk {
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_thunk() {
-    body_thunk!([], "bl {first}", [], first = sym HOLE_NEXT)
+    body_thunk!([], "bl {first}", [], first = sym crate::HOLE_NEXT)
 }
 
 /// Calls the address in x2 (the body ABI's `captures` argument, which a stencil region does not read):
@@ -147,7 +145,7 @@ pub unsafe extern "C" fn entry_resume() {
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn entry_body() {
-    body_thunk!(["stur x2, [x3, #-{body}]"], "bl {first}", [], first = sym HOLE_NEXT, body = const CONTEXT_BODY * 8)
+    body_thunk!(["stur x2, [x3, #-{body}]"], "bl {first}", [], first = sym crate::HOLE_NEXT, body = const CONTEXT_BODY * 8)
 }
 
 /// The body's row entry (`EntryCell::rows`): a b-jit direct call row (`rust-preserve-none`: window x20,
@@ -163,7 +161,7 @@ pub unsafe extern "C" fn entry_rows() {
         "bl {first}",
         "ldp x29, x30, [sp], #16",
         "ret",
-        first = sym HOLE_NEXT,
+        first = sym crate::HOLE_NEXT,
     )
 }
 

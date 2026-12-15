@@ -63,11 +63,9 @@ use crate::layout::{
     JS_STEP_EMPTY_OBJECT_LAYOUT, JS_STEP_EMPTY_OBJECT_PAYLOAD, JS_STEP_OBJECT_CURSOR,
     NATIVE_ARRAY_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
 };
-use crate::numeric::{HOLE_A, HOLE_B, Out, S, deliver, index_of};
-use crate::places::{DEST, LEFT, Places, RIGHT, finish, finish_fast};
+use crate::places::{DEST, LEFT, Places, RIGHT, deliver, finish, finish_fast, index_of};
 use crate::places_view::{ELEMENT_SITES, PlacesView, entry_dense, entry_typed, typed_kind};
 use crate::stage::bound_stage;
-pub(crate) use crate::stage::stage_site;
 use crate::staged::bump::Template;
 use crate::staged::object::Form;
 use crate::staged::stencil_rows::{
@@ -79,8 +77,7 @@ use crate::staged::stencil_rows::{
 };
 use crate::staged::{Frame, Stage, Step, op_kind, string_length};
 use crate::staged::{code_units, environment, parse_int};
-use crate::words::{canonical, hole, hole64, hop, int_bits, string_bases};
-pub(crate) use crate::words::{context_word, payload, set_context_word, word_at};
+use crate::words::{HOLE_A, HOLE_B, Out, S, canonical, context_word, hole, hole64, hop, int_bits, payload, string_bases, word_at};
 use crate::{environment_rows, key_rows, name_rows, site_rows, staged_rows};
 
 mod element_rows;
@@ -183,13 +180,26 @@ fn register_row<const KIND: u8, const D: u8, const A: u8>(s: S) -> Out {
     }
 }
 
+/// A match on a constant enum can still instantiate every arm in rustc's discovery IR.
+/// Check exhaustiveness once, then give monomorphization a constant boolean per arm so
+/// an edit in one family only invalidates shards that actually use it.
+macro_rules! dispatch_family {
+    ($kind:expr, $($variant:path => $row:expr,)+) => {{
+        const { match family($kind) { $($variant => (),)+ } }
+        $(if const { matches!(family($kind), $variant) } {
+            return $row;
+        })+
+        unreachable!()
+    }};
+}
+
 /// Runs the row of kind `KIND` in its family's module, over the places its holes name.
 #[inline(always)]
 pub(crate) fn run<const KIND: u8, const ENTRY: bool, const D: u8, const A: u8, const B: u8>(
     s: S,
 ) -> Out {
     let payload = payload(&s);
-    match const { family(KIND) } {
+    dispatch_family! { KIND,
         Family::Staged => hop(staged_rows::run::<KIND, D, A, B>(s)),
         Family::Environment => environment_rows::run::<KIND, ENTRY, D, A>(s, payload),
         Family::Site => site_rows::run::<KIND, ENTRY, D, A>(s, payload),

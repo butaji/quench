@@ -254,6 +254,10 @@ impl<'a> StorePlan<'a> {
 /// The plans a frame's tier proved, by site. A frame with none answers `None`, and the
 /// operation is left to the host path.
 pub trait PlanSource {
+    /// No instance can supply a read, a nested hop or a store. Fold this
+    /// before LLVM inlines the property protocol into each frame.
+    const ALWAYS_EMPTY: bool = false;
+
     /// The read plan of `lookup`.
     fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>>;
     /// The store plan of cache site `site`.
@@ -269,6 +273,8 @@ pub trait PlanSource {
 }
 
 impl<P: PlanSource> PlanSource for &P {
+    const ALWAYS_EMPTY: bool = P::ALWAYS_EMPTY;
+
     fn field_plan(&self, lookup: FieldLookup) -> Option<FieldPlan<'_>> {
         (**self).field_plan(lookup)
     }
@@ -286,6 +292,8 @@ impl<P: PlanSource> PlanSource for &P {
 pub struct NoPlans;
 
 impl PlanSource for NoPlans {
+    const ALWAYS_EMPTY: bool = true;
+
     fn field_plan(&self, _lookup: FieldLookup) -> Option<FieldPlan<'_>> {
         None
     }

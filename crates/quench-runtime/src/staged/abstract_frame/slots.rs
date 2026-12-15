@@ -3,7 +3,9 @@
 //! to the product stage (`guided::GuidedFrame`), so its rows read them as the solve's.
 
 use super::super::abstract_stage::{AbstractValue, int_value};
-use super::{Constant, Slot};
+use super::{Constant, Constants, Slot};
+use crate::bytecode::{Operand, WideInstruction};
+use crate::staged::DecodeContext;
 use crate::typed_ir::{IntRange, Reals, Type};
 
 impl Slot {
@@ -116,5 +118,41 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             };
             (AbstractValue::constant(constant.value.to_bits()), ty)
         }
+    }
+}
+
+impl Constants {
+    /// Every constant operand of `code` the decode `context` types, so the rows read it as the frame
+    /// holds its constant table (`ArithFrame::constant_operand`).
+    #[cold]
+    pub(in crate::staged) fn collect(
+        code: &[WideInstruction],
+        context: DecodeContext<'_>,
+    ) -> Constants {
+        use crate::bytecode::InstructionField;
+        let mut typed = Vec::new();
+        for instruction in code {
+            for &field in InstructionField::ALL {
+                let Some(index) = instruction
+                    .operand_in(field)
+                    .and_then(|op| op.constant_index())
+                else {
+                    continue;
+                };
+                let index = usize::from(index);
+                if index >= typed.len() {
+                    typed.resize(index + 1, None);
+                }
+                if typed[index].is_none() {
+                    typed[index] = context.constant(index);
+                }
+            }
+        }
+        Constants(typed.into())
+    }
+
+    pub(in crate::staged) fn integer(&self, operand: Operand) -> Option<i32> {
+        let index = usize::from(operand.constant_index()?);
+        self.0.get(index)?.as_ref()?.immediate()?.as_int()
     }
 }
