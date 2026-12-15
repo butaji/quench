@@ -108,7 +108,8 @@ fn pack_rows(rows: &[(String, TableRow)]) -> Packed<'_> {
 }
 
 /// The static `RawLibrary` named `table`: what `checks` counted over its rows, and the rows as files of bytes in
-/// `out` that rustc reads as they are (`include_bytes!`, the layout `quench_bjit::rustc::RawLibrary` reads). As Rust
+/// `out` that rustc reads as they are (`include_bytes!`, the layout `quench_bjit::rustc::RawLibrary` reads), and
+/// `stencils_{table}_sizes.txt`, one `name hot-length code-length` line a row, which the size gate reads. As Rust
 /// literals the table was ~47 MB of source with two pointers a row, ~25 s of writing and compiling on every
 /// stencil edit.
 pub(super) fn library_source(
@@ -128,6 +129,11 @@ pub(super) fn library_source(
         writer.flush().unwrap();
         format!("{what}: include_bytes!({file:?})")
     };
+    let sizes: String = rows
+        .iter()
+        .map(|(name, row)| format!("{name} {} {}\n", row.hot_len, row.code.len()))
+        .collect();
+    fs::write(out.join(format!("stencils_{table}_sizes.txt")), sizes).unwrap();
     let parts = [
         part("index", &[&packed.index]),
         part("names", &[&packed.names]),

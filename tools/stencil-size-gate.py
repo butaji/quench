@@ -9,33 +9,28 @@ the new sizes into the baseline (run it after a merge that shrank rows). A row n
 from it is reported, not failed.
 
 Usage: tools/stencil-size-gate.py [OUT_DIR] [--update]
-OUT_DIR is the quench-stencils build output holding stencils_BASELINE_{index,names}.bin; by default the
-newest one under target/*/build/.
+OUT_DIR is the quench-stencils build output holding stencils_BASELINE_sizes.txt (written by the b-jit build, one
+`name hot-length code-length` line a row); by default the newest one under target/*/build/.
 """
 import glob
 import os
-import struct
 import sys
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASELINE = os.path.join(REPO, "tools", "stencil-rows.baseline")
-# The table index (build.rs): per row 7 u32, name offset, name length, code start, code length, hot length,
-# reloc start / 8, reloc count.
-ENTRY = struct.Struct("<7I")
+SIZES = "stencils_BASELINE_sizes.txt"
 
 
 def table(out):
-    index = open(os.path.join(out, "stencils_BASELINE_index.bin"), "rb").read()
-    names = open(os.path.join(out, "stencils_BASELINE_names.bin"), "rb").read()
     rows = {}
-    for at in range(0, len(index), ENTRY.size):
-        name_at, name_len, _, code_len, hot_len, _, _ = ENTRY.unpack_from(index, at)
-        rows[names[name_at:name_at + name_len].decode()] = (hot_len, code_len)
+    for line in open(os.path.join(out, SIZES)):
+        name, hot, code = line.split()
+        rows[name] = (int(hot), int(code))
     return rows
 
 
 def newest_out():
-    found = glob.glob(os.path.join(REPO, "target", "*", "build", "quench-stencils-*", "out", "stencils_BASELINE_index.bin"))
+    found = glob.glob(os.path.join(REPO, "target", "*", "build", "quench-stencils-*", "out", SIZES))
     if not found:
         sys.exit("no stencil table under target/*/build/quench-stencils-*/out: build quench-stencils first")
     return os.path.dirname(max(found, key=os.path.getmtime))

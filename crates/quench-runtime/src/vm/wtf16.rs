@@ -16,7 +16,7 @@ mod short_ascii;
 pub(crate) use parts::{MAX_PARTS, MIN_PARTS, Part, Parts};
 mod search;
 pub(super) use concat_all::JsStringBuilder;
-pub(crate) use search::scans;
+pub(crate) use search::{find_ascii, scans};
 mod conversions;
 mod host_text;
 pub(crate) mod split;
