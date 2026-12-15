@@ -15,12 +15,12 @@ impl Vm {
     /// from the end. A present element is returned; a hole, or an index past either end, is `None`
     /// except past the end of an array of `Array.prototype` whose chain holds no index, which reads
     /// `undefined`.
-    pub fn plain_array_at(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_array_at(&mut self, receiver: DenseReceiver, args: &[Value]) -> Option<Value> {
         let index = args.first()?.as_int()?;
-        let elements = self.array_search_elements(receiver)?;
-        let Some(position) = at_position(index, elements.len(&self.heap.element_arena)) else {
-            return self.undefined_past_end(receiver);
+        let Some(position) = at_position(index, receiver.length()) else {
+            return self.undefined_past_end(receiver.array());
         };
+        let elements = self.proven_elements(receiver)?;
         let value = elements.get(&self.heap.element_arena, position)?;
         (!value.is_deleted()).then_some(value)
     }
@@ -36,13 +36,17 @@ impl Vm {
     /// strict equality as `indexOf` is. The start is the last index when `fromIndex` is absent,
     /// else an int32 as the spec clamps it. A hole the search reaches is left to the general
     /// algorithm (`None`).
-    pub fn plain_array_last_index_of(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_array_last_index_of(
+        &mut self,
+        receiver: DenseReceiver,
+        args: &[Value],
+    ) -> Option<Value> {
         let search = args.first().copied().unwrap_or(Value::UNDEFINED);
-        let length = self.array_search_elements(receiver)?.len(&self.heap.element_arena);
-        let Ok(start) = usize::try_from(last_index_start(args.get(1).copied(), length)?) else {
+        let from = last_index_start(args.get(1).copied(), receiver.length())?;
+        let Ok(start) = usize::try_from(from) else {
             return Some(Value::integer(NOT_FOUND));
         };
-        match self.search_dense(receiver, 0..start + 1, true, search, Match::Strict) {
+        match self.search_dense(receiver.array(), 0..start + 1, true, search, Match::Strict) {
             Search::Found(index) => Some(Value::length(index)),
             Search::Missing => Some(Value::integer(NOT_FOUND)),
             Search::Resume(_) => None,
@@ -70,8 +74,12 @@ impl Vm {
 
     /// `Array.prototype.toReversed()` of a dense array with no hole: a new array of its elements in
     /// reverse order, copied from the backing as `array_of` copies a slice.
-    pub fn plain_array_to_reversed(&mut self, receiver: Value, _args: &[Value]) -> Option<Value> {
-        let elements = self.array_search_elements(receiver)?;
+    pub fn plain_array_to_reversed(
+        &mut self,
+        receiver: DenseReceiver,
+        _args: &[Value],
+    ) -> Option<Value> {
+        let elements = self.proven_elements(receiver)?;
         if elements.iter(&self.heap.element_arena).any(|value| value.is_deleted()) {
             return None;
         }
@@ -83,11 +91,11 @@ impl Vm {
     /// `Array.prototype.with(index, value)` of a dense array with no hole and an int32 `index` in
     /// range: a new array of the elements with `value` at the relative index. An index past either
     /// end, which throws, is `None` for the general native.
-    pub fn plain_array_with(&mut self, receiver: Value, args: &[Value]) -> Option<Value> {
+    pub fn plain_array_with(&mut self, receiver: DenseReceiver, args: &[Value]) -> Option<Value> {
         let index = args.first()?.as_int()?;
         let value = args.get(1).copied().unwrap_or(Value::UNDEFINED);
-        let elements = self.array_search_elements(receiver)?;
-        let position = at_position(index, elements.len(&self.heap.element_arena))?;
+        let position = at_position(index, receiver.length())?;
+        let elements = self.proven_elements(receiver)?;
         if elements.iter(&self.heap.element_arena).any(|element| element.is_deleted()) {
             return None;
         }
