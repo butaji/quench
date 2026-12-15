@@ -3,6 +3,7 @@
 use super::*;
 use super::calls::Called;
 use quench_runtime::staged::optic::{CellLens, Lens};
+use quench_runtime::bytecode::Atom;
 
 /// The word a write of representation `from` leaves in an environment cell of place `held`, decided by the two proofs:
 /// the operand's (`from`) and the cell's (`write.rep`). An int32 into a cell the solve proves an int32 widens to the
@@ -193,7 +194,7 @@ impl<H: Homes> staged::GlobalFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         destination: Register,
-        _atom: quench_runtime::bytecode::Atom,
+        _atom: Atom,
     ) -> Option<()> {
         let error = self.plans.unbound?;
         self.homes

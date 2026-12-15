@@ -1,5 +1,5 @@
-//! The field and object accesses of a function's rows: named reads and stores of records, the Static reads a row
-//! defines without a word, and a construction's record from the arena. Which access a row makes, its receiver's sites and
+//! The field and object accesses of a function's rows: named reads and stores of records, the static folds that
+//! emit nothing, and a construction's record from the arena. Which access a row makes, its receiver's sites and
 //! whether the receiver is a record are the solve's sealed answers (`Proofs::property_at`, `constructed_at`).
 use super::super::homes;
 use super::super::refusal::Missing;
@@ -13,7 +13,8 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Atom, Register};
 use quench_runtime::staged::lifetime::Placed;
 use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
-use quench_runtime::staged::proofs::{Access, Constructed, Element, Field, RowFacts, Site};
+use quench_runtime::staged::proofs::{Access, Element, Field, RowFacts, Site};
+use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
 
 /// The element plans of one instruction: a read's, a store's and a literal definition's (`ClosedPlans`).
@@ -32,19 +33,20 @@ impl Definer<'_, '_, '_> {
         let (atom, access) = (field.atom(), field.access());
         // The receiver must be a record even when its field has no residual word.
         let sites = field.record_sites().map_err(|atom| Missing::NotRecord { name: module.atom_name(atom).to_owned() })?;
-        let register = field.sole_site().filter(|site| {
-            matches!(module.world.proven(|proofs| proofs.placed(*site)), Placed::Register(_))
-        });
-        if let Some(plans) = self.register_read(register, access, atom)? {
-            return Ok(plans);
+        let register = field.sole_site().filter(|&site| matches!(self.proof_of(site), Placed::Register(_)));
+        if let (Access::Read(..), Some(site)) = (access, register) {
+            let (variable, rep) = self.field_variable(site, atom)?;
+            let value = self.builder.use_var(variable);
+            return Ok((Some(FieldAt::Known(Some((value, rep)))), None));
         }
-        // A read whose result is Static is the caller's value, not a word of the record (`ClosedPlans::static_result`).
         if static_result && matches!(access, Access::Read(..)) {
             return Ok((Some(FieldAt::Known(None)), None));
         }
         self.refuse_error_name(access, atom, sites)?;
-        if let Some(plans) = self.register_store(pc, register, access, atom, tickets)? {
-            return Ok(plans);
+        if let (Access::Store(_), Some(site)) = (access, register) {
+            let (variable, rep) = self.field_variable(site, atom)?;
+            let proof = tickets.push(self.stored(pc, atom)?);
+            return Ok((None, Some(StoreAt::Variable { variable, rep, proof })));
         }
         let place = module.storage.place(sites, atom).map_err(|why| Missing::Place { name: module.atom_name(atom).to_owned(), why })?;
         match (access, place) {
@@ -59,39 +61,6 @@ impl Definer<'_, '_, '_> {
                 Ok((None, Some(StoreAt::Folded)))
             }
             _ => Err(Missing::NoWordField { name: module.atom_name(atom).to_owned() }),
-        }
-    }
-
-    /// The plan of a read of a field of a record kept in variables (`Placement::Register`): the variable's value, which
-    /// the row's `Known` plan takes. `None` where the record is kept in memory, or the access is no read.
-    fn register_read(&mut self, register: Option<Site>, access: Access, atom: Atom) -> Result<Option<(Option<FieldAt>, Option<StoreAt>)>, Missing> {
-        match (access, register) {
-            (Access::Read(..), Some(site)) => {
-                let (variable, rep) = self.field_variable(site, atom)?;
-                let value = self.builder.use_var(variable);
-                Ok(Some((Some(FieldAt::Known(Some((value, rep)))), None)))
-            }
-            _ => Ok(None),
-        }
-    }
-
-    /// The plan of a store to a field of a record kept in variables: the variable is defined from the value, under the
-    /// proof its lifetime gave the store (`Proofs::store_proof`, `StorePlan::Variable`). `None` where no such record is.
-    fn register_store(
-        &mut self,
-        pc: usize,
-        register: Option<Site>,
-        access: Access,
-        atom: Atom,
-        tickets: &mut ClosedProofs,
-    ) -> Result<Option<(Option<FieldAt>, Option<StoreAt>)>, Missing> {
-        match (access, register) {
-            (Access::Store(_), Some(site)) => {
-                let (variable, rep) = self.field_variable(site, atom)?;
-                let proof = tickets.push(self.stored(pc, atom)?);
-                Ok(Some((None, Some(StoreAt::Variable { variable, rep, proof }))))
-            }
-            _ => Ok(None),
         }
     }
 
@@ -153,14 +122,10 @@ impl Definer<'_, '_, '_> {
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
     /// (`closed::Storage`), its site the one the solve gives the result the construction defines.
     pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<Emitted, Missing> {
-        let module = self.module;
-        let site = module
-            .world
-            .proven(|proofs| proofs.constructed_at(self.index, pc, result))
-            .map_err(|why| match why {
-                Constructed::Unread => Missing::Unread,
-                Constructed::Unnamed => Missing::NoLayout,
-            })?;
+        let site = self.proven(|proofs| proofs.constructed_at(self.index, pc, result)).map_err(|why| match why {
+            Constructed::Unread => Missing::Unread,
+            Constructed::Unnamed => Missing::NoLayout,
+        })?;
         Ok(self.record(self.proof_of(site)))
     }
 
@@ -181,7 +146,8 @@ impl Definer<'_, '_, '_> {
     /// and given the word its memory would start with (`initial_word`). The record's own word is a constant no row
     /// reads, since every use of the record is a field access (`field_plans`) or a copy of the word.
     pub(super) fn declare_fields(&mut self, site: Site) -> ir::Value {
-        for (atom, place) in self.module.storage.field_places(site) {
+        let module = self.module;
+        for (atom, place) in module.storage.field_places(site) {
             let rep = held_rep(place.held);
             let Some(ty) = homes::machine(rep) else {
                 continue;
@@ -196,7 +162,7 @@ impl Definer<'_, '_, '_> {
     }
 
     /// Defines the variable of a register-kept field with the word it takes: the word leaves its store only with the proof
-    /// its `StoredValue` carries, as a sealed store's does (`optic::FieldLens::put`).
+    /// its `StoredValue` carries, as a sealed store's does (`optic::PlaceLens::put`).
     fn define_field(&mut self, variable: Variable, value: StoredValue<ir::Value>) {
         self.builder.def_var(variable, value.word());
     }

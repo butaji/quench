@@ -87,6 +87,10 @@ pub(super) fn watch_encoding(context: &mut NativeContext<'_>, value: RootId) -> 
     if !context.truthy_rooted(value)? {
         return Ok("utf8".into());
     }
-    let encoding = crate::modules::util_shared_vm::validate_encoding(context, value, "encoding")?;
+    let encoding = crate::modules::util_shared_vm::validate_encoding(
+        context,
+        value,
+        "encoding",
+    )?;
     Ok(encoding.name().into())
 }

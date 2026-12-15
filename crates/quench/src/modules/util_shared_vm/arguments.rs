@@ -396,7 +396,7 @@ impl Encoding {
     }
 }
 
-/// Node's encoding option: a canonical encoding name or `buffer`.
+/// Node's encoding option: a canonical text encoding name or `buffer`.
 /// Any other value is `ERR_INVALID_ARG_VALUE` for `name`, thrown.
 pub(crate) fn validate_encoding<N: ArgName>(
     context: &mut NativeContext<'_>,

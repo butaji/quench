@@ -10,19 +10,6 @@ use fixpoint::{RepFacts, fixpoint, raise};
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else
 /// how its values are held. A register takes the widest of what its writers produce.
 pub type Reprs = Vec<Option<Rep>>;
-/// Whether a known representation is at least as wide as the required form.
-fn at_least(actual: Option<Rep>, required: Rep) -> bool {
-    actual.is_some_and(|actual| actual.numeric_rank() >= required.numeric_rank())
-}
-
-/// The wider of two optional representations, where an absent operand adds no constraint.
-fn widest(left: Option<Rep>, right: Option<Rep>) -> Option<Rep> {
-    match (left, right) {
-        (Some(left), Some(right)) => Some(Rep::join(left, right)),
-        (left, right) => left.or(right),
-    }
-}
-
 
 pub fn operand_repr(
     reprs: &[Option<Rep>],
@@ -200,7 +187,7 @@ fn kind_repr(
     operands: Option<Rep>,
     widened: bool,
 ) -> Option<Rep> {
-    if kind == Kind::Not || operands == Some(Rep::Tagged) {
+    if matches!(kind, Kind::Not | Kind::NotNullishOrFalse) || operands == Some(Rep::Tagged) {
         return Some(Rep::Tagged);
     }
     rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened))
@@ -396,7 +383,7 @@ impl RepFacts for Feedback<'_> {
 
 /// The representation of every web the region names: the fixed point of its VM feedback (`Feedback`).
 pub fn representations(
-    span: &Span<'_>,
+    span: &Span,
     decoded: &[Decoded],
     (widened, kinds): (&[usize], &[Option<OperandKinds>]),
     seen: &[Type],
@@ -476,3 +463,15 @@ pub fn ranked(
     ranked.into_iter().map(|(web, _)| web).collect()
 }
 
+/// The wider of two representations, where `None` is unseen and joins as nothing does (`Rep::join`).
+fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(Rep::join(a, b)),
+        (rep, None) | (None, rep) => rep,
+    }
+}
+
+/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
+fn at_least(operands: Option<Rep>, bound: Rep) -> bool {
+    operands.is_some_and(|rep| rep.numeric_rank() >= bound.numeric_rank())
+}

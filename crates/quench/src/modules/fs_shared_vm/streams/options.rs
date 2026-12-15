@@ -51,7 +51,11 @@ fn copy_options(c: &mut Context<'_>, copy: RootId, options: RootId) -> Result<()
 fn validate_encoding(c: &mut Context<'_>, copy: RootId) -> Result<(), RootedError> {
     let encoding = get(c, copy, "encoding")?;
     if c.truthy_rooted(encoding)? {
-        crate::modules::util_shared_vm::validate_encoding(c, encoding, "encoding")?;
+        crate::modules::util_shared_vm::validate_encoding(
+            c,
+            encoding,
+            "encoding",
+        )?;
     }
     Ok(())
 }
