@@ -322,7 +322,6 @@ impl Vm {
             return Some(*buffer);
         }
         let view = crate::heap::BufferBytes::wasm_view(bytes)?;
-        let byte_length = view.len();
         let buffer = self.heap.alloc(Cell::ArrayBuffer {
             object: Box::new(Self::empty_object(if shared {
                 self.proto.shared_array_buffer

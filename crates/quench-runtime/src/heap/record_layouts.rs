@@ -3,7 +3,7 @@
 use super::{cell, extras_arena, records};
 use crate::staged::layout_offsets as L;
 pub use crate::staged::layout_offsets::{
-    CollectionLayout, NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
+    NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
     NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
 };
 use crate::value::Value;

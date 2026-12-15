@@ -467,7 +467,6 @@ impl std::fmt::Debug for SerializedValue {
     }
 }
 
-#[derive(Default)]
 struct TransferredBuffer {
     bytes: Vec<u8>,
     state: BufferState,

@@ -242,13 +242,14 @@ pub fn solve(
         successors,
     };
     let (states, reached) = define(&graph, transfer, seed, reseed);
+    let nodes = graph.count();
     let mut flow = Reaching {
         rows: BitRows::new(count, bits),
         leaves: BitRows::new(leaf_pcs.len(), bits),
         leaf_pcs,
         reached,
     };
-    for (node, state) in states.iter().enumerate().take(graph.count()) {
+    for (node, state) in states.iter().enumerate().take(nodes) {
         if node < count {
             flow.rows.join(node, &state.bits);
         } else {

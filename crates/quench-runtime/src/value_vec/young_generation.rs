@@ -32,7 +32,7 @@ impl ValueArena {
         self.assert_shape_length(shape, values.len());
         let mut vector = ValueVec {
             start: EMPTY_START,
-            auxiliary: shape,
+            auxiliary: shape.raw(),
         };
         if values.is_empty() {
             return vector;
@@ -62,7 +62,7 @@ impl ValueArena {
         self.values.copy_within(from..from + len, target);
         Some(ValueVec {
             start: target as u32,
-            auxiliary: shape,
+            auxiliary: shape.raw(),
         })
     }
 

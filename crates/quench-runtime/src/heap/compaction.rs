@@ -66,7 +66,8 @@ impl Heap {
             object.renumber_shape(remapped(mapping, object.shape()));
         });
         self.array_records.for_each_live_mut(|_, array| {
-            array.renumber_shape(remapped(mapping, array.shape()));
+            let shape = remapped(mapping, array.shape());
+            array.renumber_shape(shape);
         });
         self.function_records.for_each_live_mut(|_, function| {
             function.object.renumber_shape(remapped(mapping, function.object.shape()));
