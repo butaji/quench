@@ -4,6 +4,7 @@
 //! The window holds the staged row's layout: counter, limit, step, remaining count and mode, where an integer loop's
 //! limit is its clamped integer bound and its remaining count is the unsigned count's bits.
 
+use std::num::NonZeroI64;
 use crate::staged::LoopWindow;
 use super::*;
 use crate::bytecode::{Register, ResidualProgram};
@@ -12,15 +13,10 @@ use crate::staged::host_rows::{I64_BOUND_F64, I64_MIN_F64, ParsedNumber};
 
 /// The iterations after the first of an integer loop from `init` to `bound` by `step` (nonzero, and `init` within
 /// the loop's direction): Lua's unsigned count, exact for any `i64`.
-fn integer_count(init: i64, bound: i64, step: i64) -> u64 {
-    if step > 0 {
-        let span = (bound as u64).wrapping_sub(init as u64);
-        if step == 1 { span } else { span / step as u64 }
-    } else {
-        // `-(step + 1)` avoids negating `i64::MIN`; the `+ 1` restores the divisor.
-        let divisor = (-(step + 1)) as u64 + 1;
-        (init as u64).wrapping_sub(bound as u64) / divisor
-    }
+fn integer_count(init: i64, bound: i64, step: NonZeroI64) -> u64 {
+    let span = init.abs_diff(bound);
+    let stride = step.unsigned_abs();
+    if stride.get() == 1 { span } else { span / stride }
 }
 
 /// The count an integer loop's window holds: an exact integer, or a binary64 integer (a count past the `i32` range
@@ -35,6 +31,8 @@ fn count_of(vm: &Vm, value: Value) -> u64 {
 /// The numbers a counted loop runs over: `i64` for an exact integer loop, `f64` for a float loop. `prepare_loop`
 /// writes the window of either through this trait, so the two loops share one body.
 trait LoopNumber: Copy + PartialOrd {
+    type Stride: Copy + Into<Self>;
+
     /// Zero, which the sign of a loop's step is read against.
     const ZERO: Self;
 
@@ -47,10 +45,11 @@ trait LoopNumber: Copy + PartialOrd {
 
     /// The count the window holds for a loop from `init` to `bound` by `step`: the iterations after the first of
     /// an integer loop, and 0 for a float loop.
-    fn remaining(init: Self, bound: Self, step: Self) -> i64;
+    fn remaining(init: Self, bound: Self, step: Self::Stride) -> i64;
 }
 
 impl LoopNumber for i64 {
+    type Stride = NonZeroI64;
     const ZERO: Self = 0;
 
     fn word(self, vm: &mut Vm) -> Value {
@@ -61,12 +60,13 @@ impl LoopNumber for i64 {
         MODE_REM
     }
 
-    fn remaining(init: Self, bound: Self, step: Self) -> i64 {
+    fn remaining(init: Self, bound: Self, step: Self::Stride) -> i64 {
         integer_count(init, bound, step) as i64
     }
 }
 
 impl LoopNumber for f64 {
+    type Stride = f64;
     const ZERO: Self = 0.0;
 
     fn word(self, _vm: &mut Vm) -> Value {
@@ -133,9 +133,8 @@ impl Vm {
         limit: Value,
         step: i64,
     ) -> Result<bool, JsError> {
-        if step == 0 {
-            return Err(self.expected_error(p, Expected::ForStepIsZero));
-        }
+        let step = NonZeroI64::new(step)
+            .ok_or_else(|| self.expected_error(p, Expected::ForStepIsZero))?;
         let Some(bound) = self.for_limit(p, limit, step)? else {
             return Ok(true);
         };
@@ -151,8 +150,9 @@ impl Vm {
         window: LoopWindow,
         init: N,
         bound: N,
-        step: N,
+        stride: N::Stride,
     ) -> bool {
+        let step = stride.into();
         let skip = if step > N::ZERO {
             init > bound
         } else {
@@ -167,7 +167,7 @@ impl Vm {
         self.write(f, window.limit(), limit);
         let step_word = step.word(self);
         self.write(f, window.step(), step_word);
-        let remaining = self.exact_int64(N::remaining(init, bound, step));
+        let remaining = self.exact_int64(N::remaining(init, bound, stride));
         self.write(f, window.remaining(), remaining);
         let mode = Value::number(N::mode(init, bound, step));
         self.write(f, window.mode(), mode);
@@ -180,20 +180,20 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         limit: Value,
-        step: i64,
+        step: NonZeroI64,
     ) -> Result<Option<i64>, JsError> {
         let number = match self.loop_number(p, limit, "limit")? {
             ParsedNumber::Int(bound) => return Ok(Some(bound)),
             ParsedNumber::Float(float) => float,
         };
-        let rounded = if step < 0 { number.ceil() } else { number.floor() };
+        let rounded = if step.is_negative() { number.ceil() } else { number.floor() };
         if (I64_MIN_F64..I64_BOUND_F64).contains(&rounded) {
             return Ok(Some(rounded as i64));
         }
         // Past the integers (or NaN): `0 < limit` is Lua's test for a limit too large, which only an ascending loop
         // clamps to the maximum, and a descending loop skips.
         let too_large = 0.0 < number;
-        Ok(match (too_large, step < 0) {
+        Ok(match (too_large, step.is_negative()) {
             (true, false) => Some(i64::MAX),
             (false, true) => Some(i64::MIN),
             _ => None,
