@@ -12,19 +12,26 @@ use std::mem::MaybeUninit;
 use std::ptr::NonNull;
 use quench_edge::ShapeId;
 
-/// Direct-mapped entries: a power of two. Memory-first (TOD-123): 1024 entries, a quarter
+/// Index bits of the direct-mapped shape memos. Memory-first (TOD-123): 1024 entries, a quarter
 /// of the 4096 sized for the Node HTTP stack's working set.
-const SHAPE_MEMO_ENTRIES: usize = 1 << 10;
+const SHAPE_MEMO_BITS: u32 = 10;
+/// Entries of a `SHAPE_MEMO_BITS` memo.
+const SHAPE_MEMO_ENTRIES: usize = 1 << SHAPE_MEMO_BITS;
 
-/// A direct-mapped memo of `ENTRIES` entries (a power of two) that allocates them on its
-/// first record. A memo a program never records into costs no memory: built at VM
-/// construction, the memos cost every run 48 to 254 KiB of peak RSS on V8-v7 whether or
-/// not it used private names, symbol keys or enumeration. The entries are fresh zero pages
-/// (`site_table::storage`) whose zero bits are empty entries, so only a page an entry was
-/// recorded on becomes resident: writing every entry empty had made the whole table
-/// resident at its first record (the symbol-load proofs' 224 KiB on every V8-v7 row).
-pub(super) struct DirectMappedTable<T: Copy, const ENTRIES: usize> {
+/// The entries of a direct-mapped table of a length its caller names on each record (a power of
+/// two above one), allocated on the first record. A memo a program never records into costs no
+/// memory: built at VM construction, the memos cost every run 48 to 254 KiB of peak RSS on V8-v7
+/// whether or not it used private names, symbol keys or enumeration. The entries are fresh zero
+/// pages (`site_table::storage`) whose zero bits are empty entries, so only a page an entry was
+/// recorded on becomes resident: writing every entry empty had made the whole table resident at
+/// its first record (the symbol-load proofs' 224 KiB on every V8-v7 row).
+pub(super) struct MappedTable<T: Copy> {
     entries: OnceCell<ZeroedEntries<Entry<T>>>,
+}
+
+/// A `MappedTable` of `ENTRIES` entries, the table's size known at its type.
+pub(super) struct DirectMappedTable<T: Copy, const ENTRIES: usize> {
+    table: MappedTable<T>,
 }
 
 /// One entry: empty while `full` is false, which is its zero bits.
@@ -103,7 +110,7 @@ impl<E, U> Drop for ZeroedEntries<E, U> {
 // SAFETY: the entries own their mapping as a `Box` owns its slice.
 unsafe impl<E: Send, U: Send> Send for ZeroedEntries<E, U> {}
 
-impl<T: Copy, const ENTRIES: usize> Default for DirectMappedTable<T, ENTRIES> {
+impl<T: Copy> Default for MappedTable<T> {
     fn default() -> Self {
         Self {
             entries: OnceCell::new(),
@@ -111,9 +118,7 @@ impl<T: Copy, const ENTRIES: usize> Default for DirectMappedTable<T, ENTRIES> {
     }
 }
 
-impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
-    const POWER_OF_TWO: () = assert!(ENTRIES.is_power_of_two() && ENTRIES > 1);
-
+impl<T: Copy> MappedTable<T> {
     /// The entry at `index`, if one was recorded since the last clear.
     #[inline(always)]
     pub(super) fn get(&self, index: usize) -> Option<T> {
@@ -125,12 +130,12 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
             .then(|| unsafe { entry.value.get().assume_init() })
     }
 
-    /// Records `value` at `index`, replacing what the entry held.
+    /// Records `value` at `index` of a table of `len` entries, replacing what the entry held.
     #[inline(always)]
-    pub(super) fn set(&self, index: usize, value: T) {
+    pub(super) fn set(&self, index: usize, value: T, len: usize) {
         let entries = match self.entries.get() {
             Some(entries) => entries,
-            None => self.allocate(),
+            None => self.allocate(len),
         };
         let entry = &entries.entries()[index];
         entry.value.set(MaybeUninit::new(value));
@@ -142,9 +147,17 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     /// `--jit` about 8%.
     #[cold]
     #[inline(never)]
-    fn allocate(&self) -> &ZeroedEntries<Entry<T>> {
-        let () = Self::POWER_OF_TWO;
-        self.entries.get_or_init(|| ZeroedEntries::new(ENTRIES))
+    fn allocate(&self, len: usize) -> &ZeroedEntries<Entry<T>> {
+        debug_assert!(len.is_power_of_two() && len > 1);
+        self.entries.get_or_init(|| ZeroedEntries::new(len))
+    }
+
+    /// Empties the entry at `index`, a slot `set` recorded.
+    #[inline(always)]
+    pub(super) fn clear_at(&self, index: usize) {
+        if let Some(entries) = self.entries.get() {
+            entries.at(index).full.set(false);
+        }
     }
 
     pub(super) fn clear(&self) {
@@ -167,18 +180,80 @@ impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
     }
 }
 
-/// One question kind about shapes: `K` names what is asked of a shape, `V` is the answer.
-pub(super) struct ShapeMemo<K: Copy + Eq + Hash, V: Copy> {
-    entries: DirectMappedTable<(ShapeId, K, V), SHAPE_MEMO_ENTRIES>,
+impl<T: Copy, const ENTRIES: usize> Default for DirectMappedTable<T, ENTRIES> {
+    fn default() -> Self {
+        Self {
+            table: MappedTable::default(),
+        }
+    }
+}
+
+impl<T: Copy, const ENTRIES: usize> DirectMappedTable<T, ENTRIES> {
+    const POWER_OF_TWO: () = assert!(ENTRIES.is_power_of_two() && ENTRIES > 1);
+
+    /// The entry at `index`, if one was recorded since the last clear.
+    #[inline(always)]
+    pub(super) fn get(&self, index: usize) -> Option<T> {
+        self.table.get(index)
+    }
+
+    /// Records `value` at `index`, replacing what the entry held.
+    #[inline(always)]
+    pub(super) fn set(&self, index: usize, value: T) {
+        let () = Self::POWER_OF_TWO;
+        self.table.set(index, value, ENTRIES);
+    }
+
+    pub(super) fn clear(&self) {
+        self.table.clear();
+    }
+
+    /// Keeps the recorded entries `keep` accepts and empties the rest.
+    pub(super) fn retain(&self, keep: impl Fn(&T) -> bool) {
+        self.table.retain(keep);
+    }
+}
+
+/// One question kind about shapes: `K` names what is asked of a shape, `V` is the answer. Its `1 << BITS` entries are
+/// placed by `I`'s index of the (shape, key) pair (`MemoIndex`).
+pub(super) struct ShapeMemo<K: Copy + Eq + Hash, V: Copy, const BITS: u32, I: MemoIndex<K> = DirectMapped> {
+    entries: MappedTable<(ShapeId, K, V)>,
+    index: PhantomData<I>,
+}
+
+/// Where a `ShapeMemo` places a (shape, key) pair among its `1 << bits` entries.
+pub(super) trait MemoIndex<K> {
+    /// The entry `key` in `shape` maps to.
+    fn index(shape: ShapeId, key: &K, bits: u32) -> usize;
+}
+
+/// The top bits of the Fx hash of the pair (`direct_mapped_index`).
+pub(super) struct DirectMapped;
+
+impl<K: Hash> MemoIndex<K> for DirectMapped {
+    #[inline(always)]
+    fn index(shape: ShapeId, key: &K, bits: u32) -> usize {
+        direct_mapped_index((shape, key), 1 << bits)
+    }
+}
+
+/// The Fibonacci hash of a shape and an atom (`shape_key_index`), the megamorphic stub cache's index.
+pub(super) struct ShapeKeyIndex;
+
+impl MemoIndex<super::Atom> for ShapeKeyIndex {
+    #[inline(always)]
+    fn index(shape: ShapeId, key: &super::Atom, bits: u32) -> usize {
+        shape_key_index(shape, key.raw(), bits)
+    }
 }
 
 /// The slot a property key has in a shape, or `None` for its absence.
-pub(super) type ShapeSlotMemo = ShapeMemo<super::property_key::PropertyKey, Option<u32>>; // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): build each shape's slot index at shape creation from the parent shape's index, then delete this memo and its use in vm.rs.
+pub(super) type ShapeSlotMemo = ShapeMemo<super::property_key::PropertyKey, Option<u32>, SHAPE_MEMO_BITS>; // AUDIT(TOD-2538 #68) open work order (do it, then delete this comment; never delete it unfixed): build each shape's slot index at shape creation from the parent shape's index, then delete this memo and its use in vm.rs.
 /// The attributes a slot has in a shape, as its transition chain gives them.
-pub(super) type ShapeAttributeMemo = ShapeMemo<u32, Option<super::ShapeAttributes>>;
+pub(super) type ShapeAttributeMemo = ShapeMemo<u32, Option<super::ShapeAttributes>, SHAPE_MEMO_BITS>;
 /// The shape an empty object of a shape reaches by a plain copy (`Vm::copy_plain_properties`)
 /// of a source of the keyed shape: its enumerable data properties added in order.
-pub(super) type PlainCopyShapeMemo = ShapeMemo<ShapeId, ShapeId>;
+pub(super) type PlainCopyShapeMemo = ShapeMemo<ShapeId, ShapeId, SHAPE_MEMO_BITS>;
 /// What `PlainAssignShapeMemo` answers for a target: the shape the copy reached, and, for a source whose contiguous
 /// slot words encode as the reached shape's (`Heap::slot_encodings_match`), the owner epoch that proof holds
 /// under (`words`), so the words may be copied as they are.
@@ -248,14 +323,6 @@ impl super::Vm {
     }
 }
 
-impl<K: Copy + Eq + Hash, V: Copy> Default for ShapeMemo<K, V> {
-    fn default() -> Self {
-        Self {
-            entries: DirectMappedTable::default(),
-        }
-    }
-}
-
 /// The entry `key` maps to in a direct-mapped table of `entries`, a power of two above one:
 /// the top bits of its Fx hash. An Fx hash's low bits depend only on its input's low bits,
 /// so masking them would crowd keys built from small shape ids and heap indices into a few
@@ -295,16 +362,20 @@ pub(crate) const fn shape_key_index<F: quench_edge::IdFamily>(shape: quench_edge
 /// `shape_key_index`'s odd multiplier: 2^64 over the golden ratio.
 const SHAPE_KEY_MULTIPLIER: u64 = 0x9E37_79B9_7F4A_7C15;
 
-impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
-    #[inline(always)]
-    fn index(shape: ShapeId, key: K) -> usize {
-        direct_mapped_index((shape, key), SHAPE_MEMO_ENTRIES)
+impl<K: Copy + Eq + Hash, V: Copy, const BITS: u32, I: MemoIndex<K>> Default for ShapeMemo<K, V, BITS, I> {
+    fn default() -> Self {
+        Self {
+            entries: MappedTable::default(),
+            index: PhantomData,
+        }
     }
+}
 
+impl<K: Copy + Eq + Hash, V: Copy, const BITS: u32, I: MemoIndex<K>> ShapeMemo<K, V, BITS, I> {
     /// The memoized answer for `key` in `shape`, if one is recorded.
     #[inline(always)]
     pub(super) fn get(&self, shape: ShapeId, key: K) -> Option<V> {
-        match self.entries.get(Self::index(shape, key)) {
+        match self.entries.get(I::index(shape, &key, BITS)) {
             Some((recorded, recorded_key, value)) if recorded == shape && recorded_key == key => {
                 Some(value)
             }
@@ -312,9 +383,16 @@ impl<K: Copy + Eq + Hash, V: Copy> ShapeMemo<K, V> {
         }
     }
 
-    pub(super) fn record(&self, shape: ShapeId, key: K, value: V) {
-        self.entries
-            .set(Self::index(shape, key), (shape, key, value));
+    /// Records `value` for `key` in `shape`, replacing the entry its index held, and returns that entry's slot.
+    pub(super) fn record(&self, shape: ShapeId, key: K, value: V) -> usize {
+        let slot = I::index(shape, &key, BITS);
+        self.entries.set(slot, (shape, key, value), 1 << BITS);
+        slot
+    }
+
+    /// Empties `slot`, a slot `record` returned.
+    pub(super) fn clear_at(&self, slot: usize) {
+        self.entries.clear_at(slot);
     }
 
     pub(super) fn clear(&self) {
