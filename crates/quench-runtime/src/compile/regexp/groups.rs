@@ -58,7 +58,7 @@ pub(super) fn find_close_bracket(pattern: &str, start: usize) -> Option<usize> {
 }
 
 fn is_valid_group_name(name: &str) -> bool {
-    let Some(decoded) = quench_regexp::decode_identifier_escapes(name) else {
+    let Some(decoded) = quench_regexp::identifier_name(name) else {
         return false;
     };
     let mut chars = decoded.chars();

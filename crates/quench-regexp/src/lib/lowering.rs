@@ -1,9 +1,10 @@
 //! Lowering OXC's regular-expression syntax tree to the IR, and decoding its escapes.
 use super::*;
+use std::borrow::Cow;
 
 pub(super) struct Lowering<'a> {
     pub(super) source: &'a str,
-    pub(super) names: Vec<String>,
+    pub(super) names: &'a [String],
     pub(super) next_capture: usize,
 }
 
@@ -11,7 +12,7 @@ pub(super) struct Lowering<'a> {
 pub(super) fn lower_tree(pattern: &ast::Pattern<'_>, source: &str, names: &[String]) -> Expr {
     let mut lowering = Lowering {
         source,
-        names: names.to_vec(),
+        names,
         next_capture: 0,
     };
     lower_disjunction(&pattern.body, &mut lowering)
@@ -88,7 +89,7 @@ fn lower_atom(term: &ast::Term<'_>, lowering: &Lowering) -> Expr {
             Expr::Backreference(Backreference::Index(reference.index as usize))
         }
         ast::Term::NamedReference(reference) => Expr::Backreference(Backreference::Named(
-            named_indices(reference.name.as_str(), &lowering.names),
+            named_indices(reference.name.as_str(), lowering.names),
         )),
         _ => unreachable!("`lower_term` hands over only atoms"),
     }
@@ -162,7 +163,7 @@ fn class_term(item: ClassItem) -> Expr {
 
 /// The 1-based indices of the captures named `name`, a reference's name as written.
 fn named_indices(name: &str, names: &[String]) -> Vec<usize> {
-    let Some(decoded) = decode_identifier_escapes(name) else {
+    let Some(decoded) = identifier_name(name) else {
         return Vec::new();
     };
     names
@@ -176,6 +177,11 @@ fn named_indices(name: &str, names: &[String]) -> Vec<usize> {
 pub(super) fn collect_names(disjunction: &ast::Disjunction<'_>, names: &mut Vec<String>) {
     for alternative in &disjunction.body {
         for term in &alternative.body {
+            // Quantifiers introduce no capture of their own.
+            let mut term = term;
+            while let ast::Term::Quantifier(quantifier) = term {
+                term = &quantifier.body;
+            }
             match term {
                 ast::Term::CapturingGroup(group) => {
                     names.push(
@@ -188,7 +194,6 @@ pub(super) fn collect_names(disjunction: &ast::Disjunction<'_>, names: &mut Vec<
                     collect_names(&group.body, names);
                 }
                 ast::Term::LookAroundAssertion(assertion) => collect_names(&assertion.body, names),
-                ast::Term::Quantifier(quantifier) => collect_term_names(&quantifier.body, names),
                 ast::Term::IgnoreGroup(group) => collect_names(&group.body, names),
                 _ => {}
             }
@@ -196,79 +201,38 @@ pub(super) fn collect_names(disjunction: &ast::Disjunction<'_>, names: &mut Vec<
     }
 }
 
-pub(super) fn collect_term_names(term: &ast::Term<'_>, names: &mut Vec<String>) {
-    match term {
-        ast::Term::CapturingGroup(group) => {
-            names.push(
-                group
-                    .name
-                    .as_ref()
-                    .and_then(|name| decode_identifier_escapes(name.as_str()))
-                    .unwrap_or_default(),
-            );
-            collect_names(&group.body, names);
-        }
-        ast::Term::IgnoreGroup(group) => collect_names(&group.body, names),
-        ast::Term::LookAroundAssertion(assertion) => collect_names(&assertion.body, names),
-        ast::Term::Quantifier(quantifier) => collect_term_names(&quantifier.body, names),
-        _ => {}
-    }
-}
-
 /// A group name with its `\uXXXX` and `\u{...}` escapes decoded; `None` when an escape is malformed.
 pub fn decode_identifier_escapes(name: &str) -> Option<String> {
-    let mut units = Vec::new();
-    let mut chars = name.chars();
-    while let Some(character) = chars.next() {
-        if character != '\\' {
-            let mut encoded = [0; MAX_UTF16_UNITS];
-            units.extend(character.encode_utf16(&mut encoded).iter().copied());
-            continue;
-        }
-        push_escaped_units(&mut units, unicode_escape_value(&mut chars)?)?;
-    }
-    String::from_utf16(&units).ok()
+    identifier_name(name).map(Cow::into_owned)
 }
 
-/// The value of the `\u` escape whose `u` is next in `chars`: braced, or four hex digits.
-fn unicode_escape_value(chars: &mut std::str::Chars<'_>) -> Option<u32> {
-    if chars.next()? != 'u' {
-        return None;
-    }
-    let first = chars.next()?;
-    if first == '{' {
-        braced_escape_value(chars)
-    } else {
-        hex_escape_value(first, chars)
-    }
-}
-
-/// The value of a braced escape's digits, whose `{` was read.
-fn braced_escape_value(chars: &mut std::str::Chars<'_>) -> Option<u32> {
-    let mut digits = String::new();
+/// Plain identifiers already have their final spelling. Only escapes require UTF-16 decoding.
+pub fn identifier_name(name: &str) -> Option<Cow<'_, str>> {
+    let Some((prefix, mut rest)) = name.split_once('\\') else {
+        return Some(Cow::Borrowed(name));
+    };
+    let mut units = Vec::with_capacity(name.len());
+    units.extend(prefix.encode_utf16());
     loop {
-        let digit = chars.next()?;
-        if digit == '}' {
-            break;
-        }
-        if !digit.is_ascii_hexdigit() {
+        let escape = rest.strip_prefix('u')?;
+        let (digits, suffix) = match escape.strip_prefix('{') {
+            Some(braced) => braced.split_once('}')?,
+            None => escape.split_at_checked(UNICODE_ESCAPE_DIGITS)?,
+        };
+        // from_str_radix accepts a leading plus, which is not an escape digit.
+        if digits.starts_with('+') {
             return None;
         }
-        digits.push(digit);
+        let value = u32::from_str_radix(digits, UNICODE_ESCAPE_RADIX).ok()?;
+        push_escaped_units(&mut units, value)?;
+        let Some((plain, tail)) = suffix.split_once('\\') else {
+            units.extend(suffix.encode_utf16());
+            break;
+        };
+        units.extend(plain.encode_utf16());
+        rest = tail;
     }
-    u32::from_str_radix(&digits, UNICODE_ESCAPE_RADIX).ok()
-}
-
-/// The value of an unbraced escape's digits, whose first digit is `first`.
-fn hex_escape_value(first: char, chars: &mut std::str::Chars<'_>) -> Option<u32> {
-    let mut digits = String::from(first);
-    digits.extend(chars.by_ref().take(UNICODE_ESCAPE_DIGITS - 1));
-    if digits.len() != UNICODE_ESCAPE_DIGITS
-        || !digits.chars().all(|digit| digit.is_ascii_hexdigit())
-    {
-        return None;
-    }
-    u32::from_str_radix(&digits, UNICODE_ESCAPE_RADIX).ok()
+    String::from_utf16(&units).ok().map(Cow::Owned)
 }
 
 /// Appends the UTF-16 units of the code point `value` that an escape names.
