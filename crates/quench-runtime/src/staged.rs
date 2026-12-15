@@ -87,7 +87,6 @@ pub mod solved_fold;
 pub mod lifetime;
 #[cfg(not(stencil_build))]
 pub mod abstract_word;
-#[cfg(not(stencil_build))]
 #[macro_use]
 mod forward;
 #[cfg(not(stencil_build))]
