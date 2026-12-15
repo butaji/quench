@@ -14,7 +14,7 @@ fn staged_encoders_round_trip_through_their_decode_arms() {
         round_trip_loads_and_calls(a, b, c, imm);
     }
     assert!(
-        matches!(Row::of(Row::encode_nop()), Some(Operation::Nop)),
+        Row::of(Row::encode_nop()).is_some_and(|op| op.as_nop().is_some()),
         "nop"
     );
     assert!(Row::is_call_index(Row::encode_call(0, 1, 0, 0).op() as u16));
@@ -30,7 +30,7 @@ fn round_trip_moves_and_jumps(a: u16, b: u16, imm: u32) {
     );
     let record = Row::encode_jump(imm);
     assert!(
-        matches!(Row::of(record), Some(Operation::Jump)) && record.imm() == imm,
+        Row::of(record).is_some_and(|op| op.as_jump().is_some()) && record.imm() == imm,
         "jump {imm}"
     );
 }
@@ -64,17 +64,11 @@ fn round_trip_loads_and_calls(a: u16, b: u16, c: u16, imm: u32) {
         "load_capture {a} {imm}"
     );
     assert!(
-        matches!(
-            Row::of(Row::encode_call(a, b, c, imm)),
-            Some(Operation::Call(_))
-        ),
+        Row::of(Row::encode_call(a, b, c, imm)).is_some_and(|op| op.as_call().is_some()),
         "call {a} {b} {c} {imm}"
     );
     assert!(
-        matches!(
-            Row::of(Row::encode_construct(a, b, c, imm)),
-            Some(Operation::Call(_))
-        ),
+        Row::of(Row::encode_construct(a, b, c, imm)).is_some_and(|op| op.as_call().is_some()),
         "construct {a} {b} {c} {imm}"
     );
 }

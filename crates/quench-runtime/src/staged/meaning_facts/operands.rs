@@ -413,6 +413,7 @@ pub fn coerced_register<W, P>(operation: Option<&Operation<W, P>>) -> Option<Reg
 
 /// The record a `ForInNext` continues at once no key is left, where `instruction` is one.
 pub fn for_in_exit_target(instruction: WideInstruction) -> Option<usize> {
-    matches!(performed(instruction), Some(Operation::ForInNext { .. }))
+    performed(instruction)
+        .is_some_and(|op| op.as_for_in_next().is_some())
         .then(|| instruction.jump_target() as usize)
 }

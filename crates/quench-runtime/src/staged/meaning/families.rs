@@ -16,7 +16,7 @@ use crate::vm::operations::NumberArithmetic;
 /// A `JumpBinaryFalse`: a branch where the comparison of its two operands fails.
 #[inline(always)]
 pub(crate) fn is_jump_binary_false(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::CompareJump { .. }))
+    performed(instruction).is_some_and(|op| op.as_compare_jump().is_some())
 }
 
 /// A read of a binding by name (`LoadName`, `LoadNameCall`, `LoadNameTypeof`): the catalog's
@@ -27,7 +27,7 @@ pub fn loads_name(instruction: WideInstruction) -> bool {
     if Operation::<(), ()>::decode_load_name(instruction, ()).is_some() {
         return true;
     }
-    matches!(performed(instruction), Some(Operation::GlobalTypeof { .. }))
+    performed(instruction).is_some_and(|op| op.as_global_typeof().is_some())
 }
 
 /// A binary operation of two operands (`Binary`): its equality row or the VM's operator.
@@ -95,31 +95,31 @@ pub fn is_to_numeric(instruction: WideInstruction) -> bool {
 /// A named property read (`GetField`).
 #[inline(always)]
 pub(crate) fn is_get_field(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::GetField { .. }))
+    performed(instruction).is_some_and(|op| op.as_get_field().is_some())
 }
 
 /// A copy of a register into another (`Move`).
 #[inline]
 pub fn is_move(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::Move { .. }))
+    performed(instruction).is_some_and(|op| op.as_move().is_some())
 }
 
 /// A read of a capture (`LoadCapture`), whose result flags the decode takes as none.
 #[inline]
 pub fn is_load_capture(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::LoadCapture { .. }))
+    performed(instruction).is_some_and(|op| op.as_load_capture().is_some())
 }
 
 /// A read of `this` (`LoadThis`).
 #[inline]
 pub(crate) fn is_load_this(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::LoadThis { .. }))
+    performed(instruction).is_some_and(|op| op.as_load_this().is_some())
 }
 
 /// An unconditional jump (`Jump`).
 #[inline]
 pub fn is_jump(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::Jump))
+    performed(instruction).is_some_and(|op| op.as_jump().is_some())
 }
 
 /// A jump on a register's truthiness, taken where the register is truthy (`JumpTrue`).
@@ -177,7 +177,7 @@ fn stitchable_control(instruction: WideInstruction) -> bool {
 /// A store of a binding by name (`StoreName`), which the global store row decodes.
 #[inline]
 pub fn stores_name(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::GlobalWrite { .. }))
+    performed(instruction).is_some_and(|op| op.as_global_write().is_some())
 }
 
 /// A binary operation of the numeric lowering (the catalog's numeric-binary denotation): the catalog's property
@@ -244,14 +244,11 @@ pub fn is_numeric_multiply(instruction: WideInstruction) -> bool {
 /// Pushes an iterator's cleanup record (`IteratorCleanupPush`).
 #[inline]
 pub fn is_iterator_cleanup_push(instruction: WideInstruction) -> bool {
-    matches!(
-        performed(instruction),
-        Some(Operation::IteratorCleanupPush { .. })
-    )
+    performed(instruction).is_some_and(|op| op.as_iterator_cleanup_push().is_some())
 }
 
 /// Pops the innermost iterator cleanup record (`IteratorCleanupPop`).
 #[inline]
 pub fn is_iterator_cleanup_pop(instruction: WideInstruction) -> bool {
-    matches!(performed(instruction), Some(Operation::IteratorCleanupPop))
+    performed(instruction).is_some_and(|op| op.as_iterator_cleanup_pop().is_some())
 }

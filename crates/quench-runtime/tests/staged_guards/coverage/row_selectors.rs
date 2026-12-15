@@ -32,17 +32,11 @@ fn decoded(row: u16, a: u16, b: u16, c: u16, imm: u32) -> Option<Row> {
 /// The plain call and the compare-and-jump rows decode to their operations.
 fn decodes_call_and_compare_rows() {
     assert!(
-        matches!(
-            decoded(quench_runtime::bytecode::index::CALL, 3, 4, 5, 0),
-            Some(Operation::Call(_))
-        ),
+        decoded(quench_runtime::bytecode::index::CALL, 3, 4, 5, 0).is_some_and(|op| op.as_call().is_some()),
         "quench_runtime::bytecode::index::CALL"
     );
     assert!(
-        matches!(
-            decoded(quench_runtime::bytecode::index::JUMP_BINARY_FALSE, 0, 1, 2, 0),
-            Some(Operation::CompareJump { .. })
-        ),
+        decoded(quench_runtime::bytecode::index::JUMP_BINARY_FALSE, 0, 1, 2, 0).is_some_and(|op| op.as_compare_jump().is_some()),
         "quench_runtime::bytecode::index::JUMP_BINARY_FALSE"
     );
 }
@@ -96,10 +90,7 @@ fn decodes_method_call_row() {
         method_sites: &sites,
     };
     assert!(
-        matches!(
-            Row::decode(record(quench_runtime::bytecode::index::CALL_METHOD, 3, 4, 5, 0), methods),
-            Some(Operation::Call(_))
-        ),
+        Row::decode(record(quench_runtime::bytecode::index::CALL_METHOD, 3, 4, 5, 0), methods).is_some_and(|op| op.as_call().is_some()),
         "quench_runtime::bytecode::index::CALL_METHOD"
     );
 }
@@ -145,10 +136,7 @@ fn decodes_numeric_rows() {
     ] {
         // The immediate names the operator, which a numeric-arithmetic row must hold as its own.
         assert!(
-            (0..64).any(|operator| matches!(
-                decoded(row, 1, 2, 3, operator),
-                Some(Operation::Number(_))
-            )),
+            (0..64).any(|operator| decoded(row, 1, 2, 3, operator).is_some_and(|op| op.as_number().is_some())),
             "{name}"
         );
     }

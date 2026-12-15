@@ -47,7 +47,7 @@ fn unfollowed_writes(
     events: &mut Events,
 ) {
     let traits = instruction.op().traits();
-    let global_store = matches!(operation, Some(Operation::GlobalWrite { .. }));
+    let global_store = operation.is_some_and(|op| op.as_global_write().is_some());
     if traits.has(Traits::NAME_OPERATION)
         && !traits.has(Traits::NAME_LOAD)
         && !traits.has(Traits::ENVIRONMENT_CLONE)
@@ -188,7 +188,7 @@ fn member_stores(
             | Operation::Delete { .. },
         ) => events.wild_member = true,
         _ if instruction.op().is_field_store()
-            && !matches!(operation, Some(Operation::SetField { .. })) =>
+            && !operation.is_some_and(|op| op.as_set_field().is_some()) =>
         {
             events
                 .writes
