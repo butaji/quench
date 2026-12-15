@@ -46,21 +46,21 @@ fn zero_folds_in_opposite_directions_under_the_two_truth_rules() {
 }
 
 #[test]
-fn a_numeric_default_excludes_absence_only_on_the_present_edge() {
-    let missing = Type::language(ValueType::Undefined);
-    let slot = Slot::of_type(Type::NUMBER.join(missing));
-    for taken in [true, false] {
-        let frame = branch(slot, TruthRule::NullishOrFalse, taken);
-        assert!(frame.effect.is_none());
-        assert_eq!(frame.refinements.len(), 2);
-        for &(reg, ty, edge) in &frame.refinements {
-            let mut successor = frame.clone();
-            successor.narrow(reg, ty);
-            let present = (edge == Edge::Target) == taken;
-            assert_eq!(
-                successor.slots[0].ty,
-                if present { Type::NUMBER } else { missing }
-            );
+fn presence_edges_partition_numbers_and_object_links_without_losing_absence() {
+    for value in [Type::NUMBER, Type::DIRECT_OBJECT_FAMILY] {
+        for missing in [Type::UNDEFINED, Type::language(ValueType::Null), Type::NULLISH] {
+            let slot = Slot::of_type(value.join(missing));
+            for taken in [true, false] {
+                let frame = branch(slot, TruthRule::NullishOrFalse, taken);
+                assert!(frame.effect.is_none());
+                assert_eq!(frame.refinements.len(), 2);
+                for &(reg, ty, edge) in &frame.refinements {
+                    let mut successor = frame.clone();
+                    successor.narrow(reg, ty);
+                    let present = (edge == Edge::Target) == taken;
+                    assert_eq!(successor.slots[0].ty, if present { value } else { missing });
+                }
+            }
         }
     }
 }
