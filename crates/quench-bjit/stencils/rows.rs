@@ -91,17 +91,22 @@ mod call_rows;
 #[macro_use]
 #[cfg(any(fixed_rows, stencil_family = "call"))]
 mod direct_frame;
+#[cfg(not(stencil_family = "regexp"))]
 #[macro_use]
 #[path = "row_catalog.rs"]
 mod row_catalog;
+#[cfg(not(stencil_family = "regexp"))]
 use codes::TYPED_KINDS;
+#[cfg(not(stencil_family = "regexp"))]
 pub mod codes;
 #[cfg(all(fixed_rows, target_arch = "x86_64"))]
 mod entry;
 #[cfg(all(fixed_rows, target_arch = "aarch64"))]
 #[path = "entry_a64.rs"]
 mod entry;
+#[cfg(not(stencil_family = "regexp"))]
 mod facade;
+#[cfg(not(stencil_family = "regexp"))]
 pub mod layout;
 
 /// A match on a constant enum can still instantiate every arm in rustc's discovery IR.
@@ -139,13 +144,16 @@ modules!(
 
 #[path = "../../quench-stack/src/projection.rs"]
 pub(crate) mod projection;
+#[cfg(not(stencil_family = "regexp"))]
 pub mod row_names;
+#[cfg(not(stencil_family = "regexp"))]
 pub mod site_bits;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/composition.rs"]
 mod composition;
 #[cfg(not(stencil_family = "regexp"))]
 mod wasm;
+#[cfg(not(stencil_family = "regexp"))]
 #[path = "staged_root.rs"]
 mod staged;
 /// The status of a Wasm call past the context's stack limit (its first word), which the entry
@@ -186,6 +194,7 @@ mod regexp_rows;
 #[cfg(stencil_family = "regexp")]
 mod regexp_stage;
 mod words;
+#[cfg(not(stencil_family = "regexp"))]
 pub(crate) use facade::{
     Value, ValueType, bytecode, float_layout, heap, operations, typed_ir, units, value, value_vec,
     vm,
