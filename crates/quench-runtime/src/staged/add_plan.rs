@@ -5,8 +5,10 @@ use super::Concrete;
 use super::add::{Edge, add_property};
 use super::naming::{name_form, set_function_name};
 use super::object::Form;
+use super::store::recorded_fact;
 use crate::heap::{Heap, NATIVE_OBJECT_LAYOUT as OBJECT};
 use crate::value_vec::range_has_room;
+use quench_edge::class_of;
 
 #[quench_macros::test_visible]
 /// One resolved shape transition as an add site records it: objects of `before` take the value at
@@ -114,13 +116,15 @@ unsafe fn concrete_add<const HELD: bool>(
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_object_record(record_id) } as u64;
+    // The added slot's recorded type of the after-shape, where the value's class is within it.
+    let fact = recorded_fact(heap, transition.after, transition.slot, &class_of(value.to_bits()));
     let mut stage = Concrete::storing(heap);
     add_property::<_, HELD>(
         &mut stage,
         record,
         u64::from(record_id),
         transition.edge(),
-        form,
+        (form, fact),
         value.to_bits(),
         (),
     )
@@ -144,13 +148,14 @@ pub unsafe fn concrete_set_function_name(
 ) -> bool {
     // SAFETY: the caller's contract; the gate reads the heap before any write.
     let record = unsafe { heap.unlogged_function_object(record_id) } as u64;
+    let fact = recorded_fact(heap, transition.after, transition.slot, &class_of(name.to_bits()));
     let mut stage = Concrete::storing(heap);
     set_function_name(
         &mut stage,
         record,
         u64::from(record_id),
         (transition.edge(), empty),
-        name_form(transition.slot),
+        (name_form(transition.slot), fact),
         name.to_bits(),
         (),
     )
