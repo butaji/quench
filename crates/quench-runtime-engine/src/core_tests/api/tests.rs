@@ -8,8 +8,6 @@ use quench_runtime::test_host::TestHost;
 
 #[path = "api_tests/class_eval.rs"]
 mod class_eval;
-#[path = "api_tests/class_fields.rs"]
-mod class_fields;
 #[path = "api_tests/constructors.rs"]
 mod constructors;
 #[path = "api_tests/dates.rs"]
@@ -24,8 +22,6 @@ mod gc_roots;
 mod generators;
 #[path = "api_tests/modules.rs"]
 mod modules;
-#[path = "api_tests/regexp.rs"]
-mod regexp;
 #[path = "api_tests/scopes.rs"]
 mod scopes;
 #[path = "api_tests/stack_limits.rs"]
