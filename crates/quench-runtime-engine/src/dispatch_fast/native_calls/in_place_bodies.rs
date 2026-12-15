@@ -58,7 +58,14 @@ fn collection_row_fallback(
     receiver: Value,
     args: &[Value],
 ) -> Option<Value> {
-    let first = args.first().copied().unwrap_or(Value::UNDEFINED);
+    match native {
+        Native::ObjectKeys | Native::ObjectAssign => object_row_fallback(vm, native, args),
+        _ => array_row_fallback(vm, native, receiver, args),
+    }
+}
+
+/// The array rows of `collection_row_fallback`: a copy, a join, a fill, or a search of the receiver.
+fn array_row_fallback(vm: &mut Vm, native: Native, receiver: Value, args: &[Value]) -> Option<Value> {
     match native {
         Native::ArraySlice => {
             let sliced = vm
@@ -78,7 +85,15 @@ fn collection_row_fallback(
             .prove_dense(receiver)
             .and_then(|proof| vm.plain_array_join(proof, args)),
         Native::ArrayFill => vm.plain_array_fill(receiver, args),
+        _ => None,
+    }
+}
+
+/// The object rows of `collection_row_fallback`: the own enumerable keys, and a copy of the sources.
+fn object_row_fallback(vm: &mut Vm, native: Native, args: &[Value]) -> Option<Value> {
+    match native {
         Native::ObjectKeys => {
+            let first = args.first().copied().unwrap_or(Value::UNDEFINED);
             let listed = vm.plain_enumerable_own_properties(
                 first,
                 quench_runtime::vm::object_keys::EnumerableOwnPropertyKind::Key,

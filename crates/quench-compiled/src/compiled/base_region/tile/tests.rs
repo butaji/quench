@@ -153,7 +153,7 @@ fn a_branching_first_row_is_no_tile() {
 }
 
 #[test]
-fn an_element_read_or_an_add_feeds_a_compare_and_branch() {
+fn an_element_read_feeds_a_compare_and_branch() {
     let index = Decoded::heap(Heap::Index, Some(Register::from_raw(5)), register(Register::from_raw(1)), register(Register::from_raw(2)));
     let compare = Decoded::number(Kind::Lt, None, register(Register::from_raw(3)), register(Register::from_raw(5)), Some(9));
     assert_eq!(
@@ -166,6 +166,10 @@ fn an_element_read_or_an_add_feeds_a_compare_and_branch() {
         ),
         Some(Operand::B)
     );
+}
+
+#[test]
+fn an_add_feeds_a_compare_and_branch() {
     let sum = Decoded::number(Kind::Add, Some(Register::from_raw(5)), register(Register::from_raw(1)), register(Register::from_raw(2)), None);
     let compare = Decoded::number(Kind::Lt, None, register(Register::from_raw(5)), register(Register::from_raw(3)), Some(9));
     assert_eq!(

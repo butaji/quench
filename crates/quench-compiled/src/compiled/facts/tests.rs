@@ -20,8 +20,8 @@ use crate::compiled::facts::*;
 mod overflow_proofs;
 
 #[test]
+#[test]
 fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_survives_a_call() {
-    use crate::compiled::facts::lengths::Relations;
     use quench_runtime::vm::operations::NumberRelation;
     let (index, bound, copy) = (Register::from_raw(0), Register::from_raw(1), Register::from_raw(2));
     let mut relations = Relations::new(3);
@@ -31,11 +31,7 @@ fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_surviv
     );
     assert_eq!(relations.under[index.index()], Some(bound));
     relations.copy(copy, index);
-    assert_eq!(
-        relations.under[copy.index()],
-        Some(bound),
-        "a copy of an index is below the same bound"
-    );
+    assert_copy_is_below_same_bound(&relations, copy, bound);
     relations.clear();
     assert_eq!(
         relations.under[index.index()],
@@ -47,6 +43,19 @@ fn a_register_below_another_is_a_relation_that_dies_with_either_write_and_surviv
         relations.under.iter().all(Option::is_none),
         "the bound's write retires every relation to it"
     );
+    assert_reversed_bound_restores_relation(&mut relations, index, bound);
+}
+
+fn assert_copy_is_below_same_bound(relations: &Relations, copy: Register, bound: Register) {
+    assert_eq!(
+        relations.under[copy.index()],
+        Some(bound),
+        "a copy of an index is below the same bound"
+    );
+}
+
+fn assert_reversed_bound_restores_relation(relations: &mut Relations, index: Register, bound: Register) {
+    use quench_runtime::vm::operations::NumberRelation;
     relations.bound(
         NumberRelation::GreaterThan,
         [Operand::register(bound), Operand::register(index)],

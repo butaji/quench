@@ -156,11 +156,7 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
     assert!(heap.object(packed).unwrap().inline_properties(&heap.extras_arena).is_some());
     assert!(heap.object(arena).unwrap().inline_properties(&heap.extras_arena).is_none());
     heap.track_slot_representations(&layouts);
-    let nullable = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
-    assert_eq!(heap.slot_type(1, 0), nullable);
-    assert_eq!(heap.slot_type(2, 0), nullable);
-    assert_eq!(heap.slot_type(2, 1), Type::NUMBER);
-    assert_eq!(heap.unrepresented_slots(), 0);
+    assert_admitted_live_slots(&heap);
 
     // A fresh admission reflects live contents, not stale observation history.
     for object in [packed, arena, extras, deleted] {
@@ -168,7 +164,23 @@ fn slot_type_admission_reads_live_storage_and_rebuilds_after_remapping() {
     }
     heap.track_slot_representations(&layouts);
     assert_eq!(heap.slot_type(1, 0), Type::direct_object(ShapeId::from_raw(3)));
-    // Renumber the referent as well as the parent and child sharing its slot.
+    rebuild_after_remapping(&mut heap);
+}
+
+/// The slot types the first admission of the live contents reads: the nullable object links and the number.
+fn assert_admitted_live_slots(heap: &Heap) {
+    use crate::typed_ir::Type;
+    let nullable = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
+    assert_eq!(heap.slot_type(1, 0), nullable);
+    assert_eq!(heap.slot_type(2, 0), nullable);
+    assert_eq!(heap.slot_type(2, 1), Type::NUMBER);
+    assert_eq!(heap.unrepresented_slots(), 0);
+}
+
+/// Remapping the shapes renumbers a referent along with the parent and child sharing its slot; the
+/// slot types rebuild under the new numbering.
+fn rebuild_after_remapping(heap: &mut Heap) {
+    use crate::typed_ir::Type;
     let remapped = [(0, None), (0, None), (1, None), (2, Some((2, 1)))];
     heap.remap_live_object_shapes(&[0, 2, 3, 1], &remapped);
     assert_eq!(heap.slot_type(2, 0), Type::direct_object(ShapeId::from_raw(1)));

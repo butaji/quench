@@ -47,9 +47,13 @@ enum FloatStyle {
 }
 
 fn conversion(byte: u8) -> Option<Conversion> {
-    if let Some(style) = float_style(byte) {
-        return Some(Conversion::Float(style));
-    }
+    float_style(byte)
+        .map(Conversion::Float)
+        .or_else(|| integer_conversion(byte))
+}
+
+/// The integer, character, string and pointer conversion a directive byte names.
+fn integer_conversion(byte: u8) -> Option<Conversion> {
     Some(match byte {
         b'd' | b'i' => Conversion::Signed,
         b'u' => Conversion::Unsigned(Radix::Decimal),

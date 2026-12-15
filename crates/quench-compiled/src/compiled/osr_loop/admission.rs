@@ -257,25 +257,19 @@ pub fn region(
     )
 }
 
-/// The region of `instructions`, at PCs from `header`, of a function with `registers`
-/// registers whose liveness by PC is `live` (`header_live` at the header); `objects` are
-/// registers read as objects beyond those the instructions show, so tagged
-/// (`tagged_registers`) and holding a field's value where they can (`held_registers`).
-#[allow(clippy::too_many_arguments)]
-pub fn admit_region(
+/// The region of the loop's roles: the register analysis's, else the renamed one's.
+fn admit_roles_or_renamed(
     instructions: Vec<WideInstruction>,
     registers: usize,
-    constants: &[Value],
-    sites: &[FieldSite],
-    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
-    header_live: Option<RegisterSet>,
+    (constants, sites): (&[Value], &[FieldSite]),
+    (live, header_live): (
+        Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+        Option<RegisterSet>,
+    ),
     header: u32,
     objects: &std::collections::BTreeSet<Register>,
     method_calls: MethodCalls,
-    native_call: &dyn Fn(usize) -> bool,
 ) -> Result<LoopRegion, RegionAnalysisFailure> {
-    let stencil_only = stencil_only_region(&instructions, header, method_calls, native_call)?;
-    // The region of the loop's roles: the register analysis's, else the renamed one.
     admit_register_roles(
         instructions.clone(),
         registers,
@@ -300,7 +294,36 @@ pub fn admit_region(
             failure,
         )
     })
-    .map(|region| LoopRegion {
+}
+
+/// The region of `instructions`, at PCs from `header`, of a function with `registers`
+/// registers whose liveness by PC is `live` (`header_live` at the header); `objects` are
+/// registers read as objects beyond those the instructions show, so tagged
+/// (`tagged_registers`) and holding a field's value where they can (`held_registers`).
+#[allow(clippy::too_many_arguments)]
+pub fn admit_region(
+    instructions: Vec<WideInstruction>,
+    registers: usize,
+    constants: &[Value],
+    sites: &[FieldSite],
+    live: Option<std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
+    header_live: Option<RegisterSet>,
+    header: u32,
+    objects: &std::collections::BTreeSet<Register>,
+    method_calls: MethodCalls,
+    native_call: &dyn Fn(usize) -> bool,
+) -> Result<LoopRegion, RegionAnalysisFailure> {
+    let stencil_only = stencil_only_region(&instructions, header, method_calls, native_call)?;
+    let region = admit_roles_or_renamed(
+        instructions,
+        registers,
+        (constants, sites),
+        (live, header_live),
+        header,
+        objects,
+        method_calls,
+    )?;
+    Ok(LoopRegion {
         stencil_only,
         ..region
     })

@@ -292,16 +292,28 @@ fn register(
         .push(Resource { identity, id });
     #[cfg(quench_openssl_provider)]
     if let Some(request) = request {
-        let identity = c.host_weak_root(job)?;
-        shared
-            .borrow_mut()
-            .modules
-            .crypto_secret_jobs
-            .configured
-            .push(Configured { identity, request });
+        configure_job(c, &shared, job, request)?;
     }
     super::async_hooks_shared_vm::emit_init(c, job, resource_type, id)?;
     Ok(job)
+}
+
+/// Records the native request of a job that is configured for the OpenSSL provider.
+#[cfg(quench_openssl_provider)]
+fn configure_job(
+    c: &mut Context<'_>,
+    shared: &std::rc::Rc<std::cell::RefCell<crate::host::SharedNodeState>>,
+    job: RootId,
+    request: NativeRequest,
+) -> Result<(), RootedError> {
+    let identity = c.host_weak_root(job)?;
+    shared
+        .borrow_mut()
+        .modules
+        .crypto_secret_jobs
+        .configured
+        .push(Configured { identity, request });
+    Ok(())
 }
 /// Builds the JavaScript record of a crypto secret job from its fields, not yet started.
 fn build_record(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Result<RootId, RootedError> {

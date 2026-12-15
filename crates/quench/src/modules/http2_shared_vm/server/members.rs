@@ -51,42 +51,49 @@ fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: 
 
 /// Timeouts, settings and the secure and plain close paths.
 fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: ControlMember) -> Outcome {
+    match member {
+        ControlMember::SetTimeout => set_timeout(c, this, args),
+        ControlMember::UpdateSettings => update_settings(c, this, args),
+        ControlMember::SecureClose => secure_close(c, this, args),
+    }
+}
+
+fn set_timeout(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
-    match member {
-        ControlMember::SetTimeout => {
-            let (msecs, callback) = (at(0), at(1));
-            put(c, this, "timeout", msecs)?;
-            if !is_undefined(c, callback) {
-                super::super::validate_function(c, callback, "callback")?;
-                on(c, this, "timeout", callback)?;
-            }
-            Ok(this)
-        }
-        ControlMember::UpdateSettings => {
-            let settings = at(0);
-            super::super::assert_is_object(c, settings, "settings", "Object")?;
-            super::super::settings::validate(c, settings)?;
-            let options = get_slot(c, this, Slot::Options)?;
-            let current = get(c, options, "settings")?;
-            let merged = super::super::spread(c, current)?;
-            super::super::assign(c, merged, settings)?;
-            put(c, options, "settings", merged)?;
-            Ok(undefined)
-        }
-        ControlMember::SecureClose => {
-            if allow_http1(c, this)? {
-                crate::modules::http_shared_vm::server::pre_close(c, this)?;
-            }
-            let tls = crate::host::shared_vm::commonjs::tls_module(c)?;
-            let tls_server = get(c, tls, "Server")?;
-            let prototype = get(c, tls_server, "prototype")?;
-            let close = get(c, prototype, "close")?;
-            let result = c.call_rooted(close, this, args)?;
-            close_all_sessions(c, this)?;
-            Ok(result)
-        }
+    let (msecs, callback) = (at(0), at(1));
+    put(c, this, "timeout", msecs)?;
+    if !is_undefined(c, callback) {
+        super::super::validate_function(c, callback, "callback")?;
+        on(c, this, "timeout", callback)?;
     }
+    Ok(this)
+}
+
+fn update_settings(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let undefined = c.undefined();
+    let settings = args.first().copied().unwrap_or(undefined);
+    super::super::assert_is_object(c, settings, "settings", "Object")?;
+    super::super::settings::validate(c, settings)?;
+    let options = get_slot(c, this, Slot::Options)?;
+    let current = get(c, options, "settings")?;
+    let merged = super::super::spread(c, current)?;
+    super::super::assign(c, merged, settings)?;
+    put(c, options, "settings", merged)?;
+    Ok(undefined)
+}
+
+fn secure_close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    if allow_http1(c, this)? {
+        crate::modules::http_shared_vm::server::pre_close(c, this)?;
+    }
+    let tls = crate::host::shared_vm::commonjs::tls_module(c)?;
+    let tls_server = get(c, tls, "Server")?;
+    let prototype = get(c, tls_server, "prototype")?;
+    let close = get(c, prototype, "close")?;
+    let result = c.call_rooted(close, this, args)?;
+    close_all_sessions(c, this)?;
+    Ok(result)
 }
 
 /// Plain close, idle-connection closing and async disposal.
@@ -130,16 +137,7 @@ fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Di
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        DisposeMember::Disposed => {
-            let [promise] = captured(c)?;
-            let error = at(0);
-            if c.truthy_rooted(error)? {
-                c.reject_promise_rooted(promise, error)?;
-            } else {
-                c.resolve_promise_rooted(promise, undefined)?;
-            }
-            Ok(undefined)
-        }
+        DisposeMember::Disposed => disposed(c, args),
         DisposeMember::CaptureRejection => {
             capture_rejection(c, this, args)?;
             Ok(undefined)
@@ -148,19 +146,36 @@ fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Di
             connection(c, this, at(0))?;
             Ok(undefined)
         }
-        DisposeMember::SetupCompat => {
-            if c.string_text(at(0))?.as_deref() == Some("request") {
-                let setup = class(c, Class::SetupCompat)?;
-                remove_listener(c, this, "newListener", setup)?;
-                let options = get_slot(c, this, Slot::Options)?;
-                let request = get(c, options, "Http2ServerRequest")?;
-                let response = get(c, options, "Http2ServerResponse")?;
-                let listener = closure(c, Member::ServerStream, &[this, request, response])?;
-                on(c, this, "stream", listener)?;
-            }
-            Ok(undefined)
-        }
+        DisposeMember::SetupCompat => setup_compat(c, this, args),
     }
+}
+
+/// Settles the captured disposal promise from the event's error argument.
+fn disposed(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
+    let undefined = c.undefined();
+    let [promise] = captured(c)?;
+    let error = args.first().copied().unwrap_or(undefined);
+    if c.truthy_rooted(error)? {
+        c.reject_promise_rooted(promise, error)?;
+    } else {
+        c.resolve_promise_rooted(promise, undefined)?;
+    }
+    Ok(undefined)
+}
+
+fn setup_compat(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
+    let undefined = c.undefined();
+    let protocol = args.first().copied().unwrap_or(undefined);
+    if c.string_text(protocol)?.as_deref() == Some("request") {
+        let setup = class(c, Class::SetupCompat)?;
+        remove_listener(c, this, "newListener", setup)?;
+        let options = get_slot(c, this, Slot::Options)?;
+        let request = get(c, options, "Http2ServerRequest")?;
+        let response = get(c, options, "Http2ServerResponse")?;
+        let listener = closure(c, Member::ServerStream, &[this, request, response])?;
+        on(c, this, "stream", listener)?;
+    }
+    Ok(undefined)
 }
 
 const SERVER_STREAM_RAW_ARGUMENT: usize = 3;
@@ -226,16 +241,7 @@ fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Soc
     let undefined = c.undefined();
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match member {
-        SocketMember::SessionTimeout => {
-            if truthy_member(c, this, "destroyed")? || truthy_member(c, this, "closed")? {
-                return Ok(undefined);
-            }
-            let server = get_slot(c, this, Slot::Server)?;
-            if !emit(c, server, "timeout", &[this])? {
-                call_method(c, this, "destroy", &[])?;
-            }
-            Ok(undefined)
-        }
+        SocketMember::SessionTimeout => session_timeout(c, this),
         SocketMember::TlsClientError => {
             let (error, socket) = (at(0), at(1));
             if !emit(c, this, "clientError", &[error, socket])? {
@@ -256,4 +262,16 @@ fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Soc
             Ok(undefined)
         }
     }
+}
+
+fn session_timeout(c: &mut Context<'_>, this: RootId) -> Outcome {
+    let undefined = c.undefined();
+    if truthy_member(c, this, "destroyed")? || truthy_member(c, this, "closed")? {
+        return Ok(undefined);
+    }
+    let server = get_slot(c, this, Slot::Server)?;
+    if !emit(c, server, "timeout", &[this])? {
+        call_method(c, this, "destroy", &[])?;
+    }
+    Ok(undefined)
 }

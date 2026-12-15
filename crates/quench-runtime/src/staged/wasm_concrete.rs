@@ -287,39 +287,39 @@ impl MachineStage for ConcreteWasm {
 fn int_to_float(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
     use ScalarConversionOperator as Conversion;
     match operator {
+        Conversion::ConvertI32SignedF32 |
+        Conversion::ConvertI32UnsignedF32 |
+        Conversion::ConvertI64SignedF32 |
+        Conversion::ConvertI64UnsignedF32 => int_to_f32_bits(operator, value, low),
+        Conversion::ConvertI32SignedF64 |
+        Conversion::ConvertI32UnsignedF64 |
+        Conversion::ConvertI64SignedF64 |
+        Conversion::ConvertI64UnsignedF64 => int_to_f64_bits(operator, value, low),
+        _ => unreachable!("only integer-to-float conversions reach here"),
+    }
+}
+
+/// An integer converted to `f32`: its bit pattern, widened to a word.
+#[cfg_attr(stencil_build, inline(always))]
+fn int_to_f32_bits(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
+    use ScalarConversionOperator as Conversion;
+    match operator {
         Conversion::ConvertI32SignedF32 => u64::from((low as i32 as f32).to_bits()),
         Conversion::ConvertI32UnsignedF32 => u64::from((low as f32).to_bits()),
         Conversion::ConvertI64SignedF32 => u64::from((value as i64 as f32).to_bits()),
-        Conversion::ConvertI64UnsignedF32 => u64::from(unsigned_to_f32(value).to_bits()),
+        _ => u64::from(unsigned_to_f32(value).to_bits()),
+    }
+}
+
+/// An integer converted to `f64`: its bit pattern.
+#[cfg_attr(stencil_build, inline(always))]
+fn int_to_f64_bits(operator: ScalarConversionOperator, value: u64, low: u32) -> u64 {
+    use ScalarConversionOperator as Conversion;
+    match operator {
         Conversion::ConvertI32SignedF64 => f64::from(low as i32).to_bits(),
         Conversion::ConvertI32UnsignedF64 => f64::from(low).to_bits(),
         Conversion::ConvertI64SignedF64 => (value as i64 as f64).to_bits(),
-        Conversion::ConvertI64UnsignedF64 => unsigned_to_f64(value).to_bits(),
-        Conversion::WrapI64 |
-        Conversion::ExtendI32Signed |
-        Conversion::ExtendI32Unsigned |
-        Conversion::TruncateF32SignedI32 |
-        Conversion::TruncateF32UnsignedI32 |
-        Conversion::TruncateF64SignedI32 |
-        Conversion::TruncateF64UnsignedI32 |
-        Conversion::TruncateF32SignedI64 |
-        Conversion::TruncateF32UnsignedI64 |
-        Conversion::TruncateF64SignedI64 |
-        Conversion::TruncateF64UnsignedI64 |
-        Conversion::SaturateF32SignedI32 |
-        Conversion::SaturateF32UnsignedI32 |
-        Conversion::SaturateF64SignedI32 |
-        Conversion::SaturateF64UnsignedI32 |
-        Conversion::SaturateF32SignedI64 |
-        Conversion::SaturateF32UnsignedI64 |
-        Conversion::SaturateF64SignedI64 |
-        Conversion::SaturateF64UnsignedI64 |
-        Conversion::PromoteF32 |
-        Conversion::DemoteF64 |
-        Conversion::ReinterpretF32I32 |
-        Conversion::ReinterpretF64I64 |
-        Conversion::ReinterpretI32F32 |
-        Conversion::ReinterpretI64F64 => unreachable!("only integer-to-float conversions reach here"),
+        _ => unsigned_to_f64(value).to_bits(),
     }
 }
 

@@ -183,7 +183,6 @@ impl super::Proofs<'_> {
         pc: usize,
         instruction: crate::bytecode::WideInstruction,
     ) -> Result<Option<StaticResult>, super::RepRefusal> {
-        use crate::bytecode::{Decoder, FieldLayout, InstructionField};
         if instruction.op().makes_script_call() {
             return Ok(None);
         }
@@ -193,13 +192,31 @@ impl super::Proofs<'_> {
             let plain = program.function(local as usize).plain_local(program, usize::from(slot));
             return Ok(plain.then_some(StaticResult(())));
         }
+        Ok(self
+            .transfer_is_static(function, pc, instruction)?
+            .then_some(StaticResult(())))
+    }
+
+    /// Whether the transfer at `pc` of `function` holds a value the solve proves static: a binding, a resolved
+    /// field, or a value, literal or proved row whose defined register is static.
+    #[cfg_attr(stencil_build, inline(always))]
+    fn transfer_is_static(
+        &self,
+        function: u32,
+        pc: usize,
+        instruction: crate::bytecode::WideInstruction,
+    ) -> Result<bool, super::RepRefusal> {
+        use crate::bytecode::{Decoder, FieldLayout, InstructionField};
         let family = instruction.op().staged();
         let binding = matches!(family, Some(Decoder::Names | Decoder::Local));
         // A key resolved to an own field has the same storage proof whether
         // it arrived through a named access or an indexed access.
-        let field = matches!(self.effect(function, pc), Some(Effect::Field { access: super::Access::Read(..), .. }));
+        let field = matches!(
+            self.effect(function, pc),
+            Some(Effect::Field { access: super::Access::Read(..), .. })
+        );
         if !binding && !field && !matches!(family, Some(Decoder::Value | Decoder::Literal | Decoder::Proved)) {
-            return Ok(None);
+            return Ok(false);
         }
         let rep = if let Some(register) = instruction.defined_register() {
             self.rep_normal(function, pc, instruction, register)?
@@ -208,6 +225,6 @@ impl super::Proofs<'_> {
         } else {
             None
         };
-        Ok((rep == Some(super::ClosedRep::Static)).then_some(StaticResult(())))
+        Ok(rep == Some(super::ClosedRep::Static))
     }
 }

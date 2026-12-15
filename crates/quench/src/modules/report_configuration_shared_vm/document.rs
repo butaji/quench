@@ -39,15 +39,20 @@ pub(super) fn document(
     let report = context.object_rooted()?;
     let header = header(context, event, trigger, filename)?;
     define_data(context, report, &[(Key::Name("header"), header)], Attrs::ENUMERABLE)?;
+    define_stack_members(context, report, error)?;
+    define_resource_members(context, report)?;
+    define_environment_members(context, report)?;
+    Ok(report)
+}
+
+/// The stack members: the JavaScript stack of the error, the JavaScript heap, and the empty native stack.
+fn define_stack_members(context: &mut Context<'_>, report: RootId, error: Option<RootId>) -> Result<(), RootedError> {
     let stack = javascript_stack(context, error)?;
     define_data(context, report, &[(Key::Name("javascriptStack"), stack)], Attrs::ENUMERABLE)?;
     let heap = javascript_heap(context)?;
     define_data(context, report, &[(Key::Name("javascriptHeap"), heap)], Attrs::ENUMERABLE)?;
     let native_stack = context.array_rooted(&[])?;
-    define_data(context, report, &[(Key::Name("nativeStack"), native_stack)], Attrs::ENUMERABLE)?;
-    define_resource_members(context, report)?;
-    define_environment_members(context, report)?;
-    Ok(report)
+    define_data(context, report, &[(Key::Name("nativeStack"), native_stack)], Attrs::ENUMERABLE)
 }
 
 /// The resource members: the process's resource usage, the thread's CPU usage, and the empty

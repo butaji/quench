@@ -79,13 +79,12 @@ fn ahead_lane_view(
     constants: &[Value],
     tiers: &'static quench_runtime::vm::tier_policy::Tiers,
 ) -> LaneView {
-    let count = function.code.len();
-    let records = SpecializedRegion::new(body_records(function, constants), false);
+    let (records, entries, accumulator_registers) = ahead_body_state(function, constants);
     LaneView {
         function: quench_rows::FunctionId::from_raw(function_id),
         start: std::cell::Cell::new(records.base()),
         records,
-        entries: first_entry_bits(count),
+        entries,
         tiers,
         cap: quench_rows::depth_state::CapFor::of(quench_runtime::jit_mode::process()),
         memory_register: None,
@@ -99,7 +98,7 @@ fn ahead_lane_view(
         prologue: SpecializedRegion::fresh_prologue(),
         tier: std::cell::OnceCell::new(),
         entry: crate::compiled::entry_cell::EntryCell::new(),
-        accumulator_registers: vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice(),
+        accumulator_registers,
         plain_backward_jump_sites: 0,
         field_records: Box::new([]), name_records: Box::new([]),
         int_speculating: Box::new([]),
@@ -109,6 +108,15 @@ fn ahead_lane_view(
         keyed: Default::default(), keyed_retired: Default::default(),
         keyed_demands: Default::default(), keyed_calls: Default::default(),
     }
+}
+
+/// The body's record region, its entry bits and its accumulator slots, all sized by its code.
+#[cfg(not(feature = "lane"))]
+fn ahead_body_state(function: &Function, constants: &[Value]) -> (SpecializedRegion, Box<[u64]>, Box<[u16]>) {
+    let count = function.code.len();
+    let records = SpecializedRegion::new(body_records(function, constants), false);
+    let accumulators = vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice();
+    (records, first_entry_bits(count), accumulators)
 }
 
 /// The entry bits of a body of `count` records: only its first record is an entry.

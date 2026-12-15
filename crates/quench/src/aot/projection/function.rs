@@ -144,6 +144,11 @@ struct Definer<'m, 'b, 'f> {
 /// The ordinary successors of an instruction: a jump has one, a branch two.
 const SUCCESSOR_SLOTS: usize = 2;
 
+/// The homes of a signature's parameters and results, one per representation group, declared in `builder`.
+fn declare_vars(builder: &mut Builder<'_>, signature: &Signature) -> Vec<Vars> {
+    signature.reps.iter().map(|&reps| homes::declare(builder, reps)).collect()
+}
+
 /// The function `index` as a Cranelift function, defined by its rows.
 pub(super) fn define(
     module: &Unit<'_>,
@@ -160,7 +165,7 @@ pub(super) fn define(
     let (program, local) = module.set.function(source);
     let code: Vec<_> = module.set.instructions(source);
     let blocks = leader_blocks(module, index, &mut builder, code.len() + 1)?;
-    let vars = signature.reps.iter().map(|&reps| homes::declare(&mut builder, reps)).collect();
+    let vars = declare_vars(&mut builder, signature);
     let catches = catch::catch_blocks(&mut builder, &module.set.record(source).handlers);
     let mut definer = Definer {
         module,

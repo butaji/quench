@@ -94,27 +94,33 @@ impl Vm {
                 .heap
                 .set_entries(source)
                 .map(|entries| entries.to_vec()),
-            IterationSource::Map => {
-                let pairs = self.intact_map_pairs(source)?;
-                Some(
-                    pairs
-                        .into_iter()
-                        .map(|pair| self.iterator_item_value((pair[0], Some(pair[1]))))
-                        .collect(),
-                )
-            }
-            IterationSource::String => {
-                let mut values = Vec::new();
-                let mut position = 0;
-                while let Some(((value, _), after)) =
-                    self.collection_iterator_item(IteratorKind::String, source, position)
-                {
-                    values.push(value);
-                    position = after;
-                }
-                Some(values)
-            }
+            IterationSource::Map => self.map_source_values(source),
+            IterationSource::String => Some(self.string_source_values(source)),
         }
+    }
+
+    /// The entries of an intact Map, each as its `[key, value]` item.
+    fn map_source_values(&mut self, source: Value) -> Option<Vec<Value>> {
+        let pairs = self.intact_map_pairs(source)?;
+        Some(
+            pairs
+                .into_iter()
+                .map(|pair| self.iterator_item_value((pair[0], Some(pair[1]))))
+                .collect(),
+        )
+    }
+
+    /// The code points of a string, each as its own value.
+    fn string_source_values(&mut self, source: Value) -> Vec<Value> {
+        let mut values = Vec::new();
+        let mut position = 0;
+        while let Some(((value, _), after)) =
+            self.collection_iterator_item(IteratorKind::String, source, position)
+        {
+            values.push(value);
+            position = after;
+        }
+        values
     }
 
     /// The live entries of a Map that iterates intact (`IterationSource::Map`).

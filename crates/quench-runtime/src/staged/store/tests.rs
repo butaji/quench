@@ -58,6 +58,12 @@ fn a_packed_store_takes_integers_references_and_constants_and_leaves_the_rest() 
             "the other half stays"
         );
     }
+}
+
+#[test]
+fn a_packed_store_refuses_what_it_cannot_hold() {
+    let mut heap = Heap::new();
+    let (object, shape) = object_of(&mut heap, 2);
     let before = read(&heap, object, shape, 1);
     for value in [Value::number(1.5), Value::integer(i32::MAX)] {
         assert!(

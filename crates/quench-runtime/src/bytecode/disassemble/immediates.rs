@@ -59,7 +59,11 @@ fn site_immediate(
 ) -> Option<fmt::Result> {
     Some(match role {
         ImmediateRole::TemplateSiteIndex => {
-            write!(output, " template-site={}", instruction.template_site_index())
+            write!(
+                output,
+                " template-site={}",
+                instruction.template_site_index()
+            )
         }
         ImmediateRole::RegExpLiteralSiteIndex => write!(
             output,
@@ -71,6 +75,20 @@ fn site_immediate(
             " literal-template={}",
             instruction.literal_template_index()
         ),
+        ImmediateRole::GlobalLexicalIndex => {
+            write!(output, " global-lexical={}", instruction.imm())
+        }
+        _ => return dispatch_site_immediate(output, role, instruction),
+    })
+}
+
+/// The indices of the program's call, object and superinstruction records.
+fn dispatch_site_immediate(
+    output: &mut String,
+    role: ImmediateRole,
+    instruction: WideInstruction,
+) -> Option<fmt::Result> {
+    Some(match role {
         ImmediateRole::MethodSiteIndex => {
             write!(output, " method-site={}", instruction.method_site_index())
         }
@@ -82,9 +100,6 @@ fn site_immediate(
             " superinstruction={}",
             instruction.superinstruction_index()
         ),
-        ImmediateRole::GlobalLexicalIndex => {
-            write!(output, " global-lexical={}", instruction.imm())
-        }
         _ => return None,
     })
 }

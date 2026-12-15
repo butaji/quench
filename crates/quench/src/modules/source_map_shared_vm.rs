@@ -18,10 +18,13 @@ mod construct;
 mod decode;
 #[path = "source_map_shared_vm/lookup.rs"]
 mod lookup;
+#[path = "source_map_shared_vm/source_data.rs"]
+mod source_data;
 
 pub(crate) use construct::{construct, line_lengths_getter, payload};
 pub(crate) use lookup::find_entry;
 use lookup::origin_at;
+use source_data::{line_lengths, source_map_data, source_mapping_url};
 
 /// Which source maps are honoured (`module.getSourceMapsSupport()`).
 #[derive(Clone, Copy)]
@@ -198,101 +201,6 @@ pub(crate) fn cache_module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(module)
 }
 
-/// The last `//# sourceMappingURL=` (or `/*# … */`) comment's URL in `source`.
-fn source_mapping_url(source: &str) -> Option<&str> {
-    const MARKER: &str = "sourceMappingURL=";
-    let mut found = None;
-    let mut rest = source;
-    while let Some(index) = rest.find("#") {
-        let (before, after) = rest.split_at(index);
-        let after = &after[1..];
-        let introduced = before.ends_with("//") || before.ends_with("/*");
-        let spaced = after.trim_start();
-        if introduced && spaced.len() < after.len() {
-            if let Some(url) = spaced.strip_prefix(MARKER) {
-                let end = url.find(char::is_whitespace).unwrap_or(url.len());
-                if end > 0 {
-                    found = Some(&url[..end]);
-                }
-            }
-        }
-        rest = after;
-    }
-    found
-}
-
-/// Node's `lineLengths(content)`: each line's UTF-16 length, lines ending at `\n`, U+2028
-/// or U+2029 (a `\r` stays in its line).
-fn line_lengths(source: &str) -> Vec<f64> {
-    let mut lengths = Vec::new();
-    let mut length = 0usize;
-    for character in source.chars() {
-        if matches!(character, '\n' | '\u{2028}' | '\u{2029}') {
-            lengths.push(length as f64);
-            length = 0;
-        } else {
-            length += character.len_utf16();
-        }
-    }
-    lengths.push(length as f64);
-    lengths
-}
-
-/// The source map `url` names relative to the module at `module_url`, with its sources
-/// made absolute (Node's `sourcesToAbsolute`), as JSON.
-fn source_map_data(module_url: &url::Url, url: &str) -> Option<String> {
-    let mut map: serde_json::Value = match url::Url::parse(url) {
-        Ok(parsed) if parsed.scheme() == "data" => data_url_json(&parsed)?,
-        Ok(_) => return None,
-        Err(_) => {
-            let path = module_url.join(url).ok()?.to_file_path().ok()?;
-            serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?
-        }
-    };
-    sources_absolute(&mut map, module_url)?;
-    map.as_object_mut()?.insert(
-        "sourceRoot".into(),
-        serde_json::Value::String(String::new()),
-    );
-    serde_json::to_string(&map).ok()
-}
-
-/// The JSON a `data:application/json` source map URL carries, plain or base64.
-fn data_url_json(parsed: &url::Url) -> Option<serde_json::Value> {
-    let (format, data) = parsed.path().split_once(',')?;
-    let mut parts = format.split(';');
-    if parts.next() != Some("application/json") {
-        return None;
-    }
-    let text = if format.split(';').next_back() == Some("base64") {
-        use base64::Engine;
-        String::from_utf8(
-            base64::engine::general_purpose::STANDARD
-                .decode(data)
-                .ok()?,
-        )
-        .ok()?
-    } else {
-        data.to_owned()
-    };
-    serde_json::from_str(&text).ok()
-}
-
-/// Prefix each source with the map's `sourceRoot` and resolve it against `module_url`.
-fn sources_absolute(map: &mut serde_json::Value, module_url: &url::Url) -> Option<()> {
-    let root = map
-        .get("sourceRoot")
-        .and_then(|root| root.as_str())
-        .unwrap_or_default()
-        .to_owned();
-    let sources = map.get_mut("sources")?.as_array_mut()?;
-    for source in sources.iter_mut() {
-        let relative = format!("{root}{}", source.as_str()?);
-        *source = serde_json::Value::String(module_url.join(&relative).ok()?.to_string());
-    }
-    Some(())
-}
-
 fn under_node_modules(url: &str) -> bool {
     url.contains("/node_modules/")
 }
@@ -317,6 +225,19 @@ pub(crate) fn maybe_cache(
     let Some(map_url) = source_mapping_url(source) else {
         return Ok(());
     };
+    let entry = cache_entry(c, &module_url, source, map_url)?;
+    let cache = crate::modules::js::memo(c, MODULE_CACHE, |c| c.null_object_rooted())?;
+    let install_key = c.string_rooted(module_url.as_str());
+    define_data(c, cache, &[(Key::Rooted(install_key), entry)], Attrs::ENUMERABLE)
+}
+
+/// A module's cache entry: its `lineLengths`, and the `data` of the source map `map_url` names.
+fn cache_entry(
+    c: &mut Context<'_>,
+    module_url: &url::Url,
+    source: &str,
+    map_url: &str,
+) -> Result<RootId, RootedError> {
     let entry = c.null_object_rooted()?;
     let lengths = line_lengths(source)
         .into_iter()
@@ -324,14 +245,12 @@ pub(crate) fn maybe_cache(
         .collect::<Vec<_>>();
     let lengths = c.array_rooted(&lengths)?;
     define_data(c, entry, &[(Key::Name("lineLengths"), lengths)], Attrs::ENUMERABLE)?;
-    let data = match source_map_data(&module_url, map_url) {
+    let data = match source_map_data(module_url, map_url) {
         Some(json) => c.parse_json_rooted(&json)?,
         None => c.null(),
     };
     define_data(c, entry, &[(Key::Name("data"), data)], Attrs::ENUMERABLE)?;
-    let cache = crate::modules::js::memo(c, MODULE_CACHE, |c| c.null_object_rooted())?;
-    let install_key = c.string_rooted(module_url.as_str());
-    define_data(c, cache, &[(Key::Rooted(install_key), entry)], Attrs::ENUMERABLE)
+    Ok(entry)
 }
 
 /// `module.findSourceMap(path)`: the `SourceMap` of the loaded module at `path` (a path or
@@ -408,13 +327,26 @@ pub(crate) fn find_origin(
     let Some(origin) = origin_at(c, this, line - 1.0, column - 1.0)? else {
         return Ok(result);
     };
+    write_origin(c, result, &origin, line, column)?;
+    Ok(result)
+}
+
+/// Writes the origin `findOrigin` reports onto `result`: the name, the file, and the original
+/// position the request's generated position is offset from.
+fn write_origin(
+    c: &mut Context<'_>,
+    result: RootId,
+    origin: &lookup::Origin,
+    line: f64,
+    column: f64,
+) -> Result<(), RootedError> {
     define_data(c, result, &[(Key::Name("name"), origin.name)], Attrs::ENUMERABLE)?;
     define_data(c, result, &[(Key::Name("fileName"), origin.source)], Attrs::ENUMERABLE)?;
     let line = c.number(origin.original[0] + (line - origin.generated[0]));
     define_data(c, result, &[(Key::Name("lineNumber"), line)], Attrs::ENUMERABLE)?;
     let column = c.number(origin.original[1] + (column - origin.generated[1]));
     define_data(c, result, &[(Key::Name("columnNumber"), column)], Attrs::ENUMERABLE)?;
-    Ok(result)
+    Ok(())
 }
 
 /// `module.SourceMap`.

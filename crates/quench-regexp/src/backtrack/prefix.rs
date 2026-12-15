@@ -26,14 +26,9 @@ pub(super) fn literal_prefix(expr: &Expr, flags: RegExpFlags, prefix: &mut Vec<P
             prefix.push(unit);
             true
         }
-        Expr::Sequence(parts) => {
-            for part in parts {
-                if !literal_prefix(part, flags, prefix) {
-                    return false;
-                }
-            }
-            true
-        }
+        Expr::Sequence(parts) => parts
+            .iter()
+            .all(|part| literal_prefix(part, flags, prefix)),
         _ => false,
     }
 }
