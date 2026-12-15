@@ -9,7 +9,7 @@ use super::callout::defining;
 use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
-use crate::bytecode::{ConstructArguments, Op, WideInstruction};
+use crate::bytecode::{ConstructArguments, SpreadRoute, WideInstruction};
 #[cfg(not(stencil_build))]
 use smallvec::SmallVec;
 
@@ -117,14 +117,20 @@ impl Operands {
 #[cfg(not(stencil_build))]
 #[inline(always)]
 pub(super) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>> {
-    match instruction.op() {
-        Op::CallSpread | Op::CallArray | Op::CallRest
+    match instruction.op().spread_route() {
+        SpreadRoute::Iterable | SpreadRoute::Rest | SpreadRoute::Array
             if !instruction.direct_eval() && !instruction.parameter_eval() =>
         {
             Some(spread_call(instruction))
         }
-        Op::Construct if instruction.is_super_construct() => Some(super_call(instruction)),
-        _ => None,
+        SpreadRoute::SuperConstruct if instruction.is_super_construct() => {
+            Some(super_call(instruction))
+        }
+        SpreadRoute::Iterable
+        | SpreadRoute::Rest
+        | SpreadRoute::Array
+        | SpreadRoute::SuperConstruct
+        | SpreadRoute::Other => None,
     }
 }
 
@@ -133,10 +139,10 @@ pub(super) fn decode<W, P>(instruction: WideInstruction) -> Option<Operation<W, 
 #[cfg(not(stencil_build))]
 fn spread_call<W, P>(instruction: WideInstruction) -> Operation<W, P> {
     let window = instruction.call_window();
-    let passing = match instruction.op() {
-        Op::CallSpread => Passing::Iterable,
-        Op::CallRest => Passing::Rest,
-        _ => Passing::Array,
+    let passing = match instruction.op().spread_route() {
+        SpreadRoute::Iterable => Passing::Iterable,
+        SpreadRoute::Rest => Passing::Rest,
+        SpreadRoute::Array | SpreadRoute::SuperConstruct | SpreadRoute::Other => Passing::Array,
     };
     Operation::SpreadCall {
         destination: instruction.result_register(),
@@ -204,7 +210,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::bytecode::ImmediateLayout;
+    use crate::bytecode::{ImmediateLayout, Op};
     use crate::staged::DecodeContext;
 
     type Row = Operation<u64, ()>;

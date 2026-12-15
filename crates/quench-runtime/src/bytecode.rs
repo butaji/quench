@@ -169,13 +169,14 @@ pub use op_catalog::{
     Class, Decoder, GenericStep, JsDenotation, OPCODE_COUNT, OwnedStep, Traits, ValueStep,
     opcode_name,
 };
+pub(crate) use op_catalog::{AllocationRoute, MethodReceiver, SpreadRoute};
 pub(crate) use op_roles::{
     CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
     env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
 };
 
 macro_rules! opcodes {
-    ($d:tt; $($name:ident; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? $(; class $class:ident)? $(; staged $decoder:ident)? $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
+    ($d:tt; $($name:ident; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? ; class $class:ident ; staged $decoder:ident ; spread_route $spread:ident ; method_receiver $receiver:ident ; allocation_route $allocation:ident $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         #[repr(u16)]
         #[quench_macros::native_operation_exports(19, "quench_js_op_")]
@@ -192,12 +193,18 @@ macro_rules! opcodes {
         impl Op {
             pub const COUNT: usize = [$(stringify!($name)),+].len();
             pub const NAMES: [&'static str; Self::COUNT] = [$(stringify!($name)),+];
-            const CLASSES: [Class; Self::COUNT] = [$(opcodes!(@class $($class)?)),+];
+            const CLASSES: [Class; Self::COUNT] = [$(opcodes!(@class $class)),+];
             #[inline(always)] pub const fn class(self) -> Class { Self::CLASSES[self as usize] }
             const TRAITS: [Traits; Self::COUNT] = [$(opcodes!(@traits $($($trait)+)?)),+];
             #[inline(always)] pub const fn traits(self) -> Traits { Self::TRAITS[self as usize] }
-            const DECODERS: [Option<Decoder>; Self::COUNT] = [$(opcodes!(@staged $($decoder)?)),+];
+            const DECODERS: [Option<Decoder>; Self::COUNT] = [$(opcodes!(@staged $decoder)),+];
             #[inline(always)] pub const fn staged(self) -> Option<Decoder> { Self::DECODERS[self as usize] }
+            /// The spread or super call row the staged spread decoder reads (`staged::spread`).
+            #[inline(always)] pub(crate) const fn spread_route(self) -> SpreadRoute { match self { $(Self::$name => SpreadRoute::$spread),+ } }
+            /// The receiver a method call row takes (`staged::forms`).
+            #[inline(always)] pub(crate) const fn method_receiver(self) -> MethodReceiver { match self { $(Self::$name => MethodReceiver::$receiver),+ } }
+            /// The allocation a literal row makes (`staged::allocation`).
+            #[inline(always)] pub(crate) const fn allocation_route(self) -> AllocationRoute { match self { $(Self::$name => AllocationRoute::$allocation),+ } }
             const GENERIC_STEPS: [Option<GenericStep>; Self::COUNT] = [$(opcodes!(@step $($step)?)),+];
             #[inline(always)] pub(crate) const fn generic_step(self) -> Option<GenericStep> { Self::GENERIC_STEPS[self as usize] }
             const OWNED_STEPS: [Option<OwnedStep>; Self::COUNT] = [$(opcodes!(@owned $($owned)?)),+];
@@ -296,9 +303,8 @@ macro_rules! opcodes {
     (@js $denotation:ident) => { JsDenotation::$denotation };
     (@js) => { JsDenotation::Unsupported };
     (@class $class:ident) => { Class::$class };
-    (@class) => { Class::Other };
+    (@staged None) => { None };
     (@staged $decoder:ident) => { Some(Decoder::$decoder) };
-    (@staged) => { None };
     (@step $step:ident) => { Some(GenericStep::$step) };
     (@step) => { None };
     (@owned $owned:ident) => { Some(OwnedStep::$owned) };

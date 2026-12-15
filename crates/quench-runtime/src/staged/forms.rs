@@ -13,7 +13,9 @@
 use super::DecodeContext;
 use crate::bytecode::Register;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{ConstructArguments, ImmediateLayout, Op, RETURN_REGISTER, WideInstruction};
+use crate::bytecode::{
+    ConstructArguments, ImmediateLayout, MethodReceiver, Op, RETURN_REGISTER, WideInstruction,
+};
 
 /// The row of a plain call: a call through a callee register, a receiver register and a window
 /// of arguments. `CallForm::of` reads its record as `CallForm::Plain` (the call arm), and
@@ -229,12 +231,12 @@ impl Invocation {
     ) -> Option<(Callee, Receiver, Arguments)> {
         let index = instruction.method_site_index();
         let site = context.method_site(index)?;
-        let receiver = match instruction.op() {
-            Op::CallMethod => Receiver::Register(instruction.register_b()),
-            Op::CallThisMethod => Receiver::This {
+        let receiver = match instruction.op().method_receiver() {
+            MethodReceiver::Register => Receiver::Register(instruction.register_b()),
+            MethodReceiver::This => Receiver::This {
                 path: site.receiver_path.get(),
             },
-            _ => return None,
+            MethodReceiver::Other => return None,
         };
         Some((
             Callee::Method {

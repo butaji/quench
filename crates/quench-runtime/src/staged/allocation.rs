@@ -6,7 +6,7 @@
 //! collection first.
 
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WideInstruction};
+use crate::bytecode::{AllocationRoute, WideInstruction};
 use crate::bytecode::{Register, RegisterList, RegisterWindow};
 
 /// What an allocation row makes. Every operand is static: the registers it reads are named by
@@ -149,25 +149,28 @@ impl Allocation {
         instruction: WideInstruction,
         following: &[WideInstruction],
     ) -> Option<(Register, Self)> {
-        let allocation = match instruction.op() {
-            Op::MakeObject => Self::Empty,
-            Op::MakeArray => Self::decode_array(instruction, following)?,
-            Op::MakeObject2 => Self::ObjectPair {
+        let allocation = match instruction.op().allocation_route() {
+            AllocationRoute::Empty => Self::Empty,
+            AllocationRoute::Array => Self::decode_array(instruction, following)?,
+            AllocationRoute::ObjectPair => Self::ObjectPair {
                 site: u32::try_from(instruction.object_site_index()).ok()?,
                 first: instruction.register_b(),
                 second: instruction.register_c(),
             },
-            Op::MakeObjectLiteral => Self::ObjectLiteral {
+            AllocationRoute::ObjectLiteral => Self::ObjectLiteral {
                 site: u32::try_from(instruction.object_site_index()).ok()?,
                 window: instruction.register_window(),
             },
-            Op::MakeClosure => Self::Closure {
+            AllocationRoute::Closure => Self::Closure {
                 function: instruction.closure_function_index(),
             },
-            Op::StringConcat => Self::Concat {
+            AllocationRoute::Concat => Self::Concat {
                 window: instruction.register_window(),
             },
-            _ => Self::decode_site_backed(instruction)?,
+            AllocationRoute::RegExp
+            | AllocationRoute::ConstArray
+            | AllocationRoute::Template
+            | AllocationRoute::Other => Self::decode_site_backed(instruction)?,
         };
         Some((instruction.result_register(), allocation))
     }
@@ -192,19 +195,25 @@ impl Allocation {
     /// The allocations whose value a table the function carries describes: a regular expression
     /// literal, a constant array and a literal template.
     fn decode_site_backed(instruction: WideInstruction) -> Option<Self> {
-        Some(match instruction.op() {
-            Op::CreateRegExpLiteral => Self::RegExp {
+        Some(match instruction.op().allocation_route() {
+            AllocationRoute::RegExp => Self::RegExp {
                 site: u32::try_from(instruction.regexp_literal_site_index()).ok()?,
                 callee: instruction.optional_register_b(),
             },
-            Op::MakeConstArray => Self::ConstArray {
+            AllocationRoute::ConstArray => Self::ConstArray {
                 constant: u32::try_from(instruction.constant_index()).ok()?,
                 count: instruction.element_count(),
             },
-            Op::MakeLiteralTemplate => Self::Template {
+            AllocationRoute::Template => Self::Template {
                 template: u32::try_from(instruction.literal_template_index()).ok()?,
             },
-            _ => return None,
+            AllocationRoute::Empty
+            | AllocationRoute::Array
+            | AllocationRoute::ObjectPair
+            | AllocationRoute::ObjectLiteral
+            | AllocationRoute::Closure
+            | AllocationRoute::Concat
+            | AllocationRoute::Other => return None,
         })
     }
 }
@@ -212,6 +221,7 @@ impl Allocation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bytecode::Op;
 
     /// Each allocation opcode decodes to its row with the operands the catalog fixes, and
     /// no other opcode decodes.
