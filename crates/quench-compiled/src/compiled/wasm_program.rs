@@ -420,11 +420,7 @@ fn optimized_body(
     let full_plan = settled.full_plans[index].as_ref()?;
     let body_build_started = diagnostics.then(quench_runtime::clock::host_instant);
     let body_memory_before = body_build_started.and_then(|_| jit_memory_snapshot());
-    let admitted = admission::specialize(admission::UnitRequest {
-        kind: admission::UnitKind::Wasm,
-        facts: Default::default(),
-    })
-    .compiled()?;
+    let admitted = wasm_admission()?;
     let built = WasmSpecializer {
         index,
         plans: &settled.plans,

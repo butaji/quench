@@ -83,7 +83,8 @@ fn stitch_callable(
         .collect()
 }
 
-/// Function `index`'s rows, its World (`Analysis::with_world`) naming only image symbols.
+/// Function `index`'s rows, specialized under the image's naming (`WasmTierChoice::Image`): only image
+/// symbols name its addresses.
 fn function_rows(
     analysis: &Analysis<'_>,
     index: usize,
@@ -91,7 +92,6 @@ fn function_rows(
     memory_slot: Option<u32>,
     full_plan: &Plan,
 ) -> Option<WasmImageRows> {
-    let function = analysis.code.function_get(index)?;
     let symbols = std::cell::RefCell::new(Vec::<Symbol>::new());
     let symbolic = |value: u64| value.wrapping_sub(SYMBOL_WORDS) < SYMBOL_RANGE;
     let callee = |callee: usize| entry_cell_word(callable, &symbols, callee);
@@ -103,21 +103,28 @@ fn function_rows(
         memory_stable: false,
         callouts: wasm_world::Callouts::all(UNNAMED),
     };
-    let returns = plans.get(index)?.as_ref()?.result.is_some();
-    let (code, named) = analysis.with_world(function, full_plan, memory_slot, naming, |world| {
-        wasm_stitch::stitch_naming(
-            function,
-            usize::from(function.params),
-            returns,
-            world,
-            &symbolic,
-        )
-    })?;
-    let named = named_symbols(named, symbols.into_inner())?;
-    Some(WasmImageRows {
-        code,
-        symbols: named,
-    })
+    let residual = WasmSpecializer {
+        index,
+        plans,
+        full_plan,
+        reference_site_ids: &[],
+        admitted: wasm_admission()?,
+        tier: WasmTierChoice::Image {
+            analysis,
+            memory_slot,
+            naming,
+            symbolic: &symbolic,
+        },
+    }
+    .specialize(analysis.code)
+    .ok()?;
+    match residual {
+        WasmResidual::Named(code, named) => Some(WasmImageRows {
+            code,
+            symbols: named_symbols(named, symbols.into_inner())?,
+        }),
+        WasmResidual::Compiled(..) | WasmResidual::Rows(_) => None,
+    }
 }
 
 /// The word of the entry cell of `callee` when it is `callable` here, else `None`.

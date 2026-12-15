@@ -189,7 +189,7 @@ pub mod wasm_image;
 #[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 pub mod wasm_world;
 use quench_runtime::vm::specializer::Specializer as _;
-use wasm_specializer::{WasmResidual, WasmSpecializer, WasmTierChoice};
+use wasm_specializer::{WasmResidual, WasmSpecializer, WasmTierChoice, wasm_admission};
 pub mod wasm_call_vm;
 /// The b-jit's Wasm codes equal the runtime's values (compile-time checks only).
 pub mod wasm_codes_check;

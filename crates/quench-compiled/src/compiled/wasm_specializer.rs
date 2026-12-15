@@ -26,6 +26,14 @@ pub enum WasmTierChoice<'s, 'a> {
         entry_cells: &'s [std::cell::Cell<usize>],
         callable: &'s BitSet,
     },
+    /// The AOT image's rows: the function stitched under the image's `naming` (its symbols, not this
+    /// process's cells), with `symbolic` naming the absolute words whose values the image fills.
+    Image {
+        analysis: &'s Analysis<'a>,
+        memory_slot: Option<u32>,
+        naming: wasm_world::Naming<'s>,
+        symbolic: &'s dyn Fn(u64) -> bool,
+    },
 }
 
 /// One Wasm function of one program, to be specialized for `tier`.
@@ -49,6 +57,17 @@ pub enum WasmResidual {
     Compiled(Box<ir::Function>, Box<ir::Function>),
     /// The function's stitched rows: its whole entry, in the `WasmEntry` ABI.
     Rows(Vec<u8>),
+    /// The image's rows, with the value of each absolute word they name (`symbolic`).
+    Named(Vec<u8>, Vec<(usize, u64)>),
+}
+
+/// The gate's proof that a Wasm function's specialization may run (`UnitKind::Wasm`).
+pub fn wasm_admission() -> Option<super::admission::CompiledUnit> {
+    super::admission::specialize(super::admission::UnitRequest {
+        kind: super::admission::UnitKind::Wasm,
+        facts: Default::default(),
+    })
+    .compiled()
 }
 
 impl Specializer for WasmSpecializer<'_, '_> {
@@ -90,6 +109,18 @@ impl Specializer for WasmSpecializer<'_, '_> {
                 (plans, entry_cells, callable),
                 memory_slot,
                 (full_plan, reference_site_ids),
+            ),
+            WasmTierChoice::Image {
+                analysis,
+                memory_slot,
+                naming,
+                symbolic,
+            } => image_residual(
+                analysis,
+                index,
+                (plans, full_plan),
+                memory_slot,
+                (naming, symbolic),
             ),
         }
     }
@@ -140,4 +171,37 @@ fn baseline_residual(
     )
     .map(WasmResidual::Rows)
     .ok_or_else(|| format!("function {index} does not stitch"))
+}
+
+/// The image's publication: the function's rows under the image's naming, with the value of each
+/// absolute word they name.
+fn image_residual(
+    analysis: &Analysis<'_>,
+    index: usize,
+    (plans, full_plan): (&[Option<Plan>], &Plan),
+    memory_slot: Option<u32>,
+    (naming, symbolic): (wasm_world::Naming<'_>, &dyn Fn(u64) -> bool),
+) -> Result<WasmResidual, String> {
+    let function = analysis
+        .code
+        .function_get(index)
+        .ok_or_else(|| format!("function {index} is not in the program"))?;
+    let returns = plans
+        .get(index)
+        .and_then(Option::as_ref)
+        .ok_or_else(|| format!("function {index} has no plan"))?
+        .result
+        .is_some();
+    let (code, named) = analysis
+        .with_world(function, full_plan, memory_slot, naming, |world| {
+            wasm_stitch::stitch_naming(
+                function,
+                usize::from(function.params),
+                returns,
+                world,
+                symbolic,
+            )
+        })
+        .ok_or_else(|| format!("function {index} does not stitch"))?;
+    Ok(WasmResidual::Named(code, named))
 }
