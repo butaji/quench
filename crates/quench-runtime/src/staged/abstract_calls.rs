@@ -21,7 +21,7 @@ pub(super) use super_call::realize_super;
 use crate::bytecode::Register;
 use crate::heap::Native;
 use crate::staged::program_set::ProgramSet;
-use crate::typed_ir::{Lattice, Type};
+use crate::typed_ir::Type;
 use crate::vm::native_rows::Made;
 
 /// A call as the solve resolves it: the caller and its position, the callee's value or the

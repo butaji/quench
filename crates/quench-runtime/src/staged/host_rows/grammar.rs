@@ -1,7 +1,8 @@
 //! A finite grammar for a pure text conversion. Each input range selects
 //! a column of four-bit successors. Both the concrete scanner and Emit
 //! read the same transitions. No table addresses survive specialization.
-use crate::staged::{Concrete, Stage, optic::{FieldLens, Lens}, region::Region, sealed, value_encoding::ValueLayout};
+use crate::staged::optic::Lens;
+use crate::staged::{Concrete, Stage, region::Region, sealed, value_encoding::ValueLayout};
 
 const BYTE_VALUES: usize = 1 << u8::BITS;
 const BITS: u64 = 4;

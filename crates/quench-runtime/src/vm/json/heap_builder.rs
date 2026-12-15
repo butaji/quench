@@ -5,7 +5,7 @@
 pub(super) mod parse_cache;
 use parse_cache::{JSON_CACHE_STRING_BYTES, JsonParseCache, JsonParseState};
 use quench_edge::id::{JsonEdge, JsonPath};
-use quench_edge::{Id, ShapeId};
+use quench_edge::{Id, LayoutId, ShapeId};
 
 type PathId = Id<JsonPath>;
 type EdgeId = Id<JsonEdge>;
@@ -33,6 +33,7 @@ struct JsonLayoutEdge {
     key: Range<u32>,
     atom: Atom,
     to: LayoutId,
+    first: EdgeId,
 }
 
 /// Where an object's keys have led so far: its layout, `JSON_UNPLANNED` once a key repeats;
@@ -52,6 +53,8 @@ const JSON_UNPLANNED: LayoutId = LayoutId::from_raw(u32::MAX);
 const JSON_EMPTY_LAYOUT: LayoutId = LayoutId::from_raw(0);
 /// The edge a layout or context expects next, or the last edge an object took, before any.
 const JSON_NO_EDGE: u32 = u32::MAX;
+/// `JSON_NO_EDGE` as an edge.
+const NO_EDGE: EdgeId = EdgeId::from_raw(JSON_NO_EDGE);
 /// The context of an object that is no member's value, nor within one.
 const JSON_ROOT_CONTEXT: u32 = 0;
 
@@ -197,7 +200,7 @@ impl<'v> JsonHeapBuilder<'v> {
         let next = self.vm.transition_shape(shape, atom);
         let to = self.layout_after_add(next);
         let key = self.key_source_range(atom);
-        self.cache.edges.push(JsonLayoutEdge { key, atom, to });
+        self.cache.edges.push(JsonLayoutEdge { key, atom, to, first: NO_EDGE });
         self.cache.first_keys.push(JSON_NO_EDGE);
         let edge = (self.cache.edges.len() - 1) as u32;
         self.cache.edge_index.insert((layout, atom), edge);
@@ -211,7 +214,7 @@ impl<'v> JsonHeapBuilder<'v> {
         }
         self.cache.layouts.push(JsonLayout {
             shape,
-            expected: JSON_NO_EDGE,
+            expected: NO_EDGE,
         });
         LayoutId::from_raw((self.cache.layouts.len() - 1) as u32)
     }
@@ -333,12 +336,12 @@ impl JsonBuilder for JsonHeapBuilder<'_> {
     }
     fn layout(&mut self, parent: Option<&JsonObjectLayout>) -> JsonObjectLayout {
         let context = match parent {
-            Some(parent) if parent.last != JSON_NO_EDGE => parent.last + 1,
+            Some(parent) if parent.last != NO_EDGE => parent.last + 1,
             _ => JSON_ROOT_CONTEXT,
         };
         JsonObjectLayout {
             layout: JSON_EMPTY_LAYOUT,
-            last: JSON_NO_EDGE,
+            last: NO_EDGE,
             context,
         }
     }

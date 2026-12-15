@@ -5,7 +5,6 @@ use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;
-use crate::staged::Strict;
 
 impl Vm {
     #[inline(always)]

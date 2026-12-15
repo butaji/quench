@@ -1,7 +1,6 @@
 //! The checks of a program's site tables: method, field, object and literal, RegExp and argument sites.
 
 use super::*;
-use crate::bytecode::control_flow::instruction_at;
 
 impl ResidualProgram {
     #[inline]

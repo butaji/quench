@@ -47,15 +47,6 @@ impl<S: Summary> Stage for Summarized<S> {
         self.note(Primitive::Load(at.region));
         self.inner.load_cell(cell, at, base, offset)
     }
-    fn store_cell(&mut self, cell: StoreCell, at: Access, base: AbstractValue, offset: i32, value: AbstractValue) {
-        self.note(Primitive::Store(at.region));
-        self.inner.store_cell(cell, at, base, offset, value);
-    }
-
-    fn load_cell(&mut self, cell: LoadCell, at: Access, base: AbstractValue, offset: i32) -> AbstractValue {
-        self.note(Primitive::Load(at.region));
-        self.inner.load_cell(cell, at, base, offset)
-    }
     fn load_site(&mut self, at: Access, base: AbstractValue, offset: u64) -> AbstractValue {
         self.note(Primitive::Load(at.region));
         self.inner.load_site(at, base, offset)

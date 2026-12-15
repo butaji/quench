@@ -6,7 +6,6 @@ use super::*;
 use crate::staged::{Arenas, Concrete};
 use crate::typed_ir::Referent;
 use quench_edge::ShapeId;
-use quench_edge::class_of;
 
 /// Bits per radix pass when ordering property owners by arena offset. Each
 /// pass counts into a table of `2^bits` buckets, which every compacting

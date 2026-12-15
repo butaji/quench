@@ -175,7 +175,7 @@ impl LaneView {
     /// As `claim_for_tier`: no lane body or handler of this entry runs.
     pub unsafe fn restore_prologue(&self, tier_prologue: *const ()) {
         // SAFETY: the function's contract.
-        unsafe { crate::vm::rewrite::detached(&mut *self.prologue.get(), tier_prologue, crate::vm::rewrite::Rule::Retire) };
+        unsafe { rewrite::detached::<Retire>(&mut *self.prologue.get(), tier_prologue, UNCONDITIONAL) };
     }
 
     /// Admits every record as a lane entry: a body compiled ahead (`AheadImages`) leaves at any record it does not
@@ -188,16 +188,6 @@ impl LaneView {
     /// Its lane-body tier state, made on first use.
     #[inline]
     pub fn tier(&self) -> &LaneTier {
-        match self.tier.get() {
-            Some(tier) => &**tier,
-            None => self.make_tier(),
-        }
-    }
-
-    /// Makes the view's lane-body tier state (`tier`'s first use), off the hot path.
-    #[cold]
-    #[inline(never)]
-    fn make_tier(&self) -> &LaneTier {
         self.tier.get_or_init(Box::default)
     }
 
@@ -214,9 +204,6 @@ impl LaneView {
     pub fn set_resident(&self, residual: Option<std::rc::Rc<CodeResidual>>) {
         // SAFETY: as `installed`; a transition runs no lane body.
         unsafe { *self.tier().resident.get() = residual };
-        // The threshold the decision was made for belonged to the body it held before: the next entry decides again.
-        // SAFETY: as above; the lane body's counts are written here only at a transition.
-        unsafe { (*self.tier().tier_lane.get()).next_decision_at = 0 };
     }
 
     /// Repoints the view after the code memo evicted its body residual at `depth` (`tier_machine::evicted`). The evicted
@@ -321,14 +308,13 @@ impl LaneView {
     /// A record whose handler changed since (`operator_row` widened it) already runs a checked one;
     /// a loop header's handler is held by its site.
     pub(in crate::vm) fn retire_int_speculation(&self) {
-        use crate::vm::rewrite::{self, Rule};
         for &(pc, proven, checked) in &self.int_speculating {
             if self.records.kind(pc as usize) == proven.kind() {
-                rewrite::region(&self.records, pc as usize, checked, Rule::Retire);
+                rewrite::region::<Retire>(&self.records, pc as usize, checked, UNCONDITIONAL);
             }
             for site in &self.loops {
                 if site.header == pc && site.header_row.get().kind() == proven.kind() {
-                    rewrite::loop_header(site, checked, Rule::Retire);
+                    rewrite::loop_header::<Retire>(site, checked, UNCONDITIONAL);
                 }
             }
         }
@@ -336,19 +322,19 @@ impl LaneView {
 
     /// Gives every record whose row `map` names another that one, the loop headers' held
     /// rows too: a retired speculation's rows take their checked forms.
-    pub(in crate::vm) fn rewrite_rows(
+    pub(in crate::vm) fn rewrite_rows<R: crate::vm::rewrite::RuleSite>(
         &self,
         map: &impl Fn(RowKind) -> Option<LaneRow>,
-        rule: crate::vm::rewrite::Rule,
+        assumed: quench_rows::guard::Assumes<R::Needs>,
     ) {
         for pc in 0..self.records.len() {
             if let Some(checked) = map(self.records.kind(pc)) {
-                rewrite::region(&self.records, pc, checked, rule);
+                rewrite::region::<R>(&self.records, pc, checked, assumed);
             }
         }
         for site in &self.loops {
             if let Some(checked) = map(site.header_row.get().kind()) {
-                rewrite::loop_header(site, checked, rule);
+                rewrite::loop_header::<R>(site, checked, assumed);
             }
         }
     }

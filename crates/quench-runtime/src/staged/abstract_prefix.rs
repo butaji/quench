@@ -2,6 +2,7 @@
 //! construction's fresh record is reached by no other code until the constructor exposes or returns `this`, or
 //! runs anything that may reach it, so at that point every atom stored on all paths to it is its own. A path that
 //! raises makes no record and counts for nothing.
+use super::program_set::ProgramSet;
 use super::{DecodeContext, Operation};
 use crate::bytecode::{
     Atom, Dataflow, FieldBase, FieldLookup, Op, ResidualProgram, Successors, WideInstruction,
@@ -26,16 +27,6 @@ impl Effect {
             Self::Read(atom)
         } else {
             Self::Quiet
-        }
-    }
-
-    /// Whether this effect observes `this` while the atoms `own` are stored on it: an escape always
-    /// does, and a read does unless it reads a field already established as own.
-    fn observes(&self, own: &[Atom]) -> bool {
-        match self {
-            Self::Observes => true,
-            Self::Read(atom) => !own.contains(atom),
-            Self::Store(_) | Self::Quiet => false,
         }
     }
 }
@@ -98,7 +89,8 @@ fn undecoded_effect(program: &ResidualProgram, instruction: WideInstruction) -> 
     }
 }
 
-/// The atoms function `index` stores on `this` on every path before `this` can be observed.
+/// The atoms function `index` stores on `this` on every path before `this` can be observed, as global atoms: its
+/// own file's rows decode it (`ProgramSet::context`, `ProgramSet::instructions`).
 #[cold]
 pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32) -> Vec<Atom> {
     let function = set.record(index);
@@ -106,12 +98,19 @@ pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32) -> Vec<Atom> {
     if !function.handlers.is_empty() {
         return Vec::new();
     }
-    let code: Vec<WideInstruction> = function.instructions().collect();
-    let effects: Vec<Effect> = code.iter().map(|&instruction| effect(program, instruction, context)).collect();
+    let (program, _) = set.function(index);
+    let context = set.context(index);
+    let code = set.instructions(index);
+    let effects: Vec<_> = code
+        .iter()
+        .map(|&op| effect(program, op, context))
+        .collect();
     let successors = Successors::of(function, &code);
     let stored = solve(&code, &successors, MustStore { effects: &effects });
     let mut observed = effects.iter().zip(&stored).filter_map(|(effect, entry)| {
-        let own = entry.as_ref()?.as_ref()?;
+        let Prefix::Building(own) = entry.as_ref()? else {
+            return None;
+        };
         effect.observes(own).then_some(own)
     });
     let Some(first) = observed.next() else {

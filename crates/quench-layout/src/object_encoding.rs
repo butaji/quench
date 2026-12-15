@@ -93,7 +93,6 @@ pub const BLOCK_WORDS: usize = RECORDS_PER_BLOCK / OCCUPANCY_WORD_BITS;
 #[repr(C)]
 pub struct RecordBlock {
     pub occupied: [u64; BLOCK_WORDS],
-    /// Atomic: parallel markers set bits of one word at once (`mark_if_new`); native code reads the words plainly.
     pub marked: [AtomicU64; BLOCK_WORDS],
     /// Young records that survived one minor collection (`PromotionAge::Second`): unmarked,
     /// swept by the next minor collection, which frees or promotes them.
@@ -170,18 +169,14 @@ impl RecordBlock {
         self.occupied[word_index] &= !(1_u64 << bit);
     }
 
-    /// Sets record `index`'s mark bit when the bit is clear: `true` for the one caller that set it, among parallel
-    /// markers. The caller checks occupancy.
+    /// Sets record `index`'s mark bit when the bit is clear: `true` for the one caller that set
+    /// it. The caller checks occupancy (`mark_in`).
     #[inline(always)]
     pub fn mark_if_new(&self, index: usize) -> bool {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let mask = 1_u64 << (index % OCCUPANCY_WORD_BITS);
         debug_assert!(self.occupied[word_index] & mask != 0);
-        let word = &self.marked[word_index];
-        if word.load(Ordering::Relaxed) & mask != 0 {
-            return false;
-        }
-        word.fetch_or(mask, Ordering::Relaxed) & mask == 0
+        mark_word_if_new(&self.marked[word_index], mask)
     }
 
     #[inline]
@@ -189,5 +184,50 @@ impl RecordBlock {
         let word_index = index / OCCUPANCY_WORD_BITS;
         let bit = index % OCCUPANCY_WORD_BITS;
         self.marked[word_index].load(Ordering::Relaxed) & (1_u64 << bit) != 0
+    }
+}
+
+impl Default for RecordBlock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Atomically claim a single mark bit. Marking records visitation only, not payload publication.
+#[inline(always)]
+pub fn mark_word_if_new(word: &AtomicU64, mask: u64) -> bool {
+    if word.load(Ordering::Relaxed) & mask != 0 {
+        return false;
+    }
+    word.fetch_or(mask, Ordering::Relaxed) & mask == 0
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn record_marks_have_one_winner_per_bit_across_workers() {
+        let mut block = RecordBlock::new();
+        let start = OCCUPANCY_WORD_BITS - 1;
+        let end = start + 3;
+        block.set_occupancy_range(start, end, true);
+        let wins = std::thread::scope(|scope| {
+            let block = &block;
+            let workers: Vec<_> = (0..4)
+                .map(|_| scope.spawn(move || (start..end).filter(|&i| block.mark_if_new(i)).count()))
+                .collect();
+            workers.into_iter().map(|worker| worker.join().unwrap()).sum::<usize>()
+        });
+        assert_eq!(wins, end - start);
+        assert!((start..end).all(|i| block.is_marked(i)));
+        assert!(!block.is_marked(start - 1));
+        assert!(!block.is_marked(end));
+    }
+
+    #[test]
+    fn native_mark_words_follow_occupancy_without_padding() {
+        let bytes = core::mem::size_of::<[u64; BLOCK_WORDS]>();
+        assert_eq!(core::mem::offset_of!(RecordBlock, marked), bytes);
+        assert_eq!(core::mem::size_of::<RecordBlock>(), 4 * bytes);
     }
 }

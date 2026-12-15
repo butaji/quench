@@ -152,7 +152,7 @@ impl ExecProofs {
         slot: SlotIndex,
         subscribe: impl FnOnce(&Rc<ClearOnRetire>) -> bool,
     ) -> bool {
-        let Some(slot) = HeldCache::hold(slot, |dep| {
+        let Some(cache) = HeldCache::hold(RegExpExecProof { shape, exec_slot: slot }, |dep| {
             subscribe(dep) && hold_fuse(dep, IntactFuse::RegExpExec)
         }) else {
             return false;
@@ -165,7 +165,7 @@ impl ExecProofs {
                     .borrow()
                     .as_ref()
                     .and_then(|old| old.with(|old| *old))
-                    .is_none_or(|old| old.shape == proof.shape)
+                    .is_none_or(|old| old.shape == shape)
             })
             .unwrap_or_else(|| {
                 let at = usize::from(self.next.get());
@@ -250,7 +250,8 @@ pub(super) struct RegExpLayout<M = ()> {
     prototype_object: Value,
     receiver: ShapeId,
     prototype: ShapeId,
-    exec_slot: SlotIndex,
+    slot: SlotIndex,
+    method: M,
 }
 
 impl<M> RegExpLayout<M> {

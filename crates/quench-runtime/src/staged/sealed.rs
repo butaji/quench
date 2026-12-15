@@ -9,8 +9,8 @@
 
 use crate::staged::machine::Staged;
 use crate::bytecode::Atom;
-use super::machine::Staged;
 use super::Stage;
+use super::region::Region;
 use super::machine::{Lane, Machine, MachineScalar, Unary};
 
 /// The bytes of one field word: every field takes a word, whatever it holds.

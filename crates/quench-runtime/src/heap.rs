@@ -174,7 +174,7 @@ pub use array_proofs::{
 mod cell;
 mod dependencies;
 pub(crate) use dependencies::{
-    ChainCell, FactStore, InternedChains, NO_INHERITED_LAYOUT, ProofKind,
+    FactStore, InternedChains, NO_INHERITED_LAYOUT, ProofKind,
 };
 pub use dependencies::{
     INHERITED_FIELD_CACHE_MAX_DEPTH, InheritedFieldAnswer, InheritedFieldCache,

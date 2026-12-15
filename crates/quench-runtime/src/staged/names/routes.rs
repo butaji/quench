@@ -10,9 +10,7 @@ use super::locals::{
     iterator_cleanup_push, load_environment, store_environment,
 };
 use super::{CaptureKinds_, LocalStep, Protocol, RoutedKinds_, SpreadKinds_};
-use crate::staged::ArenaStage;
-use crate::staged::op_kind::KindGroup;
-use crate::staged::CallKind;
+use crate::staged::op_kind::{KindGroup, route, kind_types::*};
 
 /// Leave the row `Unresolved` unless a dispatcher for `$KIND` admits the kind group `$group` (`op_kind::admits`).
 /// The test is a constant, so an admitted row compiles to its body alone.

@@ -1,10 +1,9 @@
 //! The VM's proved facts about intrinsics and prototype chains (`RuntimeProofs`).
 
-
+use quench_rows::SlotIndex;
 use crate::vm::cache_dependents::HeldCache;
 use super::*;
 use quench_edge::ShapeId;
-use crate::vm::cache_dependents::HeldCache;
 
 /// Proved facts about intrinsics and prototype chains, each retired when what it read changes.
 #[quench_macros::test_visible]

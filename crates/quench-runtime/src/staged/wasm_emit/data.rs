@@ -4,12 +4,13 @@
 //! lowering built before, so the bytecode is unchanged.
 
 use crate::bytecode::{ImmediateLayout, Op, Register, WideInstruction};
+use super::three_registers;
 use crate::wasm::i31::I31Operator;
 
 /// `result = conversion(input)`, an externref internalize or externalize, `conversion` the
 /// lowering's selector.
-pub(crate) fn external_conversion(result: Register, input: Register, conversion: u32) -> Emission {
-    Emission::new(Op::WasmExternalConversion, result, input, Register::from_raw(0), conversion)
+pub(crate) fn external_conversion(result: Register, input: Register, conversion: u32) -> WideInstruction {
+    three_registers(Op::WasmExternalConversion, result, input, Register::from_raw(0), conversion)
 }
 
 /// `result = left === right` on references.
@@ -32,7 +33,7 @@ pub(crate) fn ref_test(
             reference,
             descriptor,
             target),
-        None => Emission::new(Op::WasmRefTest, result, reference, Register::from_raw(0), target),
+        None => three_registers(Op::WasmRefTest, result, reference, Register::from_raw(0), target),
     }
 }
 
@@ -48,18 +49,18 @@ pub(crate) fn ref_cast(
         Some(descriptor) => {
             super::three_registers(Op::WasmDescriptorCast, result, input, descriptor, target)
         }
-        None => Emission::new(Op::WasmRefCast, result, input, Register::from_raw(0), target),
+        None => three_registers(Op::WasmRefCast, result, input, Register::from_raw(0), target),
     }
 }
 
 /// `result = input` where `input` is non-null, trapping with the `check` diagnostic otherwise.
-pub(crate) fn ref_as_non_null(result: Register, input: Register, check: u32) -> Emission {
-    Emission::new(Op::WasmRefAsNonNull, result, input, Register::from_raw(0), check)
+pub(crate) fn ref_as_non_null(result: Register, input: Register, check: u32) -> WideInstruction {
+    three_registers(Op::WasmRefAsNonNull, result, input, Register::from_raw(0), check)
 }
 
 /// `result = input is null`.
-pub(crate) fn ref_is_null(result: Register, input: Register) -> Emission {
-    Emission::new(Op::WasmRefIsNull, result, input, Register::from_raw(0), 0)
+pub(crate) fn ref_is_null(result: Register, input: Register) -> WideInstruction {
+    three_registers(Op::WasmRefIsNull, result, input, Register::from_raw(0), 0)
 }
 
 /// `target` is the reference an indirect call of `signature` reads from `table` at the index
@@ -69,8 +70,8 @@ pub(crate) fn indirect_target(target: Register, table: Register, signature: u32)
 }
 
 /// `result = the function reference of function_index`.
-pub(crate) fn ref_func(result: Register, function_index: u32) -> Emission {
-    Emission::new(Op::WasmRefFunc, result, Register::from_raw(0), Register::from_raw(0), function_index)
+pub(crate) fn ref_func(result: Register, function_index: u32) -> WideInstruction {
+    three_registers(Op::WasmRefFunc, result, Register::from_raw(0), Register::from_raw(0), function_index)
 }
 
 /// `result = table[index]`, `table` the table's binding register.
@@ -84,8 +85,8 @@ pub(crate) fn table_set(value: Register, table: Register, index: Register) -> Wi
 }
 
 /// `result = the size of table`.
-pub(crate) fn table_size(result: Register, table: Register) -> Emission {
-    Emission::new(Op::WasmTableSize, result, table, Register::from_raw(0), 0)
+pub(crate) fn table_size(result: Register, table: Register) -> WideInstruction {
+    three_registers(Op::WasmTableSize, result, table, Register::from_raw(0), 0)
 }
 
 /// `result = table.grow(delta, initial)`, `delta` the growth register.
@@ -137,23 +138,23 @@ pub(crate) fn table_copy(
 
 /// `destination = the instance binding of slot`, the register a memory or data segment is read
 /// through.
-pub(crate) fn instance_binding(destination: Register, slot: u32) -> Emission {
-    Emission::new(Op::WasmInstanceBinding, destination, Register::from_raw(0), Register::from_raw(0), slot)
+pub(crate) fn instance_binding(destination: Register, slot: u32) -> WideInstruction {
+    three_registers(Op::WasmInstanceBinding, destination, Register::from_raw(0), Register::from_raw(0), slot)
 }
 
 /// `destination = global`, the global whose binding register is `binding`.
-pub(crate) fn global_get(destination: Register, binding: Register) -> Emission {
-    Emission::new(Op::WasmGlobalGet, destination, binding, Register::from_raw(0), 0)
+pub(crate) fn global_get(destination: Register, binding: Register) -> WideInstruction {
+    three_registers(Op::WasmGlobalGet, destination, binding, Register::from_raw(0), 0)
 }
 
 /// `global = value`, the global whose binding register is `binding`.
-pub(crate) fn global_set(value: Register, binding: Register) -> Emission {
-    Emission::new(Op::WasmGlobalSet, value, binding, Register::from_raw(0), 0)
+pub(crate) fn global_set(value: Register, binding: Register) -> WideInstruction {
+    three_registers(Op::WasmGlobalSet, value, binding, Register::from_raw(0), 0)
 }
 
 /// `result = operator(input)` on an i31 reference, the operator its selector.
-pub(crate) fn i31_operation(result: Register, input: Register, operator: I31Operator) -> Emission {
-    Emission::new(Op::WasmI31, result, input, Register::from_raw(0), operator as u32)
+pub(crate) fn i31_operation(result: Register, input: Register, operator: I31Operator) -> WideInstruction {
+    three_registers(Op::WasmI31, result, input, Register::from_raw(0), operator as u32)
 }
 
 /// `effective = address + offset`, a memory32 effective address on `memory`, `offset` the
@@ -198,8 +199,8 @@ pub(crate) fn lane_replace(
 }
 
 /// `scalar = the lane selector of vector`.
-pub(crate) fn lane_extract(scalar: Register, vector: Register, selector: u32) -> Emission {
-    Emission::new(Op::WasmSimd, scalar, vector, Register::from_raw(0), selector)
+pub(crate) fn lane_extract(scalar: Register, vector: Register, selector: u32) -> WideInstruction {
+    three_registers(Op::WasmSimd, scalar, vector, Register::from_raw(0), selector)
 }
 
 /// `result = left op right` for the SIMD operator `selector` names (lane in its high bits).
@@ -223,8 +224,8 @@ pub(crate) fn memory_grow(result: Register, memory: Register, delta: Register) -
 }
 
 /// `result = the size of memory`.
-pub(crate) fn memory_size(result: Register, memory: Register) -> Emission {
-    Emission::new(Op::WasmMemorySize, result, memory, Register::from_raw(0), 0)
+pub(crate) fn memory_size(result: Register, memory: Register) -> WideInstruction {
+    three_registers(Op::WasmMemorySize, result, memory, Register::from_raw(0), 0)
 }
 
 /// `memory[output ..] = source[input ..]` over `length` bytes, the source a data segment's
@@ -276,8 +277,8 @@ pub(crate) fn memory_fill(
 }
 
 /// A sequentially consistent fence.
-pub(crate) fn atomic_fence() -> Emission {
-    Emission::new(Op::WasmAtomicFence, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), 0)
+pub(crate) fn atomic_fence() -> WideInstruction {
+    three_registers(Op::WasmAtomicFence, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), 0)
 }
 
 /// `result = the atomic operator (operator) on memory`, its window `inputs` registers wide.
@@ -291,8 +292,8 @@ pub(crate) fn atomic_access(
 }
 
 /// Drops the instance binding of element or data segment `slot`.
-pub(crate) fn segment_drop(slot: u16) -> Emission {
-    Emission::new(Op::WasmSegmentDrop, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), u32::from(slot))
+pub(crate) fn segment_drop(slot: u16) -> WideInstruction {
+    three_registers(Op::WasmSegmentDrop, Register::from_raw(0), Register::from_raw(0), Register::from_raw(0), u32::from(slot))
 }
 
 /// Copies `length` items of element segment `elements` into `table` at `output`, from `input`.

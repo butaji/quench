@@ -4,7 +4,6 @@ use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;
-use crate::code_dependencies::IntactFuse;
 
 impl Vm {
     pub(super) fn regexp_builtin_receiver_matcher(
@@ -124,7 +123,7 @@ impl Vm {
                 receiver: receiver_shape,
                 prototype: prototype_shape,
                 slot,
-                steady: None,
+                method: SymbolMethod { symbol, steady: None },
             },
         );
     }
@@ -173,7 +172,7 @@ impl Vm {
             layout.matches(realm, proto, receiver_shape)
                 && Some(layout.prototype) == proto_shape
         }) {
-            return Some((proto, layout.exec_slot));
+            return Some((proto, layout.slot));
         }
         let prototype = self
             .realm
@@ -217,7 +216,8 @@ impl Vm {
                 prototype_object: prototype,
                 receiver: receiver_shape,
                 prototype: prototype_shape,
-                exec_slot,
+                slot: exec_slot,
+                method: (),
             },
         );
     }

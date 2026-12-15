@@ -56,7 +56,7 @@ impl DependentCode for ClearOnRetire {
 /// value (`heap::record_prototype_values`). `false` where the reader table is full.
 pub(crate) fn hold_values(dependent: &Rc<ClearOnRetire>, shape: ShapeId) -> bool {
     let code: Rc<dyn DependentCode> = dependent.clone();
-    subscribe_values(shape, &code)
+    crate::heap::subscribe_prototype_values(shape, &code)
 }
 
 /// Holds `dependent` on `fuse`'s proof: it retires when the proof breaks (`code_dependencies::retire_fuse`). `false`
@@ -148,7 +148,7 @@ impl Vm {
     /// (`subscribe_values`), and the chain of its depth from its link. `false` where a reader table is full.
     pub fn hold_rests(&mut self, rests: Rests, code: &Rc<dyn DependentCode>) -> bool {
         let key = rests.0;
-        if let Some(shape) = key.holder_shape() && !subscribe_values(shape, code) {
+        if let Some(shape) = key.holder_shape() && !crate::heap::subscribe_prototype_values(shape, code) {
             return false;
         }
         key.depth() == 0 || self.hold_chain_code(key.link().prototype(), key.depth(), code)

@@ -2,7 +2,8 @@
 //! write, each over the frame's proof.
 
 use super::*;
-use op_kind::{admit, admitted, kind_types::*};
+use crate::staged::op_kind::KindGroup;
+use op_kind::{split_admitted, admitted, kind_types::*};
 
 #[path = "heap/arrays.rs"]
 mod arrays;
@@ -131,7 +132,7 @@ fn helper_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let operation = match admit::<KIND, IndexSetHelper_, _, _>(operation) {
+    let operation = match split_admitted::<KIND, IndexSetHelper_, _, _>(operation) {
         Ok(fields) => return index_set_helper_step(stage, frame, fields),
         Err(operation) => operation,
     };

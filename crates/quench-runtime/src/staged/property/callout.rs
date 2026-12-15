@@ -1,7 +1,7 @@
 //! The plans a frame answers by a callout of its VM: the frame's proved value, its host read, its
 //! geometry, length, entry lookup or private name, and a sealed record's place.
 
-use super::super::{ArenaStage, CallKind, Stage, sealed};
+use super::super::{ArenaStage, CallKind, Stage};
 use super::{FieldPlan, Owner, PropertyFrame};
 
 /// The plans the frame answers by a callout of its VM: a proved value, a host read, a geometry,

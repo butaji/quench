@@ -3,7 +3,6 @@
 use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
 use super::*;
 use quench_edge::ShapeId;
-use crate::vm::cache_dependents::{ClearOnRetire, hold_fuse};
 
 impl Vm {
     /// Whether ArraySpeciesCreate of the array `array` provably makes a plain array of this

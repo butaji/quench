@@ -2,7 +2,7 @@
 //! and the present own elements a result is made of, read straight from the backing.
 use super::*;
 use quench_edge::ShapeId;
-use crate::vm::cache_dependents::ClearOnRetire;
+use crate::vm::cache_dependents::HeldCache;
 
 /// The prototype links from `Array.prototype` to `Object.prototype`, whose layouts the proof holds.
 const OBJECT_PROTOTYPE_CHAIN_DEPTH: u8 = 2;

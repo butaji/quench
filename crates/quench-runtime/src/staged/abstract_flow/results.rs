@@ -154,17 +154,9 @@ impl Flow<'_> {
             if self.blocks.leaders.contains(at) || row.returns_from_frame() {
                 return false;
             }
-            let Some(op) = Operation::<(), ()>::decode(row, self.context) else {
-                return false;
-            };
-            match op {
-                Operation::Move { .. } | Operation::LoadConst { .. } => {}
-                Operation::StoreEnvLocal {
-                    slot,
-                    initialize: true,
-                    ..
-                } => return slot == opened,
-                Operation::CountedLoop { .. } | blocking_rows!() => return false,
+            let operation = Operation::<(), ()>::decode(row, self.context);
+            if matches!(operation, Some(Operation::Move { .. } | Operation::LoadConst { .. })) {
+                continue;
             }
             return matches!(
                 operation,

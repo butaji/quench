@@ -11,9 +11,40 @@
 use super::*;
 use crate::staged::proofs::ClosedRep;
 use crate::staged::value_encoding::ValueLayout;
+use crate::typed_ir::Rep;
 
 /// The `Byte` representation's word of `true`; `false` is 0 (`Value::as_bool`'s `u64::from`).
 const BYTE_TRUE: u64 = 1;
+
+/// Conversion between a runtime value and a machine representation.
+/// A failed conversion leaves the caller on its checked path.
+pub trait WordEncoding: Copy {
+    fn encode(self, bits: u64) -> Option<u64>;
+    fn decode(self, word: u64) -> Option<u64>;
+}
+
+impl WordEncoding for Rep {
+    /// The word of the runtime value `bits` in this representation, `None` where the representation cannot hold it.
+    fn encode(self, bits: u64) -> Option<u64> {
+        let value = Value::from_bits(bits);
+        match self {
+            Self::Int32 => encode_int32(value),
+            Self::Int64 => encode_int64(value),
+            Self::Float64 => encode_binary64(value),
+            Self::Tagged => Some(bits),
+        }
+    }
+
+    /// The runtime value's bits of the word `word` in this representation, `None` where no runtime value has it.
+    fn decode(self, word: u64) -> Option<u64> {
+        match self {
+            Self::Int32 => decode_int32(word as i64),
+            Self::Int64 => decode_int64(word as i64),
+            Self::Float64 => Some(Value::number(f64::from_bits(word)).to_bits()),
+            Self::Tagged => Some(word),
+        }
+    }
+}
 
 impl ClosedRep {
     /// The word of the runtime value `bits` in this closed representation, `None` where it cannot hold it.
@@ -52,6 +83,24 @@ fn encode_int32(value: Value) -> Option<u64> {
 /// The int32 of the sign-extended word `word`: a word is one when it is a sign-extended int32.
 fn decode_int32(word: i64) -> Option<u64> {
     i32::try_from(word).ok().map(|int| Value::integer(int).to_bits())
+}
+
+/// The integer bound of an `i64` word: the integers a binary64 holds exactly (`IntRange::EXACT`).
+const EXACT_LIMIT: i64 = 1 << f64::MANTISSA_DIGITS;
+
+/// An integer Number within `IntRange::EXACT` as its signed 64-bit word. `-0` and the non-integers are no such
+/// integer, and a NaN fails the round trip.
+fn encode_int64(value: Value) -> Option<u64> {
+    let number = value.as_number()?;
+    let int = number as i64;
+    let exact = (-EXACT_LIMIT..=EXACT_LIMIT).contains(&int) && int as f64 == number;
+    (exact && (int != 0 || number.to_bits() == 0)).then_some(int as u64)
+}
+
+/// The Number of the signed 64-bit word `word`, which is an exact integer; `Value::number` stores it as an int32
+/// where it is one. Any other word is no such integer.
+fn decode_int64(word: i64) -> Option<u64> {
+    (-EXACT_LIMIT..=EXACT_LIMIT).contains(&word).then(|| Value::number(word as f64).to_bits())
 }
 
 /// A Number as its binary64 bits, the int32s too; any other value is no binary64.

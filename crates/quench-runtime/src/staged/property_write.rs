@@ -8,7 +8,7 @@ use super::{ArenaStage, Stage};
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
 };
-use quench_facts::held::StoredProof;
+use quench_facts::held::{StoredProof, StoredValue};
 use super::store::{StoreTarget, own_store, slot_holds};
 use crate::bytecode::{Atom, FieldBase, Register};
 use quench_edge::LayoutId;
@@ -80,7 +80,7 @@ fn sealed_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base): (Register, Option<Register>),
-    (place, _proof): (super::sealed::Place, StoredProof),
+    (place, proof): (super::sealed::Place, StoredProof),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let record = base_word(

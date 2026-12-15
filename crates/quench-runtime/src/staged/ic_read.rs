@@ -94,6 +94,14 @@ pub(crate) fn own_constant_read<S: Stage>(
     Some(site_word(stage, value))
 }
 
+/// Materialize a per-site operand as a word.
+#[inline(always)]
+fn site_word<S: Stage>(stage: &mut S, bits: u64) -> S::Word {
+    let zero = stage.constant(0);
+    let bits = stage.site(bits);
+    stage.add_imm(zero, bits)
+}
+
 /// The value the string hint `(value)` records for the receiver word `word`: `None` (leaving at
 /// `miss`) for any receiver but a direct string. The dependency of the hint's site (`Dep::prototype`
 /// of `String.prototype`) stands for it, not a test here.

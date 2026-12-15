@@ -2,7 +2,6 @@
 
 use super::*;
 use crate::bytecode::Emit as _;
-use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(super) fn binding_iterator(&mut self, source: Register) -> BindingIterator {

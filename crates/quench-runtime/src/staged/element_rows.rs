@@ -19,7 +19,7 @@ use super::property::Owner;
 use super::typed_elements::{
     TypedView, typed_read, typed_read_value, typed_write, typed_write_int,
 };
-use super::op_kind::{admit, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
+use super::op_kind::{split_admitted, kind_types::{ElementRead_, ElementReadOperand_, ElementWrite_, ElementReadFields, ElementReadOperandFields, ElementWriteFields}};
 use super::{Concrete, ElementFrame, NumericStage, Operation, ArenaStage, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
@@ -353,15 +353,15 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ElementF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let operation = match admit::<KIND, ElementRead_, _, _>(operation) {
+    let operation = match split_admitted::<KIND, ElementRead_, _, _>(operation) {
         Ok(fields) => return read_step(stage, frame, fields),
         Err(operation) => operation,
     };
-    let operation = match admit::<KIND, ElementReadOperand_, _, _>(operation) {
+    let operation = match split_admitted::<KIND, ElementReadOperand_, _, _>(operation) {
         Ok(fields) => return load_operand_step(stage, frame, fields),
         Err(operation) => operation,
     };
-    if let Ok(fields) = admit::<KIND, ElementWrite_, _, _>(operation) {
+    if let Ok(fields) = split_admitted::<KIND, ElementWrite_, _, _>(operation) {
         return write_step(stage, frame, fields);
     }
     Step::Unresolved

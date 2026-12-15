@@ -14,7 +14,7 @@ use crate::bytecode::Atom;
 use super::DecodeContext;
 #[cfg(stencil_build)]
 use quench_edge::FunctionId;
-use crate::bytecode::Register;
+use crate::bytecode::{Register, RegisterWindow};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{
     ConstructArguments, ImmediateLayout, MethodReceiver, Op, RETURN_REGISTER, WideInstruction,

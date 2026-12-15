@@ -37,8 +37,9 @@ use super::{
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
     PromiseCell, PromiseRareTable, PushedProtos, SlotArena, SmallParts, StringRecord, SymbolData,
     WasmGcRecord,
-    mark_bits, mark_word_if_new, weak,
+    mark_bits, weak,
 };
+use crate::staged::object_encoding::mark_word_if_new;
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
 use super::extras_arena::ExtrasReader;

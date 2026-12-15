@@ -3,7 +3,7 @@
 use crate::vm::cache_dependents::hold_values;
 use super::*;
 use quench_edge::LayoutId;
-use crate::vm::cache_dependents::{ClearOnRetire, hold_values};
+use crate::vm::cache_dependents::ClearOnRetire;
 
 impl Vm {
     /// Whether `promise`'s species steps provably answer the intrinsic `%Promise%`: its

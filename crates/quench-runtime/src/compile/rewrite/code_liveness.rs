@@ -239,7 +239,7 @@ pub(super) fn substitute_register_read(
     to: Register,
 ) -> Option<Instr> {
     let op = instruction.op();
-    let [a, b, c] = InstructionField::ALL.map(|field| {
+    let fields = InstructionField::ALL.iter().map(|&field| {
         let value = instruction.field_value(field);
         match op.field_layout(field) {
             FieldLayout::Register if Register::from_raw(value) == from => to.raw(),

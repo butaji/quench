@@ -1,6 +1,7 @@
 
 use super::*;
 use quench_edge::ShapeId;
+use quench_rows::SlotIndex;
 
 /// The forwarding layers `Vm::forwarded_call` peels from one call: an uncurried builtin is
 /// two (its bound `call`, then `call`); more is left to the general call path, which needs

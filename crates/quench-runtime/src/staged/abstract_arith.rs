@@ -11,7 +11,7 @@ use super::{Float64, GeneralBinary, Int32, IntOf, NumberOf, NumericUpdate};
 use quench_edge::{Lattice, int32_of_type, number_of_type};
 use crate::ValueType;
 use crate::bytecode::{Operand, Register};
-use crate::typed_ir::{IntRange, Lattice, Reals, Type};
+use crate::typed_ir::{IntRange, Reals, Type};
 use crate::vm::operations::{BINARY_OP_CONCAT, binary_operator as op, unary_operator as unary};
 
 /// A Number or a BigInt: what an arithmetic operator answers on primitives.

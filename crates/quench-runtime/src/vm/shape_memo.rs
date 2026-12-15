@@ -190,15 +190,12 @@ pub(super) struct PlainAssignShape {
     pub(super) words: Option<u64>,
 }
 
-/// `PlainCopyShapeMemo` for `Set` (`Object.assign`): keyed also by the target's prototype,
-/// whose chain the copy proved intercepts none of the keys. Each entry is held on that chain's
-/// layouts (`HeldShapeMemo`).
-pub(super) type PlainAssignShapeMemo = HeldShapeMemo<(ShapeId, super::Value), PlainAssignShape>;
-
-/// A direct-mapped memo whose entries rest on facts: each holds its value in a `HeldCache`, which a retirement of
-/// the fact empties at the write, so a hit reads the entry and tests no fact.
-pub(super) struct HeldShapeMemo<K: Copy + Eq + Hash, V: Copy + 'static> {
-    entries: std::cell::RefCell<Vec<Option<(ShapeId, K, crate::vm::cache_dependents::HeldCache<V>)>>>,
+/// The pre-copy identities. A Set depends on the target prototype as well as both shapes.
+#[derive(Clone, Copy, Eq, PartialEq, Hash)]
+pub(super) struct CopySite {
+    pub(super) target: ShapeId,
+    pub(super) source: ShapeId,
+    pub(super) prototype: super::Value,
 }
 
 type HeldAssignment = super::cache_dependents::HeldCache<PlainAssignShape>;
@@ -232,13 +229,24 @@ impl PlainAssignShapeMemo {
         self.entries.borrow_mut().clear();
     }
 }
-/// The shape an empty ordinary target of the keyed shape takes when it adopts a source of the
-/// second key's shape (`Vm::adopt_source_shape`), a source whose shape is a chain of default
-/// string-key data adds from the root. Keyed by the target's shape, which must be the root, and
-/// the source's; the value is the shape the target takes. The chain is a fact of the source
-/// shape alone, so a hit skips the walk; the target and source object checks still run on
-/// every call. Entries are dropped with the other shape memos on shape compaction and VM reset.
-pub(super) type AdoptedShapeMemo = ShapeMemo<ShapeId, ShapeId>;
+
+impl super::Vm {
+    /// Publish once after a copy into an empty non-prototype. Its writes preserved the chain
+    /// we walked. Raw words additionally require the entire storage in order and matching owners.
+    pub(super) fn record_assign_shape_proof(
+        &mut self,
+        site: CopySite,
+        shape: ShapeId,
+        slots: &super::enumerable_key_memo::EnumerableSlots,
+    ) {
+        let words = (slots.contiguous() && self.heap.slot_encodings_match(site.source, shape, slots.len()))
+            .then(|| self.heap.slot_encoding_epoch());
+        let entry = PlainAssignShape { shape, words };
+        if let Some(held) = HeldAssignment::hold(entry, |dep| self.hold_chain_to_end(site.prototype, dep)) {
+            self.shape.plain_assign.record(site, held);
+        }
+    }
+}
 
 impl<K: Copy + Eq + Hash, V: Copy> Default for ShapeMemo<K, V> {
     fn default() -> Self {

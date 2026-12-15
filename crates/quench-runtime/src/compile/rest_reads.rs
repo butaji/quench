@@ -5,7 +5,6 @@
 //! the reads then read it, so every entry stays exact. A spread of the whole rest parameter
 //! (`f(...rest)`, a `Move` of it into the window of the `CallSpread` right after) becomes
 //! `CallRest`, which spreads the kept values where the register holds `undefined`.
-use crate::bytecode::Register;
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
 use crate::bitset::BitSet;
 use crate::bytecode::{

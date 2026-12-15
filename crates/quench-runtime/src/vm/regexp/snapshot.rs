@@ -24,9 +24,9 @@ impl crate::snapshot::Snap for RegExpIntrinsics {
         writer.bool(result_template.is_some());
         if let Some(RegExpResultTemplate { anchor, slots }) = result_template {
             writer.value(*anchor);
-            writer.len(index_slot.index());
-            writer.len(input_slot.index());
-            writer.len(groups_slot.index());
+            writer.len(slots.index.index());
+            writer.len(slots.input.index());
+            writer.len(slots.groups.index());
         }
         Ok(())
     }
@@ -51,9 +51,11 @@ impl crate::snapshot::Snap for RegExpIntrinsics {
         let result_template = if reader.bool()? {
             Some(RegExpResultTemplate {
                 anchor: reader.value()?,
-                index_slot: SlotIndex::from_usize(reader.len()?),
-                input_slot: SlotIndex::from_usize(reader.len()?),
-                groups_slot: SlotIndex::from_usize(reader.len()?),
+                slots: RegExpResultSlots {
+                    index: SlotIndex::from_usize(reader.len()?),
+                    input: SlotIndex::from_usize(reader.len()?),
+                    groups: SlotIndex::from_usize(reader.len()?),
+                },
             })
         } else {
             None

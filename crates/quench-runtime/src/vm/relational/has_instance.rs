@@ -5,7 +5,6 @@ use quench_rows::SlotIndex;
 
 use super::*;
 use quench_edge::ShapeId;
-use crate::vm::cache_dependents::{ClearOnRetire, HeldCache, hold_values};
 
 impl Vm {
     /// The slot of `constructor`'s own data `prototype` when it has no own `@@hasInstance`.

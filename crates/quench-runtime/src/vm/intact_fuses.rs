@@ -10,7 +10,6 @@ use super::iterators::IterationSource;
 use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
 use quench_edge::ShapeId;
-use crate::vm::cache_dependents::HeldCache;
 
 /// The iteration memos (`Vm::iteration_fuses_intact`): one per kind of iteration a use may take.
 pub(crate) const ITERATION_MEMOS: usize = 4;

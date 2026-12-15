@@ -2,7 +2,7 @@
 
 use quench_edge::class_of;
 use super::*;
-use quench_edge::{LayoutId, ShapeId, class_of};
+use quench_edge::{LayoutId, ShapeId};
 
 impl Heap {
     #[inline]

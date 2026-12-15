@@ -1,7 +1,6 @@
 //! Destructuring compilation: assignment patterns.
 
 use super::*;
-use crate::bytecode::Operations as _;
 
 impl FunctionCompiler<'_, '_> {
     pub(in crate::compile::ast) fn assign_pattern(

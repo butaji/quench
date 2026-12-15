@@ -2,6 +2,7 @@
 //! lowering emits by selector.
 
 use crate::bytecode::{Op, Register, WideInstruction};
+use super::three_registers;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::{I32BinaryOperator, I32UnaryOperator, I64BinaryOperator};
 
@@ -10,8 +11,8 @@ pub(crate) fn i32_unary(
     destination: Register,
     source: Register,
     operator: I32UnaryOperator,
-) -> Emission {
-    Emission::new(Op::WasmI32Unary, destination, source, Register::from_raw(0), operator as u32)
+) -> WideInstruction {
+    three_registers(Op::WasmI32Unary, destination, source, Register::from_raw(0), operator as u32)
 }
 
 /// `destination = left operator right` for an i64 operator.
@@ -56,8 +57,8 @@ pub(crate) fn i32_binary_immediate(
     destination: Register,
     left: Register,
     constant: u32,
-) -> Emission {
-    Emission::new(operator.immediate_op(), destination, left, Register::from_raw(0), constant)
+) -> WideInstruction {
+    three_registers(operator.immediate_op(), destination, left, Register::from_raw(0), constant)
 }
 
 /// `destination = (source >>> amount) & mask`, the bit-field extract a logical shift and a mask

@@ -181,8 +181,19 @@ impl Vm {
         slot: SlotIndex,
         prototype_guard: &AddPrototypeGuard,
     ) {
-        let entry = self.guarded_field_add(prototype_guard).with_transition(atom, transition);
-        self.record_field_add_cache(site, entry);
+        let (source_shape, layout) = source;
+        let guarded = self.guarded_field_add(prototype_guard);
+        self.record_field_add_cache(
+            site,
+            FieldAddCache {
+                atom,
+                source_shape,
+                target_shape,
+                slot: slot.word() as u16,
+                layouts: Object::add_layouts(layout, target_shape),
+                ..guarded
+            },
+        );
     }
 
     /// An empty add entry proving `guard`'s prototype chain, interned (`field_add_chains`).
@@ -224,14 +235,25 @@ impl Vm {
         value: Value,
         transition: (ShapeId, LayoutId, ShapeId, SlotIndex),
     ) {
+        let (shape, layout, target_shape, slot) = transition;
         // Once per transition: the add that creates `target_shape` seeds its slot from the
         // class's declared type, once the added `value` satisfies it; later adds of the shape
         // reuse this entry and its seed.
         if let Some(ty) = declared_field_type(p, function, atom) {
             self.heap
-                .seed_declared_slot(transition.after, usize::from(transition.slot), ty, value);
+                .seed_declared_slot(target_shape, slot.index(), ty, value);
         }
-        self.record_field_add_cache(site, FieldAddCache::EMPTY.with_transition(atom, transition));
+        self.record_field_add_cache(
+            site,
+            FieldAddCache {
+                atom,
+                source_shape: shape,
+                target_shape,
+                slot: slot.word() as u16,
+                layouts: Object::add_layouts(layout, target_shape),
+                ..FieldAddCache::EMPTY
+            },
+        );
     }
 
     /// The own entry a define of `atom` on `object` may take next time as a plain value write
@@ -333,7 +355,7 @@ impl Vm {
             self.field.tables.borrow_mut().keyed_adds[index].proved = Some(link);
             self.rest_on(key, FieldRest::Keyed(index));
         }
-        let slot = cache.slot_index();
+        let slot = SlotIndex::from_word(u32::from(cache.slot));
         self.apply_cached_field_add(object, atom, shape, cache.target_shape, slot, value);
         true
     }

@@ -74,15 +74,10 @@ impl Vm {
         edge: crate::staged::CountedLoop,
         pc: &mut usize,
     ) -> Result<(), JsError> {
-        let jump = match i.op() {
-            crate::bytecode::Op::CountedLoopPrep => {
-                self.counted_loop_prepare(p, f, crate::bytecode::Register::from_raw(i.a()))?
-            }
-            _ => self.counted_loop_advance(
-                f,
-                crate::bytecode::Register::from_raw(i.a()),
-                crate::bytecode::Register::from_raw(i.b()),
-            ),
+        use crate::staged::LoopPhase;
+        let jump = match edge.phase {
+            LoopPhase::Prep { .. } => self.counted_loop_prepare(p, f, edge.window)?,
+            LoopPhase::Step { register } => self.counted_loop_advance(f, register, edge.window),
         };
         if jump {
             *pc = edge.target as usize;

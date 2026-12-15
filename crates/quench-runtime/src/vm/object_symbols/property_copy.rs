@@ -1,6 +1,5 @@
 //! Object symbol-keyed property: property copy.
 
-use crate::staged::Strict;
 use crate::vm::shape_memo::CopySite;
 
 use super::*;

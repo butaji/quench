@@ -3,7 +3,6 @@
 //! instructions a path reaches. The solve records them as it runs each row, so no frame per
 //! instruction is kept.
 
-use crate::bytecode::Register;
 use super::abstract_frame::{AbstractFrame, Slot};
 use super::meaning_facts::reads_operator_operands;
 use crate::bitset::{BitSet, word_members};

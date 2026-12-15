@@ -1,7 +1,7 @@
 //! The tier guards and the taken back edge of `step`: each proves a fact where it holds, and leaves
 //! the row at its miss edge where it does not.
 use super::*;
-use crate::staged::op_kind::{KindGroup, admitted, route, kind_types::*};
+use crate::staged::op_kind::KindGroup;
 
 /// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The
 /// b-jit's jump stencils and the interpreter's loop edges (`dispatch_fast::loop_edge_step`) run it.

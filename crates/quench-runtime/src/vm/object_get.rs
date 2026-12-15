@@ -5,6 +5,7 @@ use crate::heap::PrivateBrand;
 use crate::vm::private_slots::refusals::PrivateAccess;
 use std::ops::ControlFlow;
 use quench_edge::ShapeId;
+use quench_rows::SlotIndex;
 
 mod chain_steps;
 mod function_reflection;

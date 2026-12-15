@@ -3,6 +3,7 @@
 use quench_edge::ShapeId;
 
 use super::*;
+use crate::Value;
 use crate::heap::ProtoLink;
 
 /// Prototypes an inherited field load may traverse to its holder, or to the end of the chain

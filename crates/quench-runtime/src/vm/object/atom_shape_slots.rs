@@ -94,7 +94,7 @@ impl Vm {
         key: PropertyKey,
     ) -> Option<SlotIndex> {
         if let Some(index) = self.shapes[shape.index()].lookup_index.get() {
-            return index.slot(key).map(slot_of_word);
+            return index.slot(key).map(SlotIndex::from_word);
         }
         // A key is only ever added to a shape that lacks it (`transition_data_property_shape`),
         // so a recorded add of `key` proves its absence without the walk. Objects that build

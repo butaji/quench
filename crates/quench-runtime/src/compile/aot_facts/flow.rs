@@ -7,7 +7,7 @@ use super::effects::{Ctx, Events, step};
 use super::scope::Scope;
 use super::value::{AotSlot, Key, PrototypeBase};
 use crate::bitset::BitSet;
-use crate::bytecode::{Atom, ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
+use crate::bytecode::{ControlEdge, Function, Successors, Traits, WideInstruction, used_registers};
 use crate::dataflow::{Dataflow, solve};
 use crate::typed_ir::{Rep, Type};
 

@@ -20,6 +20,7 @@
 //! the global `prototype_layout_epoch`.
 
 use crate::code_dependencies::{self as deps, DependentCode, space};
+use crate::value::Value;
 use std::cell::UnsafeCell;
 use std::ptr::NonNull;
 use std::rc::Rc;

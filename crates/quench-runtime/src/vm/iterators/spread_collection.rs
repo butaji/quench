@@ -1,7 +1,6 @@
 //! iterator protocol: spread collection.
 
 use super::*;
-use crate::vm::intact_fuses::{MAP_ITERATION_MEMO, SET_ITERATION_MEMO, STRING_ITERATION_MEMO};
 use quench_edge::ShapeId;
 
 impl Vm {

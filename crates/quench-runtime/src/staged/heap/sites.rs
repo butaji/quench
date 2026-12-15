@@ -1,8 +1,9 @@
 //! The property-add, naming and `instanceof` operations of a staged frame, each over the frame's
 //! miss edge or its operand words.
 
+use crate::staged::op_kind::KindGroup;
 use super::*;
-use op_kind::{admit, admitted};
+use op_kind::{split_admitted, admitted};
 
 /// The property-add and naming sites over the frame's miss edge: a hit defines the written word, a
 /// decline leaves the record to the VM (`add::site_add`, `naming::site_name`).
@@ -12,11 +13,11 @@ pub(super) fn site_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Num
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let operation = match admit::<KIND, AddSite_, _, _>(operation) {
+    let operation = match split_admitted::<KIND, AddSite_, _, _>(operation) {
         Ok(fields) => return add_site_step(stage, frame, fields),
         Err(operation) => operation,
     };
-    let operation = match admit::<KIND, NamingSite_, _, _>(operation) {
+    let operation = match split_admitted::<KIND, NamingSite_, _, _>(operation) {
         Ok(fields) => return naming_site_step(stage, frame, fields),
         Err(operation) => operation,
     };

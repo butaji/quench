@@ -2,7 +2,6 @@
 //! derived on first read, the runs of its root, and the code that folded such a slot's value. A written-once slot a read found initialized holds that
 //! value for every later read, while the root has run at most once, so its root environment
 //! is the program's only one.
-use crate::vm::ROOT_FUNCTION_ID;
 use super::{ProgramId, ProgramStore};
 use crate::Value;
 use crate::vm::ROOT_FUNCTION_ID;

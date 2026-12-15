@@ -17,7 +17,7 @@ use super::abstract_stage::{Abstract, AbstractValue, Site};
 use super::{Allocation, Constant, Frame, NamedStore};
 use crate::bytecode::{FieldBase, FieldLookup, Register};
 use crate::heap::Native;
-use crate::typed_ir::{Lattice, Type};
+use crate::typed_ir::Type;
 use crate::vm::native_rows::Holder;
 use crate::{ResidualProgram, Value, ValueType};
 use std::collections::{BTreeMap, HashMap, HashSet};

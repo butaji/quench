@@ -3,7 +3,6 @@ use super::*;
 use quench_rows::Lattice;
 use super::shape_tracking::referent_at;
 use quench_edge::ShapeId;
-use quench_edge::{Proven, SlotClass, class_of};
 
 impl ValueArena {
     /// Joins the classes and referents of a new object's initial `values` into the slots of

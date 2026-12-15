@@ -6,7 +6,6 @@
 //! collection first.
 
 #[cfg(not(stencil_build))]
-use quench_facts::ids::ConstantId;
 use crate::bytecode::{AllocationRoute, WideInstruction};
 use quench_facts::ids::ConstantId;
 use crate::bytecode::{Register, RegisterList, RegisterWindow};

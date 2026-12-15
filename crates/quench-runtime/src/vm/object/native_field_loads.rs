@@ -235,14 +235,16 @@ impl Vm {
         if entry.receiver == NO_FIELD_RECEIVER {
             return None;
         }
-        let holder = (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder);
-        let owner = holder.unwrap_or(entry.receiver);
-        let storage_len = self.shapes.get(ShapeId::from_raw(owner).index())?.storage_len();
+        let receiver = ShapeId::from_raw(entry.receiver);
+        let holder = (entry.holder != NO_FIELD_HOLDER).then_some(ShapeId::from_raw(entry.holder));
+        let owner = holder.unwrap_or(receiver);
+        let storage_len = self.shapes.get(owner.index())?.storage_len();
         if entry.slot.index() >= storage_len {
             return None;
         }
-        let specialization = self.field_shape_specialization(site, ShapeId::from_raw(entry.receiver))?;
-        let observed = self.heap.slot_facts(ShapeId::from_raw(owner), entry.slot.index());
+        let slot = entry.staged_slot();
+        let specialization = self.field_shape_specialization(site, receiver)?;
+        let observed = self.heap.slot_facts(owner, entry.slot.index());
         let layout = Self::entry_layout_id(entry);
         Some(crate::vm::engine_types::NativeFieldLoad {
             specialization,

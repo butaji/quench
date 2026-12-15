@@ -72,7 +72,7 @@ impl JsonParseState {
         self.layouts.clear();
         self.layouts.push(JsonLayout {
             shape: empty_shape,
-            expected: JSON_NO_EDGE,
+            expected: NO_EDGE,
         });
         self.edges.clear();
         self.first_keys.clear();
