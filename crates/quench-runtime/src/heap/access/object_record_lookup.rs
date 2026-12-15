@@ -337,6 +337,7 @@ impl Heap {
     }
 
     /// The Map and Set record reservation's base (`NATIVE_COLLECTION_LAYOUT`), where reserved.
+    #[inline]
     pub fn collection_record_base(&self) -> Option<*const u8> {
         self.collection_records
             .base_ptr()

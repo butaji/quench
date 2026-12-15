@@ -359,6 +359,7 @@ impl ElementArena {
 
 impl ElementArena {
     /// The runs' base address, fixed for the arena's life: the base staged code adds `run * stride` to.
+    #[inline]
     pub(crate) fn runs_base(&self) -> *const u64 {
         self.words.base_ptr()
     }
