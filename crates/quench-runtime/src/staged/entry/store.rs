@@ -5,7 +5,7 @@ use super::super::StagedRecordSpace;
 use super::super::object::{Form, exact_shape};
 use super::super::slot_store::store_slot;
 use super::*;
-use crate::typed_ir::Representation;
+use crate::typed_ir::{Representation, Type};
 #[cfg(stencil_build)]
 use super::super::elements::from_values;
 #[cfg(stencil_build)]
@@ -31,12 +31,15 @@ fn plain_store<S: ArenaStage>(
     );
     let plain = plain_payload(stage, payload);
     stage.guard(plain, miss)?;
+    // The slot is the entry's, read at run time: no shape's recorded type is known to the row, so the
+    // value's fact is `Type::ANY` (the staged row's proof is the entry's, not the slot's type).
     store_slot(
         stage,
         record,
         payload,
         slot,
         Form::Either,
+        Type::ANY,
         (value, Representation::Tagged),
         miss,
     )

@@ -181,7 +181,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         // The caller completes too, at its call record, as a returning frame call's does
         // (`return_script_frame_in_lane`).
         let (_, call_ip, _) = frame_state_in_lane(self.cx, call.caller, call.call_pc as usize);
-        Resumed::Exit(return_script_frame_in_lane(self.cx, call_ip, value, true))
+        Resumed::Exit(return_script_frame_in_lane(self.cx, call_ip, value))
     }
     #[inline(always)]
     fn resume_caller(&mut self, call: PendingGeneralCall, value: Value) -> Resumed {

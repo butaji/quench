@@ -53,7 +53,7 @@ fn body_on_jit_routes(
     // Every cell body is published here (`tier_machine::publish` from `pin_native_entry`): the
     // proved calls of the view, which skip the cell body, lose their proof.
     if !published && own.entry_published() {
-        unsafe { super::vm(cx) }.unprove_view_entries(own);
+        unsafe { super::vm(cx) }.retire_view_targets();
     }
     warming
 }
@@ -94,7 +94,7 @@ fn install_ahead_in_lane(
             .and_then(|unit| vm.install_ahead_body(unit, code, function, None, &[]))
     });
     if !published && own.entry_published() {
-        unsafe { super::vm(cx) }.unprove_view_entries(own);
+        unsafe { super::vm(cx) }.retire_view_targets();
     }
     installed
 }

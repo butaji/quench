@@ -355,6 +355,12 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
         Some(quench_runtime::tier_surface::index_free_chain_link())
     }
 
+    /// The row rests on the ordinary-elements proof its quickening took (`FLAG_ORDINARY`).
+    #[inline(always)]
+    fn rests_on_ordinary(&self) -> bool {
+        self.rests_ordinary
+    }
+
     /// The lane keeps no views: a read takes the element of any backing in place.
     #[inline]
     fn reads_any_backing(&self) -> bool {

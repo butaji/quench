@@ -104,10 +104,8 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     // An int32 pair notes nothing, so only a noted pair asks whether the kinds settled.
     // SAFETY: as the note's.
     // SAFETY: as the note's.
-    if let Some(proof) = unsafe {
-        proof::derivation::operands_settled(cx, ip, operands, result, const { form_facts(FORM).general })
-    } {
-        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::quicken(proof));
+    if unsafe { proof::derivation::operands_settled(cx, ip, operands, result, const { form_facts(FORM).general }) } {
+        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::INSTALL);
     }
 }
 

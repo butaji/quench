@@ -174,6 +174,8 @@ pub type quench_engine_fn_in_place_in_loop = fn(Native) -> bool;
 pub type quench_engine_fn_note_int_speculation_retired = fn() -> bool;
 #[allow(non_camel_case_types)]
 pub type quench_engine_fn_retire_running_lane_context = fn() -> ();
+pub type quench_engine_fn_retire_read_memos = fn(&mut Vec<ReadMemo>) -> ();
+pub type quench_engine_fn_retire_linked_calls = fn(&mut Vec<LinkedCall>) -> ();
 #[allow(non_camel_case_types)]
 pub type quench_engine_fn_names_dead_callee =
     fn(&[InlinedCall], &[DirectCallee], &dyn Fn(Value) -> bool) -> bool;
@@ -273,7 +275,12 @@ const _: signatures::quench_engine_fn_note_int_speculation_retired =
     quench_engine_fn_note_int_speculation_retired;
 const _: signatures::quench_engine_fn_retire_running_lane_context =
     quench_engine_fn_retire_running_lane_context;
+<<<<<<< HEAD
 const _: fn(&mut Vec<ReadMemo>) -> () = quench_engine_fn_retire_read_memos;
+=======
+const _: signatures::quench_engine_fn_retire_read_memos = quench_engine_fn_retire_read_memos;
+const _: signatures::quench_engine_fn_retire_linked_calls = quench_engine_fn_retire_linked_calls;
+>>>>>>> origin/claude/project-thread-pmhni9
 const _: signatures::quench_engine_fn_names_dead_callee = quench_engine_fn_names_dead_callee;
 const _: signatures::quench_engine_fn_jit_wasm_selective_enabled =
     quench_engine_fn_jit_wasm_selective_enabled;

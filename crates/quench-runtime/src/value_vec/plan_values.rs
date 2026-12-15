@@ -1,5 +1,6 @@
 use super::*;
 use super::shape_tracking::referent_at;
+use quench_edge::{Proven, SlotClass, class_of};
 
 impl ValueArena {
     /// Joins the classes and referents of a new object's initial `values` into the slots of
@@ -22,8 +23,9 @@ impl ValueArena {
         for (slot, value) in values.iter().copied().enumerate() {
             let owner = unsafe { *self.chain_owners.get_unchecked(chain + slot) };
             let referent = referent_at(referents, slot);
-            if !self.owner_admits(owner, value, referent) {
-                self.widen_owner_type(owner, SlotType::of(value), referent);
+            let class = class_of(value.to_bits());
+            if !self.owner_admits(owner, &class, referent) {
+                self.widen_owner_type(owner, SlotType::from_class(class.fact()), referent);
             }
         }
     }
@@ -69,7 +71,8 @@ impl ValueArena {
         let chain = unsafe { *self.shape_chains.get_unchecked(shape as usize) } as usize;
         for (slot, value) in values.iter().copied().enumerate() {
             let owner = unsafe { *self.chain_owners.get_unchecked(chain + slot) };
-            if !self.owner_admits(owner, value, referent_at(referents, slot)) {
+            let class = class_of(value.to_bits());
+            if !self.owner_admits(owner, &class, referent_at(referents, slot)) {
                 return false;
             }
         }
@@ -79,7 +82,7 @@ impl ValueArena {
     /// Whether `owner` already holds `value`'s class, and a `referent` leaves its referent
     /// unchanged: one load of each, no join.
     #[inline(always)]
-    fn owner_admits(&self, owner: u32, value: Value, referent: Referent) -> bool {
+    fn owner_admits(&self, owner: u32, class: &Proven<SlotClass>, referent: Referent) -> bool {
         // SAFETY: owners name `owner_types` and `owner_referents` entries (`slot_owner`), which
         // the two vectors size alike.
         let (held, held_referent) = unsafe {
@@ -88,7 +91,7 @@ impl ValueArena {
                 *self.owner_referents.get_unchecked(owner as usize),
             )
         };
-        held.admits(value) && held_referent.join(referent) == held_referent
+        held.edge_class().contains(class.fact()) && held_referent.join(referent) == held_referent
     }
 
     #[inline(never)]
@@ -144,13 +147,19 @@ impl ValueArena {
                 .chain_owners
                 .get_unchecked(*self.shape_chains.get_unchecked(shape as usize) as usize + slot)
         };
-        self.owner_admits(owner, value, referent)
+        self.owner_admits(owner, &class_of(value.to_bits()), referent)
     }
 
     /// Joins `value`'s class and `referent` into the representation `owner` names (`slot_owner`,
     /// valid while the shapes are); whether it widened.
     #[inline(always)]
-    pub(crate) fn join_slot_owner(&mut self, owner: u32, value: Value, referent: Referent) -> bool {
-        self.tracking && self.join_owner_type(owner, || SlotType::of(value), referent)
+    pub(crate) fn join_slot_owner(
+        &mut self,
+        owner: u32,
+        class: &Proven<SlotClass>,
+        referent: Referent,
+    ) -> bool {
+        self.tracking
+            && self.join_owner_type(owner, || SlotType::from_class(class.fact()), referent)
     }
 }

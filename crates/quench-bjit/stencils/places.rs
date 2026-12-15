@@ -11,7 +11,7 @@
 use crate::bytecode::{Operand, Register};
 use crate::codes::*;
 use crate::layout::{
-    CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_EPOCH, JS_STEP_LOCAL_COUNT,
+    CONTEXT_THIS, JS_STEP_ARRAY_RECORD_BASE, JS_STEP_FOR_IN_FLAGS, JS_STEP_LOCAL_COUNT,
     JS_STEP_NATIVE_LOCALS, JS_STEP_OBJECT_RECORD_BASE,
 };
 pub(crate) use crate::places_proof::index_of;

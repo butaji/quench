@@ -156,7 +156,7 @@ impl quench_runtime::staged::call_complete::CallCompleted<Concrete<Arenas>> for 
         let Some(resumed) = complete_activation_in_lane(cx, ip, value) else {
             // A frame of a script run retires in place, as its `Return` would.
             if unsafe { !(*cx).inline_calls && hosts_script_calls_in_lane(cx) } {
-                return Resumed::Exit(return_script_frame_in_lane(cx, ip, value, true));
+                return Resumed::Exit(return_script_frame_in_lane(cx, ip, value));
             }
             return Resumed::Exit(frame_return(unsafe { vm(cx) }, ip, value));
         };

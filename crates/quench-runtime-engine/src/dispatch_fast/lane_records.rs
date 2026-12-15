@@ -70,14 +70,16 @@ pub(super) const NO_READ_MEMO: u32 = u32::MAX;
 #[derive(Clone, Copy)]
 #[repr(u32)]
 pub(super) enum HintCode {
-    /// An inherited entry (`Vm::inherited_hint_operands`).
+    /// An inherited entry, its answer baked (`bake_hint_answer`).
     Inherited = 1,
-    /// A prototype-held read (`Vm::holder_hint_hit`), of a polymorphic read's record.
+    /// A monomorphic prototype-held read, its answer baked (`bake_hint_answer`).
     Holder = 2,
     /// An own constant (`Vm::own_constant_word_operands`).
     OwnConstant = 3,
-    /// A getter's own-field return (`Vm::getter_hint_operands`).
+    /// A getter's own-field return, its slot baked (`bake_hint_answer`).
     Getter = 4,
+    /// A polymorphic read's prototype answers, one arm per receiver layout (`bake_arm`); the mode names their span.
+    Arms = 5,
 }
 
 impl HintCode {
@@ -87,8 +89,10 @@ impl HintCode {
     }
 }
 
+/// The polymorphic arms hint (`HintCode::Arms`).
+pub(super) const ARMS_HINT: u32 = HintCode::Arms.shape();
 /// The lowest hint code: a `FieldOperand::shape` at or above it is a hint, not an exact shape.
-pub(super) const FIRST_HINT_SHAPE: u32 = HintCode::Getter.shape();
+pub(super) const FIRST_HINT_SHAPE: u32 = ARMS_HINT;
 pub(super) const INHERITED_HINT: u32 = HintCode::Inherited.shape();
 pub(super) const HOLDER_HINT: u32 = HintCode::Holder.shape();
 pub(super) const OWN_CONSTANT_HINT: u32 = HintCode::OwnConstant.shape();
@@ -114,6 +118,13 @@ impl LaneInstruction {
             unsafe { self.operand.field.shape },
             self.call_link.get(),
         )
+    }
+
+    /// The receiver layout a baked hint's held row compares (`bake_hint_answer`): the record's own word.
+    #[inline(always)]
+    fn baked_layout(&self) -> u64 {
+        // SAFETY: the view writes `field` for every `GetField` record whose held rows read the word.
+        u64::from(unsafe { self.operand.field.shape })
     }
 
     #[inline(always)]

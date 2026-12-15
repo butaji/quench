@@ -7,6 +7,9 @@
 use super::*;
 use crate::heap::side_arena::NO_PART;
 use crate::typed_ir::Referent;
+use quench_edge::{Proven, SlotClass};
+#[cfg(test)]
+use quench_edge::class_of;
 
 /// Releases an extras record and the element run its indexed store holds: the owner the record
 /// counts (`ArrayElements::release`), then the record and its rare extras.
@@ -367,7 +370,8 @@ impl Object {
         value: Value,
     ) {
         // A cached slot past the inline values is a caller bug, not a reason to panic here.
-        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, elements, slot, value) {
+        let class = class_of(value.to_bits());
+        if slot < INLINE_PROPERTY_COUNT && !self.store_inline_narrow(extras, elements, slot, &class, value) {
             self.set_inline_property_wide(extras, elements, slot, value);
         }
     }
@@ -381,11 +385,12 @@ impl Object {
         extras: &mut ExtrasArena,
         elements: &mut ElementArena,
         slot: usize,
+        class: &Proven<SlotClass>,
         value: Value,
     ) -> bool {
         debug_assert!(self.properties(extras).has_inline_property_storage());
         debug_assert!(slot < INLINE_PROPERTY_COUNT);
-        match (self.has_extras(), value.to_narrow()) {
+        match (self.has_extras(), value.to_narrow_of(class)) {
             (false, Some(narrow)) => {
                 self.store_payload_narrow(slot, narrow);
                 true

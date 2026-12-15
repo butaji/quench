@@ -19,7 +19,7 @@ use super::region::Region;
 use super::slot_store::store_slot;
 use super::{ArenaStage, Stage, StagedRecordSpace};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::typed_ir::Representation;
+use crate::typed_ir::{Representation, Type};
 
 /// One resolved transition as the words a stage computes on: the layout id the object must hold,
 /// the layout id it moves to, and the slot the value takes, which is the storage length of the
@@ -85,8 +85,8 @@ fn admitted_gated<S: Stage, const HELD: bool>(
     Some(payload)
 }
 
-/// Writes `value` at the slot of `edge` in the admitted object `record` (whose payload is
-/// `payload`) and moves it to the edge's after-shape. The value is written before the shape, so no
+/// Writes `value`, of type `fact`, at the slot of `edge` in the admitted object `record` (whose payload
+/// is `payload`) and moves it to the edge's after-shape. The value is written before the shape, so no
 /// reader sees a shape without its slot; the transition retires no shape reader because only an
 /// object with extras, which a prototype or holder has, is read through one.
 #[inline(always)]
@@ -95,7 +95,7 @@ pub(super) fn write_added<S: ArenaStage>(
     record: S::Word,
     payload: S::Word,
     edge: Edge<S::Word>,
-    form: Form,
+    (form, fact): (Form, Type),
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
@@ -105,6 +105,7 @@ pub(super) fn write_added<S: ArenaStage>(
         payload,
         edge.slot,
         form,
+        fact,
         (value, Representation::Tagged),
         miss,
     )?;
@@ -117,8 +118,8 @@ pub(super) fn write_added<S: ArenaStage>(
     Some(())
 }
 
-/// Adds `value` at the slot of `edge` to the object record at `record` (id `record_id`) and moves
-/// it to the edge's after-shape, where it holds the before-shape, is extensible and plain, the
+/// Adds `value`, of type `fact`, at the slot of `edge` to the object record at `record` (id `record_id`)
+/// and moves it to the edge's after-shape, where it holds the before-shape, is extensible and plain, the
 /// store gate admits the write and `form` holds its values; `None` (leaving at `miss`, before any
 /// write) otherwise. Where `HELD`, the after-shape's slot observation already holds the value
 /// (`Heap::add_observation_holds`), so the barrier's log alone gates the write (`admitted_gated`).
@@ -128,7 +129,7 @@ pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
     record: S::Word,
     record_id: S::Word,
     edge: Edge<S::Word>,
-    form: Form,
+    (form, fact): (Form, Type),
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
@@ -141,7 +142,7 @@ pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
         value,
         miss,
     )?;
-    write_added(stage, record, payload, edge, form, value, miss)
+    write_added(stage, record, payload, edge, (form, fact), value, miss)
 }
 
 /// `add_property` for the object word `object` of the record table at `records`, the way a
@@ -169,5 +170,6 @@ pub(crate) fn site_add<S: ArenaStage>(
         let same = stage.eq_imm(moved, 0u32);
         stage.guard(same, miss)?;
     }
-    add_property::<S, false>(stage, record, id, edge, form, value, miss)
+    // A row holds no slot type: its edge is words, and a stencil's fact must be a constant (`Type::ANY`).
+    add_property::<S, false>(stage, record, id, edge, (form, Type::ANY), value, miss)
 }

@@ -4,16 +4,16 @@
 
 use super::*;
 use crate::heap::ArrayElements;
-use crate::code_dependencies::{space, subscribe};
-use crate::heap::Heap;
+use crate::code_dependencies::{DependentCode, space, subscribe};
 use crate::staged::iteration::{
     FOR_IN_CURSOR, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SLOTS, FOR_IN_STATE_LEN,
     FOR_IN_VALID, concrete_for_in_next,
 };
 use crate::vm::cache_dependents::HeldCache;
 use crate::vm::enumerable_key_memo::EnumerableSlots;
-use crate::vm::for_in_valid::{Valid, base as flags_base};
+use crate::vm::for_in_valid::{self, Valid, base as flags_base};
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 mod chain_walk;
 
@@ -107,8 +107,9 @@ struct ForInOwnKeys {
     /// read of that key from such a receiver is a slot read (`Vm::enumerated_key_get`), as
     /// V8 loads a property with an enumerated key.
     stepped: Cell<Option<(Value, usize)>>,
-    /// The valid flag of the states listed from this snapshot (`vm::for_in_valid`): set while the listed shape's
-    /// objects keep it and no collection has finished, reopened by `valid_slot` where a write or a collection cleared it.
+    /// The valid slot of the states listed from this snapshot (`vm::for_in_valid`): current while the listed shape
+    /// departs no object, the prototype chain keeps its layouts and no collection has finished. Reopened by
+    /// `Vm::listed_valid_memo` where a write or a collection retired it.
     valid: RefCell<Option<Valid>>,
 }
 
@@ -118,19 +119,6 @@ impl ForInOwnKeys {
         (self.shape == shape && self.epoch == epoch).then_some(self.keys)
     }
 
-    /// The memo slot of a state over these keys: the flag while it is set, else a new flag subscribed on the listed
-    /// shape's departure and the collection event. `FOR_IN_NO_MEMO` where the reader table is full.
-    fn valid_slot(&self, heap: &mut Heap) -> u64 {
-        let mut valid = self.valid.borrow_mut();
-        if let Some(open) = valid.as_ref().filter(|open| open.is_set()) {
-            return open.slot();
-        }
-        let shape = self.shape;
-        *valid = Valid::hold(|code| {
-            heap.subscribe_shape(shape, code) && subscribe(space::FOR_IN_GC, 0, code)
-        });
-        (*valid).as_ref().map_or(FOR_IN_NO_MEMO, Valid::slot)
-    }
 }
 
 impl Vm {
@@ -211,13 +199,41 @@ impl Vm {
     /// The memo of a state over `object` and `keys` (`for_in_state_record`): the flag's slot and the listed slot words,
     /// where `keys` is the snapshot listed for `object`'s shape. `None` where it is not, or `object` is no ordinary object.
     fn for_in_memo(&mut self, object: Value, keys: Value) -> Option<(u64, Value)> {
-        let object_shape = self.object_data(object)?.shape();
-        let held = self.shape.for_in.own_keys.as_ref()?;
-        held.with(|listed| {
-            (listed.keys == keys && listed.shape == object_shape)
-                .then(|| (listed.valid_slot(&mut self.heap), listed.slot_words))
-        })
-        .flatten()
+        let shape = self.object_data(object)?.shape();
+        let (prototype, slot_words) = self.shape.for_in.own_keys.as_ref()?.with(|listed| {
+            (listed.keys == keys && listed.shape == shape)
+                .then_some((listed.prototype, listed.slot_words))
+        })??;
+        let memo = self.listed_valid_memo(shape, prototype)?;
+        Some((memo, slot_words))
+    }
+
+    /// The memo of the listed snapshot's valid slot while it is current; otherwise a new slot, held on the listed
+    /// `shape`'s departure, the collection event and the chain from `prototype` (`hold_chain_to_end`), which
+    /// retire it at the write that breaks the listing. `None` where a reader table is full.
+    fn listed_valid_memo(&mut self, shape: u32, prototype: Value) -> Option<u64> {
+        let current = self.shape.for_in.own_keys.as_ref()?.with(|listed| {
+            listed
+                .valid
+                .borrow()
+                .as_ref()
+                .filter(|valid| valid.is_set())
+                .map(Valid::memo)
+        });
+        if let Some(memo) = current.flatten() {
+            return Some(memo);
+        }
+        let valid = Valid::hold(|dependent| {
+            let code: Rc<dyn DependentCode> = dependent.clone();
+            self.heap.subscribe_shape(shape, &code)
+                && subscribe(space::FOR_IN_GC, 0, &code)
+                && self.hold_chain_to_end(prototype, dependent)
+        })?;
+        let memo = valid.memo();
+        self.shape.for_in.own_keys.as_ref()?.with(|listed| {
+            *listed.valid.borrow_mut() = Some(valid);
+        });
+        Some(memo)
     }
 
     /// Takes the spared state of a finished loop, if its record no collection has passed since
@@ -275,11 +291,11 @@ impl Vm {
         if let Some(key) = self.for_in_staged_step(state) {
             return Some(Some(key));
         }
-        let Some((object, keys, key, cursor)) = self.for_in_peek(state) else {
+        let Some((object, _, key, cursor)) = self.for_in_peek(state) else {
             self.shape.for_in.spare_state = Some((state, self.heap.collection_epoch()));
             return Some(None);
         };
-        if !self.for_in_snapshot_current(object, keys) {
+        if !self.for_in_snapshot_current(object, state) {
             return None;
         }
         self.for_in_advance(state, cursor);
@@ -369,21 +385,20 @@ impl Vm {
         self.for_in_store_cursor(state, cursor + 1);
     }
 
-    /// Whether `keys` is the snapshot of `object`'s current shape (`ForInOwnKeys`) while it
-    /// stores no attributes beside it: then each of its keys is still an own enumerable
-    /// property of `object`, as a step asks, without a lookup.
+    /// Whether the memo of `state` still holds (`vm::for_in_valid`): its listed snapshot is current for `object`,
+    /// whose keys are then each still an own enumerable property, as a step asks, without a lookup. `object` must
+    /// store no attributes beside its shape.
     #[inline(always)]
-    fn for_in_snapshot_current(&self, object: Value, keys: Value) -> bool {
-        let Some(held) = self.shape.for_in.own_keys.as_ref() else {
-            return false;
-        };
-        self.object_data(object)
-            .filter(|data| !data.has_side_descriptors(self.heap.extras_arena()))
-            .and_then(|data| {
-                held.with(|listed| listed.keys(data.shape(), self.heap.collection_epoch()))
-                    .flatten()
-            })
-            == Some(keys)
+    fn for_in_snapshot_current(&self, object: Value, state: Value) -> bool {
+        let memo = self.heap.array(state).and_then(|array| {
+            array
+                .elements(self.heap.extras_arena())
+                .get(self.heap.element_arena(), FOR_IN_VALID)
+        });
+        memo.is_some_and(|memo| for_in_valid::holds(memo.to_bits()))
+            && self
+                .object_data(object)
+                .is_some_and(|data| !data.has_side_descriptors(self.heap.extras_arena()))
     }
 
     /// `object` as an ordinary object whose own keys and attributes its shape alone decides:

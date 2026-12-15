@@ -278,6 +278,8 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     memories: Option<WasmMemories>,
     /// The lane context for the proof span of a proved element row (`FLAG_SET`, `proof_span`).
     element_span: Option<*mut LaneContext>,
+    /// Whether the row rests on the ordinary-elements proof of its array (`FLAG_ORDINARY`), so it adds elements.
+    rests_ordinary: bool,
     /// The lane context's vector heap callbacks, for a SIMD row (`Decoder::WasmVector`).
     vectors: Option<WasmVectors>,
     /// The constants, local slots and outer captures the staged row's operands name.

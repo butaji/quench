@@ -32,7 +32,7 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         => refresh Some((object, value)) = (unsafe { known_field_base_in_lane::<THIS>(cx, r, i.b) })
             .and_then(|object| vm.primary_record_holder_field_hit(code, object, i.c).map(|value| (object, value))),
-            hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), object, value, NO_CALL_LINK)),
+            hold hold_holder_answer(cx, ip, i, object, value, lane_row!(row_get_field_holder_refresh::<THIS>)),
             else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
 }
 
@@ -45,7 +45,19 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         => refresh Some(value) = vm.heap_reads().is_string(base).then(|| vm.string_prototype_field_hit(i.c)).flatten(),
-            hold hold_string_answer(cx, ip, vm, i, value)
+            hold hold_primitive_answer(cx, ip, i, value, vm.proto.string, lane_row!(row_get_field_string_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, STRING_SITE, false))
+}
+
+miss_projection! {
+    /// The generated number read (`generated_row` at `NUMBER_SITE`) past its hint: the site's `Number.prototype` entry
+    /// (`Vm::number_prototype_field_hit`), whose answer is baked into the record as a string's is. Any other read
+    /// takes the general step.
+    #[inline(never)]
+    pub(super) fn row_get_field_number_refresh<>(cx, r, ip, i, view)
+        let vm = unsafe { vm(cx) };
+        let number = r.get(i.b).as_number().is_some();
+        => refresh Some(value) = number.then(|| vm.number_prototype_field_hit(i.c)).flatten(),
+            hold hold_primitive_answer(cx, ip, i, value, vm.proto.number, lane_row!(row_get_field_number_refresh), lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false))
 }
 
 miss_projection! {
@@ -69,7 +81,7 @@ miss_projection! {
         let vm = unsafe { vm(cx) };
         let base = r.get(i.b);
         => refresh Some(value) = vm.cell_holder_field_hit(code, base, i.c),
-            hold set_prototype_hint(cx, ip, |owned| vm.hold_holder_hint(owned, i.imm(), base, value, NO_CALL_LINK)),
+            hold hold_holder_answer(cx, ip, i, base, value, lane_row!(row_get_field_holder_cell_refresh)),
             else sibling!(lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HOLDER_SITE, false).dispatch())
 }
 
@@ -259,7 +271,7 @@ fn primitive_miss_row(cx: *mut LaneContext, at: FieldSite, i: &LaneInstruction, 
         Some(single_base_handler(
             i.b,
             general_handler(at, i.b),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NUMBER_SITE, false),
+            lane_row!(row_get_field_number_refresh),
             general_handler(at, i.b),
         ))
     } else {

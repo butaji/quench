@@ -256,11 +256,11 @@ fn quicken_ordinary_store<const TYPED: bool>(
     // SAFETY: `ip` is a record of the running view.
     let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
     let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
-        view.element_store_hint(pc, element_protocol_row(false, TYPED));
+        view.ordinary_elements_hint(pc, element_protocol_row(false, TYPED));
     if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
         return;
     }
-    let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET, TYPED);
+    let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, TYPED);
     requicken(cx, ip, row, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 

@@ -241,6 +241,7 @@ crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_fn_note_int_speculation_retired() -> bool;
     safe fn quench_engine_fn_retire_running_lane_context() -> ();
     safe fn quench_engine_fn_retire_read_memos(memos: &mut Vec<ReadMemo>) -> ();
+    safe fn quench_engine_fn_retire_linked_calls(calls: &mut Vec<LinkedCall>) -> ();
     safe fn quench_engine_fn_names_dead_callee(
         inlined: &[InlinedCall],
         direct: &[DirectCallee],
@@ -296,6 +297,12 @@ pub fn retire_running_lane_context() {
 #[inline(always)]
 pub fn retire_read_memos(memos: &mut Vec<ReadMemo>) {
     quench_engine_fn_retire_read_memos(memos)
+}
+
+/// Requickens every linked call record back to its unlinked row, and empties the list.
+#[inline(always)]
+pub fn retire_linked_calls(calls: &mut Vec<LinkedCall>) {
+    quench_engine_fn_retire_linked_calls(calls)
 }
 
 #[inline(always)]

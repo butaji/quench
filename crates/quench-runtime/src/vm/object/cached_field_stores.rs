@@ -103,12 +103,25 @@ impl Vm {
         writes: crate::typed_ir::Type,
     ) -> Option<*mut Value> {
         let slot = self.cached_own_writable_slot(p, object, atom, site)?;
-        // SAFETY: the shared admission proves the own data slot; the caller
-        // owns the raw writer's type and storage lifetime obligations.
-        unsafe {
-            self.heap
-                .flat_property_mut_ptr_unchecked(object, slot, writes)
-        }
+        // SAFETY: as `own_slot_pointer`, whose admission is `slot`'s.
+        unsafe { self.own_slot_pointer(object, slot, writes) }
+    }
+
+    /// The raw address of the own data slot `slot` of `object`, which `cached_own_writable_slot`
+    /// admitted: the pointer is the admission's, so no caller admits again.
+    ///
+    /// # Safety
+    /// As `cached_field_store_pointer`: the caller owns the raw writer's type and storage lifetime.
+    #[inline(always)]
+    unsafe fn own_slot_pointer(
+        &mut self,
+        object: Value,
+        slot: usize,
+        writes: crate::typed_ir::Type,
+    ) -> Option<*mut Value> {
+        // SAFETY: the admission proves the own data slot; the caller owns the raw writer's type
+        // and storage lifetime obligations.
+        unsafe { self.heap.flat_property_mut_ptr_unchecked(object, slot, writes) }
     }
 
     /// Whether a loop region's native stores of `writes` to the own data slot `site` caches on
@@ -134,7 +147,7 @@ impl Vm {
             writes
         };
         // SAFETY: the address goes to the entry record alone; the region writes it as its admission says.
-        unsafe { self.cached_field_store_pointer(p, object, atom, site, writes) }
+        unsafe { self.own_slot_pointer(object, slot, writes) }
     }
 
     /// Admit an own data slot once for a no-reentry operation. Its physical

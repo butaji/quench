@@ -344,7 +344,7 @@ fn layout_store<S: ArenaStage, F: PropertyFrame<S>>(
     frame.store_admitted(stage, miss)?;
     let at = frame.receiver_record(stage, owner, object, false, miss)?;
     let record_id = stage.and_imm(object, u64::from(u32::MAX));
-    own_store(stage, at.record, record_id, id, true, slot, value, miss)
+    own_store(stage, at.record, record_id, id, true, slot, (value, Type::ANY), miss)
 }
 
 /// The VM's completion of the store of `value`: its own-field hit, through the bound slot

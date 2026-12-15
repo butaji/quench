@@ -208,9 +208,9 @@ macro_rules! row_jump_body {
             // The staged row consumes its feedback slot only on a widened pair. Once
             // settled, the twin skips observation entirely, including the tag reads.
             if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
-                && let Some(proof) = unsafe { proof::derivation::compare_settled(cx, ip) }
+                && unsafe { proof::derivation::compare_settled(cx, ip) }
             {
-                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::quicken(proof));
+                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::INSTALL);
             }
             step
         } else {

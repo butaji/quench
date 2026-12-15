@@ -200,7 +200,7 @@ impl Vm {
     #[inline(always)]
     pub fn retire_wasm_frame(&mut self) {
         let frame = self.frames.pop().expect("pending frame is active");
-        self.with_stack.truncate(frame.with_base);
+        self.finish_frame_scopes(&frame);
         self.pool_frame(frame);
     }
 

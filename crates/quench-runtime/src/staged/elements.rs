@@ -26,7 +26,7 @@ pub use backing::{
     Backing, CollectionLayout, array_backing, array_length, array_record, collection_of,
     plain_array_of, record_backing, writable_backing,
 };
-pub(crate) use backing::{any_backing_element, resizable_backing};
+pub(crate) use backing::any_backing_element;
 #[cfg(test)]
 pub(crate) use backing::array_header;
 #[cfg(not(stencil_build))]

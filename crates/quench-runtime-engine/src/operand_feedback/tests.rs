@@ -34,7 +34,8 @@ fn recorded(source: &str) -> Vec<OperandKinds> {
     sites
         .into_iter()
         .map(|pc| OperandKinds::of_specialization(&specializations[pc]))
-        .collect()
+        .collect::<Option<Vec<_>>>()
+        .expect("every operand fact of the sites fits the feedback byte")
 }
 
 const DRIVER: &str = "let r = 0; for (let k = 0; k < 64; k++) r = run(50, ARGUMENT); print(r);";

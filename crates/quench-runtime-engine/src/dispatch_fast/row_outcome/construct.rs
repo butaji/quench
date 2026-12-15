@@ -2,7 +2,7 @@
 //! mirroring `native_call_misses.rs` on the interpreter-thread branch.
 
 use super::*;
-use crate::dispatch_fast::proof::{self, Proved, Why};
+use crate::dispatch_fast::proof::{self, Proven, Why};
 use crate::dispatch_fast::derived_frames::derived_construct_miss;
 use quench_runtime::staged::call_activation::step_activation_of;
 
@@ -97,14 +97,14 @@ fn planned_construction(
     // Allocating the receiver can make a collection due.
     note_allocation(vm);
     // The site notes its callee, which a body reads to keep the receiver as its field values.
-    let proof = proof::calls::callee_identity(vm, ip, callee, target);
+    proof::calls::callee_identity(vm, ip, callee, target);
     if !i.returns_from_frame() {
         let row = protocol_handler::<
             { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
             ACC_NONE,
             { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT as u16 },
         >();
-        requicken(cx, ip, row, Why::quicken(proof));
+        requicken(cx, ip, row, Why::INSTALL);
         return RowOutcome::Next(this);
     }
     let row = protocol_handler::<
@@ -112,7 +112,7 @@ fn planned_construction(
         ACC_NONE,
         { protocol_family::CONSTRUCT | protocol_misses::construct::PLANNED_CONSTRUCT_RETURNED as u16 },
     >();
-    requicken(cx, ip, row, Why::quicken(proof));
+    requicken(cx, ip, row, Why::INSTALL);
     match complete_activation_in_lane(cx, ip, this) {
         Some(resumed) => RowOutcome::Resume(resumed),
         None => RowOutcome::Frame(frame_return(vm, ip, this)),
@@ -131,7 +131,7 @@ fn uncached_construct(cx: *mut LaneContext, callee: Value) -> RowOutcome {
 }
 
 /// `script_construct_miss` of a forwarding target: the keeping construction, which the record moves to.
-fn keeping_construction(proof: Proved<proof::calls::ForwardingTarget>) -> RowOutcome {
+fn keeping_construction(proof: Proven<quench_edge::ForwardingTarget>) -> RowOutcome {
     let row = protocol_handler::<
         { quench_runtime::bytecode::CONSTRUCT_ROW as u16 },
         ACC_NONE,

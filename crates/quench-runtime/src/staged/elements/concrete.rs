@@ -113,14 +113,15 @@ pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, val
 /// The interpreter's reading of `append_in_room`: `value` appended to the direct array `array` among
 /// the array records at `record_base` where its backing is writable and has room; false (changing
 /// nothing) leaves the append to the VM, which grows the backing. A reference passes the write
-/// barrier and a hole is no element, so neither is a word the row appends.
+/// barrier and a hole is no element, so neither is a word the row appends. This generic reading
+/// checks the array's ordinary elements once (`Heap::holds_ordinary_elements`); a proved row does not.
 #[inline(always)]
 pub(crate) fn concrete_append_in_room(
     heap: &mut crate::heap::Heap,
     array: crate::Value,
     value: crate::Value,
 ) -> bool {
-    if value.heap_index().is_some() || value.is_deleted() {
+    if value.heap_index().is_some() || value.is_deleted() || !heap.holds_ordinary_elements(array) {
         return false;
     }
     let Some(record_base) = heap.array_record_base() else { return false };

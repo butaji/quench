@@ -22,7 +22,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};
 use crate::staged::{Concrete, ElementFrame, Frame, elements, entry, value};
 use crate::typed_ir::Representation;
-use crate::words::{HOLE_A, HOLE_B, int_bits, is_double_bits, is_int_bits, payload, word_at};
+use crate::words::{int_bits, payload, word_at};
 
 /// The table of array records the dispatch payload holds, where one is reserved.
 #[inline(always)]
@@ -86,6 +86,12 @@ impl ElementFrame<Concrete> for Places {
     /// A typed array's element reads deliver the element's Value word (`typed_read_value`), as the rows' places hold.
     #[inline(always)]
     fn typed_values(&self) -> bool {
+        true
+    }
+
+    /// Every b-jit body with an append row is enrolled on `space::INTEGRITY` (`Input::Integrity`), so its code retires when the ordinary-elements fact breaks.
+    #[inline(always)]
+    fn rests_on_ordinary(&self) -> bool {
         true
     }
 
@@ -189,9 +195,9 @@ impl Places {
         Some((int_bits(length as u32 as i32), Representation::Tagged))
     }
 
-    /// `Frame::array_append`: appends the Number `value` to the array in `array` where its backing
-    /// is writable and its capacity has room (`elements::append_in_room`). A heap value, which the
-    /// barrier logs, is the VM's append.
+    /// `Frame::array_append`: `value` appended to the array in `array` as the element at its length, through
+    /// the staged addition (`elements::store_added`), which reads no integrity bit. The gate admits the value's barrier log,
+    /// and the row rests on the ordinary-elements proof (`rests_on_ordinary`).
     #[inline(always)]
     pub(crate) fn heap_array_append(
         &mut self,
@@ -199,14 +205,11 @@ impl Places {
         array: Register,
         value: u64,
     ) -> Option<()> {
-        if !(is_int_bits(value) || is_double_bits(value)) {
-            return None;
-        }
-        let records = self.array_records(stage)?;
+        let records = self.addition_records(stage)?;
         let base = self.tagged(stage, array);
-        let backing = elements::array_backing(stage, records, base, ())?;
-        elements::writable_backing(stage, backing, ())?;
-        elements::append_in_room(stage, backing, value, ())?;
-        Some(())
+        let length = elements::array_length(stage, records, base, ())?;
+        self.array_store_gate(stage, base, value, ())?;
+        let chain = self.index_free_chain(stage)?;
+        elements::store_added(stage, records, chain, (base, length, value), ())
     }
 }

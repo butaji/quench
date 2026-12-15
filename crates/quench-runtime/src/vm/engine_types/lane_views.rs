@@ -84,6 +84,13 @@ pub struct LaneView {
     /// The dependents of the field records whose target hints read through a prototype, by pc (`record_hint`): the
     /// view owns them, so each lives as long as the records it resets.
     pub record_hints: std::cell::RefCell<std::collections::HashMap<u32, std::rc::Rc<RecordHint>>>,
+    /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
+    /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
+    pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
+    /// The arms of the polymorphic records (`bake_arm`): each a receiver layout and the prototype's answer for it. A
+    /// record's mode names its span. A bump table: a record's arms are appended when it bakes them, and the table is
+    /// cleared once no record is baked, so the spans a reset record abandons are reclaimed then.
+    pub baked_arms: std::cell::RefCell<Vec<(u32, u64)>>,
     /// The keyed body published beside the generic one, for the argument facts its callers prove (`publish_keyed`).
     pub keyed: std::cell::RefCell<Option<Box<KeyedBody>>>,
     /// The keyed bodies it replaced, kept until the view drops: direct callers run their code until they re-plan.
@@ -92,9 +99,12 @@ pub struct LaneView {
     pub keyed_demands: std::cell::RefCell<Vec<KeyedDemand>>,
     /// The keyed direct callees its bodies call, boxed so their descriptors hold, kept as the bodies they belong to.
     pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
+<<<<<<< HEAD
     /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
     /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
     pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
+=======
+>>>>>>> origin/claude/project-thread-pmhni9
 }
 
 /// A record's hint, as a dependent of the fact its row rests on: the registry retires it when that fact breaks. A
@@ -140,8 +150,10 @@ impl LaneView {
         }).clone()
     }
 
-    /// The dependent of the element store record at `pc`, which a retirement of its fact returns to `retired`.
-    pub fn element_store_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
+    /// The dependent of the record at `pc` that rests on the ordinary-elements fact of its array (`space::INTEGRITY`):
+    /// an element store row or a builtin call row on such an array. Retiring the fact returns the record to `retired`,
+    /// its protocol row or its builtin call row.
+    pub fn ordinary_elements_hint(&self, pc: u32, retired: LaneRow) -> std::rc::Rc<RecordHint> {
         self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
             std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, retired: Some(retired), reader: Default::default() })
         }).clone()
@@ -222,7 +234,11 @@ impl LaneView {
         if self.field_records.contains(&pc) || self.name_records.contains(&pc) {
             self.clear_hints(&[pc]);
         }
-        if let Some(unheld) = self.baked_hints.borrow_mut().remove(&pc) {
+        let unheld = self.baked_hints.borrow_mut().remove(&pc);
+        if let Some(unheld) = unheld {
+            if self.baked_hints.borrow().is_empty() {
+                self.baked_arms.borrow_mut().clear();
+            }
             crate::vm::rewrite::region(&self.records, pc as usize, unheld, crate::vm::rewrite::Rule::Retire);
         }
     }

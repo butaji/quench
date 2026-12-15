@@ -28,6 +28,7 @@ pub(crate) fn resolve_script_call_prove_miss<const ARGC: u16, const PLAIN: bool>
     let argc = call_argument_count::<ARGC>(i);
     let returns = i.returns_from_frame();
     if let Some((form, proof)) = proof::calls::entry_form(target, argc, returns) {
+        hold_linked_call(cx, ip, script_call_row(argc, PLAIN, returns));
         return RowOutcome::Requicken(form, Why::quicken(proof), Then::Sibling(form));
     }
     if returns && !returning_call_admitted(cx) {
@@ -112,6 +113,7 @@ fn full_form_of(
     if let Some(proof) = proof::calls::environment_entry(target) {
         // The site calls its environment target's form directly from now on.
         let row = call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::ENVIRONMENT as u16 }>();
+        hold_linked_call(cx, ip, script_call_row(ImmediateLayout::argument_count(i.imm()), false, i.returns_from_frame()));
         return RowOutcome::Requicken(row, Why::quicken(proof), Then::Sibling(lane_row!(script_call_environment_miss)));
     }
     if target.settles() {
@@ -174,6 +176,7 @@ fn activation_in_place(
         return RowOutcome::Sibling(lane_row!(script_call_general_miss));
     }
     if let Some((row, proof)) = proof::calls::forwarding_simplified(vm, target, i, argc, returns) {
+        hold_linked_call(cx, ip, script_call_row(argc, false, returns));
         requicken(cx, ip, row, Why::quicken(proof));
     }
     // SAFETY: the call's window of `r` holds its `argc` values.
@@ -307,13 +310,18 @@ fn leaf_other_form<const ARGC: u16>(
     i: &LaneInstruction,
     target: &ScriptCallTarget,
 ) -> RowOutcome {
-    if target.entry == CallEntry::Activates {
-        return match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
-            Some(resumed) => RowOutcome::Resume(resumed),
-            None => RowOutcome::Sibling(lane_row!(script_call_full_miss)),
-        };
+    if target.entry != CallEntry::Activates {
+        return RowOutcome::Sibling(other_leaf_form::<ARGC>(target.entry));
     }
-    RowOutcome::Sibling(other_leaf_form::<ARGC>(target.entry))
+    // The argument count is the record's, so the fit is tested per call here, not in the direct form.
+    let fits = quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(call_argument_count::<ARGC>(i)));
+    if !fits {
+        return RowOutcome::Sibling(lane_row!(script_call_full_miss));
+    }
+    match enter_resolved::<DirectForm<ARGC>>(cx, r, ip, i, target, DirectForm::<ARGC>) {
+        Some(resumed) => RowOutcome::Resume(resumed),
+        None => RowOutcome::Sibling(lane_row!(script_call_full_miss)),
+    }
 }
 
 /// The proof of a leaf site's entry: its `Admission::UNPROVEN` clears.

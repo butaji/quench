@@ -1,6 +1,7 @@
 //! Value arena storage: shape tracking.
 
 use super::*;
+use quench_edge::{Proven, SlotClass, class_of};
 
 /// The referent of `values[index]` where the caller passed `referents`: the heap names the
 /// referents of a slice only when some value is a direct object, and an empty slice means every
@@ -262,9 +263,22 @@ impl ValueArena {
         value: Value,
         referent: Referent,
     ) -> bool {
+        self.tracking && self.note_slot_class(shape, slot, &class_of(value.to_bits()), referent)
+    }
+
+    /// `note_slot_value` of a value whose class `class` is proved (`class_of`): the store edge
+    /// proves it once and every join and admission reads the proof.
+    #[inline(always)]
+    pub(crate) fn note_slot_class(
+        &mut self,
+        shape: u32,
+        slot: usize,
+        class: &Proven<SlotClass>,
+        referent: Referent,
+    ) -> bool {
         self.tracking && {
             let owner = self.slot_owner(shape, slot);
-            self.join_slot_owner(owner, value, referent)
+            self.join_slot_owner(owner, class, referent)
         }
     }
 

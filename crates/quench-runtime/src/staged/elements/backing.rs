@@ -9,7 +9,7 @@ use crate::staged::{ArenaStage};
 #[path = "backing/writes.rs"]
 mod writes;
 pub use writes::writable_backing;
-pub(crate) use writes::{object_writable_header, resizable_backing};
+pub(crate) use writes::object_writable_header;
 
 /// A dense array's backing as an access reaches it from the array value: the record, the
 /// backing's header, its first value and its length.

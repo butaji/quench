@@ -167,18 +167,16 @@ pub(super) fn return_script_frame_in_lane(
     cx: *mut LaneContext,
     ip: Ip,
     mut value: Value,
-    mut retired: bool,
 ) -> Ip {
     let vm = unsafe { vm(cx) };
     let pending = unsafe { &mut *(*cx).pending };
     let mut frame = unsafe { (*cx).frame() };
     let mut exit_ip = ip;
-    while returns_pending_call_here(cx, vm, pending, frame, value, retired) {
+    while returns_pending_call_here(cx, vm, pending, frame, value) {
         let mut call = pending
             .pop()
             .expect("a pending call names the returning frame");
         value = retire_returned_frame_in_lane(cx, vm, &mut call, value);
-        retired = true;
         frame = call.caller;
         value = caller_completion_value(vm, &call, value);
         if !call.returns {
@@ -188,11 +186,7 @@ pub(super) fn return_script_frame_in_lane(
         // The caller completes too, at its call record.
         exit_ip = frame_state_in_lane(cx, frame, call.call_pc as usize).1;
     }
-    // A record that has not run yet runs again on the general path; one that ran (a
-    // call made, `retired`) completes the loop's own frame with the value there.
-    if !retired {
-        return exit(cx, LaneExit::At((exit_ip) as usize));
-    }
+    // The loop's own frame completes at the call record that ran, with the value there.
     frame_return(vm, exit_ip, value)
 }
 
@@ -207,10 +201,9 @@ fn returns_pending_call_here(
     pending: &[PendingGeneralCall],
     frame: usize,
     value: Value,
-    retired: bool,
 ) -> bool {
     pending.last().is_some_and(|call| {
-        completes_return_in_lane(cx, call, frame, retired)
+        completes_return_in_lane(cx, call, frame)
             && (!matches!(call.completion, CallCompletion::DerivedConstructor)
                 || vm.derived_construct_completes(value, vm.frames[frame].this))
     })

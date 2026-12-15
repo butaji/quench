@@ -115,7 +115,6 @@ impl Frame<Concrete> for Places {
         self.heap_array_append(stage, array, value)
     }
 
-
     /// The typeof string table at hole 2 (`places_names`).
     #[inline(always)]
     fn typeof_string(&mut self, stage: &mut Concrete, name: u64) -> Option<(u64, Representation)> {
@@ -196,7 +195,7 @@ impl Frame<Concrete> for Places {
             word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
             word_at(payload, JS_STEP_OBJECT_RECORD_BASE),
         );
-        (arrays != 0 && objects != 0).then(|| (arrays, objects, word_at(payload, JS_STEP_EPOCH)))
+        (arrays != 0 && objects != 0).then(|| (arrays, objects, word_at(payload, JS_STEP_FOR_IN_FLAGS)))
     }
 
     #[inline(always)]

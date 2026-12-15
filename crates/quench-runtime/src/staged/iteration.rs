@@ -10,6 +10,7 @@ use crate::staged::ArenaStage;
 use super::{Frame, Stage, Step, elements, entry, value};
 use crate::bytecode::Register;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+use crate::vm::for_in_valid::OFFSET_MASK;
 
 /// Continue where register `register` holds an object, which `RequireIteratorResult` accepts: a
 /// direct object or array record by its own word, else any other object kind the frame's
@@ -40,8 +41,8 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
 
 /// The elements of a for-in state (`Vm::for_in_state`), a private array the loop steps: the object
 /// whose keys were listed, the snapshot array of those keys and the cursor, the int index of the
-/// key the next step reads; then the memo, the slot of the snapshot's valid flag (`vm::for_in_valid`),
-/// set while the object still has the listed shape and no collection has finished since; last, the
+/// key the next step reads; then the memo, the snapshot's valid slot (`vm::for_in_valid`),
+/// current while the object still has the listed shape and no collection has finished since; last, the
 /// array of each snapshot key's slot in the listed shape (an int, or `undefined` for a key no slot
 /// read answers: an index key, or any key of a shape with accessors), or `undefined` where the keys
 /// came from the general walk. The flag is cleared by the write that breaks the listing, so a step
@@ -119,14 +120,15 @@ fn current_state<S: ArenaStage, const WRITE: bool>(
     Some(backing)
 }
 
-/// Proves the state's memo flag set: the byte at its slot (`FOR_IN_VALID`) of the flags table at `flags`.
+/// Proves the state's memo current: the word at its memo's offset (`FOR_IN_VALID`) in the flags table at `flags` is
+/// the memo itself, so the owner has not retired the slot since it opened it (`vm::for_in_valid`).
 #[inline(always)]
 fn valid_flag<S: Stage>(stage: &mut S, flags: S::Word, values: S::Word, miss: S::Miss) -> Option<()> {
-    let slot = state_word(stage, values, FOR_IN_VALID);
-    let address = stage.add(flags, slot);
-    let set = stage.load_u8(Region::HeapMeta.mutable(), address, 0);
-    let flagged = stage.ne_imm(set, 0u32);
-    stage.guard(flagged, miss)
+    let memo = state_word(stage, values, FOR_IN_VALID);
+    let offset = stage.and_imm(memo, OFFSET_MASK);
+    let address = stage.add(flags, offset);
+    let live = stage.load_u64(Region::HeapMeta.mutable(), address, 0);
+    super::guard::same_word(stage, live, memo, miss)
 }
 
 /// The next key of the for-in `state` (a direct array among the array records at `arrays`) where its
@@ -325,7 +327,7 @@ mod tests {
     fn a_state_whose_flag_is_set_steps_through_its_keys() {
         let (mut heap, object, keys) = listed();
         let valid = Valid::hold(|_| true).expect("a slot");
-        let state = state(&mut heap, (object, keys), valid.slot());
+        let state = state(&mut heap, (object, keys), valid.memo());
         assert_eq!(step(&heap, state), Some(Value::integer(10)));
         assert_eq!(cursor(&heap, state), Value::integer(1));
         assert_eq!(step(&heap, state), Some(Value::integer(20)));
@@ -343,7 +345,7 @@ mod tests {
     fn a_state_whose_flag_is_clear_leaves_before_writing() {
         let (mut heap, object, keys) = listed();
         let held = Valid::hold(|_| true).expect("a slot");
-        let stale = state(&mut heap, (object, keys), held.slot());
+        let stale = state(&mut heap, (object, keys), held.memo());
         drop(held);
         assert_eq!(step(&heap, stale), None, "the listing's write cleared the flag");
         let unmemoed = state(&mut heap, (object, keys), FOR_IN_NO_MEMO);
@@ -356,7 +358,7 @@ mod tests {
         heap.object_mutation(object)
             .expect("an object")
             .mark_as_prototype();
-        let prototype = state(&mut heap, (object, keys), prototype_held.slot());
+        let prototype = state(&mut heap, (object, keys), prototype_held.memo());
         assert_eq!(
             step(&heap, prototype),
             None,
@@ -365,5 +367,19 @@ mod tests {
         for state in [stale, unmemoed, prototype] {
             assert_eq!(cursor(&heap, state), Value::integer(0));
         }
+    }
+
+    /// A slot whose owner dropped it and that a new owner reopened leaves the state that named it invalid: the
+    /// reopened slot's memo is a new generation.
+    #[test]
+    fn a_reused_slot_does_not_validate_a_stale_state() {
+        let (mut heap, object, keys) = listed();
+        let held = Valid::hold(|_| true).expect("a slot");
+        let stale = state(&mut heap, (object, keys), held.memo());
+        drop(held);
+        let reused = Valid::hold(|_| true).expect("a slot");
+        assert_eq!(step(&heap, stale), None, "the stale memo names a retired generation");
+        let fresh = state(&mut heap, (object, keys), reused.memo());
+        assert_eq!(step(&heap, fresh), Some(Value::integer(10)));
     }
 }

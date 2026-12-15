@@ -81,7 +81,8 @@ fn decline<S: Stage, T>(stage: &mut S, miss: S::Miss) -> Option<T> {
 
 /// `base[key] = value` adding the element (`elements::store_added`): a hole filled or the slot at
 /// the length appended, in place, under the held index-free chain proof and the array's write
-/// barrier; any other store leaves at `miss` for the VM.
+/// barrier; any other store leaves at `miss` for the VM. An addition needs the ordinary-elements
+/// proof the row rests on (`rests_on_ordinary`), which stands for the array's extensibility.
 #[inline(always)]
 fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
@@ -89,6 +90,9 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     (object, key, word): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
+    if !frame.rests_on_ordinary() {
+        return decline(stage, miss);
+    }
     let records = frame.addition_records(stage)?;
     let chain = frame.index_free_chain(stage)?;
     super::super::elements::store_added(stage, records, chain, (object, key, word), miss)
