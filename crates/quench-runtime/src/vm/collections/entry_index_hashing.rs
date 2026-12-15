@@ -3,43 +3,44 @@
 use super::*;
 
 impl Vm {
-    /// The value of a Map `get` (`undefined` when absent), or the presence of `key` for a
-    /// `has`; one hash of the key and one probe, whatever the lookup.
+    /// The answer of a lookup on `receiver` from its entries, `None` when the receiver does not
+    /// hold the lookup's collection. One hash of the key and one probe, whatever the lookup.
     #[inline(always)]
-    pub fn pure_collection_lookup(
+    pub(super) fn pure_collection_lookup(
         &self,
-        native: Native,
+        native: LookupNative,
         receiver: Value,
         key: Value,
     ) -> Option<Value> {
         match native {
-            Native::MapGet => {
+            LookupNative::MapGet => {
                 let entries = self.heap.map_entries(receiver)?;
-                return Some(
+                Some(
                     self.collection_entry_index(&entries, key, self.same_value_zero_hash(key))
                         .map_or(Value::UNDEFINED, |index| entries.value_at(index)),
-                );
+                )
             }
-            Native::MapHas => {
-                return Some(self.has_key(&self.heap.map_entries(receiver)?, key));
-            }
-            Native::SetHas => {
-                return Some(self.has_key(&self.heap.set_entries(receiver)?, key));
-            }
-            _ => {}
-        }
-        // A value that cannot be held weakly was never added: identity alone decides.
-        match (native, self.heap.get(receiver)?) {
-            (Native::WeakMapGet, Cell::WeakMap { entries, .. }) => {
+            LookupNative::MapHas => Some(self.has_key(&self.heap.map_entries(receiver)?, key)),
+            LookupNative::SetHas => Some(self.has_key(&self.heap.set_entries(receiver)?, key)),
+            // A value that cannot be held weakly was never added: identity alone decides.
+            LookupNative::WeakMapGet => {
+                let Cell::WeakMap { entries, .. } = self.heap.get(receiver)? else {
+                    return None;
+                };
                 Some(entries.get(key).unwrap_or(Value::UNDEFINED))
             }
-            (Native::WeakMapHas, Cell::WeakMap { entries, .. }) => {
+            LookupNative::WeakMapHas => {
+                let Cell::WeakMap { entries, .. } = self.heap.get(receiver)? else {
+                    return None;
+                };
                 Some(Value::boolean(entries.contains(key)))
             }
-            (Native::WeakSetHas, Cell::WeakSet { entries, .. }) => {
+            LookupNative::WeakSetHas => {
+                let Cell::WeakSet { entries, .. } = self.heap.get(receiver)? else {
+                    return None;
+                };
                 Some(Value::boolean(entries.contains(key)))
             }
-            _ => None,
         }
     }
 

@@ -1,10 +1,120 @@
 //! WebAssembly JS API: native calls.
 
+use super::descriptors_tables_globals::TableReceiver;
 use super::*;
 
 /// The `index`th of the arguments `args`, or `undefined` past its end.
 fn wasm_js_argument(args: &[Value], index: usize) -> Value {
     args.get(index).copied().unwrap_or(Value::UNDEFINED)
+}
+
+/// The `WebAssembly` namespace's functions and the module object's accessors and descriptors.
+#[derive(Clone, Copy)]
+enum NamespaceNative {
+    Validate,
+    Compile,
+    Instantiate,
+    ModuleExports,
+    ModuleCustomSections,
+    ModuleImports,
+}
+
+/// `WebAssembly.Memory.prototype`'s `grow` and `buffer`.
+#[derive(Clone, Copy)]
+enum MemoryNative {
+    Grow,
+    BufferGetter,
+}
+
+/// `WebAssembly.Table.prototype`'s length, `get`, `set` and `grow`.
+#[derive(Clone, Copy)]
+enum TableNative {
+    LengthGetter,
+    Get,
+    Set,
+    Grow,
+}
+
+/// `WebAssembly.Global`'s `value` accessors.
+#[derive(Clone, Copy)]
+enum GlobalNative {
+    ValueGetter,
+    ValueOf,
+    ValueSetter,
+}
+
+/// The WebAssembly JS API's constructors.
+#[derive(Clone, Copy)]
+enum ConstructorNative {
+    Module,
+    Instance,
+    Memory,
+    Table,
+    Global,
+    Tag,
+}
+
+impl ConstructorNative {
+    fn native(self) -> Native {
+        match self {
+            Self::Module => Native::WasmModule,
+            Self::Instance => Native::WasmInstance,
+            Self::Memory => Native::WasmMemory,
+            Self::Table => Native::WasmTable,
+            Self::Global => Native::WasmGlobal,
+            Self::Tag => Native::WasmTag,
+        }
+    }
+
+    fn of(native: Native) -> Option<Self> {
+        match native {
+            Native::WasmModule => Some(Self::Module),
+            Native::WasmInstance => Some(Self::Instance),
+            Native::WasmMemory => Some(Self::Memory),
+            Native::WasmTable => Some(Self::Table),
+            Native::WasmGlobal => Some(Self::Global),
+            Native::WasmTag => Some(Self::Tag),
+            _ => None,
+        }
+    }
+}
+
+/// A WebAssembly JS API native, sorted once at the call edge into the family that runs it.
+enum WasmCall {
+    Namespace(NamespaceNative),
+    InstanceExports,
+    ExportedFunction,
+    Memory(MemoryNative),
+    Table(TableNative),
+    Global(GlobalNative),
+    Constructor(ConstructorNative),
+}
+
+impl WasmCall {
+    fn of(native: Native) -> Option<Self> {
+        Some(match native {
+            Native::WebAssemblyValidate => Self::Namespace(NamespaceNative::Validate),
+            Native::WebAssemblyCompile => Self::Namespace(NamespaceNative::Compile),
+            Native::WebAssemblyInstantiate => Self::Namespace(NamespaceNative::Instantiate),
+            Native::WasmModuleExports => Self::Namespace(NamespaceNative::ModuleExports),
+            Native::WasmModuleCustomSections => {
+                Self::Namespace(NamespaceNative::ModuleCustomSections)
+            }
+            Native::WasmModuleImports => Self::Namespace(NamespaceNative::ModuleImports),
+            Native::WasmInstanceExportsGetter => Self::InstanceExports,
+            Native::WasmExportedFunction => Self::ExportedFunction,
+            Native::WasmMemoryGrow => Self::Memory(MemoryNative::Grow),
+            Native::WasmMemoryBufferGetter => Self::Memory(MemoryNative::BufferGetter),
+            Native::WasmTableLengthGetter => Self::Table(TableNative::LengthGetter),
+            Native::WasmTableGet => Self::Table(TableNative::Get),
+            Native::WasmTableSet => Self::Table(TableNative::Set),
+            Native::WasmTableGrow => Self::Table(TableNative::Grow),
+            Native::WasmGlobalValueGetter => Self::Global(GlobalNative::ValueGetter),
+            Native::WasmGlobalValueOf => Self::Global(GlobalNative::ValueOf),
+            Native::WasmGlobalValueSetter => Self::Global(GlobalNative::ValueSetter),
+            _ => Self::Constructor(ConstructorNative::of(native)?),
+        })
+    }
 }
 
 impl Vm {
@@ -15,40 +125,33 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::WebAssemblyValidate
-            | Native::WebAssemblyCompile
-            | Native::WebAssemblyInstantiate
-            | Native::WasmModuleExports
-            | Native::WasmModuleCustomSections
-            | Native::WasmModuleImports => self.call_wasm_js_namespace(p, native, args),
-            Native::WasmInstanceExportsGetter => match self.heap.get(this) {
+        match WasmCall::of(native) {
+            Some(WasmCall::Namespace(native)) => self.call_wasm_js_namespace(p, native, args),
+            Some(WasmCall::InstanceExports) => match self.heap.get(this) {
                 Some(Cell::WasmObject {
                     slot: WasmObjectSlot::Instance { exports },
                     ..
                 }) => Ok(*exports),
                 _ => Err(self.type_error(p, "receiver is not a WebAssembly.Instance".into())),
             },
-            Native::WasmMemoryGrow | Native::WasmMemoryBufferGetter => {
-                self.call_wasm_js_memory(p, native, this, args)
-            }
-            Native::WasmTableLengthGetter
-            | Native::WasmTableGet
-            | Native::WasmTableSet
-            | Native::WasmTableGrow => self.call_wasm_js_table(p, native, this, args),
-            Native::WasmGlobalValueGetter
-            | Native::WasmGlobalValueOf
-            | Native::WasmGlobalValueSetter => self.call_wasm_js_global(p, native, this, args),
-            Native::WasmExportedFunction => self.call_wasm_exported_function(p, args),
-            native if is_wasm_js_constructor(native) => {
+            Some(WasmCall::ExportedFunction) => self.call_wasm_exported_function(p, args),
+            Some(WasmCall::Memory(native)) => self.call_wasm_js_memory(p, native, this, args),
+            Some(WasmCall::Table(native)) => self.call_wasm_js_table(p, native, this, args),
+            Some(WasmCall::Global(native)) => self.call_wasm_js_global(p, native, this, args),
+            Some(WasmCall::Constructor(native)) => {
                 Err(self.wasm_js_constructor_without_new(p, native))
             }
-            _ => unreachable!("not a WebAssembly native"),
+            None => Err(JsError("not a WebAssembly native".into())),
         }
     }
 
     /// The `TypeError` a call of the constructor `native` without `new` raises.
-    fn wasm_js_constructor_without_new(&mut self, p: &ResidualProgram, native: Native) -> JsError {
+    fn wasm_js_constructor_without_new(
+        &mut self,
+        p: &ResidualProgram,
+        native: ConstructorNative,
+    ) -> JsError {
+        let native = native.native();
         let name = INTERFACES
             .iter()
             .find(|interface| interface.constructor == native)
@@ -63,30 +166,32 @@ impl Vm {
     fn call_wasm_js_namespace(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: NamespaceNative,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let arg = |index: usize| wasm_js_argument(args, index);
         match native {
-            Native::WebAssemblyValidate => {
+            NamespaceNative::Validate => {
                 let mode = self.execution.mode();
-                let valid = self.with_wasm_source(p, arg(0), native, |host, bytes| {
-                    !bytes.is_empty() && host.validate_wasm(bytes, mode)
-                })?;
+                let valid = self.with_wasm_source(
+                    p,
+                    arg(0),
+                    Native::WebAssemblyValidate,
+                    |host, bytes| !bytes.is_empty() && host.validate_wasm(bytes, mode),
+                )?;
                 Ok(Value::boolean(valid))
             }
-            Native::WebAssemblyCompile => {
-                let module = self.wasm_compile_module(p, arg(0), native);
+            NamespaceNative::Compile => {
+                let module = self.wasm_compile_module(p, arg(0), Native::WebAssemblyCompile);
                 self.settled_promise(p, module)
             }
-            Native::WebAssemblyInstantiate => {
+            NamespaceNative::Instantiate => {
                 let result = self.wasm_instantiate_source(p, arg(0), arg(1));
                 self.settled_promise(p, result)
             }
-            Native::WasmModuleExports => self.wasm_module_export_descriptors(p, arg(0)),
-            Native::WasmModuleCustomSections => self.wasm_module_custom_sections(p, args),
-            Native::WasmModuleImports => self.wasm_module_import_descriptors(p, arg(0)),
-            _ => unreachable!("not a WebAssembly namespace native"),
+            NamespaceNative::ModuleExports => self.wasm_module_export_descriptors(p, arg(0)),
+            NamespaceNative::ModuleCustomSections => self.wasm_module_custom_sections(p, args),
+            NamespaceNative::ModuleImports => self.wasm_module_import_descriptors(p, arg(0)),
         }
     }
 
@@ -120,13 +225,13 @@ impl Vm {
     fn call_wasm_js_memory(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: MemoryNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         self.wasm_memory_receiver(p, this)?;
         match native {
-            Native::WasmMemoryGrow => {
+            MemoryNative::Grow => {
                 let delta = self.wasm_descriptor_u32(p, wasm_js_argument(args, 0), "delta")?;
                 match self.wasm_memory_grow(this, u64::from(delta))? {
                     Some(previous) => Ok(Value::number(previous as f64)),
@@ -136,10 +241,9 @@ impl Vm {
                     )),
                 }
             }
-            Native::WasmMemoryBufferGetter => self
+            MemoryNative::BufferGetter => self
                 .wasm_memory_buffer(this)
                 .ok_or_else(|| self.type_error(p, "receiver is not a WebAssembly.Memory".into())),
-            _ => unreachable!("not a WebAssembly memory native"),
         }
     }
 
@@ -147,23 +251,20 @@ impl Vm {
     fn call_wasm_js_table(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: TableNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let length = self.wasm_table_receiver(p, this)?;
+        let table = self.wasm_table_receiver(p, this)?;
         match native {
-            Native::WasmTableLengthGetter => Ok(Value::number(length as f64)),
-            Native::WasmTableGet => {
-                let index = self.wasm_js_table_index(p, wasm_js_argument(args, 0), length)?;
+            TableNative::LengthGetter => Ok(Value::number(table.length as f64)),
+            TableNative::Get => {
+                let index = self.wasm_js_table_index(p, wasm_js_argument(args, 0), table.length)?;
                 let value = self.wasm_table_get(this, index as u64)?;
-                let ty = self.wasm_table_element_type(this);
-                let declarations = self.wasm_table_declarations(this);
-                self.wasm_to_js(p, value, ty, declarations.as_ref())
+                self.wasm_to_js(p, value, table.element_type, Some(&table.declarations))
             }
-            Native::WasmTableSet => self.wasm_js_table_set(p, this, length, args),
-            Native::WasmTableGrow => self.wasm_js_table_grow(p, this, length, args),
-            _ => unreachable!("not a WebAssembly table native"),
+            TableNative::Set => self.wasm_js_table_set(p, this, &table, args),
+            TableNative::Grow => self.wasm_js_table_grow(p, this, &table, args),
         }
     }
 
@@ -172,15 +273,15 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        length: usize,
+        table: &TableReceiver,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        let index = self.wasm_js_table_index(p, wasm_js_argument(args, 0), length)?;
-        let ty = self.wasm_table_element_type(this);
-        let declarations = self.wasm_table_declarations(this);
+        let index = self.wasm_js_table_index(p, wasm_js_argument(args, 0), table.length)?;
         let value = match args.get(1) {
-            Some(value) => self.js_to_wasm(p, *value, ty, declarations.as_ref())?,
-            None => self.wasm_table_default(ty),
+            Some(value) => {
+                self.js_to_wasm(p, *value, table.element_type, Some(&table.declarations))?
+            }
+            None => self.wasm_table_default(table.element_type),
         };
         let target = self.wasm_element_target(value);
         if let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(this) {
@@ -195,19 +296,20 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        length: usize,
+        table: &TableReceiver,
         args: &[Value],
     ) -> Result<Value, JsError> {
+        let length = table.length;
         let delta = self.wasm_descriptor_u32(p, wasm_js_argument(args, 0), "delta")?;
-        let ty = self.wasm_table_element_type(this);
-        let declarations = self.wasm_table_declarations(this);
         let value = match args.get(1) {
-            Some(value) => self.js_to_wasm(p, *value, ty, declarations.as_ref())?,
-            None => self.wasm_table_default(ty),
+            Some(value) => {
+                self.js_to_wasm(p, *value, table.element_type, Some(&table.declarations))?
+            }
+            None => self.wasm_table_default(table.element_type),
         };
         let target = self.wasm_element_target(value);
         let Some(Cell::WasmTable { elements, .. }) = self.heap.get_mut(this) else {
-            unreachable!("checked table receiver");
+            return Err(self.type_error(p, "receiver is not a WebAssembly.Table".into()));
         };
         let grown = usize::try_from(delta)
             .ok()
@@ -231,18 +333,18 @@ impl Vm {
     fn call_wasm_js_global(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: GlobalNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::WasmGlobalValueGetter | Native::WasmGlobalValueOf => {
+            GlobalNative::ValueGetter | GlobalNative::ValueOf => {
                 let (ty, _) = self.wasm_global_receiver(p, this)?;
                 let value = self.wasm_global_load(this)?;
                 let declarations = self.wasm_global_declarations(this);
                 self.wasm_to_js(p, value, ty, declarations.as_ref())
             }
-            Native::WasmGlobalValueSetter => {
+            GlobalNative::ValueSetter => {
                 let (ty, mutable) = self.wasm_global_receiver(p, this)?;
                 if !mutable {
                     return Err(self.type_error(
@@ -259,7 +361,6 @@ impl Vm {
                 }
                 Ok(Value::UNDEFINED)
             }
-            _ => unreachable!("not a WebAssembly global native"),
         }
     }
 
@@ -270,17 +371,19 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let arg = |index: usize| wasm_js_argument(args, index);
-        match native {
-            Native::WasmModule => self.wasm_compile_module(p, arg(0), native),
-            Native::WasmInstance => {
+        let Some(constructor) = ConstructorNative::of(native) else {
+            return Err(JsError("not a WebAssembly constructor".into()));
+        };
+        match constructor {
+            ConstructorNative::Module => self.wasm_compile_module(p, arg(0), constructor.native()),
+            ConstructorNative::Instance => {
                 let module = self.wasm_module_of(p, arg(0))?;
                 self.wasm_instantiate(p, &module, arg(1))
             }
-            Native::WasmMemory => self.construct_wasm_js_memory(p, arg(0)),
-            Native::WasmTable => self.construct_wasm_js_table(p, args),
-            Native::WasmGlobal => self.construct_wasm_global(p, arg(0), arg(1)),
-            Native::WasmTag => self.construct_wasm_tag(p, arg(0)),
-            _ => unreachable!("not a WebAssembly constructor"),
+            ConstructorNative::Memory => self.construct_wasm_js_memory(p, arg(0)),
+            ConstructorNative::Table => self.construct_wasm_js_table(p, args),
+            ConstructorNative::Global => self.construct_wasm_global(p, arg(0), arg(1)),
+            ConstructorNative::Tag => self.construct_wasm_tag(p, arg(0)),
         }
     }
 
