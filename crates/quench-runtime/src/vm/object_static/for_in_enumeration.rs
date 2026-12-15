@@ -97,7 +97,7 @@ impl Vm {
         // until each is rooted as a key.
         for (atom, enumerable) in self.for_in_ordinary_names(object) {
             let name = self.atom_string(atom);
-            if !self.heap.is_string(name) || !visited_names.insert_growing(atom as usize) {
+            if !self.heap.is_string(name) || !visited_names.insert_growing(atom.index()) {
                 continue;
             }
             if enumerable {
@@ -127,7 +127,7 @@ impl Vm {
             let Some(name) = self.string_key_atom(self.heap.root_value(*key).unwrap()) else {
                 continue;
             };
-            if visited_names.contains(name as usize) {
+            if visited_names.contains(name.index()) {
                 continue;
             }
             let Some(enumerable) =
@@ -135,7 +135,7 @@ impl Vm {
             else {
                 continue;
             };
-            visited_names.insert_growing(name as usize);
+            visited_names.insert_growing(name.index());
             if enumerable {
                 keys.push(self.heap.root(self.heap.root_value(*key).unwrap()));
             }

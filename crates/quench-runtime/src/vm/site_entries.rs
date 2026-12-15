@@ -53,7 +53,7 @@ impl AddPrototypeGuard {
 
 impl FieldAddCache {
     pub(in crate::vm) const EMPTY: Self = Self {
-        atom: u32::MAX,
+        atom: Atom::from_raw(u32::MAX),
         source_shape: NO_FIELD_RECEIVER,
         target_shape: NO_FIELD_RECEIVER,
         slot: 0,

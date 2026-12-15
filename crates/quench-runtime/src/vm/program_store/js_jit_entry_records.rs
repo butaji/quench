@@ -294,7 +294,7 @@ fn function_census(residual: &ResidualProgram, function: u32) -> JsJitFunctionCe
     let function_name = slot
         .and_then(|slot| slot.header().name.or_else(|| slot.header().inferred_name))
         .and_then(|atom| {
-            let index = atom as usize;
+            let index = atom.index();
             (index < residual.atoms.len()).then(|| residual.atoms[index].to_owned())
         })
         .unwrap_or_default();

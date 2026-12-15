@@ -2,6 +2,7 @@
 //! and the environment and object stores, each the heap's own tracked mutation.
 
 use super::*;
+use crate::bytecode::Register;
 use crate::heap::ArrayObject;
 
 /// More heap writes a tier makes, each the heap's own tracked mutation.
@@ -33,10 +34,10 @@ impl Vm {
     pub fn prove_array_storage(
         &mut self,
         proofs: &mut crate::heap::ArrayStorageProofs,
-        register: u16,
+        register: Register,
         base: Value,
     ) -> bool {
-        self.heap.prove_array_storage(proofs, register, base)
+        self.heap.prove_array_storage(proofs, register.raw(), base)
     }
     /// Moves the inline properties of `object` to its spilled storage (`Heap::spill_inline_properties`).
     #[inline(always)]

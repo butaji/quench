@@ -297,7 +297,7 @@ impl Vm {
         self.atom.classes.resize_with(base, Default::default);
         let atom_text = self.atom.text.clone();
         for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), id as Atom, name);
+            self.index_atom(Self::atom_hash_str(name), Atom::from_raw(id as u32), name);
         }
         for _ in 0..appended {
             let name = JsString::read_snapshot(reader)?;

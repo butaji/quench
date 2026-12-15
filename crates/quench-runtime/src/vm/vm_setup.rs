@@ -150,7 +150,7 @@ impl Vm {
         self.lane_stack.clear_script_targets();
         let atom_text = self.atom.text.clone();
         for (id, name) in atom_text.iter().enumerate() {
-            self.index_atom(Self::atom_hash_str(name), id as Atom, name);
+            self.index_atom(Self::atom_hash_str(name), Atom::from_raw(id as u32), name);
         }
         self.atom.runtime = self.intern_runtime_atoms();
     }

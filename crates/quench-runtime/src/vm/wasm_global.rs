@@ -67,14 +67,18 @@ impl Vm {
                 let value = self
                     .wasm_binding(self.frames[f].env, i.imm() as usize)
                     .ok_or_else(|| JsError::validation("invalid Wasm instance binding".into()))?;
-                self.write(f, i.result_register(), value);
+                self.write(f, i.result_register().raw(), value);
             }
             Instance::GlobalGet => {
-                let value = self.wasm_global_load(self.read(f, i.register_b()))?;
-                self.write(f, i.result_register(), value);
+                let value = self.wasm_global_load(self.read(f, i.register_b().raw()))?;
+                self.write(f, i.result_register().raw(), value);
             }
             Instance::GlobalSet => {
-                self.wasm_global_store(self.read(f, i.register_b()), self.read(f, i.register_a()))?;
+                let (global, value) = (
+                    self.read(f, i.register_b().raw()),
+                    self.read(f, i.register_a().raw()),
+                );
+                self.wasm_global_store(global, value)?;
             }
             Instance::Move
             | Instance::Constant

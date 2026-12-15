@@ -218,7 +218,7 @@ impl Vm {
                 header.parent == Some(0)
                     && header
                         .name
-                        .is_some_and(|name| residual.atoms[name as usize] == *local)
+                        .is_some_and(|name| residual.atoms[name.index()] == *local)
             })
             .and_then(|(id, _)| self.module_function(program_id, id as u32))
     }

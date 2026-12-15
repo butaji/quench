@@ -127,7 +127,7 @@ fn constant_field_layout(
     let mut fields = Vec::with_capacity(body.constant_fields.len().min(PRESHAPED_FIELDS));
     for field in body.constant_fields.iter().take(PRESHAPED_FIELDS) {
         // A program's atom ids are the VM's: the defines name these very atoms.
-        let name = program.atoms.get(field.atom as usize)?;
+        let name = program.atoms.get(field.atom.index())?;
         if let FieldConstant::String(text) = field.value
             && program.atoms.get(text as usize).is_none()
         {

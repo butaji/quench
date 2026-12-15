@@ -36,7 +36,7 @@ pub(super) fn declared_field_type(
         .function_get(function as usize)
         .and_then(|body| body.source_span)
         .map(|span| span.start)?;
-    let bits = declared.declared_field(class_start, &p.atoms[atom as usize])?;
+    let bits = declared.declared_field(class_start, &p.atoms[atom.index()])?;
     if bits == crate::typed_ir::ANY_LANGUAGES || bits == crate::typed_ir::Languages::EMPTY.bits() {
         return None;
     }

@@ -41,7 +41,7 @@ struct TypedArrayGeometryProof {
 #[inline(always)]
 fn geometry_slot(atom: Atom, layout: u32) -> usize {
     const { assert!(TYPED_ARRAY_GEOMETRY_ENTRIES.is_power_of_two()) };
-    ((atom as usize) ^ (layout as usize)) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
+    (atom.index() ^ (layout as usize)) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
 }
 
 #[derive(Default)]

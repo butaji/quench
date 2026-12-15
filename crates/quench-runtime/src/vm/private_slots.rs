@@ -34,7 +34,7 @@ pub(super) fn private_field_key(brand: PrivateBrand) -> PropertyKey {
 /// The key of the brand-only entry of private method or accessor `brand`.
 #[inline(always)]
 fn private_brand_key(brand: PrivateBrand) -> PropertyKey {
-    PropertyKey::private(brand.home, brand.name | BRAND_ONLY)
+    PropertyKey::private(brand.home, Atom::from_raw(brand.name.raw() | BRAND_ONLY))
 }
 
 impl Vm {
@@ -228,7 +228,7 @@ impl Vm {
             if let PropertyKey::Private(home, name) = key {
                 let brand = PrivateBrand {
                     home,
-                    name: name & !BRAND_ONLY,
+                    name: Atom::from_raw(name.raw() & !BRAND_ONLY),
                 };
                 if !brands.contains(&brand) {
                     brands.push(brand);

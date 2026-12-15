@@ -13,7 +13,7 @@ impl Vm {
     /// Name-derived property classes, computed from the atom text once per atom.
     #[inline(always)]
     pub fn atom_class(&self, atom: Atom) -> AtomClass {
-        let known = AtomClass(self.atom.classes[atom as usize].get());
+        let known = AtomClass(self.atom.classes[atom.index()].get());
         if known.contains(AtomClass::DERIVED) {
             return known;
         }
@@ -52,7 +52,7 @@ impl Vm {
         if name.contains(crate::bytecode::SELF_BINDING_MARKER) {
             bits |= AtomClass::SELF_BINDING;
         }
-        self.atom.classes[atom as usize].set(bits);
+        self.atom.classes[atom.index()].set(bits);
         AtomClass(bits)
     }
 

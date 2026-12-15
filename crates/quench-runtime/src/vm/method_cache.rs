@@ -184,7 +184,7 @@ impl Vm {
         let start = metadata.argument_start as usize;
         let registers = &p.method_arguments[start..start + metadata.argument_count as usize];
         let arguments = CallArguments::from_values(
-            registers.iter().map(|register| self.read(frame, *register)),
+            registers.iter().map(|register| self.read(frame, register.raw())),
         );
 
         let key = self.method_receiver_key(this);

@@ -51,7 +51,7 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
         .flat_map(|function| function.instructions())
         .find(|instruction| instruction.op() == Op::SetField)
         .unwrap();
-    let atom = store.atom_index();
+    let atom = Atom::from_raw(store.atom_index());
     let site = store.cache_site_index();
     let mut vm = Vm::new(TestHost::default());
     vm.set_memory_policy(crate::MemoryPolicy::Throughput);
@@ -66,7 +66,12 @@ fn numeric_field_pointer_keeps_the_reference_store_barrier_intact() {
 }
 
 /// Records the receiver's `value` slot as the site's cache and proves that slot is `INT32`.
-fn install_int32_slot_cache(vm: &mut Vm, receiver: Value, atom: u32, site: u16) -> (u32, SlotIndex) {
+fn install_int32_slot_cache(
+    vm: &mut Vm,
+    receiver: Value,
+    atom: Atom,
+    site: u16,
+) -> (u32, SlotIndex) {
     let shape = vm.heap.object(receiver).unwrap().shape();
     let slot = vm.shape_slot(shape, atom).unwrap();
     vm.record_field_cache(
@@ -88,7 +93,7 @@ fn widen_slot_to_number(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
     (shape, slot): (u32, SlotIndex),
 ) {
     // SAFETY: the receiver remains rooted by its global binding; no allocation
@@ -122,7 +127,7 @@ fn write_numbers_through_pointer(
     vm: &mut Vm,
     program: &ResidualProgram,
     receiver: Value,
-    (atom, site): (u32, u16),
+    (atom, site): (Atom, u16),
 ) {
     // The next admission consumes the already-widened domain.
     let pointer = unsafe {

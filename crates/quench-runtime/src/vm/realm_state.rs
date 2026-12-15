@@ -137,7 +137,7 @@ impl Realm {
     }
 
     pub fn is_immutable(&self, atom: Atom) -> bool {
-        self.lexical.immutable_bindings.contains(atom as usize)
+        self.lexical.immutable_bindings.contains(atom.index())
     }
 
     pub(in crate::vm) fn lexical(&self) -> &GlobalLexicalState {
@@ -269,7 +269,7 @@ impl Vm {
             self.realm
                 .lexical
                 .immutable_bindings
-                .insert_growing(atom as usize);
+                .insert_growing(atom.index());
         }
     }
 

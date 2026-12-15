@@ -345,7 +345,7 @@ impl Vm {
         {
             return false;
         }
-        let index = shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS);
+        let index = shape_key_index(shape, atom.raw(), KEYED_ADD_INDEX_BITS);
         let cache = self.field.tables.borrow().keyed_adds[index];
         if cache.source_shape != shape || cache.atom != atom || self.is_global_object(object) {
             return false;
@@ -409,7 +409,8 @@ impl Vm {
             return;
         };
         let guarded = self.guarded_field_add(&guard);
-        self.field.tables.borrow_mut().keyed_adds[shape_key_index(shape, atom, KEYED_ADD_INDEX_BITS)] = FieldAddCache {
+        let index = shape_key_index(shape, atom.raw(), KEYED_ADD_INDEX_BITS);
+        self.field.tables.borrow_mut().keyed_adds[index] = FieldAddCache {
             atom,
             source_shape: shape,
             target_shape,

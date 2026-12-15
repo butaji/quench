@@ -437,13 +437,13 @@ impl Vm {
 /// Whether `atom`'s bit is set in an atom-indexed bitset.
 #[inline(always)]
 fn atom_bit(bits: &[u64], atom: Atom) -> bool {
-    let idx = atom as usize;
+    let idx = atom.index();
     bits.get(idx / u64::BITS as usize)
         .is_some_and(|word| word & (1u64 << (idx % u64::BITS as usize)) != 0)
 }
 
 fn set_atom_bit(bits: &mut Vec<u64>, atom: Atom) {
-    let idx = atom as usize;
+    let idx = atom.index();
     let word = idx / u64::BITS as usize;
     if bits.len() <= word {
         bits.resize(word + 1, 0);

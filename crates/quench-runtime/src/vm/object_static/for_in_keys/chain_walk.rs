@@ -159,9 +159,9 @@ impl Vm {
     #[inline(always)]
     fn for_in_shadowed(visited: &mut BitSet, atom: Atom, depth: usize, last: usize) -> bool {
         if depth < last {
-            !visited.insert_growing(atom as usize) && depth > 0
+            !visited.insert_growing(atom.index()) && depth > 0
         } else {
-            depth > 0 && visited.contains(atom as usize)
+            depth > 0 && visited.contains(atom.index())
         }
     }
 
