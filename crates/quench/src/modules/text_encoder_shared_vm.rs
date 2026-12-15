@@ -39,7 +39,8 @@ const ENCODING_MEMBERS: [Member; 3] = [
         key: Key::Name("encoding"),
         getter: crate::host::shared_vm::marked_operation!("textEncoderEncoding"),
         setter: None,
-        data: MethodData::Capture(0),
+        getter_data: MethodData::Capture(0),
+        setter_data: MethodData::Plain,
         naming: AccessorName::Keyed,
     }),
     Member::Method(Method::named(

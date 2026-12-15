@@ -6,7 +6,7 @@
 //! `abort` event in that order.
 use super::event_target_shared_vm::{
     Attrs, Member, MethodData, Shallow, api, attach_slot, custom_inspect, flag, install_members,
-    install_tag_and_inspect, put_flag, receiver_slot, require_new, slot,
+    install_tag_and_inspect, put_flag, receiver_slot, slot,
 };
 use crate::modules::js::{Context, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};

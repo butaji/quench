@@ -131,7 +131,8 @@ pub(in crate::modules) const fn getter(
         key: Key::Name(name),
         getter: op,
         setter: None,
-        data,
+        getter_data: data,
+        setter_data: MethodData::Plain,
         naming: AccessorName::Keyed,
     })
 }

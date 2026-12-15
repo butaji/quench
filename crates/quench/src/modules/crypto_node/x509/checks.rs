@@ -181,7 +181,6 @@ pub(crate) fn check_issued(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
         | Native::Key(..)
         | Native::Ecdh(..)
         | Native::DiffieHellman(..)
-        | Native::Certificate(..)
         | Native::CryptoKey(..) => None,
     })?
     .flatten() else {
