@@ -54,7 +54,7 @@ pub(super) fn tier_prologue_resumed(
     // A body warming between attempts has nothing to enter: the entry is counted and its first record runs.
     if let Some(own) = own
         && vm.programs.js_jit_lane_methods_enabled()
-        && own.counted_between_attempts(false, vm.specializations())
+        && own.counted_warming_entry()
     {
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
@@ -211,7 +211,7 @@ fn tier_enter_in_lane(cx: *mut LaneContext, function: u32, own: Option<&LaneView
     if vm.programs.js_jit_lane_methods_enabled()
         && let Some(own) = own
     {
-        if !specialize_in_lane(cx, own, function, BodyTrigger::Prologue(parameters)) {
+        if !specialize_in_lane(cx, own, function, parameters, false) {
             own.release_from_tier();
         }
         return;

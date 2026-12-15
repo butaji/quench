@@ -79,10 +79,13 @@ fn warm_constructor_in_lane(cx: *mut LaneContext, target: &ScriptCallTarget) {
     else {
         return;
     };
-    let respecializes = own.respecializes();
-    if respecializes || own.body_view_in_lane().is_none() {
-        let trigger = if respecializes { BodyTrigger::Respecialize } else { BodyTrigger::Constructor };
-        specialize_in_lane(cx, own, target.function, trigger);
+    if own.respecializes() {
+        specialize_in_lane(cx, own, target.function, &[], false);
+    } else if own.body_view_in_lane().is_none() {
+        serve_keyed_demands(cx, own, target.function);
+        if !own.counted_warming_entry() {
+            specialize_in_lane(cx, own, target.function, &[], false);
+        }
     }
 }
 

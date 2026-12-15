@@ -1,6 +1,7 @@
 //! Lane view operations: activation shapes, lane recovery space and the lane view state.
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
 
 #[quench_macros::ext(ActivationShapeOps1)]
@@ -158,27 +159,23 @@ impl LaneView {
     /// A specialized body whose publication a lifecycle edge retired
     /// (`ProgramStore::retire_dead_native_calls`) warms again: its prologue takes back the
     /// tier's handler.
-    fn settle_retired_body(&self) {
-        // SAFETY: as `lane_body`; settling runs no lane body.
-        let body = unsafe { &mut *self.tier().tier_lane.get() };
-        if let LaneBody::Specialized {
-            method,
-            tier_prologue,
-            ..
-        } = body
-            && !method.is_published()
-        {
+    fn settle_retired_body(&self, codes: &mut quench_runtime::vm::tier_machine::Codes) {
+        let Some(live) = self.installed() else {
+            return;
+        };
+        if !live.method.is_published() {
+            let tier_prologue = live.tier_prologue;
             // SAFETY: as `claim_for_tier`; the prologue's handler runs no more for this entry.
-            unsafe { rewrite::detached(&mut *self.prologue.get(), *tier_prologue, rewrite::Why::RETIRE.rule()) };
-            self.drop_body(body);
+            unsafe { rewrite::detached(&mut *self.prologue.get(), tier_prologue, Why::RETIRE.rule()) };
+            self.drop_body(codes);
         }
     }
 
-    /// Whether the quick body has paid for optimization at the next entry.
+    /// Whether its body specializes again at its next entry: its installed quick body has paid for the
+    /// optimizing compile (`optimize_due`).
     #[inline(always)]
     pub(crate) fn respecializes(&self) -> bool {
-        // SAFETY: as `lane_body`.
-        matches!(unsafe { &*self.tier().tier_lane.get() }, LaneBody::Unspecialized { .. } if self.optimize_due())
+        self.optimize_due()
     }
 
     /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_layout`)

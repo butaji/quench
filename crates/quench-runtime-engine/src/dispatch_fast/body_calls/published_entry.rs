@@ -1,6 +1,7 @@
 //! The entry of a published body (`enter_published_body`) on the lane's activation, and the start of a
 //! root frame at its first instruction where an AOT image holds its body (`enter_frame_body`).
 use super::*;
+use crate::compiled::lane_words::code_memo;
 use crate::compiled::{EntryCall, EntryPath, EntrySite};
 
 /// The one entry of `function`'s published body, from a prologue record `ip` or a frame's first instruction
@@ -25,7 +26,8 @@ pub(crate) fn enter_published_body(
     }
     let mut leased = None;
     let Some(method) = entry_method(own, &mut leased) else {
-        own.settle_retired_body();
+        // SAFETY: the program's views and code memo outlive the lane run.
+        own.settle_retired_body(unsafe { code_memo(cx) });
         return Resumed::At(r, base, Carried::script_in(cx, view));
     };
     // A body whose rows write past the frame's registers runs where the frame's storage reaches them.
@@ -82,7 +84,10 @@ fn image_body_declined(
         && own.body_view_in_lane().is_none()
         && !own.declined_in_lane()
         && vm.holds_ahead_image(program, code)
-        && !specialize_in_lane(cx, own, function, BodyTrigger::Respecialize)
+        && {
+            specialize_in_lane(cx, own, function, &[], false);
+            own.body_view_in_lane().is_none()
+        }
 }
 
 /// Runs the entry body `method` of the entered frame over `registers`: nested under a body that is
