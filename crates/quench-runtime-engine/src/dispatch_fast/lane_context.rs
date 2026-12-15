@@ -26,7 +26,7 @@ macro_rules! shard_type {
 row_shards!(shard_type);
 
 /// Drops the storage pointers a lane context resolved before a collection, as
-/// `after_nested_collection_in_lane` does after an in-place operation collected: the run's
+/// the collector's retirement of the running context does after a collection: the run's
 /// capture storage (whose `CAPTURE_STORES` tag let stores skip the barrier until the next
 /// collection), its last outer capture walk, a frame's captured-locals storage and a Wasm
 /// instance's slots. Each is found again by the path that found it first. The context's

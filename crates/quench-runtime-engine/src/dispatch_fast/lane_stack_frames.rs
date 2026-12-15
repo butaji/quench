@@ -257,7 +257,7 @@ impl LaneStack {
 
     /// Whether any condition refuses every unlinked activation (`Admission::CONDITIONS`).
     #[inline]
-    fn refuses_any(&self) -> bool {
+    pub(crate) fn refuses_any(&self) -> bool {
         self.refused & Admission::CONDITIONS != 0
     }
 
@@ -289,11 +289,6 @@ impl LaneStack {
         Admission(Admission::new(self.generation, program).0 | self.refused & Admission::DIAGNOSED)
     }
 
-    /// The admission a target or memo made now holds: the lane's, without its conditions.
-    #[inline(always)]
-    fn current_admission(&self) -> Admission {
-        Admission(self.admission.0 & !Admission::CONDITIONS)
-    }
 }
 
 /// The plain header that records the script `activation` with its `flags`.

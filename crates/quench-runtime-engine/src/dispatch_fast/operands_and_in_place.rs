@@ -436,13 +436,9 @@ pub(super) fn made_in_place<T>(
         vm.frames[frame].pc = pc;
         vm.frames[frame].pc_is_resume = false;
     }
-    let generation_key = (vm.cache_epochs.gc, vm.realm.globals);
     let result = operation(vm, code);
     // The operation may allocate, which can make a collection due.
     note_allocation(vm);
-    if (vm.cache_epochs.gc, vm.realm.globals) != generation_key {
-        after_nested_collection_in_lane(cx);
-    }
     let made = if !beside {
         InPlaceMade::Frame
     } else if vm.lane.deferred.take().is_some() {
@@ -453,17 +449,3 @@ pub(super) fn made_in_place<T>(
     result.map_err(|error| (error, made))
 }
 
-/// A lane run continues past guest code an operation made in place (`in_place_in_lane`), and
-/// that code collected or switched realms: everything the run resolved under its generation (call targets, read
-/// memos, capture and frame-storage pointers) assumed no collection runs in the lane, so it
-/// names cells the collection may have swept. The run takes a new generation, which retires
-/// every cached target, and drops its storage pointers, as a fresh run would start.
-#[cold]
-#[inline(never)]
-pub(super) fn after_nested_collection_in_lane(cx: *mut LaneContext) {
-    let vm = unsafe { vm(cx) };
-    vm.lane_stack
-        .enter_generation((vm.cache_epochs.gc, vm.realm.globals));
-    // SAFETY: `cx` is the running context, of this Host.
-    unsafe { retire_lane_binding(cx.cast()) };
-}

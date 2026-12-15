@@ -99,7 +99,7 @@ pub(super) unsafe fn read_capture_in_lane(vm: &mut Vm, target: &ScriptCallTarget
 /// The values a call that a read answers passed (`call_read_in_lane`): parameter `k` is the
 /// call window's register `base + k` while `k < passed`, else unpassed. A concrete value,
 /// not a closure, so the reads it feeds are one copy whatever forwarded them.
-/// `call_read_in_lane` of the call at `site`, memoized when it answers (`note_read_in_lane`). Out
+/// `call_read_in_lane` of the call at `site`, memoized when it answers (`memoize_read_in_lane`). Out
 /// of line: the read's calls take stack temporaries, which a handler inlining them would hold
 /// on its common path.
 ///
@@ -117,7 +117,7 @@ pub(super) unsafe fn answered_call_in_lane(
     let value = unsafe { read_answer_in_lane(cx, target, arguments, this) };
     // A mutating operation must never enter the pure read memo.
     if value.is_some() && target.entry != CallEntry::AppendsCapture {
-        note_read_in_lane(cx, site, target, arguments, this);
+        memoize_read_in_lane(cx, site, target, arguments, this);
     }
     value
 }
@@ -198,36 +198,30 @@ pub(super) fn script_call_memo_handler(shape: u8) -> LaneRow {
     )
 }
 
-/// The memo the call record `site` made, in the slot it names (`CallOperand::memo`); `None`
-/// before its first, or once the table refilled and gave the slot to another site.
+/// The memo the call record `site` made, in the slot it names (`CallOperand::memo`). Only a site whose row
+/// is its memo row reads it: the table retires every site's row when it empties (`retire_read_memos`), so
+/// the slot names this site's own memo whenever the row is a memo row.
 #[inline(always)]
-pub(super) fn site_read_memo<'a>(
-    memos: &'a [ReadMemo],
-    site: &LaneInstruction,
-) -> Option<&'a ReadMemo> {
+pub(super) fn site_read_memo<'a>(memos: &'a [ReadMemo], site: &LaneInstruction) -> Option<&'a ReadMemo> {
     // SAFETY: a memo's site is a call record (`Op::makes_script_call`), whose operand is `call`.
     let slot = unsafe { site.operand.call.memo };
-    memos
-        .get(slot as usize)
-        .filter(|held| std::ptr::eq(held.site, site))
+    memos.get(slot as usize)
 }
 
-/// Records `target`'s read at the call record `site` (`memoize_read_in_lane`) unless the site's
-/// own memo of this generation missed, which keeps the full form until the generation ends.
-#[inline(always)]
-pub(super) fn note_read_in_lane(
-    cx: *mut LaneContext,
-    site: Ip,
-    target: &ScriptCallTarget,
-    arguments: ReadArguments,
-    this: Value,
-) {
-    let stack = unsafe { &vm(cx).lane_stack };
-    // SAFETY: `site` is a call record of the running view.
-    if site_read_memo(&stack.resolved.read_memos, unsafe { &*site })
-        .is_none_or(|held| held.admission.generation() != stack.generation)
-    {
-        memoize_read_in_lane(cx, site, target, arguments, this);
+/// Requickens each site of `memos` back to its full call row (`Why::RETIRE`) and empties the table: the
+/// event that makes every memo stale (`CallOperand::memo` slots name nothing after it).
+pub(crate) fn retire_read_memos(memos: &mut Vec<ReadMemo>) {
+    for memo in memos.drain(..) {
+        // SAFETY: a memo's view is the first record of the view its site lies in, which is alive while the
+        // table holds the memo: a collection retires the table before it frees any program's views.
+        unsafe {
+            requicken_at(
+                memo.view,
+                memo.site,
+                call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(),
+                crate::dispatch_fast::rewrite::Why::RETIRE,
+            )
+        };
     }
 }
 
@@ -270,13 +264,9 @@ impl<const SHAPE: u8> quench_runtime::staged::call_native::InPlaceBody<Concrete>
         _miss: (),
     ) -> Option<u64> {
         let (vm, held, i) = (self.vm, self.held, self.i);
-        // A pending construction refuses every memo (`LaneStack::set_refused`). A memo's steps read
-        // `this` only as a field base, which hits on a direct object alone: the receiver binds
-        // itself then (`receiver_this_in_lane`), and any other receiver, whatever it binds, misses
-        // the step as its binding would, so the receiver stands for `this` untested.
-        if held.admission != vm.lane_stack.admission || held.this_binding == ThisBinding::Lexical {
-            return None;
-        }
+        // A memo's steps read `this` only as a field base, which hits on a direct object alone: the
+        // receiver binds itself then (`receiver_this_in_lane`), and any other receiver, whatever it
+        // binds, misses the step as its binding would, so the receiver stands for `this` untested.
         let arguments = ReadArguments {
             registers: self.r,
             base: ImmediateLayout::call_window_base(i.imm()),

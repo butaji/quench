@@ -271,7 +271,7 @@ impl LaneStack {
     pub fn clear_script_targets(&mut self) {
         self.resolved.script_targets.clear();
         self.resolved.cross_targets.clear();
-        self.resolved.read_memos.clear();
+        self.retire_memos();
     }
 
     /// Drops the callees a collection swept from the sites' records before any allocation

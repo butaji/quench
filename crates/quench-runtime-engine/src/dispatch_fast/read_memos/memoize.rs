@@ -111,7 +111,8 @@ pub(super) fn memoize_read_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let (vm, code) = unsafe { (vm(cx), &*(*cx).code) };
     note_memo_callee(vm, site, target);
-    if target.this_binding == ThisBinding::Lexical {
+    // A memo made under a condition that refuses cached calls would outlive it: it is not held.
+    if target.this_binding == ThisBinding::Lexical || vm.lane_stack.refuses_any() {
         return;
     }
     let Some(read) = memo_read_of(vm, code, target, arguments, this) else {
@@ -120,8 +121,9 @@ pub(super) fn memoize_read_in_lane(
     let handler = script_call_memo_handler(read.shape());
     let memo = ReadMemo {
         site,
+        // SAFETY: `cx` is the running lane's context, whose base is the view `site` lies in.
+        view: unsafe { (*cx).base },
         callee: target.callee,
-        admission: vm.lane_stack.current_admission(),
         this_binding: target.this_binding,
         read,
     };

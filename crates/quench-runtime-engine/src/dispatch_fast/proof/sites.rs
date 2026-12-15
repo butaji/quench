@@ -262,19 +262,13 @@ pub(crate) fn prove_own_constant(probe: OwnConstantProbe) -> Option<(u16, Proved
 /// Holds `memo` for its call record `site` in the slot the site already holds
 /// (`CallOperand::memo`), or in a new slot, which the table clears to make room for when full.
 pub(crate) fn store_memo_proved(memos: &mut Vec<ReadMemo>, site: Ip, memo: ReadMemo) -> Proved<ReadMemoStored> {
+    if memos.len() == crate::dispatch_fast::read_memo_rows::READ_MEMOS {
+        crate::dispatch_fast::retire_read_memos(memos);
+    }
     // SAFETY: `site` is a call record (`Op::makes_script_call`) of the running view, whose operand is
     // `call`, written as `requicken` writes it.
-    unsafe {
-        if crate::dispatch_fast::read_memos::site_read_memo(memos, &*site).is_some() {
-            memos[(*site).operand.call.memo as usize] = memo;
-        } else {
-            if memos.len() == crate::dispatch_fast::read_memo_rows::READ_MEMOS {
-                memos.clear();
-            }
-            (*site.cast_mut()).operand.call.memo = memos.len() as u32;
-            memos.push(memo);
-        }
-    }
+    unsafe { (*site.cast_mut()).operand.call.memo = memos.len() as u32 };
+    memos.push(memo);
     Proved::holds()
 }
     Proved::holds()

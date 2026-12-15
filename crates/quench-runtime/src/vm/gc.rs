@@ -214,6 +214,8 @@ impl Vm {
         // The heap's collection counter advanced inside that call, the only path into it: every
         // cache keyed on `CacheEpochs::gc` retires here, before any VM code reads one again.
         self.cache_epochs.bump_gc();
+        // The memos' sites name views the sweep and program reclamation below may free.
+        self.lane_stack.retire_memos();
         self.forget_capture_walks();
         self.atom.concat_memo.clear();
         self.refresh_startup_roots_old();

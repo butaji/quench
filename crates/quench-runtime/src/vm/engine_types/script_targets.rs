@@ -51,14 +51,17 @@ pub const FUNCTION_TARGETS: usize = 64;
 /// `LaneStack::noted` entries.
 pub const NOTED_SITE_CALLEES: usize = 64;
 
-/// A call site's memo of its read (`MemoRead`), valid for `callee` in the generation and
-/// program it was made in, as `ScriptCallTarget` is.
+/// A call site's memo of its read (`MemoRead`). It is live while the site's row is its memo row:
+/// every event that makes it stale (a collection, a realm switch, a generation change, a condition
+/// that refuses cached calls) retires the table at that event (`retire_read_memos`), which
+/// requickens each site back to its full row, so no use checks it.
 #[derive(Clone, Copy)]
 pub struct ReadMemo {
     /// The call record that made it, whose slot (`CallOperand::memo`) it is.
     pub site: Ip,
+    /// The first record of the view `site` belongs to, which a retirement requickens the site through.
+    pub view: Ip,
     pub callee: Value,
-    pub admission: Admission,
     pub this_binding: ThisBinding,
     pub read: MemoRead,
 }
