@@ -19,20 +19,11 @@ pub(in crate::dispatch_fast) fn specialize_in_lane(
     }
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
-    let epoch = vm.programs.js_jit_diagnostics_enabled().then(|| own.body_epoch());
-    let warming = if lane_takes_ahead_image(cx, own, code, vm) {
+    if lane_takes_ahead_image(cx, own, code, vm) {
         install_ahead_in_lane(cx, own, function, code, vm)
     } else {
         body_on_jit_routes(cx, own, function, now, parameters, looped)
-    };
-    // A new epoch can also mean a refusal. Only published code owns exit sites.
-    if let Some(before) = epoch
-        && before != own.body_epoch()
-        && let Some(body) = own.body_view_in_lane()
-    {
-        own.tier().body_stats.compiled(function, &body.inlined);
     }
-    warming
 }
 
 /// Specializes `function`'s lane body on the JIT's routes, now or as the lane's warm-up counts (`specialize_in_lane`).

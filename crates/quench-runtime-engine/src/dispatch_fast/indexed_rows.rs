@@ -208,9 +208,60 @@ fn index_write<const TYPED: bool>(
 
 miss_projection! {
     /// `SetIndex` past the element row's dense arm (`protocol_misses::element::SET_INDEX`): the site's
-    /// host store (`index_write`), which runs no guest code. A store it refuses takes the general step;
+    /// host store (`store_indexed`), which runs no guest code. A store it refuses takes the general step;
     /// the row keeps no host call so its dense store makes none.
-    pub(crate) fn set_index_miss<TYPED: bool>(cx, r, ip, i, view) => index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, r.get(i.b), r.get(i.c), r.get(i.a))
+    pub(crate) fn set_index_miss<TYPED: bool>(cx, r, ip, i, view) => store_indexed::<TYPED>(cx, r, ip, i)
+}
+
+/// `index_write` of the `SetIndex` record `i` at `ip`, which then quickens the record to its proved row when
+/// the receiver keeps ordinary elements (`quicken_ordinary_store`).
+fn store_indexed<const TYPED: bool>(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> bool {
+    let (object, key) = (r.get(i.b), r.get(i.c));
+    let stored = index_write::<TYPED>(cx, unsafe { vm(cx) }, ip, object, key, r.get(i.a));
+    if stored {
+        quicken_ordinary_store::<TYPED>(cx, ip, i, object);
+    }
+    stored
+}
+
+/// Quickens the `SetIndex` record at `ip` to its proved row once `object`, its receiver, proves ordinary
+/// elements (`prove_ordinary_elements`). The row rests on the fact: the record subscribes to it
+/// (`subscribe_integrity`), and each edge that breaks the fact returns the record to its protocol row.
+fn quicken_ordinary_store<const TYPED: bool>(
+    cx: *mut LaneContext,
+    ip: Ip,
+    i: &LaneInstruction,
+    object: Value,
+) {
+    let registers = [i.b, i.c]
+        .iter()
+        .all(|&field| field <= quench_runtime::bytecode::REGISTER_MASK);
+    if !registers {
+        return;
+    }
+    // SAFETY: `cx` is the running lane's context, whose views live for the run.
+    let (vm, views) = unsafe { (vm(cx), &*(*cx).views) };
+    let Some(proof) = crate::dispatch_fast::proof::sites::prove_ordinary_elements(vm, object) else {
+        return;
+    };
+    let function = crate::dispatch_fast::running_function_in_lane(cx);
+    let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
+        return;
+    };
+    // SAFETY: `ip` is a record of the running view.
+    let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
+    let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
+        view.element_store_hint(pc, element_protocol_row(false, TYPED));
+    if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
+        return;
+    }
+    let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_SET, TYPED);
+    requicken(cx, ip, row, crate::dispatch_fast::rewrite::Why::quicken(proof));
 }
 
 /// The stores of `index_write` that the record's hole, symbol, dense and typed paths serve, in

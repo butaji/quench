@@ -277,7 +277,7 @@ impl Object {
 
     /// A write to one of this object's values, or a change of its layout or storage: where
     /// code holds its values (`holds_constant_mark`), that code retires, by the object's exact
-    /// shape as it subscribed (`watch_prototype_values`), and the mark clears, so later stores
+    /// shape as it subscribed (`hold_values`), and the mark clears, so later stores
     /// take every fast path again. One test of the header word otherwise.
     #[inline(always)]
     pub(crate) fn note_constant_write(&mut self) {
@@ -338,6 +338,9 @@ impl Object {
             .map_or(ElementFacts(0), |record| ElementFacts(record.element_facts))
     }
     pub(crate) fn mark_element_fact(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, bit: u8) {
+        if bit & (ElementFacts::NOT_ORDINARY | ElementFacts::PROTOTYPE) != 0 {
+            crate::code_dependencies::retire_integrity();
+        }
         self.extras_mut(extras, elements).element_facts |= bit;
     }
     #[inline]
@@ -346,6 +349,7 @@ impl Object {
     }
     /// The raw integrity write; `Mutation::set_integrity` notifies first.
     pub(in crate::heap) fn set_integrity(&mut self, integrity: Integrity) {
+        crate::code_dependencies::retire_integrity();
         let mut properties = ValueVec::from_parts(self.meta() & VALUE_VEC_INTEGRITY_BITS, 0);
         match integrity {
             Integrity::Extensible(value) => properties.set_extensible(value),
@@ -375,9 +379,11 @@ impl Object {
     /// Maps the first `count` arguments to the parameters of the same index.
     pub(crate) fn set_arguments_map(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, count: usize) {
         super::array_proofs::retire_array_storage_proofs();
+        crate::code_dependencies::retire_integrity();
         self.rare_mut(extras, elements).arguments_map = Some(BitSet::from_fn(count, |_| true));
     }
     pub(crate) fn set_arguments_object(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena,) {
+        crate::code_dependencies::retire_integrity();
         self.rare_mut(extras, elements).brand = ObjectBrand::Arguments;
         self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
     }
@@ -430,7 +436,7 @@ impl Object {
             .has(ElementFacts::SIDE_DESCRIPTORS)
     }
     /// A prototype's side descriptors can name keys its shape lacks, which retires the
-    /// proofs (its subject's, `ChainCell`) that found them absent.
+    /// proofs (held on its layout) that found them absent.
     pub(crate) fn mark_side_descriptors(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
         self.note_prototype_layout_change(extras);
         self.mark_element_fact(extras, elements, ElementFacts::SIDE_DESCRIPTORS);

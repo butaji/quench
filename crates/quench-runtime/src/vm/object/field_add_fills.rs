@@ -87,9 +87,8 @@ impl Vm {
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes the add entry
-    /// of `shape` and `atom` recorded, which then holds that proof under the chain's cell.
-    /// Every link becomes a prototype first, so a later change to any of them retires the
-    /// proof (`Vm::chain_cell`).
+    /// of `shape` and `atom` recorded, which then proves it for `link`: the entry rests on the
+    /// chain's fact, so a later change to any of its prototypes empties the entry.
     #[cold]
     #[inline(never)]
     pub(super) fn prove_field_add_chain(
@@ -100,19 +99,16 @@ impl Vm {
         link: ProtoLink,
     ) -> bool {
         // Each entry records one prototype chain; the receiver's must be one of them.
-        let entries = self.field.add_sets[set]
+        let entries = self.field.tables.borrow().add_sets[set]
             .matching(shape, atom)
             .collect::<smallvec::SmallVec<[usize; FIELD_ADD_CACHE_WAYS]>>();
         for index in entries {
-            let cache = *self.field.add_sets[set].entry(index);
-            let Some(proved) = self.prove_add_chain(&cache, link) else {
+            let cache = *self.field.tables.borrow().add_sets[set].entry(index);
+            let Some(key) = self.prove_add_chain(&cache, link) else {
                 continue;
             };
-            if let Some(cell) = proved {
-                let cache = self.field.add_sets[set].entry_mut(index);
-                cache.proved = Some(cell);
-                cache.proved_prototype = link;
-            }
+            self.field.tables.borrow_mut().add_sets[set].entry_mut(index).proved = Some(link);
+            self.rest_on(key, FieldRest::Add(set));
             return true;
         }
         false

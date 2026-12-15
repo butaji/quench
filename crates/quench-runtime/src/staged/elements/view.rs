@@ -39,7 +39,8 @@ pub struct DenseView<W> {
 /// The view of `base`'s indexed store (`indexed_backing`: a direct array among the array records
 /// at `records`, or a direct object among `object_records`), writable where `writable`
 /// (`writable_array_backing`, `object_writable_header`), of a wide or a double backing (`DenseView::double`): `None` (leaving at `miss`)
-/// for any other value or a narrow backing.
+/// for any other value or a narrow backing. A writable view reads no integrity bit: the caller
+/// holds the ordinary-elements proof of `base` (`Heap::holds_ordinary_elements`), or checks it.
 #[inline(always)]
 pub(crate) fn prove_view<S: ArenaStage>(
     stage: &mut S,

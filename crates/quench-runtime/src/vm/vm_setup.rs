@@ -107,11 +107,12 @@ impl Vm {
         self.private.site_homes.clear();
         self.shape.array_iteration = None;
         self.shape.collection_iteration = None;
-        self.proof.array_species = None;
+        self.shape.iteration_fuses = Default::default();
+        self.proof.array_species.take();
         self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         self.proof.species_slot.set(None);
-        self.proof.iterator_absence.set(None);
+        self.proof.iterator_absence.take();
         self.proof.then_absence = None;
         self.proof.promise_species.take();
         self.shape.promise_then_memo.take();
@@ -165,6 +166,7 @@ impl Vm {
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
         self.method.megamorphic.borrow_mut().clear();
         self.method.owners.borrow_mut().clear();
+        self.method.resting.borrow_mut().clear();
         self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
         self.descriptors.clear();
         self.call.function_values.clear();
@@ -181,11 +183,7 @@ impl Vm {
             .replace_all(usize::from(program.cache_sites.capacity()));
         self.field.cache_writes = Some(Vec::new());
         program.prime_loop_decoding();
-        self.heap.dependencies_mut().clear_inherited();
-        self.field.accessors.clear();
-        self.field.add_sets.clear();
-        self.field.keyed_adds.clear();
-        self.field.add_chains.clear();
+        self.field.clear_fact_entries();
         self.field.megamorphic.clear();
         self.specializations().borrow_mut().flush_field_stubs();
         self.field.holder_hints.clear();
@@ -195,10 +193,9 @@ impl Vm {
     fn reset_program_tables(&mut self, program: &Rc<ResidualProgram>) {
         self.programs.reset(program.clone());
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.proof.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.proof.instanceof =
-            std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
-        *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
+        self.proof.instanceof_inheriting_holders = std::array::from_fn(|_| None);
+        self.proof.instanceof = std::array::from_fn(|_| None);
+        *self.proof.in_presences.borrow_mut() = [None; in_presence::IN_PRESENCES];
         self.shape.closure = Default::default();
         self.shape.function_name.clear();
         self.call.closure_templates.clear();

@@ -7,10 +7,11 @@ use super::super::{element_run, extras_run};
 use crate::staged::{ArenaStage};
 
 /// The header of the direct object `base`'s indexed store where a present element may be replaced
-/// in place, as `Vm::try_replace_dense_element` requires of an object: not exotic (a mapped
-/// `arguments` mirrors its elements), not frozen, no index-keyed descriptor and no prototype's
-/// dependents (`ElementFacts`, in the extras record), and the element run its extras name owned by
-/// it alone (`unshared_header`). Any other value or object leaves at `miss`.
+/// in place, as `Vm::try_replace_dense_element` requires of an object: the element run its extras
+/// name, owned by it alone (`unshared_header`). The object's integrity, exotic and element facts
+/// are not read here: a row that writes through this header is installed under the proof of
+/// `Heap::holds_ordinary_elements`, which every edge that breaks those facts retires. Any other
+/// value or object leaves at `miss`.
 #[inline(always)]
 pub(crate) fn object_writable_header<S: ArenaStage>(
     stage: &mut S,
@@ -20,8 +21,7 @@ pub(crate) fn object_writable_header<S: ArenaStage>(
 ) -> Option<S::Word> {
     let (_, record) =
         crate::staged::object::direct_object_record(stage, base, object_records, miss)?;
-    ordinary_unfrozen_object(stage, record, miss)?;
-    let extras = replaceable_extras(stage, record, miss)?;
+    let extras = extras_of_record(stage, record, miss)?;
     let run = extras_run(stage, extras);
     let header = element_run(stage, run);
     unshared_header(stage, header, miss)
@@ -40,30 +40,10 @@ fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> O
     Some(header)
 }
 
-/// The ordinary and unfrozen proofs of `object_writable_header`: the object is not exotic and its
-/// meta word holds no frozen bit.
+/// The extras record of the object at `record`, which holds its element run: the object has extras,
+/// else it leaves at `miss`.
 #[inline(always)]
-fn ordinary_unfrozen_object<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<()> {
-    use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
-    let aux = crate::staged::object::aux_word(stage, record);
-    let exotic = stage.and_imm(aux, u64::from(OBJECT.exotic_access_mask));
-    let ordinary = stage.eq_imm(exotic, 0u32);
-    stage.guard(ordinary, miss)?;
-    let meta = crate::staged::object::header_u32(
-        stage,
-        Region::Records.mutable(),
-        record,
-        OBJECT.meta_offset,
-    );
-    let frozen = stage.and_imm(meta, u64::from(ARRAY.frozen_mask));
-    let unfrozen = stage.eq_imm(frozen, 0u32);
-    stage.guard(unfrozen, miss)
-}
-
-/// The extras record of the object at `record`, proved to have extras and no element fact that
-/// blocks an in-place replacement (`replace_blocking_facts`).
-#[inline(always)]
-fn replaceable_extras<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+fn extras_of_record<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
     let payload = stage.load_u64(
         Region::Payload.mutable(),
@@ -72,16 +52,7 @@ fn replaceable_extras<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Mi
     );
     let extras = crate::staged::object::has_extras(stage, payload);
     stage.guard(extras, miss)?;
-    let extras = crate::staged::object::extras_record(stage, payload);
-    let facts = stage.load_u8(
-        Region::Payload.mutable(),
-        extras,
-        OBJECT.extras_element_facts_offset as i32,
-    );
-    let blocked = stage.and_imm(facts, u64::from(OBJECT.replace_blocking_facts));
-    let free = stage.eq_imm(blocked, 0u32);
-    stage.guard(free, miss)?;
-    Some(extras)
+    Some(crate::staged::object::extras_record(stage, payload))
 }
 
 /// `backing` as an in-place replacement needs it: its elements owned by this array alone, the

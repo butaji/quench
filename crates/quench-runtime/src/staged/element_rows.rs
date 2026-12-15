@@ -91,21 +91,6 @@ fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
     Some(view)
 }
 
-/// The dense view of `base` the frame kept of an earlier access, else the one this access proves
-/// and keeps.
-#[inline(always)]
-fn dense_view<S: ArenaStage, F: ElementFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    base: S::Word,
-    writable: bool,
-    miss: S::Miss,
-) -> Option<DenseView<S::Word>> {
-    if let Some(ElementView::Dense(view)) = frame.kept_view(stage, base, writable) {
-        return Some(view);
-    }
-    prove_and_keep(stage, frame, base, writable, miss)
-}
 
 /// The distance from the tagged key to the int32 tag is the index. After subtracting
 /// origin (0 or 1), a negative int32 still lands at or beyond i32::MAX. Every other
@@ -425,6 +410,9 @@ pub(crate) fn concrete_record_replace(
     value: crate::Value,
 ) -> bool {
     let Some(records) = heap.array_record_base() else { return false };
+    if !heap.holds_ordinary_elements(base) {
+        return false;
+    }
     let mut stage = Concrete::reading(heap);
     prove_view(&mut stage, records as u64, None, base.to_bits(), true, ())
         .and_then(|view| replace_present(&mut stage, view, index as u64, value.to_bits(), ()))

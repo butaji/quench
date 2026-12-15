@@ -58,7 +58,7 @@ mod shape_storage;
 #[path = "object/this_binding.rs"]
 mod this_binding;
 pub(super) use mru_chain::MRU_CHAIN_END;
-use mru_chain::record_mru_entry;
+use mru_chain::{MruEntry, mru_index_of, record_mru_entry};
 const PRIVATE_NAME_PREFIX: &str = "\0quench:private:"; // AUDIT(TOD-2540 #69) open work order (do it, then delete this comment; never delete it unfixed): Replace the NUL-prefix binding kind with an atom-kind column set at intern, then delete this prefix const.
 
 /// Bit set of facts derived from an atom's text; `DERIVED` marks the set as computed.
@@ -171,15 +171,6 @@ impl PolymorphicHit {
             Self::Hint | Self::Holder(_) => None,
         }
     }
-}
-
-/// What a walk of an inherited entry's chain proved (`Vm::prove_inherited_chain`).
-#[derive(Clone, Copy)]
-struct InheritedChainProof {
-    index: u32,
-    prototype: Value,
-    holder: Value,
-    depth: u8,
 }
 
 enum FieldCacheRead {

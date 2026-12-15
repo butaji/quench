@@ -203,7 +203,7 @@ impl Heap {
             // withheld ids are free again: a proof may name a record (a receiver's prototype
             // link, a holder) its cell's subjects do not.
             advance_prototype_layout_epoch();
-            self.dependencies.retire_cells();
+            self.dependencies.retire_layouts();
             self.object_records.release_withheld();
         }
     }

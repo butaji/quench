@@ -175,8 +175,8 @@ pub(crate) const STORE_WATCH_TRACKS: u64 = 1;
 /// The `store_watch` counts bit. No heap keeps reference counts now, so it is never set; the
 /// native checks that read it (`counts_clear`) still test it.
 pub const STORE_WATCH_COUNTS: u64 = 2;
-/// The heap's collection epoch as of the last refresh (`JsStepDispatch::epoch`), which a for-in step
-/// compares to the epoch its state's snapshot was listed in (`staged::iteration::for_in_next`).
+/// The for-in valid-flag table's base as of the last refresh (`JsStepDispatch::epoch`), which a for-in step
+/// reads its state's flag at (`staged::iteration::for_in_next`).
 pub(crate) const JS_STEP_EPOCH: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, epoch);
 /// The string record range's base, which a string `length` read finds the record from.

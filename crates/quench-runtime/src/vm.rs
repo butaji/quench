@@ -211,7 +211,6 @@ pub mod json;
 #[cfg(test)]
 mod lane_native_callback_tests;
 pub mod method_cache;
-mod method_dependents;
 pub mod module;
 pub mod name_atom_memo;
 pub mod number;
@@ -238,6 +237,7 @@ pub mod shape_memo;
 pub mod symbol_load_proof;
 pub mod symbol_write_proof;
 mod cache_dependents;
+pub mod for_in_valid;
 use call_arguments::CallArguments;
 pub(crate) use json::json_literal_length;
 use object::AtomClass;

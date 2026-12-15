@@ -58,7 +58,7 @@ pub(crate) unsafe fn wasm_instance_slot(cx: *mut LaneContext, slot: u32) -> Opti
     let env = instance_env_in_lane(cx);
     let (known, storage) = unsafe { (*cx).walks.instance_slots };
     // SAFETY: `storage` is the dense storage of `known`, found this run, which no collection has run
-    // since (`after_nested_collection_in_lane` drops it).
+    // since (`retire_running_lane_context` drops it).
     let cached = if known == env && slot <= u32::from(u16::MAX) {
         unsafe {
             quench_runtime::tier_surface::EnvironmentRuns::read_storage(storage, slot as u16)

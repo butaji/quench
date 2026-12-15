@@ -27,7 +27,7 @@ impl Vm {
     pub(super) fn compact_live_shapes(&mut self, live_shapes: Vec<u32>) {
         // Compiled code and proofs name shapes by id, which compaction renumbers.
         crate::heap::advance_prototype_layout_epoch();
-        self.heap.dependencies_mut().retire_cells();
+        self.heap.dependencies_mut().retire_layouts();
         self.shape.bound_parts_layout.set(None);
         let old_shapes = std::mem::replace(&mut self.shapes, vec![Shape::root()]);
         let old_accessors = std::mem::take(&mut self.shape.accessors);
@@ -55,6 +55,9 @@ impl Vm {
         self.shape.function_name.clear();
         self.shape.object.reset();
         self.retire_dependency(crate::vm::specializations::SHAPE_TABLE);
+        // Shape ids are renumbered, so the add sets, keyed adds, accessor and inherited entries and chains naming them go: the
+        // only wholesale clear of them, which the retirement above does not make (its dependents empty single entries).
+        self.field.clear_fact_entries();
         self.field.holder_hints.clear();
         self.programs.invalidate_shape_bindings();
     }

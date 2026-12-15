@@ -166,6 +166,13 @@ heap_reads! {
 }
 
 impl<'a> HeapReads<'a> {
+    /// Whether the array or object `value` keeps ordinary elements (`Heap::holds_ordinary_elements`): the
+    /// proof an element store row is made on.
+    #[inline(always)]
+    pub fn holds_ordinary_elements(self, value: Value) -> bool {
+        self.0.holds_ordinary_elements(value)
+    }
+
     /// The dense element count of the array `value` names (`ArrayObject::element_len`), for
     /// the lane's array steps.
     #[inline(always)]

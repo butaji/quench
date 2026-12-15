@@ -153,6 +153,9 @@ pub struct LaneTier {
     pub warm_since: std::cell::Cell<u32>,
     /// Counts specialization attempts (`specialize_lane_body`); a refused loop compile retries once it moves.
     pub body_epoch: std::cell::Cell<u32>,
+    /// The back edges (base, jump record) a refused loop compile left plain under the current epoch: each is relinked
+    /// to its loop row when the epoch moves (`LaneView::bump_body_epoch`), so no edge re-checks the epoch.
+    pub refused_jumps: std::cell::RefCell<Vec<(Ip, Ip)>>,
     /// (epoch, from, at): entries in `from..at` at that epoch skip the weighing (`counted_between_attempts`).
     pub weigh_at: std::cell::Cell<(u32, u32, u32)>,
     /// Every body it published, kept until the view drops: a retired body's frame leaves through `Activation::body`.
@@ -327,6 +330,7 @@ impl Default for LaneTier {
             tier_lane: std::cell::UnsafeCell::new(LaneBody::Unspecialized { entries: 0 }),
             warm_since: std::cell::Cell::new(0),
             body_epoch: std::cell::Cell::new(0),
+            refused_jumps: std::cell::RefCell::default(),
             weigh_at: std::cell::Cell::new((0, 0, 0)),
             pinned: std::cell::RefCell::default(),
             history: Default::default(),

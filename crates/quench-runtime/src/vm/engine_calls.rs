@@ -252,6 +252,7 @@ crate::vm::layer_hooks::engine_hooks! {
     safe fn quench_engine_fn_in_place_in_loop(native: Native) -> bool;
     safe fn quench_engine_fn_note_int_speculation_retired() -> bool;
     safe fn quench_engine_fn_retire_running_lane_context() -> ();
+    safe fn quench_engine_fn_retire_read_memos(memos: &mut Vec<ReadMemo>) -> ();
     safe fn quench_engine_fn_names_dead_callee(
         inlined: &[InlinedCall],
         direct: &[DirectCallee],
@@ -304,6 +305,12 @@ pub fn note_int_speculation_retired() -> bool {
 #[inline(always)]
 pub fn retire_running_lane_context() {
     quench_engine_fn_retire_running_lane_context()
+}
+
+/// Requickens every call site a read memo names back to its full row, and empties the table.
+#[inline(always)]
+pub fn retire_read_memos(memos: &mut Vec<ReadMemo>) {
+    quench_engine_fn_retire_read_memos(memos)
 }
 
 #[inline(always)]

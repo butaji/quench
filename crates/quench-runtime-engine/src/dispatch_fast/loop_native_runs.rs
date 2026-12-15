@@ -224,7 +224,7 @@ pub(super) use quench_runtime::vm::engine_types::loop_header_site as header_site
 /// Gives a loop site that will not enter native code again its plain backward jump back,
 /// so each iteration takes the jump without the site's checks.
 pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite) {
-    if refuse_warming_loop(cx, site) {
+    if refuse_warming_loop(cx, ip, site) {
         return;
     }
     // SAFETY: as `requicken`: the record lives in an `UnsafeCell` of the running view, and
@@ -256,10 +256,9 @@ pub(super) fn loop_retire_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite)
 
 /// Retires a hot loop no region runs, when its function is worth a body past the entry warm-up: its calls have run,
 /// so their sites have linked, and its next entry runs the loop natively. A body still warming after the loop's
-/// trips asked for it is refused under the body's epoch (`LoopSite::refuse_warming`): its back edges are plain jumps
-/// until the epoch moves or the wait runs out, so a function whose entries do not advance costs no per-edge checks.
-/// `true` where the site refused them.
-fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
+/// trips asked for it is refused under the body's epoch (`refuse_jump_in_lane`): its back edge is a plain jump until
+/// the body's state moves (`relink_refused_jumps`), so a refused site costs no per-edge check. `true` where the site refused.
+fn refuse_warming_loop(cx: *mut LaneContext, ip: Ip, site: &LoopSite) -> bool {
     // SAFETY: the program's views outlive the lane run.
     if !unsafe { vm(cx) }.programs.js_jit_lane_methods_enabled() {
         return false;
@@ -281,10 +280,31 @@ fn refuse_warming_loop(cx: *mut LaneContext, site: &LoopSite) -> bool {
     // A body the model priced with the loop's work and found unpaid gains nothing from the loop asking
     // again: the loop retires to its plain jump, which costs no countdown per back edge (TOD-2062).
     if own.warming() && !own.body_unpaid() {
-        site.refuse_warming(own, site.tiers.loops.warmup_taken);
+        refuse_jump_in_lane(cx, ip, site, own);
         return true;
     }
     false
+}
+
+/// Refuses `site`'s compile under the body's current epoch: its back edge at `ip` becomes the plain jump, and the
+/// view keeps the edge so `relink_refused_jumps` restores the loop row once the body's state moves.
+fn refuse_jump_in_lane(cx: *mut LaneContext, ip: Ip, site: &LoopSite, own: &LaneView) {
+    // SAFETY: `cx` is the running lane's context, whose base is the first record of the view holding `ip`.
+    let base = unsafe { (*cx).base };
+    own.tier().refused_jumps.borrow_mut().push((base, ip));
+    // SAFETY: `ip` is the site's backward jump record of the running view; its operand is the jump's distance.
+    unsafe { (*ip.cast_mut()).operand = LaneOperand { jump: site.jump } };
+    // SAFETY: as `requicken_at`: `base` starts the view that holds `ip`.
+    unsafe { requicken_at(base, ip, jump_row::<JUMP>(true), crate::dispatch_fast::rewrite::Why::RETIRE) };
+}
+
+/// Relinks each refused back edge of a view, whose body state moved, to its loop row, so its site asks the compile
+/// again (`refuse_jump_in_lane`). Called where the view's epoch moves (`LaneView::bump_body_epoch`).
+pub(crate) fn relink_refused_jumps(jumps: Vec<(Ip, Ip)>) {
+    for (base, ip) in jumps {
+        // SAFETY: each pair is a back edge of the view whose first record is `base`, which holds the site's records.
+        unsafe { requicken_at(base, ip, loop_jump_row(), crate::dispatch_fast::rewrite::Why::INSTALL) };
+    }
 }
 
 /// Retires the fusion of a retired loop's forward-written back edge at `ip` to its header at `header`:

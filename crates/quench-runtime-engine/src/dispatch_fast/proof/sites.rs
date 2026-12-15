@@ -79,6 +79,9 @@ facts! {
     NestedFormed,
     /// A local whose record keeps no generic row.
     FrameLocal,
+    /// An element store's receiver whose elements are ordinary (writable, extensible, non-exotic, no
+    /// element facts that block a store), which its proved row writes through.
+    OrdinaryElements,
 }
 
 /// The site's entries moved to the hash (`row_polymorphic_miss`).
@@ -262,19 +265,13 @@ pub(crate) fn prove_own_constant(probe: OwnConstantProbe) -> Option<(u16, Proved
 /// Holds `memo` for its call record `site` in the slot the site already holds
 /// (`CallOperand::memo`), or in a new slot, which the table clears to make room for when full.
 pub(crate) fn store_memo_proved(memos: &mut Vec<ReadMemo>, site: Ip, memo: ReadMemo) -> Proved<ReadMemoStored> {
+    if memos.len() == crate::dispatch_fast::read_memo_rows::READ_MEMOS {
+        crate::dispatch_fast::retire_read_memos(memos);
+    }
     // SAFETY: `site` is a call record (`Op::makes_script_call`) of the running view, whose operand is
     // `call`, written as `requicken` writes it.
-    unsafe {
-        if crate::dispatch_fast::read_memos::site_read_memo(memos, &*site).is_some() {
-            memos[(*site).operand.call.memo as usize] = memo;
-        } else {
-            if memos.len() == crate::dispatch_fast::read_memo_rows::READ_MEMOS {
-                memos.clear();
-            }
-            (*site.cast_mut()).operand.call.memo = memos.len() as u32;
-            memos.push(memo);
-        }
-    }
+    unsafe { (*site.cast_mut()).operand.call.memo = memos.len() as u32 };
+    memos.push(memo);
     Proved::holds()
 }
 
@@ -316,4 +313,10 @@ pub(crate) fn prove_frame_local(
         return None;
     }
     Some((frame_local_row(load), Proved::holds()))
+}
+
+/// The receiver `base` of an element store whose elements are ordinary (`Heap::holds_ordinary_elements`): the
+/// proof a proved store row is quickened on, made at the store's miss edge.
+pub(crate) fn prove_ordinary_elements(vm: &Vm, base: Value) -> Option<Proved<OrdinaryElements>> {
+    vm.heap_reads().holds_ordinary_elements(base).then(Proved::holds)
 }

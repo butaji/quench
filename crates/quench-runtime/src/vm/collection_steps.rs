@@ -153,8 +153,7 @@ impl Vm {
             .heap
             .array(pair)
             .is_some_and(|array| array.proto() == self.proto.array)
-            && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIterator)
-            && self.fuse_intact(crate::code_dependencies::IntactFuse::ArrayIteratorNext))
+            && self.fresh_array_iteration_intact())
         {
             return None;
         }

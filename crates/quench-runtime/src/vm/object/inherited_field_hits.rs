@@ -141,18 +141,14 @@ impl Vm {
     fn inherited_field_entry_miss(&mut self, site: usize, object: Value) -> Option<(Value, u32)> {
         let (receiver, kind) = self.inherited_receiver(object)?;
         let fn_receiver = kind == super::super::field_cache::InheritedReceiver::Function;
-        let (hit, index, proof) = self.cached_inherited_field_value(site, receiver, fn_receiver)?;
+        let (value, index) = self.cached_inherited_field_value(site, receiver, fn_receiver)?;
         self.inherited_entry_answers(kind, index).then_some(())?;
-        if let Some(proof) = proof {
-            self.prove_inherited_chain(proof);
-        }
-        Some((hit.value, index))
+        Some((value, index))
     }
 
-    /// `inherited_field_hit` while the entry's proof holds (its chain's subjects unchanged and
-    /// the receiver's prototype it was made under) and the holder is an object record: no
-    /// chain walk and no call, so a lane handler inlining it saves no registers. `None`
-    /// leaves any other read to `inherited_field_hit`.
+    /// `inherited_field_hit` for the site's head entry while it is live for the receiver's shape and prototype: no
+    /// chain walk and no call, so a lane handler inlining it saves no registers. `None` leaves any other read to
+    /// `inherited_field_hit`.
     #[inline(always)]
     pub fn proved_inherited_field_hit(
         &mut self,
@@ -174,19 +170,14 @@ impl Vm {
     }
 
     /// The operands of inherited hint `index` for a read of `atom` (`IcOp::Held`): the layout id
-    /// of the receivers its proof last answered and the answer's bits; `None` where no proved
-    /// entry of that atom is held, or its slot holds no constant yet. `others`: a function, array
-    /// or builtin receiver reads it too, which the entry answers only where functions may stand on
-    /// its chain and a builtin's own lookup is its shape's.
+    /// of the receivers the entry last answered and the answer's bits; `None` where no live entry of
+    /// that atom is held. `others`: a function, array or builtin receiver reads it too, which the entry
+    /// answers only where functions may stand on its chain and a builtin's own lookup is its shape's.
     #[inline(always)]
-    pub fn inherited_hint_operands(
-        &self,
-        index: u16,
-        atom: Atom,
-        others: bool,
-    ) -> Option<(u64, u64)> {
-        let cache = self.heap.dependencies().inherited_get(u32::from(index))?;
-        if cache.atom != atom || !cache.proved {
+    pub fn inherited_hint_operands(&self, index: u16, atom: Atom, others: bool) -> Option<(u64, u64)> {
+        let tables = self.field.tables.borrow();
+        let cache = tables.inherited.get(usize::from(index))?;
+        if cache.atom != atom || cache.receiver == NO_FIELD_RECEIVER {
             return None;
         }
         if others
@@ -198,102 +189,41 @@ impl Vm {
         {
             return None;
         }
-        let value = Self::inherited_answer(cache)?;
-        Some((u64::from(cache.proved_layout), value.to_bits()))
+        Some((u64::from(cache.layout), cache.constant.to_bits()))
     }
 
     /// The dependency of inherited hint `index`: the holder's shape its constant was read under
     /// (`Dep::prototype`), so a write to the holder's values retires the record's hint. An absent
-    /// name answers from its proof alone, which no prototype value write changes: `None`.
-    pub fn inherited_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
-        let cache = self.heap.dependencies().inherited_get(u32::from(index))?;
+    /// name answers from its fact alone, which no prototype value write changes: `None`.
+    pub(crate) fn inherited_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+        let tables = self.field.tables.borrow();
+        let cache = tables.inherited.get(usize::from(index))?;
         match cache.answer {
             InheritedFieldAnswer::Absent => None,
-            InheritedFieldAnswer::Slot(_) => {
-                Some(quench_rows::Dep::prototype(cache.constant_shape))
-            }
+            InheritedFieldAnswer::Slot(_) => Some(quench_rows::Dep::prototype(cache.constant_shape)),
         }
     }
 
-    /// The constant an inherited entry's read answers with. An absent name answers `undefined`
-    /// while the proof holds; a slot answers its constant while the holder's values hold, which
-    /// `constant_watch` records.
-    fn inherited_answer(cache: &InheritedFieldCache) -> Option<Value> {
-        match cache.answer {
-            InheritedFieldAnswer::Absent => Some(Value::UNDEFINED),
-            InheritedFieldAnswer::Slot(_) => {
-                cache.constant_watch.as_ref()?;
-                Some(cache.constant)
-            }
-        }
-    }
-
-    /// The value inherited entry `index` answers for `object` while its proof holds: its
-    /// constant while the holder's values hold (`constant_watch`), else the proved
-    /// holder's slot, which becomes the constant.
+    /// The value inherited entry `index` answers for `object`, where the entry is live for `object`'s shape and
+    /// prototype: its constant (`InheritedFieldCache::constant`), which the entry's fact keeps current. The receiver's
+    /// layout is adopted on its first use.
     #[inline(always)]
-    fn proved_inherited_entry_value(&mut self, index: u32, object: Value) -> Option<Value> {
+    fn proved_inherited_entry_value(&self, index: u32, object: Value) -> Option<Value> {
         let (receiver, kind) = self.inherited_receiver(object)?;
         let fn_receiver = kind == super::super::field_cache::InheritedReceiver::Function;
         (!self.needs_meta_index_fallback(receiver) && self.inherited_entry_answers(kind, index))
             .then_some(())?;
         let layout = receiver.layout_id();
-        // SAFETY: `record_inherited_field` installed `index`.
-        let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-        (cache.proved && (cache.function_links || !fn_receiver)).then_some(())?;
-        if layout != cache.proved_layout {
-            let (shape, link) = (receiver.shape(), receiver.proto_link());
-            self.adopt_proved_receiver_layout(index, layout, shape, link)?;
+        let mut tables = self.field.tables.borrow_mut();
+        let cache = tables.inherited.get_mut(index as usize)?;
+        (cache.receiver != NO_FIELD_RECEIVER && (cache.function_links || !fn_receiver)).then_some(())?;
+        if layout != cache.layout {
+            // An entry answers the receivers of its shape and prototype, whatever their layouts.
+            (cache.receiver == receiver.shape() && cache.prototype == receiver.proto_link())
+                .then_some(())?;
+            cache.layout = layout;
         }
-        // SAFETY: as above.
-        let cache = unsafe { self.heap.dependencies().inherited_unchecked(index) };
-        let value = match cache.answer {
-            InheritedFieldAnswer::Absent => Value::UNDEFINED,
-            InheritedFieldAnswer::Slot(_)
-                if cache.constant_watch.as_ref().is_some_and(|w| w.is_published()) =>
-            {
-                cache.constant
-            }
-            InheritedFieldAnswer::Slot(slot) => {
-                self.hold_inherited_constant(index, (cache.proved_holder, slot))?
-            }
-        };
-        Some(value)
-    }
-
-    /// Adopts `layout` as the receiver layout inherited entry `index`'s proof answers for, where
-    /// the proof names the receiver's `shape` and prototype `link`; `None` where it does not.
-    #[inline]
-    fn adopt_proved_receiver_layout(
-        &mut self,
-        index: u32,
-        layout: u32,
-        shape: u32,
-        link: ProtoLink,
-    ) -> Option<()> {
-        let entry = self.heap.dependencies_mut().inherited_mut(index);
-        if entry.receiver != shape || entry.proved_prototype != link {
-            return None;
-        }
-        entry.proved_layout = layout;
-        Some(())
-    }
-
-    /// The value the proved holder's `slot` holds, which becomes inherited entry `index`'s constant
-    /// under a watch on the holder's prototype values.
-    fn hold_inherited_constant(
-        &mut self,
-        index: u32,
-        (proved_holder, slot): (Value, u16),
-    ) -> Option<Value> {
-        let holder = self.heap.object_record(proved_holder)?;
-        // SAFETY: the proof keeps the holder and its recorded shape.
-        let value = unsafe { self.heap.property_get_shaped(holder, usize::from(slot)) }?;
-        let shape = holder.exact_shape();
-        let watch = crate::heap::watch_prototype_values(shape);
-        let cache = self.heap.dependencies_mut().inherited_mut(index);
-        (cache.constant, cache.constant_watch, cache.constant_shape) = (value, watch, shape);
-        Some(value)
+        Some(cache.constant)
     }
 
     /// The entry tier of a single-read site, tested in order: an accessor, the megamorphic

@@ -42,13 +42,13 @@ impl Vm {
         true
     }
 
-    /// `push(value)` onto a direct array that appends plainly (`Object::holds_ordinary_elements`)
-    /// whose prototype chain holds no index (`Heap::index_free_chain_holds`, the link's proof):
-    /// OrdinarySet of the index at its length defines a plain element there, and `length` grows
-    /// by one, so the steps are one append: in the backing's room by the staged row
-    /// (`push_in_room`), else through the heap, which copies a shared backing and logs a store
-    /// the write barrier needs. `None` leaves any other call to `array_push_dense`, which proves
-    /// the chain's link for the next push.
+    /// `push(value)` onto a direct array whose elements are ordinary (`Object::holds_ordinary_elements`)
+    /// and whose prototype chain holds no
+    /// index (`Heap::index_free_chain_holds`, the link's proof): OrdinarySet of the index at its
+    /// length defines a plain element there, and `length` grows by one, so the steps are one
+    /// append: in the backing's room by the staged row (`push_in_room`), else through the heap,
+    /// which copies a shared backing and logs a store the write barrier needs. `None` leaves any
+    /// other call to `array_push_dense`, which proves the chain's link for the next push.
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;

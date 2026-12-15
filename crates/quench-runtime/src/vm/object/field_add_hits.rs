@@ -63,7 +63,7 @@ impl Vm {
     /// recorded from a receiver of exactly `receiver`'s layout. The layout holds the exact shape,
     /// the prototype link and the integrity and exotic bits the entry was recorded with, so its
     /// one compare is the shape lookup and the receiver's admission (`Object::admits_cached_add`);
-    /// the chain proof still names its prototype (`FieldAddCache::proof_holds`), since an entry
+    /// the proof names the entry's prototype link (`FieldAddCache::proved_for`), since an entry
     /// proved again for another prototype keeps its layouts.
     #[inline(always)]
     fn steady_add_transition(
@@ -78,10 +78,10 @@ impl Vm {
             return None;
         }
         // SAFETY: as `field_add_entry`'s; an empty set's first entry names no atom.
-        let first = &unsafe { self.field.add_sets.get_unchecked(set as usize) }.first;
+        let first = unsafe { self.field.tables.borrow().add_sets.get_unchecked(set as usize).first };
         (first.layouts[0] == receiver.layout_id()
             && first.atom == atom
-            && first.proof_holds(receiver.proto_link())
+            && first.proved_for(receiver.proto_link())
             && !(self.meta_newindex_installed() && self.has_metatable(receiver)))
         .then(|| first.transition())
     }
@@ -381,10 +381,11 @@ impl Vm {
         if set == NO_FIELD_ADD_SET {
             return;
         }
-        let set = &mut self.field.add_sets[set as usize];
+        let mut tables = self.field.tables.borrow_mut();
+        let set = &mut tables.add_sets[set as usize];
         let Some(index) = set
             .matching(shape, atom)
-            .find(|&index| link.is_none_or(|link| set.entry(index).proof_holds(link)))
+            .find(|&index| link.is_none_or(|link| set.entry(index).proved_for(link)))
         else {
             return;
         };
@@ -396,25 +397,25 @@ impl Vm {
 
     /// The add `atom`'s site recorded that compiled code may run (`staged::add::site_add`): a define's
     /// (`chained` false) needs no chain proof, an adding store's needs the entry whose prototype chain
-    /// is proved now (`FieldAddCache::proof_holds`), whose link the code then tests per receiver and
+    /// is proved (`FieldAddCache::proved`), whose link the code then tests per receiver and
     /// whose proof it holds as a Stable fact. `None` where the site recorded none.
     pub fn native_field_add(&self, site: u16, atom: Atom, chained: bool) -> Option<AddSite> {
         let set = self.field.add_indices.get(self.field_cache_index(site));
         if set == NO_FIELD_ADD_SET {
             return None;
         }
-        self.field.add_sets[set as usize]
+        let tables = self.field.tables.borrow();
+        let found = tables.add_sets[set as usize]
             .entries()
             .filter(|cache| cache.atom == atom)
-            .find_map(|cache| {
-                let link = chained.then_some(cache.proved_prototype);
-                link.is_none_or(|link| cache.proof_holds(link))
-                    .then_some(AddSite {
-                        transition: cache.transition(),
-                        link: link.map(ProtoLink::bits),
-                        depth: cache.prototype_depth,
-                    })
+            .filter(|cache| !chained || cache.proved.is_some())
+            .map(|cache| AddSite {
+                transition: cache.transition(),
+                link: chained.then_some(cache.proved).flatten().map(ProtoLink::bits),
+                depth: cache.prototype_depth,
             })
+            .next();
+        found
     }
 
     /// Whether the site has recorded a cached property add (`try_cached_field_add`).

@@ -337,7 +337,7 @@ impl Vm {
         site: usize,
         shape: u32,
         atom: Atom,
-    ) -> Option<(usize, &FieldAddCache)> {
+    ) -> Option<(usize, FieldAddCache)> {
         // SAFETY: compiler-produced sites index exactly-sized cache vectors; every non-sentinel
         // index was installed together with its set.
         let set = unsafe { self.field.add_indices.get_unchecked(site) };
@@ -345,10 +345,8 @@ impl Vm {
             return None;
         }
         let set = set as usize;
-        Some((
-            set,
-            unsafe { self.field.add_sets.get_unchecked(set) }.find(shape, atom)?,
-        ))
+        let cache = unsafe { self.field.tables.borrow().add_sets.get_unchecked(set) }.find(shape, atom)?;
+        Some((set, cache))
     }
 
     /// `field_add_entry` for a receiver whose prototype `link` names: the entry whose chain
@@ -360,7 +358,7 @@ impl Vm {
         shape: u32,
         atom: Atom,
         link: ProtoLink,
-    ) -> Option<(usize, &FieldAddCache, bool)> {
+    ) -> Option<(usize, FieldAddCache, bool)> {
         // SAFETY: as `field_add_entry`'s.
         let set = unsafe { self.field.add_indices.get_unchecked(site) };
         if set == NO_FIELD_ADD_SET {
@@ -368,7 +366,7 @@ impl Vm {
         }
         let set = set as usize;
         let (cache, proved) =
-            unsafe { self.field.add_sets.get_unchecked(set) }.find_for(shape, atom, link)?;
+            unsafe { self.field.tables.borrow().add_sets.get_unchecked(set) }.find_for(shape, atom, link)?;
         Some((set, cache, proved))
     }
 
