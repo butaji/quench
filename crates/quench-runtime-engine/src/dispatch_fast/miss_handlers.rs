@@ -233,10 +233,11 @@ fn own_constant_resumed(
 fn own_refresh_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried, hit: (Value, u32, Value)) -> Resumed {
     let (object, id, value) = hit;
     // The own hit already produced the value. The probe selects only the next row.
-    if !THIS && !holds_loop_site(ip) {
-        if let Some(resumed) = own_constant_resumed(cx, r, ip, i, view, id, value) {
-            return resumed;
-        }
+    if !THIS
+        && !holds_loop_site(ip)
+        && let Some(resumed) = own_constant_resumed(cx, r, ip, i, view, id, value)
+    {
+        return resumed;
     }
     let vm = unsafe { vm(cx) };
     if vm.heap_reads().record_object_value(object).is_none() {

@@ -48,7 +48,7 @@ fn run() -> ExitCode {
     match run_outcomes(&mut runner, &mut harness, &path, selected) {
         Ok(outcomes) => match quench_test262::aggregate_variants(&outcomes) {
             Verdict::Pass => ExitCode::SUCCESS,
-            Verdict::Fail { reason } => fail(reason),
+            failed => fail(failed.reason().unwrap_or_else(|| failed.label()).to_owned()),
         },
         Err(error) => fail(error),
     }

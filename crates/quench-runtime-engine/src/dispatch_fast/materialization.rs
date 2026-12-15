@@ -226,7 +226,9 @@ impl Vm {
         self.note_boundary_frame(run, depth);
         let (pending, executing_program) = pending_below(run, depth);
         let code = self.activation_code(state.program);
-        let caller_program = self.caller_program_of(executing_program, &activation, state.program);
+        // SAFETY: the executing program outlives the lane run, as the frame's caller holds it.
+        let caller_program =
+            unsafe { self.activation_caller_program(executing_program, &activation, state.program) };
         let mut ret = self.resume_materialized_caller(run, depth, &activation);
         let (count, window) = activation_registers(code, &activation);
         let locals = activation_locals(code, &activation, count);
