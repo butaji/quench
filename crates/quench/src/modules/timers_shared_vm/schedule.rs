@@ -1,5 +1,6 @@
 //! Timeout scheduling: delay normalization, duration warnings and `setTimeout`/`setInterval`.
 
+use crate::modules::host_members::define_data;
 use super::*;
 use quench_runtime::NativeArithmetic;
 use std::time::Duration;
@@ -55,16 +56,7 @@ fn new_timeout_handle(
 ) -> Result<RootId, RootedError> {
     let handle = context.object_rooted()?;
     let live = context.boolean(false);
-    install_members(
-        context,
-        handle,
-        &[Member::Data(
-            Key::Name(TIMER_DESTROYED),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[live],
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_DESTROYED), live)], Attrs::ENUMERABLE)?;
     bind_handle(context, handle, HandleKind::Timeout, id, initially_refed)?;
     if !context.set_prototype_rooted(handle, api.timeout_prototype)? {
         return Err(RootedError::host("cannot install Timeout prototype"));
@@ -84,47 +76,20 @@ fn install_timeout_fields(
     delay: &TimerDelay,
     repeating: bool,
 ) -> Result<(), RootedError> {
-    install_members(
-        context,
-        handle,
-        &[Member::Data(
-            Key::Name(TIMER_CALLBACK),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[callback],
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_CALLBACK), callback)], Attrs::ENUMERABLE)?;
     let callback_args = if args.len() > TIMER_CALLBACK_ARGS_START {
         context.array_rooted(&args[TIMER_CALLBACK_ARGS_START..])?
     } else {
         context.undefined()
     };
-    install_members(
-        context,
-        handle,
-        &[Member::Data(Key::Name(TIMER_ARGS), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[callback_args],
-    )?;
-    install_members(
-        context,
-        handle,
-        &[Member::Data(Key::Name(TIMER_DELAY), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[delay.number],
-    )?;
+    define_data(context, handle, &[(Key::Name(TIMER_ARGS), callback_args)], Attrs::ENUMERABLE)?;
+    define_data(context, handle, &[(Key::Name(TIMER_DELAY), delay.number)], Attrs::ENUMERABLE)?;
     let repeat = if repeating {
         delay.number
     } else {
         context.null()
     };
-    install_members(
-        context,
-        handle,
-        &[Member::Data(Key::Name(TIMER_REPEAT), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[repeat],
-    )
+    define_data(context, handle, &[(Key::Name(TIMER_REPEAT), repeat)], Attrs::ENUMERABLE)
 }
 
 /// Allocates the async identity of a `Timeout` and emits its `init` hook.
