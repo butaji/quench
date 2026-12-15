@@ -155,7 +155,7 @@ view_handler! {
             if const { FLAG == crate::dispatch_fast::LOCAL_FIELD_SITE } {
                 // A local's read through the own-field hint its record holds (`local_field_handler`): the hint's
                 // layout over the bound object records. An unbound table or hint leaves to the local's miss.
-                let bound = unsafe { (*script).binding.object_base } as u64;
+                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
                 let hint = i.field_hint();
                 if bound == 0 || hint.receiver == quench_runtime::vm::NO_FIELD_RECEIVER {
                     sibling!(crate::dispatch_fast::local_field_miss, r, ip, Carried::script_in(script, view))
@@ -217,7 +217,7 @@ view_handler! {
             } else if const { crate::dispatch_fast::returning_field_site(FLAG) } {
                 // A returning own read of the record's hint (`RecordPlan::own`); the lane's unbound
                 // object records are the miss's to bind.
-                let bound = unsafe { (*script).binding.object_base } as u64;
+                let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
                 if bound == 0 { property_miss!() }
                 if const { crate::dispatch_fast::own_site_this(FLAG) } { frame.this = r.this(); }
                 let hint = i.field_hint();
@@ -248,7 +248,7 @@ view_handler! {
                     bind_arenas(&mut stage, machine);
                     quench_runtime::staged::ic::IcOp::ArrayLength
                 } else {
-                    quench_runtime::staged::ic::IcOp::StringLength { strings: machine.heap_reads().live_string_bases() }
+                    quench_runtime::staged::ic::IcOp::StringLength
                 }));
             } else if const { crate::dispatch_fast::host_read_site(FLAG) } {
                 // A read the VM's geometry or length answers from the receiver's word (`FieldPlan::Length`,
@@ -297,7 +297,7 @@ view_handler! {
                 let other = if const { crate::dispatch_fast::held_other_site(FLAG) } { Some(std::ptr::from_ref::<Vm>(machine)) } else { None };
                 frame.plan = Some(RecordPlan::held(i.baked_layout(), i.mode, other));
             } else {
-            let bound = unsafe { (*script).binding.object_base } as u64;
+            let bound = quench_runtime::staged::family_base::<_, quench_runtime::staged::ObjectRecords>(&mut read_stage(script));
             if const { crate::dispatch_fast::own_site_form(FLAG) == HINTED_FORM } {
                 // The form of no particular hint is the row a site starts on, before the lane bound
                 // its object records: its first miss binds them.

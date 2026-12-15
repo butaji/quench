@@ -40,7 +40,7 @@ impl Family for Layouts {
 
 /// The object arena's records: an object's record id names one by its index.
 #[derive(Clone, Copy)]
-pub(crate) struct ObjectRecords;
+pub struct ObjectRecords;
 
 impl Family for ObjectRecords {
     const TABLE: Table = Table::ObjectRecords;

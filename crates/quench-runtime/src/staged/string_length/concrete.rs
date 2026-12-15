@@ -8,18 +8,15 @@ use crate::staged::Concrete;
 /// length properties. Only strings without a stored count need their units.
 #[inline]
 pub(crate) fn concrete_string_length(heap: &crate::heap::Heap, value: Value) -> Option<usize> {
-    if let Some(bases) = heap.string_bases() {
-        let mut stage = Concrete::new();
-        if let Some(count) = record_length(&mut stage, bases.records, value.to_bits(), ()) {
-            return Some(count as usize);
-        }
+    let mut stage = Concrete::reading(heap);
+    if let Some(count) = record_length(&mut stage, value.to_bits(), ()) {
+        return Some(count as usize);
     }
     heap.flat_text(value).map(|text| text.units().len())
 }
 
 /// The interpreter's `length_of` of `value`, among the array records and string records of `heap`.
 pub(crate) fn concrete_length_of(heap: &crate::heap::Heap, value: Value) -> Option<Value> {
-    let strings = heap.string_bases()?;
     let mut stage = Concrete::reading(heap);
-    length_of(&mut stage, strings, value.to_bits(), ()).map(Value::from_bits)
+    length_of(&mut stage, value.to_bits(), ()).map(Value::from_bits)
 }

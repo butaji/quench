@@ -431,6 +431,10 @@ impl ArenaStage for Emit<'_, '_> {
                 Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
                 None => panic!("an operation addressing the function records has its payload"),
             },
+            Table::StringRecords | Table::IteratorRecords | Table::CollectionRecords => match self.payload {
+                Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
+                None => panic!("an operation addressing a heap arena has its payload"),
+            },
             // The table is a static that never moves; in-process code embeds its address.
             Table::Layouts => {
                 self.constant(quench_runtime::tier_surface::layouts::table_base() as u64)

@@ -14,7 +14,8 @@ mod words;
 pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
 
 pub use arena::{Family, Id, IdField, Resolve};
-pub(crate) use arena::{family_base, id_of_bits, id_of_index, load_id};
+pub use arena::family_base;
+pub(crate) use arena::{id_of_bits, id_of_index, load_id};
 pub use table::{ImageWord, Table};
 pub use window::{Passed, fill_by_rows};
 

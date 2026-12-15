@@ -2,7 +2,6 @@
 //! its own kinds and the others through `other_kinds!`, so every match stays exhaustive.
 
 use super::*;
-use crate::staged::string_layout::StringBases;
 use crate::staged::{ArenaStage};
 
 /// The op kinds a group's match does not take, as one pattern: a group's arms and this pattern cover
@@ -229,14 +228,7 @@ fn run_own_op<S: ArenaStage>(
     let read = match *op {
         IcOp::OwnConstant { record: id, value } => own_constant_read(stage, record, id, value, miss),
         IcOp::ArrayLength => super::super::elements::array_length(stage, record, miss),
-        IcOp::StringLength { strings } => {
-            let strings = StringBases {
-                records: site_word(stage, strings.records),
-                latin1: site_word(stage, strings.latin1),
-                wide: site_word(stage, strings.wide),
-            };
-            super::super::string_length::string_length(stage, strings, record, miss)
-        }
+        IcOp::StringLength => super::super::string_length::string_length(stage, record, miss),
         other_kinds!(own) => unreachable!("`run_op` routes only own reads here"),
     };
     core::ops::ControlFlow::Break(read)

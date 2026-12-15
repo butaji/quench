@@ -15,6 +15,15 @@ pub enum Table {
     /// The extras arena's records, where an object's `ExtrasRecord` is `base + id * RECORD_SIZE`
     /// (`staged::object::extras_record`). The base is fixed for the heap's life.
     ExtrasRecords,
+    /// The string arena's records, where a string record is `base + id * STRING_RECORD_SIZE`
+    /// (`staged::string_length::StringRecords`). The base is fixed for the heap's life.
+    StringRecords,
+    /// The iterator arena's records, where an iterator record is `base + id * ITERATOR.record_size`
+    /// (`staged::iteration_steps::IteratorRecords`). The base is fixed for the heap's life.
+    IteratorRecords,
+    /// The Map and Set arena's records, where a collection record is `base + id * NATIVE_COLLECTION_LAYOUT.record_size`
+    /// (`staged::elements::CollectionRecords`). The base is fixed for the heap's life.
+    CollectionRecords,
     /// The element arena's runs, where an element run is `base + id * ELEMENT_RUN_STRIDE`
     /// (`staged::elements::element_run`). The base is fixed for the heap's life.
     ElementRuns,

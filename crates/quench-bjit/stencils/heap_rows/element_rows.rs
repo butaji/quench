@@ -191,12 +191,11 @@ fn length_row<const D: u8>(s: S, payload: usize) -> Out {
     }
     let mut stage = StencilStage::with_payload(0, payload as u64);
     let base = frame.read(&mut stage, LEFT);
-    let strings = string_bases(payload);
     deliver::<D>(
         frame.s,
         need!(
             frame.s,
-            string_length::length_of(&mut stage, strings, base, ())
+            string_length::length_of(&mut stage, base, ())
         ),
     )
 }

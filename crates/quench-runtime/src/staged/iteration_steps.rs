@@ -6,29 +6,37 @@
 //! end (it marks the iterator done, once per loop) and any hole.
 
 use super::region::Region;
-use super::{Concrete, Stage, elements};
+use super::stage::{Family, family_base, id_of_bits};
+use super::{Concrete, Stage, Table, elements};
 use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 use crate::heap::NATIVE_ITERATOR_LAYOUT as ITERATOR;
 use crate::value::ValueLayout;
 use crate::staged::ArenaStage;
 
-/// The record of the direct iterator `iterator` among the iterator records at `iterators`, which
-/// must be present: else leave at `miss`.
+/// The iterator arena's records: a direct iterator's id names one by its index.
+#[derive(Clone, Copy)]
+pub(crate) struct IteratorRecords;
+
+impl Family for IteratorRecords {
+    const TABLE: Table = Table::IteratorRecords;
+    const STRIDE: u64 = ITERATOR.record_size as u64;
+}
+
+/// The record of the direct iterator `iterator` among the iterator records, which must be present:
+/// else leave at `miss`.
 #[inline(always)]
-fn iterator_record<S: Stage>(
+fn iterator_record<S: ArenaStage>(
     stage: &mut S,
-    iterators: S::Word,
     iterator: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
     let family = stage.and_imm(iterator, ValueLayout::HEAP_FAMILY_MASK);
     let direct = stage.eq_imm(family, ValueLayout::DIRECT_ITERATOR_TAG);
     stage.guard(direct, miss)?;
-    let present = stage.ne_imm(iterators, 0u32);
+    let present = family_base::<S, IteratorRecords>(stage);
+    let present = stage.ne_imm(present, 0u32);
     stage.guard(present, miss)?;
-    let index = stage.and_imm(iterator, u64::from(u32::MAX));
-    let offset = stage.mul_imm(index, ITERATOR.record_size as u64);
-    Some(stage.add(iterators, offset))
+    Some(id_of_bits::<S, IteratorRecords>(stage, iterator).resolve(stage))
 }
 
 /// The low half of the position of the iterator record `record`, where it steps an array's values,
@@ -59,12 +67,11 @@ fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> O
 #[inline(always)]
 pub(crate) fn array_values_next<S: ArenaStage>(
     stage: &mut S,
-    iterators: S::Word,
     (iterator, method, next): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<S::Word> {
     super::guard::same_word(stage, method, next, miss)?;
-    let record = iterator_record(stage, iterators, iterator, miss)?;
+    let record = iterator_record(stage, iterator, miss)?;
     let position = values_position(stage, record, miss)?;
     let at = Region::Records.mutable();
     let source = stage.load_u64(at, record, ITERATOR.source_offset as i32);
@@ -88,17 +95,15 @@ pub(crate) fn array_values_next<S: ArenaStage>(
     Some(element)
 }
 
-/// The interpreter's reading of `array_values_next` over the iterator records at `iterators` and
-/// the array records of `heap`; `None` leaves the step to the general one.
+/// The interpreter's reading of `array_values_next` over the iterator and array records of `heap`;
+/// `None` leaves the step to the general one.
 #[inline(always)]
 pub fn concrete_array_values_next(
     heap: &crate::heap::Heap,
-    iterators: *const crate::heap::IteratorRecord,
     (iterator, method, next): (crate::Value, crate::Value, crate::Value),
 ) -> Option<crate::Value> {
     array_values_next(
         &mut Concrete::reading(heap),
-        iterators as u64,
         (iterator.to_bits(), method.to_bits(), next.to_bits()),
         (),
     )

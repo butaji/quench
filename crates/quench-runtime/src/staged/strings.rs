@@ -74,7 +74,7 @@ pub fn flat_string<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<FlatString<S::Word>> {
-    let (record, wide) = super::string_length::flat_record(stage, bases, value, miss)?;
+    let (record, wide) = super::string_length::flat_record(stage, value, miss)?;
     let (units, length) = super::string_length::unit_words(stage, bases, record, wide);
     let (one, zero) = (stage.constant(1), stage.constant(0));
     let wide = stage.select(wide, one, zero);

@@ -382,8 +382,10 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ArenaStage, ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    ArenaStage, Family, ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, family_base, fill_by_rows,
+    word_bytes, word_offset,
 };
+pub use object::ObjectRecords;
 
 mod register_frame;
 #[allow(unused_imports)]

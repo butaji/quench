@@ -141,6 +141,9 @@ pub struct JsStepHead<V> {
     /// record bases; zero where absent. A method read by name of a collection tests its record
     /// (`elements::plain_collection_link`).
     pub collection_record_base: usize,
+    /// The iterator record reservation (`Heap::iterator_record_base`), whose records a direct iterator's
+    /// step reads (`staged::iteration_steps`); zero where absent. Read again after a callout (`refresh_object_bases`).
+    pub iterator_record_base: usize,
     /// The address of the lane stack's activation limit (`LaneStack::activation_limit`), which a body
     /// entry's room reads less the activation count (`activation_count` and `plain_depth`). The limit
     /// moves as the frames are bound (`refresh_activation_limit`), so it is read at every use, never bound.

@@ -26,14 +26,16 @@ const LOW_BYTE_MASK: u64 = 0xff;
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
-/// object records, array records, extras records, element runs, environment runs and function records.
+/// object records, array records, extras records, element runs, environment runs, function records,
+/// string records, iterator records and collection records.
 #[derive(Clone, Copy)]
-pub struct Arenas([u64; 7]);
+pub struct Arenas([u64; 10]);
 
 impl Arenas {
-    /// The seven bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
-    /// property values, object records, array records, extras records, element runs, environment runs
-    /// and function records (zero where the heap has none).
+    /// The ten bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, object records, array records, extras records, element runs, environment runs,
+    /// function records, string records, iterator records and collection records (zero where the heap
+    /// has none).
     #[inline(always)]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
@@ -43,6 +45,7 @@ impl Arenas {
         elements: &crate::heap::ElementArena,
         environment: &crate::heap::EnvironmentRuns,
         functions: u64,
+        (strings, iterators, collections): (u64, u64, u64),
     ) -> Self {
         Self([
             values.values_base() as u64,
@@ -52,6 +55,9 @@ impl Arenas {
             elements.runs_base() as u64,
             environment.base() as u64,
             functions,
+            strings,
+            iterators,
+            collections,
         ])
     }
 }
@@ -123,6 +129,11 @@ impl Concrete<Arenas> {
             &heap.element_arena,
             &heap.environment_runs,
             heap.function_record_base().map_or(0, |base| base as u64),
+            (
+                heap.string_record_base().map_or(0, |base| base as u64),
+                heap.iterator_record_base().map_or(0, |base| base as u64),
+                heap.collection_record_base().map_or(0, |base| base as u64),
+            ),
         ))
     }
 
@@ -180,6 +191,9 @@ impl ArenaStage for Concrete<Arenas> {
             Table::ElementRuns => self.arenas.0[4],
             Table::EnvironmentRuns => self.arenas.0[5],
             Table::FunctionRecords => self.arenas.0[6],
+            Table::StringRecords => self.arenas.0[7],
+            Table::IteratorRecords => self.arenas.0[8],
+            Table::CollectionRecords => self.arenas.0[9],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }

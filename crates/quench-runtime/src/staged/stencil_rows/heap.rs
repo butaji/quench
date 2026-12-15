@@ -243,7 +243,7 @@ pub(crate) fn step_capture_identity_of<S: super::super::Stage + crate::staged::A
 /// An empty allocation from the cursor run at `cursor` (`bump::bump_record`): a family with no cursor or
 /// record table installed leaves at `miss`, as a spent run or a site with no template does.
 #[inline(always)]
-pub(crate) fn step_empty_allocation_of<S: super::super::Stage + crate::staged::ArenaStage>(
+pub(crate) fn step_empty_allocation_of<S: super::super::ArenaStage, F: super::super::stage::Family>(
     stage: &mut S,
     cursor: S::Word,
     template: super::super::bump::Template<S::Word>,
@@ -251,9 +251,10 @@ pub(crate) fn step_empty_allocation_of<S: super::super::Stage + crate::staged::A
 ) -> Option<S::Word> {
     let installed = stage.ne_imm(cursor, 0u64);
     stage.guard(installed, miss)?;
-    let table = stage.ne_imm(template.records, 0u64);
+    let table = super::super::stage::family_base::<S, F>(stage);
+    let table = stage.ne_imm(table, 0u64);
     stage.guard(table, miss)?;
-    super::super::bump::bump_record(stage, cursor, template, miss)
+    super::super::bump::bump_record::<S, F>(stage, cursor, template, miss)
 }
 
 /// `charCodeAt` of the flat string `base` names among the string records at `strings`, at `index` (an int32,

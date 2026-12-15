@@ -48,7 +48,7 @@ impl<W: Copy, F: Family> Id<W, F> {
 
 /// The base of family `F`'s table: zero where the heap has none, which a caller guards before a resolve.
 #[inline(always)]
-pub(crate) fn family_base<S: ArenaStage, F: Family>(stage: &mut S) -> S::Word {
+pub fn family_base<S: ArenaStage, F: Family>(stage: &mut S) -> S::Word {
     stage.table(F::TABLE, Resolve(()))
 }
 

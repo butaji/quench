@@ -13,7 +13,6 @@ use super::region::Region;
 pub use super::ic_read::*;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
-use super::string_layout::StringBases;
 
 // The concrete wrappers bind live VM property tables. Stencils project the operations below.
 #[cfg(not(stencil_build))]
@@ -62,8 +61,8 @@ pub enum IcOp<'a> {
     /// (`elements::array_length`); any other receiver or form misses.
     ArrayLength,
     /// A flat string's `length` from the receiver's word, its record among the string records
-    /// in `strings` (`string_length::string_length`); any other receiver or form misses.
-    StringLength { strings: StringBases<u64> },
+    /// (`string_length::string_length`); any other receiver or form misses.
+    StringLength,
     /// The read moves to the record's prototype, an object record, else misses.
     Prototype,
     /// The value at `slot` of the record, whose guarded shapes keep at least `storage_len`
