@@ -98,16 +98,16 @@ impl Vm {
         Ok(())
     }
 
-    /// The PlainTime field at `index` in `PLAIN_TIME_FIELDS`.
+    /// The PlainTime field named by `field`.
     pub(super) fn temporal_plain_time_getter(
         &mut self,
         p: &ResidualProgram,
         this: Value,
-        index: usize,
+        field: ClockField,
     ) -> Result<Value, JsError> {
         self.temporal_plain_time_brand(p, this)?;
         let time = crate::temporal_plain_date_time_conversion::to_time(self, p, this)?;
-        Ok(Value::number(f64::from(time[index])))
+        Ok(Value::number(f64::from(field.read(time))))
     }
 
     pub(super) fn temporal_plain_time_compare(

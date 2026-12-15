@@ -17,7 +17,7 @@ pub struct ShapeLayouts {
     pub(super) plain_copy: shape_memo::PlainCopyShapeMemo,
     pub(super) plain_assign: shape_memo::PlainAssignShapeMemo,
     /// The final shapes of host records, by their names list (`create_embedding_record`).
-    pub(super) embedding_record: FxHashMap<usize, quench_edge::ShapeId>,
+    pub(super) embedding_record: crate::dense_map::FlatMap<usize, quench_edge::ShapeId>,
     /// The geometry accessors typed array reads resolve to (`typed_array_geometry_read`).
     pub(super) typed_array_geometry: typed_array::TypedArrayGeometryProofs,
     pub(super) function_name: provenance::FunctionNameShapes,

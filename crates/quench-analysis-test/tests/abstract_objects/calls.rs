@@ -77,19 +77,6 @@ fn named_effects_keep_the_receiver_only_on_the_accessing_row() {
     assert!(solved.entries.iter().flatten().all(|entry| entry.effect.is_none()));
 }
 
-/// The unversioned solve points directly at the source body.
-fn assert_method_target(source: &str, solved: &quench_runtime::staged::abstract_flow::Solved) {
-    use quench_runtime::staged::abstract_frame::Effect;
-    let program = quench_runtime::Engine::specialize(source, "abstract.js").unwrap();
-    let expected = common::named(&program, "answer");
-    let mut calls = solved.before.iter().flatten().filter_map(|frame| match frame.effect {
-        Some(Effect::Direct(target)) => Some(target as usize),
-        _ => None,
-    });
-    assert_eq!(calls.next(), Some(expected));
-    assert_eq!(calls.next(), None);
-}
-
 #[test]
 fn a_method_keeps_the_function_the_row_resolved() {
     let source = "function step(){ var x = { f: function answer(){ return 4; } }; return x.f(); }";
