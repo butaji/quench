@@ -15,7 +15,6 @@
 
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
 use super::memo_entry::{DepthState, Residual};
-use crate::code_dependencies::{count_installed, release_installed};
 use crate::trace::Channel;
 use quench_rows::cost::{CostTable, Ir, Prices, Runs, Unit, entry_saving, threshold};
 use quench_rows::depth::Depth;
@@ -57,27 +56,28 @@ fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: Runs) {
 }
 
 /// Installs `residual` as the depth the memo's compile decided (`MemoEntry::install_stencil`, `install_full`), where
-/// `cap` admits that depth, and counts its exit certificate in the thread's Jones census. Otherwise the residual is
-/// handed back and nothing moves.
+/// `cap` admits that depth. Its code counts the residual's exit certificate in the thread's Jones census while it is
+/// installed (`PublishedCode::count_exits`). Otherwise the residual is handed back and nothing moves.
 pub fn install(slot: &mut LaneMemo, residual: LaneResidual, cap: CapFor) -> Result<(), LaneResidual> {
     let memo = std::mem::replace(slot, LaneMemo::start());
+    let code = std::rc::Rc::clone(&residual.method);
     let certificate = residual.certificate;
     let compiling = match memo.state() {
         DepthState::Compiling(compiling) => Some(compiling.is_full()),
         DepthState::Zero(_) | DepthState::Stencil(_) | DepthState::Full(_) => None,
     };
     let installed = match (cap, compiling) {
-        (CapFor::BJit(cap), Some(false)) => memo.install_stencil(residual, cap, certificate),
-        (CapFor::UJit(cap), Some(false)) => memo.install_stencil(residual, cap, certificate),
-        (CapFor::Compile(cap), Some(false)) => memo.install_stencil(residual, cap, certificate),
-        (CapFor::UJit(cap), Some(true)) => memo.install_full(residual, cap, certificate),
-        (CapFor::Compile(cap), Some(true)) => memo.install_full(residual, cap, certificate),
+        (CapFor::BJit(cap), Some(false)) => memo.install_stencil(residual, cap),
+        (CapFor::UJit(cap), Some(false)) => memo.install_stencil(residual, cap),
+        (CapFor::Compile(cap), Some(false)) => memo.install_stencil(residual, cap),
+        (CapFor::UJit(cap), Some(true)) => memo.install_full(residual, cap),
+        (CapFor::Compile(cap), Some(true)) => memo.install_full(residual, cap),
         _ => Err((memo, residual)),
     };
     match installed {
         Ok(memo) => {
             *slot = memo;
-            count_installed(certificate);
+            code.count_exits(certificate);
             Ok(())
         }
         Err((memo, residual)) => {
@@ -92,19 +92,21 @@ pub fn publish(cell: &EntryCell, residual: &LaneResidual) {
     cell.publish(&residual.method);
 }
 
-/// Retires the body's installed residual (`MemoEntry::retire`), releases its exit certificate from the Jones census,
-/// and withdraws the entry cell's body with it. The residual handed back is the body's last, which its frame leaves
-/// through; a full residual's retirement may leave its stencil installed, which the memo keeps.
+/// Retires the body's installed residual (`MemoEntry::retire`), releases its code's exits from the Jones census
+/// (`PublishedCode::release_exits`), and withdraws the entry cell's body with it. The residual handed back is the
+/// body's last, which its frame leaves through; a full residual's retirement may leave its stencil installed, which
+/// the memo keeps.
 pub fn withdraw(slot: &mut LaneMemo, cell: &EntryCell) -> Option<LaneResidual> {
     cell.withdraw();
     let memo = std::mem::replace(slot, LaneMemo::start());
     match memo.retire() {
-        Ok((residual, certificate, memo)) => {
+        Ok((residual, memo)) => {
             *slot = memo;
-            release_installed(certificate);
-            Some(match residual {
+            let residual = match residual {
                 Residual::Stencil(residual) | Residual::Full(residual) => residual,
-            })
+            };
+            residual.method.release_exits();
+            Some(residual)
         }
         Err(memo) => {
             *slot = memo;

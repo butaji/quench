@@ -114,7 +114,7 @@ pub struct LaneMethod {
     /// Its leaves, by place (`ExitTable`).
     pub exits: ExitTable,
     /// The exit census of its classified residual (`Residual::classify`): the leaves its code keeps, which the Jones
-    /// census counts while the body is installed (`code_dependencies::count_installed`).
+    /// census counts while the body is installed (`PublishedCode::count_exits`).
     pub certificate: quench_rows::residual::Certificate,
     /// The scratch registers a leave inside an inlined call fills (`BodyRunContext::scratch`): one
     /// per register of the inlined callees, the unit's past the caller's.
@@ -206,8 +206,8 @@ pub struct LaneResidual {
     pub completed: std::cell::Cell<bool>,
     /// The unit the body was priced as: its IR size and what its code rests on.
     pub unit: Unit,
-    /// The exit census of the body's classified residual (`LaneMethod::certificate`), which the Jones census counts
-    /// while the residual is installed. The memo keeps the residual past its code's retirement, so it is read here.
+    /// The exit census of the body's classified residual (`LaneMethod::certificate`), which its code counts in the Jones
+    /// census while the residual is installed (`PublishedCode::count_exits`).
     pub certificate: quench_rows::residual::Certificate,
 }
 

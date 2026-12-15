@@ -7,7 +7,6 @@ use crate::compiled::loop_model;
 use crate::compiled::{ElementViews, LoopEntry, LoopRegion};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
 use quench_runtime::vm::memo_entry::{Decided, Promotion, Residual};
-use quench_runtime::code_dependencies::release_installed;
 
 #[path = "loop_tier/arrays.rs"]
 mod arrays;
@@ -230,12 +229,11 @@ impl LoopTier {
     fn retire_code(&mut self) {
         let memo = std::mem::replace(&mut self.memo, LoopMemo::start());
         self.memo = match memo.retire() {
-            Ok((Residual::Stencil(code), certificate, memo)) => {
-                release_installed(certificate);
+            Ok((Residual::Stencil(code), memo)) => {
                 code.retire();
                 memo
             }
-            Ok((Residual::Full(never), _, _)) => match never {},
+            Ok((Residual::Full(never), _)) => match never {},
             Err(memo) => memo,
         };
     }

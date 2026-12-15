@@ -19,7 +19,7 @@ use crate::combinator::Combinator;
 use crate::depth_state::DepthLevel;
 use crate::lifecycle::{self, AffectedFrames, Change, Decline, Entry, Plan, Stale};
 use crate::registry::{FrameId, Registry};
-use crate::residual::{Certificate, Installed};
+use crate::residual::{CensusLease, Certificate, Installed};
 
 /// What a specialized residual is keyed by: the combinator and the stamps it was specialized under. Stamps are kept
 /// sorted and unique, so key equality is set equality.
@@ -59,9 +59,22 @@ pub enum MemoError<F> {
 
 /// The memo of residuals of type `R` at depth `D` by key `K`: live entries by key, and the frame-to-key index retirement reads.
 pub struct Memo<K, D: DepthLevel, R> {
-    entries: HashMap<K, Entry<D, R>>,
+    entries: HashMap<K, Live<D, R>>,
     frames: HashMap<FrameId, K>,
     installed: Installed,
+}
+
+/// A live entry with the census lease its exits hold: evicting the entry releases them.
+struct Live<D: DepthLevel, R> {
+    entry: Entry<D, R>,
+    _census: CensusLease,
+}
+
+impl<D: DepthLevel, R> Live<D, R> {
+    fn new(entry: Entry<D, R>, installed: &Installed) -> Self {
+        let census = installed.add(entry.certificate());
+        Self { entry, _census: census }
+    }
 }
 
 impl<K, D: DepthLevel, R> Default for Memo<K, D, R> {
@@ -86,13 +99,13 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
 
     /// The residual of the live entry for `key`, if this memo holds one.
     pub fn get(&self, key: &K) -> Option<&R> {
-        self.entries.get(key).map(Entry::residual)
+        self.entries.get(key).map(|live| live.entry.residual())
     }
 
     /// The residual of the live entry whose frame is `frame`, if this memo holds it.
     pub fn residual_of(&self, frame: FrameId) -> Option<&R> {
         let key = self.frames.get(&frame)?;
-        self.entries.get(key).map(Entry::residual)
+        self.entries.get(key).map(|live| live.entry.residual())
     }
 
     /// The Jones census of the live entries: the exit edges of the classified `Exiting` residuals they keep.
@@ -104,9 +117,8 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     /// checks that `key` is absent: a memo holds one entry per key.
     pub fn insert(&mut self, key: K, entry: Entry<D, R>) -> &Entry<D, R> {
         debug_assert!(!self.entries.contains_key(&key), "a key is inserted once, after a miss");
-        self.installed.add(entry.certificate());
         self.frames.insert(entry.frame(), key.clone());
-        self.entries.entry(key).or_insert(entry)
+        &self.entries.entry(key).or_insert(Live::new(entry, &self.installed)).entry
     }
 
     /// Bumps `change`'s dependency once, evicts every entry whose frame the registry retired, and returns the retired
@@ -126,34 +138,28 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     /// retired it (a dead consumer's release).
     pub fn drop_frame(&mut self, frame: FrameId) -> Option<R> {
         let key = self.frames.remove(&frame)?;
-        let entry = self.entries.remove(&key)?;
-        self.installed.release(entry.certificate());
-        Some(entry.into_residual())
+        let live = self.entries.remove(&key)?;
+        Some(live.entry.into_residual())
     }
 
     /// Removes every entry and returns them, so the caller frees their frames (`Dependencies::release`) when no change
     /// retired them.
     pub fn drain(&mut self) -> Vec<Entry<D, R>> {
         self.frames.clear();
-        let entries: Vec<Entry<D, R>> = self.entries.drain().map(|(_, entry)| entry).collect();
-        for entry in &entries {
-            self.installed.release(entry.certificate());
-        }
-        entries
+        self.entries.drain().map(|(_, live)| live.entry).collect()
     }
 
     /// Removes the live entry of `key` and returns it, so the caller frees its frame (`Dependencies::release`) when no
     /// change retired it: a key's entry is replaced by removing it, then inserting the new one.
     pub fn remove(&mut self, key: &K) -> Option<Entry<D, R>> {
-        let entry = self.entries.remove(key)?;
-        self.frames.remove(&entry.frame());
-        self.installed.release(entry.certificate());
-        Some(entry)
+        let live = self.entries.remove(key)?;
+        self.frames.remove(&live.entry.frame());
+        Some(live.entry)
     }
 
     /// The bytes of the entries and the frame index: the memo's footprint.
     pub fn memory_bytes(&self) -> usize {
-        self.entries.capacity() * size_of::<(K, Entry<D, R>)>() + self.frames.capacity() * size_of::<(FrameId, K)>()
+        self.entries.capacity() * size_of::<(K, Live<D, R>)>() + self.frames.capacity() * size_of::<(FrameId, K)>()
     }
 }
 
@@ -181,9 +187,8 @@ impl<C: Clone + Eq + Hash, D: DepthLevel, R> Memo<Key<C>, D, R> {
         }
         let admitted = admit(admission, budget).map_err(MemoError::Unadmitted)?;
         let entry = lifecycle::install(plan, certificate, admitted, registry).map_err(MemoError::Stale)?;
-        self.installed.add(entry.certificate());
         self.frames.insert(entry.frame(), slot.key().clone());
-        Ok(slot.insert(entry))
+        Ok(&slot.insert(Live::new(entry, &self.installed)).entry)
     }
 }
 

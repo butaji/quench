@@ -8,6 +8,7 @@ use crate::{
 };
 use std::rc::{Rc, Weak};
 use quench_edge::ShapeId;
+use quench_rows::residual::{CensusLease, Certificate};
 
 pub trait DependentCode {
     fn is_published(&self) -> bool;
@@ -53,6 +54,9 @@ pub struct PublishedCode<T> {
     entry_links: std::cell::RefCell<smallvec::SmallVec<[EntryLink; ENTRY_WORDS]>>,
     /// The heap identities its code embeds, kept alive while it is published or leased (`hold_roots`).
     roots: Rc<std::cell::RefCell<FoldedRoots>>,
+    /// The exits this code counts in the thread's Jones census while it is installed (`count_exits`). Released by
+    /// `release_exits`, by `retire`, or when the code drops.
+    census: std::cell::RefCell<Option<CensusLease>>,
 }
 
 /// An entry word, the entry it holds, the stub it returns to, and its cell's liveness flag (`EntryCell`).
@@ -95,7 +99,18 @@ impl<T> PublishedCode<T> {
             invalidation,
             entry_links: Default::default(),
             roots: Default::default(),
+            census: Default::default(),
         }
+    }
+    /// Counts `certificate`'s exits in the thread's Jones census while this code is installed. The lease is held here,
+    /// so `release_exits`, `retire` and the code's drop each release it.
+    pub fn count_exits(&self, certificate: Certificate) {
+        let lease = readers::installed().add(certificate);
+        *self.census.borrow_mut() = Some(lease);
+    }
+    /// Releases the exits `count_exits` counted, where the code leaves the census before it retires.
+    pub fn release_exits(&self) {
+        drop(self.census.borrow_mut().take());
     }
     /// Keeps `roots`, the heap identities its code embeds, alive until it retires: `heap` roots
     /// them at every collection (`Heap::extend_folded_roots`).
@@ -132,6 +147,7 @@ impl<T> PublishedCode<T> {
     pub fn retire(&self) {
         self.invalidation.set();
         self.unlink_entries();
+        self.release_exits();
         self.code.borrow_mut().take();
         if self.live_code.strong_count() == 0 {
             *self.roots.borrow_mut() = FoldedRoots::default();
@@ -226,7 +242,7 @@ mod fuses;
 pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 pub(crate) mod readers;
 pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
-pub use readers::{count_installed, jones_count, release_installed};
+pub use readers::jones_count;
 
 /// The owner spaces of the thread's readers, named once in quench-rows (`Space`): this module keeps the runtime's
 /// names for them. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of a shape use, so a shape

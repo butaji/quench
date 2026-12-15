@@ -5,6 +5,8 @@
 //! read from their lists and never from trace lines.
 
 use crate::call_facts::Forget;
+use std::cell::Cell;
+use std::rc::Rc;
 
 mod sealed {
     pub trait Sealed {}
@@ -169,28 +171,40 @@ impl<X: Exits, Y: Exits, C> Either<Residual<X, C>, Residual<Y, C>> {
     }
 }
 
-/// The Jones census of the installed residuals: the exit edges the installed `Exiting` residuals keep. Memo publication
-/// adds each entry's certificate when it is made live and removes it when the entry is evicted (`Memo`), so the sum
-/// is over live entries only. An `Exact` residual's certificate has no exits and adds nothing.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// The Jones census of the installed residuals: the exit edges the installed `Exiting` residuals keep. A residual holds
+/// a `CensusLease` for its certificate while it is installed, so the sum is over installed residuals only: a retired or
+/// dropped residual's lease releases its exits, and no caller counts or uncounts by hand. Clones share one count.
+#[derive(Clone, Debug, Default)]
 pub struct Installed {
-    jones: usize,
+    jones: Rc<Cell<usize>>,
 }
 
 impl Installed {
-    /// Counts a made-live entry's certificate (`Exact` entries carry no exits and add nothing).
-    pub fn add(&mut self, certificate: Certificate) {
-        self.jones += certificate.exits;
-    }
-
-    /// Uncounts an evicted entry's certificate, the inverse of `add`.
-    pub fn release(&mut self, certificate: Certificate) {
-        self.jones -= certificate.exits;
+    /// Counts `certificate`'s exits in the census, and gives the lease that uncounts them when it drops. This is the
+    /// only way to make a lease. An `Exact` certificate has no exits and adds nothing.
+    pub fn add(&self, certificate: Certificate) -> CensusLease {
+        self.jones.set(self.jones.get() + certificate.exits);
+        CensusLease { census: self.clone(), certificate }
     }
 
     /// The Jones census: the exit edges the installed `Exiting` residuals keep.
     pub fn jones_count(&self) -> usize {
-        self.jones
+        self.jones.get()
+    }
+}
+
+/// The exits of one installed certificate, counted in an `Installed` census. Linear: it releases them once, when it
+/// drops. Each lease subtracts exactly what its `add` added, and the census holds every live lease's exits, so the
+/// subtraction cannot underflow.
+#[derive(Debug)]
+pub struct CensusLease {
+    census: Installed,
+    certificate: Certificate,
+}
+
+impl Drop for CensusLease {
+    fn drop(&mut self) {
+        self.census.jones.set(self.census.jones.get() - self.certificate.exits);
     }
 }
 
@@ -217,13 +231,12 @@ mod tests {
             Either::Left(residual) => residual.certificate(),
             Either::Right(residual) => residual.certificate(),
         };
-        let mut installed = Installed::default();
-        installed.add(census(Vec::new()));
-        installed.add(census(vec![ResidualExit::new(ExitClass::Guard); 3]));
-        let miss = census(vec![ResidualExit::new(ExitClass::Miss)]);
-        installed.add(miss);
+        let installed = Installed::default();
+        let _none = installed.add(census(Vec::new()));
+        let _three = installed.add(census(vec![ResidualExit::new(ExitClass::Guard); 3]));
+        let miss = installed.add(census(vec![ResidualExit::new(ExitClass::Miss)]));
         assert_eq!(installed.jones_count(), 4);
-        installed.release(miss);
+        drop(miss);
         assert_eq!(installed.jones_count(), 3);
     }
 }

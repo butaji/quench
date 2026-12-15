@@ -13,7 +13,6 @@ use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
 use std::convert::Infallible;
 use quench_runtime::vm::memo_entry::{Decided, Promotion};
 use quench_rows::residual::Certificate;
-use quench_runtime::code_dependencies::count_installed;
 use quench_runtime::vm::tier_policy::ASSUMED_LOOP_TRIP;
 
 /// The depth a loop region's code runs at: the stencil stage (b-jit).
@@ -29,15 +28,15 @@ pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: 
 }
 
 /// Installs a loop region's code as the stencil its compile decided (`Promotion::install_stencil`), with its exit
-/// `certificate` counted in the Jones census. A promotion that does not take it gives the compile up, and the code is
-/// retired at once.
+/// `certificate` counted in the Jones census by the code (`PublishedCode::count_exits`). A promotion that does not take
+/// it gives the compile up, and the code is retired at once.
 pub fn install(promotion: Promotion<LoopResidual>, code: LoopResidual, certificate: Certificate) -> LoopMemo {
-    match promotion.install_stencil(code, Capped::<BJit>::new(), certificate) {
+    match promotion.install_stencil(code.clone(), Capped::<BJit>::new()) {
         Ok(memo) => {
-            count_installed(certificate);
+            code.count_exits(certificate);
             memo
         }
-        Err((promotion, code)) => {
+        Err((promotion, _)) => {
             code.retire();
             promotion.abandon()
         }

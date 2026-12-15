@@ -38,8 +38,8 @@ pub struct CodeReaders {
     /// The readers' code, by reader; an entry is live while its frame rests on its owner.
     readers: Memo<Reader, Full, Code>,
     registry: Dependencies,
-    /// The Jones census of the thread's installed residuals (`count_installed`, `release_installed`): the one sum over
-    /// every memo entry that keeps one, the bodies and loop regions alike.
+    /// The Jones census of the thread's installed residuals: the one sum over every installed code that keeps exits,
+    /// the bodies and loop regions alike. Each published code holds a lease in it (`PublishedCode::count_exits`).
     installed: Installed,
 }
 
@@ -157,20 +157,16 @@ pub(crate) fn retire_codes(codes: Vec<Rc<dyn DependentCode>>) -> bool {
     retired
 }
 
-/// Counts an installed residual's exit certificate in this thread's Jones census (`Installed::add`).
-pub fn count_installed(certificate: Certificate) {
-    readers(|table| table.installed.add(certificate));
-}
-
-/// Releases a retired residual's exit certificate from this thread's Jones census (`Installed::release`).
-pub fn release_installed(certificate: Certificate) {
-    readers(|table| table.installed.release(certificate));
-}
-
 /// The Jones census of this thread's installed residuals: the exit edges they keep. Zero once the thread's table is
 /// gone (thread exit), which has retired every residual already.
 pub fn jones_count() -> usize {
     READERS.try_with(|table| table.borrow().installed.jones_count()).unwrap_or(0)
+}
+
+/// This thread's census handle, which a published code's exit lease is made from (`PublishedCode::count_exits`). Once
+/// the thread's table is gone, the handle is a fresh census nothing reads.
+pub(crate) fn installed() -> Installed {
+    READERS.try_with(|table| table.borrow().installed.clone()).unwrap_or_default()
 }
 
 /// Subscribes `code` to `owner` of `space` on this thread (`CodeReaders::subscribe`).
