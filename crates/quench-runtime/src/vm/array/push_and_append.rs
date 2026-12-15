@@ -35,7 +35,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(arena, values))
+            .grow_array_with(array, |edge| edge.extend_elements(values))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -141,7 +141,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(this, |elements, arena| elements.extend_from_slice(arena, args))
+            .grow_array_with(this, |edge| edge.extend_elements(args))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -187,7 +187,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(this, |elements, arena| elements.push(arena, value))
+            .grow_array_with(this, |edge| edge.push_element(value))
             .is_none()
         {
             unreachable!("matched an array above");
@@ -228,7 +228,7 @@ impl Vm {
         {
             return Some(true);
         }
-        if self.heap.array_mut(array).is_none() {
+        if self.heap.array(array).is_none() {
             return Some(false);
         }
         self.heap.materialize_inline_array_elements(array);
@@ -246,12 +246,7 @@ impl Vm {
             && index <= crate::staged::object_encoding::INLINE_PROPERTY_COUNT
             && self
                 .heap
-                .grow_array_elements(array, |elements, arena| {
-                    while elements.len(arena) < index {
-                        elements.push(arena, Value::DELETED);
-                    }
-                    elements.push(arena, stored);
-                })
+                .grow_array_with(array, |edge| edge.append_after_holes(index, stored))
                 .is_some()
     }
 
@@ -262,21 +257,16 @@ impl Vm {
         length: usize,
         stored: Value,
     ) -> bool {
-        let Some(edge) = self.heap.object_store_mutation(array, stored) else {
-            return false;
-        };
         if index < length {
             // In place where the backing takes it: a literal starts as `hole_array`'s double
-            // holes, which a copy would widen for good (`set_dense_element`).
-            let (elements, arena) = edge.into_elements();
-            super::super::index::set_dense_element(elements, arena, index, stored);
+            // holes, which a copy would widen for good (`Mutation::write_element`).
+            let Some(mut edge) = self.heap.object_store_mutation(array, stored) else {
+                return false;
+            };
+            edge.write_element(index, stored);
             return true;
         }
-        self.heap.push_double_element(array, stored)
-            || self
-                .heap
-                .grow_array_elements(array, |elements, arena| elements.push(arena, stored))
-                .is_some()
+        self.heap.push_array_element(array, stored).is_some()
     }
 
     /// ArrayAccumulation's CreateDataPropertyOrThrow of `values` at a dense literal's next
@@ -298,7 +288,7 @@ impl Vm {
         }
         if self
             .heap
-            .grow_array_elements(array, |elements, arena| elements.extend_from_slice(arena, values))
+            .grow_array_with(array, |edge| edge.extend_elements(values))
             .is_none()
         {
             unreachable!("matched an array above");

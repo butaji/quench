@@ -281,9 +281,9 @@ impl Vm {
             .array_elements(this)?
             .range(self.heap.element_arena(), start..start + delete_count)
             .collect::<Vec<Value>>();
-        let (elements, arena) = self.heap.array_elements_and_arena(this)?;
-        let elements = super::super::index::mutable_array_elements(elements, arena);
-        elements.splice(arena, start..start + delete_count, items);
+        self.heap
+            .array_mutation(this)?
+            .splice_elements(start..start + delete_count, items);
         Some(taken)
     }
 

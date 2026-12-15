@@ -28,8 +28,7 @@ fn new_array(heap: &mut Heap, values: &[Value]) -> Value {
 
 /// Writes `value` at `index` of the array `array`'s backing, as an element store does.
 fn set_element(heap: &mut Heap, array: Value, index: usize, value: Value) {
-    let (elements, arena) = heap.array_elements_and_arena(array).unwrap();
-    elements.make_mut(arena).set(arena, index, value);
+    heap.array_mutation(array).unwrap().write_element(index, value);
 }
 
 fn collect_minor(heap: &mut Heap, roots: impl IntoIterator<Item = Value>) -> Vec<(Value, Value)> {

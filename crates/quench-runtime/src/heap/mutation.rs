@@ -9,6 +9,7 @@ mod part0;
 mod part1;
 mod part2;
 mod part3;
+mod part4;
 
 use super::array_proofs::retire_array_storage_proofs;
 use super::cell::Object;

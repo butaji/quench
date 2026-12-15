@@ -63,8 +63,7 @@ fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
 
     // A double has no narrow form, so the collection below keeps the grown backing wide.
     {
-        let (elements, arena) = heap.array_elements_and_arena(direct).unwrap();
-        elements.make_mut(arena).push(arena, Value::number(0.5));
+        heap.array_mutation(direct).unwrap().push_element(Value::number(0.5));
     }
     let grown = heap.array_elements(direct).unwrap();
     let grown_capacity = grown.capacity(&heap.element_arena);
@@ -81,8 +80,7 @@ fn memory_census_counts_array_allocations_once_across_storage_and_collection() {
     assert_eq!(detached.dense_array_headers_bytes, header_bytes);
 
     {
-        let (elements, arena) = heap.array_elements_and_arena(direct).unwrap();
-        elements.make_mut(arena).truncate(arena, 0);
+        heap.array_mutation(direct).unwrap().truncate_elements(0);
     }
     assert!(heap.array_elements(direct).unwrap().is_empty(&heap.element_arena));
     assert_census_after_release(&mut heap, grown_payload_bytes, header_bytes);

@@ -223,18 +223,6 @@ impl ArrayObject {
         self.object.elements_where(true, extras)
     }
 
-    /// The elements for any change, including their backing's: the running lane's array
-    /// storage proofs retire first (`retire_array_storage_proofs`).
-    #[inline(always)]
-    pub fn elements_mut<'a>(
-        &'a mut self,
-        extras: &'a mut ExtrasArena,
-        arena: &mut ElementArena,
-    ) -> &'a mut super::ArrayElements {
-        self.announce_shrinking(extras);
-        self.elements_raw_mut(extras, arena)
-    }
-
     /// The elements for a change no proof observes (`elements_mut` announces one first).
     #[inline(always)]
     pub(super) fn elements_raw_mut<'a>(

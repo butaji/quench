@@ -78,11 +78,10 @@ impl Vm {
     /// to the generic Set, having stored none.
     /// Stores `value` at each of the dense `indices` of `array`, which hold elements already.
     fn fill_dense_elements(&mut self, array: Value, indices: std::ops::Range<usize>, value: Value) {
-        let Some(edge) = self.heap.object_store_mutation(array, value) else {
+        let Some(mut edge) = self.heap.object_store_mutation(array, value) else {
             unreachable!("matched an array above");
         };
-        let (elements, arena) = edge.into_elements();
-        super::super::index::mutable_array_elements(elements, arena).fill(arena, indices, value);
+        edge.fill_elements(indices, value);
     }
 
     pub(in crate::vm) fn fill_plain_array_elements(
@@ -168,10 +167,10 @@ impl Vm {
         {
             return false;
         }
-        let Some((elements, arena)) = self.heap.array_elements_and_arena(this) else {
+        let Some(mut edge) = self.heap.array_mutation(this) else {
             unreachable!("matched an array above");
         };
-        super::super::index::set_dense_element(elements, arena, index, value);
+        edge.write_element(index, value);
         true
     }
 

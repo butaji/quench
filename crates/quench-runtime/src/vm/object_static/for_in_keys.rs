@@ -182,13 +182,12 @@ impl Vm {
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
-            let (backing, arena) = self
+            let mut edge = self
                 .heap
-                .array_elements_and_arena(state)
+                .array_mutation(state)
                 .expect("spared for-in state");
-            let values = backing.make_mut(arena);
             for (index, value) in elements.into_iter().enumerate() {
-                values.set(arena, index, value);
+                edge.write_element(index, value);
             }
             return state;
         }
@@ -373,11 +372,11 @@ impl Vm {
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        let Some((array, extras, arena)) = self.heap.unlogged_array_mut(state, next) else {
+        let Some(mut edge) = self.heap.unlogged_array_mutation(state, next) else {
             return;
         };
-        if !array.replace_in_place(FOR_IN_CURSOR, next, extras, arena) {
-            array.elements_mut(extras, arena).make_mut(arena).set(arena, FOR_IN_CURSOR, next);
+        if !edge.replace_array_element_in_place(FOR_IN_CURSOR, next) {
+            edge.write_element(FOR_IN_CURSOR, next);
         }
     }
 

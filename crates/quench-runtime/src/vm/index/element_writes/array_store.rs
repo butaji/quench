@@ -215,11 +215,10 @@ impl Vm {
         {
             return;
         }
-        let Some(edge) = self.heap.object_store_mutation(object, stored) else {
+        let Some(mut edge) = self.heap.object_store_mutation(object, stored) else {
             unreachable!()
         };
-        let (elements, arena) = edge.into_elements();
-        set_dense_element(elements, arena, slot, stored);
+        edge.write_element(slot, stored);
         self.sync_mapped_argument(object, index, stored);
     }
 
@@ -245,10 +244,12 @@ impl Vm {
             {
                 return;
             }
-            self.heap.grow_elements(object, |elements, arena| {
-                elements.resize(arena, slot + 1, Value::DELETED);
-                elements.set(arena, slot, value);
+            let grown = self.heap.object_mutation(object).map_or(0, |mut edge| {
+                let grown = edge.resize_elements(slot + 1, Value::DELETED);
+                edge.write_element(slot, value);
+                grown
             });
+            self.heap.charge_grown_elements(grown);
         }
     }
 

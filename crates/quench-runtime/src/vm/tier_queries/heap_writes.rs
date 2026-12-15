@@ -58,31 +58,14 @@ impl Vm {
     /// stores: its first value, its length and its capacity. `None`, which changes nothing, where
     /// the backing is shared with another owner (`ArrayElements::owner_count` is not one).
     pub fn record_array_wide_view(&mut self, value: Value) -> Option<(*mut Value, usize, usize)> {
-        let (elements, arena) = self.heap.array_elements_and_arena(value)?;
-        if elements.owner_count(&*arena) != 1 {
-            return None;
-        }
-        let elements = crate::vm::index::mutable_array_elements(elements, arena);
-        Some((elements.as_mut_ptr(arena), elements.len(arena), elements.capacity(&*arena)))
+        self.heap.array_mutation(value)?.exclusive_wide_view()
     }
 
     /// Reserves room for one more element of the dense array `array`'s own backing, a double
     /// backing keeping its kind (`ArrayElements::reserve_double`), and answers the backing's
     /// capacity before and after. `None`, which changes nothing, where the backing is shared.
     pub fn reserve_record_array_element(&mut self, array: Value) -> Option<(usize, usize)> {
-        let (elements, arena) = self.heap.array_elements_and_arena(array)?;
-        if elements.owner_count(&*arena) != 1 {
-            return None;
-        }
-        if elements.is_double(&*arena) {
-            let before = elements.capacity(&*arena);
-            elements.reserve_double(arena, 1);
-            return Some((before, elements.capacity(&*arena)));
-        }
-        let elements = crate::vm::index::mutable_array_elements(elements, arena);
-        let before = elements.capacity(&*arena);
-        elements.reserve(arena, 1);
-        Some((before, elements.capacity(&*arena)))
+        self.heap.array_mutation(array)?.reserve_exclusive_element()
     }
 
     /// A new array of `values`, copied into a run of its own, with the object of `prototype`

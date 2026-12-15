@@ -264,21 +264,9 @@ impl Vm {
             return Some((wide.as_ptr().cast_mut(), wide.len()));
         }
         // A Number store logs nothing.
-        let mut object = self.heap.object_store_mutation(value, Value::integer(0))?;
-        let (elements, arena) = object.ordinary_elements_for_store()?;
-        let elements = crate::vm::index::mutable_array_elements(elements, arena);
-        Some((elements.as_mut_ptr(arena), elements.len(arena)))
-    }
-
-    /// The elements of the record array `value` for an unlogged in-place store of `stored`, with
-    /// the element arena they live in (`Heap::unlogged_array_elements_mut`).
-    #[inline(always)]
-    pub fn unlogged_array_elements_mut(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<(&mut crate::heap::ArrayElements, &mut crate::heap::ElementArena)> {
-        self.heap.unlogged_array_elements_mut(value, stored)
+        self.heap
+            .object_store_mutation(value, Value::integer(0))?
+            .ordinary_wide_view()
     }
 
     /// The extras and element arenas, to build an object's header (`Heap::arenas_mut`).

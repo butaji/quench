@@ -73,10 +73,7 @@ fn extras_take_an_arrays_backing_with_them() {
     assert_eq!(staged_header(&array, &heap), None);
     let (extras, arena) = heap.arenas_mut();
     assert_eq!(elements.owner_count(arena), 3);
-    array
-        .elements_mut(extras, arena)
-        .make_mut(arena)
-        .push(arena, Value::integer(4));
+    array.mutation(extras, arena).push_element(Value::integer(4));
     assert_eq!(
         array.elements(extras).to_vec(arena),
         [Value::integer(3), Value::integer(4)]

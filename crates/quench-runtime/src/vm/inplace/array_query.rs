@@ -62,9 +62,9 @@ impl Vm {
         if !holds {
             return None;
         }
-        let (elements, arena) = self.heap.array_elements_and_arena(receiver)?;
-        super::super::index::mutable_array_elements(elements, arena)
-            .reverse_unless_holed(arena)
+        self.heap
+            .array_mutation(receiver)?
+            .reverse_elements_unless_holed()
             .then_some(receiver)
     }
 

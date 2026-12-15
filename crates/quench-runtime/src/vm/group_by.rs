@@ -202,11 +202,7 @@ impl Vm {
         };
         match self.existing_group(kind, result, key, key_atom) {
             Some(group) => {
-                if self
-                    .heap
-                    .grow_array_elements(group, |elements, arena| elements.push(arena, value))
-                    .is_none()
-                {
+                if self.heap.push_array_element(group, value).is_none() {
                     unreachable!("groupBy owns array groups")
                 }
                 Ok(())
