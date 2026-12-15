@@ -26,7 +26,7 @@ pub enum Absent {
 const fn absent_bits(absent: Absent) -> i64 {
     match absent {
         Absent::Undefined => ValueLayout::UNDEFINED_WORD,
-        Absent::Null => 0,
+        Absent::Null => ValueLayout::NULL_WORD,
     }
 }
 

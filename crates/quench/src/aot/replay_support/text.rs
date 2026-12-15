@@ -183,7 +183,7 @@ fn is_ascii(bytes: &[u8]) -> bool {
 /// A word above `ValueLayout::UNDEFINED_WORD` must address a string value: its length word, then that many bytes.
 pub(crate) unsafe fn string_text<'a>(string: *const u8) -> &'a [u8] {
     match string.addr() as i64 {
-        0 => b"null",
+        ValueLayout::NULL_WORD => b"null",
         ValueLayout::UNDEFINED_WORD => b"undefined",
         // SAFETY: the caller's contract.
         _ => unsafe {
