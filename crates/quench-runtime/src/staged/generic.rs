@@ -16,6 +16,9 @@ use crate::vm::operations::equality_operator;
 
 #[path = "generic/predicate.rs"]
 mod predicate;
+#[path = "generic/rows.rs"]
+mod rows;
+use rows::other_operator_rows;
 pub use predicate::{decide, decide_value_equal, number_strict_equal};
 
 #[cfg(not(stencil_build))]
@@ -178,170 +181,38 @@ pub(super) fn operator_step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S
                 super::compare::step_of::<KIND, _, _>(stage, frame, operation)
             })
         }
-        Operation::Move { .. } |
-        Operation::LoadConst { .. } |
-        Operation::LoadLocalPlain { .. } |
-        Operation::StoreLocalPlain { .. } |
-        Operation::LoadLocalChecked { .. } |
-        Operation::StoreLocalChecked { .. } |
-        Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } |
-        Operation::JumpIf { .. } |
-        Operation::LoadThis { .. } |
-        Operation::LoadCallee { .. } |
-        Operation::Number { .. } |
-        Operation::RequireObjectCoercible { .. } |
-        Operation::RequireIteratorResult { .. } |
-        Operation::LogicalNot { .. } |
-        Operation::TypeofIndex { .. } |
-        Operation::TypeofTest { .. } |
-        Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } |
-        Operation::AddSite { .. } |
-        Operation::NamingSite { .. } |
-        Operation::InstanceOf { .. } |
-        Operation::DirectArray { .. } |
-        Operation::ArrayLength { .. } |
-        Operation::TypedLength { .. } |
-        Operation::ArrayAppend { .. } |
-        Operation::Allocate { .. } |
-        Operation::SuperConstArrayObject2 { .. } |
-        Operation::DefineElement { .. } |
-        Operation::Safepoint { .. } |
-        Operation::GuardIdentity { .. } |
-        Operation::GuardRealm { .. } |
-        Operation::GuardDeclared { .. } |
-        Operation::GuardPrototype { .. } |
-        Operation::GuardShape { .. } |
-        Operation::GuardStores { .. } |
-        Operation::BackEdge { .. } |
-        Operation::IndexSetHelper { .. } |
-        Operation::LoadName { .. } |
-        Operation::Unary { .. } |
-        Operation::PropertyKey { .. } |
-        Operation::Binary { .. } |
-        Operation::LoadEnvLocal { .. } |
-        Operation::StoreEnvLocal { .. } |
-        Operation::ArgumentsLength { .. } |
-        Operation::ArgumentGet { .. } |
-        Operation::CloneEnv { .. } |
-        Operation::GlobalTypeof { .. } |
-        Operation::SetFunctionName { .. } |
-        Operation::GlobalWrite { .. } |
-        Operation::GlobalLexicalLoad { .. } |
-        Operation::GlobalLexicalStore { .. } |
-        Operation::Protocol { .. } |
-        Operation::ForInNext { .. } |
-        Operation::EnumeratedGet { .. } |
-        Operation::FieldStoreMiss { .. } |
-        Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop { .. } |
-        Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } |
-        Operation::Nop { .. } |
-        Operation::GetField { .. } |
-        Operation::SetField { .. } |
-        Operation::StoreField { .. } |
-        Operation::FieldGetHost { .. } |
-        Operation::FieldAdd { .. } |
-        Operation::Delete { .. } |
-        Operation::IndexGetHost { .. } |
-        Operation::Call { .. } |
-        Operation::SpreadCall { .. } |
-        Operation::SuperCall { .. } |
-        Operation::Return { .. } |
-        Operation::Throw { .. } |
-        Operation::ElementRead { .. } |
-        Operation::ElementReadOperand { .. } |
-        Operation::IncDecLocal { .. } |
-        Operation::ElementWrite { .. } |
-        Operation::LoadCapture { .. } |
-        Operation::StoreCapture { .. } |
-        Operation::WasmFloat { .. } |
-        Operation::WasmInt { .. } |
-        Operation::WasmJump { .. } |
-        Operation::BranchTable { .. } |
-        Operation::WasmState { .. } |
-        Operation::WasmAccess { .. } |
-        Operation::WasmVector { .. } |
-        Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => callout_operator::<KIND, S, F>(stage, frame, operation),
+        Operation::Unary { destination, source, operator } => {
+            unary_step::<KIND, S, F>(stage, frame, destination, source, operator)
+        }
+        Operation::Binary { destination, left, right, operator } => {
+            binary_row::<KIND, S, F>(stage, frame, destination, [left, right], operator)
+        }
+        other_operator_rows!() => unlisted::<KIND, S, F>(),
     }
 }
 
-/// The `Binary` and `Unary` operator callouts where the frame takes general operators, and the string
-/// operand of a unary `+`; every other operation is the kind's `unlisted` row.
+/// The `Unary` operator callouts: the string operand of a unary `+` where the kind admits the `Unary` row, and the
+/// general unary operator where the frame takes general operators; any other unary is the kind's `unlisted` row.
 #[inline(always)]
-fn callout_operator<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+fn unary_step<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    operation: Operation<S::Word, S::Proof>,
+    destination: Register,
+    source: Register,
+    operator: u32,
 ) -> Step<S::Word, F::Control> {
-    match operation {
-        #[cfg(not(stencil_build))]
-        Operation::Unary {
-            destination,
-            source,
-            operator,
-        } if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
-            && const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) } =>
+    #[cfg(not(stencil_build))]
+    {
+        if operator == crate::bytecode::UNARY_ADD_OPERAND_STRING
+            && const { super::op_kind::admits(KIND, &[super::op_kind::UNARY]) }
         {
-            unary_add_string(stage, frame, destination, source, operator)
+            return unary_add_string(stage, frame, destination, source, operator);
         }
-        Operation::Binary {
-            destination,
-            left,
-            right,
-            operator,
-        } => {
-            binary_row::<KIND, S, F>(stage, frame, destination, [left, right], operator)
-        }
-        Operation::Unary {
-            destination,
-            source,
-            operator,
-        } if frame.general_operators() => {
-            unary_row::<KIND, S, F>(stage, frame, destination, source, operator)
-        }
-        Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
-        Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
-        Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
-        Operation::LoadCallee { .. } | Operation::Number { .. } |
-        Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
-        Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |
-        Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
-        Operation::IndexWrite { .. } | Operation::AddSite { .. } | Operation::NamingSite { .. } |
-        Operation::InstanceOf { .. } | Operation::DirectArray { .. } |
-        Operation::ArrayLength { .. } | Operation::TypedLength { .. } |
-        Operation::ArrayAppend { .. } | Operation::Allocate { .. } |
-        Operation::SuperConstArrayObject2 { .. } | Operation::DefineElement { .. } |
-        Operation::Safepoint { .. } | Operation::GuardIdentity { .. } |
-        Operation::GuardRealm { .. } | Operation::GuardDeclared { .. } |
-        Operation::GuardPrototype { .. } | Operation::GuardShape { .. } |
-        Operation::GuardStores { .. } | Operation::BackEdge { .. } |
-        Operation::IndexSetHelper { .. } | Operation::LoadName { .. } | Operation::Void { .. } |
-        Operation::Unary { .. } | Operation::PropertyKey { .. } | Operation::Equality { .. } |
-        Operation::LoadEnvLocal { .. } | Operation::StoreEnvLocal { .. } |
-        Operation::ArgumentsLength { .. } | Operation::ArgumentGet { .. } |
-        Operation::CloneEnv { .. } | Operation::GlobalTypeof { .. } |
-        Operation::SetFunctionName { .. } | Operation::GlobalWrite { .. } |
-        Operation::GlobalLexicalLoad { .. } | Operation::GlobalLexicalStore { .. } |
-        Operation::Protocol { .. } | Operation::ForInNext { .. } |
-        Operation::EnumeratedGet { .. } | Operation::FieldStoreMiss { .. } |
-        Operation::IteratorCleanupPush { .. } | Operation::IteratorCleanupPop { .. } |
-        Operation::StringCaseIndex { .. } | Operation::Suspend { .. } | Operation::Nop { .. } |
-        Operation::GetField { .. } | Operation::SetField { .. } | Operation::StoreField { .. } |
-        Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
-        Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
-        Operation::SuperCall { .. } | Operation::Return { .. } | Operation::Throw { .. } |
-        Operation::ElementRead { .. } | Operation::ElementReadOperand { .. } |
-        Operation::IncDecLocal { .. } | Operation::ElementWrite { .. } |
-        Operation::LoadCapture { .. } | Operation::StoreCapture { .. } |
-        Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
-        Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
-        Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => unlisted::<KIND, S, F>(),
+    }
+    if frame.general_operators() {
+        unary_row::<KIND, S, F>(stage, frame, destination, source, operator)
+    } else {
+        unlisted::<KIND, S, F>()
     }
 }
 

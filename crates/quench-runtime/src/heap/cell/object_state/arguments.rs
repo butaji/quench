@@ -1,0 +1,35 @@
+//! The arguments map and window depth of an object, and its arguments object.
+
+use super::*;
+
+impl Object {
+    #[inline]
+    pub(crate) fn arguments_map<'a>(&'a self, extras: &'a ExtrasArena) -> Option<&'a BitSet> {
+        self.rare(extras)?.arguments_map.as_ref()
+    }
+    pub(crate) fn arguments_map_mut<'a>(&'a mut self, extras: &'a mut ExtrasArena) -> Option<&'a mut BitSet> {
+        self.rare_existing_mut(extras)?.arguments_map.as_mut()
+    }
+    pub(crate) fn window_depth(&self, extras: &ExtrasArena) -> Option<usize> {
+        self.rare(extras)?.window_depth.map(|depth| depth as usize)
+    }
+    pub(in crate::heap) fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
+        if let Some(rare) = self.rare_existing_mut(extras) {
+            rare.window_depth = u32::try_from(depth).ok();
+        }
+    }
+    /// The parameter argument `index` aliases, which is `index` itself while it stays mapped.
+    pub(crate) fn mapped_argument_slot(&self, extras: &ExtrasArena, index: usize) -> Option<usize> {
+        self.arguments_map(extras)?.contains(index).then_some(index)
+    }
+    /// Maps the first `count` arguments to the parameters of the same index.
+    pub(crate) fn set_arguments_map(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena, count: usize) {
+        super::super::array_proofs::retire_array_storage_proofs();
+        self.rare_mut(extras, elements).arguments_map = Some(BitSet::from_fn(count, |_| true));
+    }
+    pub(crate) fn set_arguments_object(&mut self, extras: &mut ExtrasArena, elements: &mut ElementArena) {
+        self.rare_mut(extras, elements).brand = ObjectBrand::Arguments;
+        self.set_aux(self.aux() | crate::value_vec::EXOTIC_ACCESS);
+    }
+
+}
