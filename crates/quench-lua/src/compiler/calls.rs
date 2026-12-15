@@ -5,7 +5,7 @@ use super::scope::{
     HELPER_PACK_SPREAD, HELPER_PACK_TAIL, HELPER_RET, HELPER_RET_SPREAD, HELPER_RET_TAIL,
 };
 use crate::ast::{CallExpr, Expr};
-use quench_runtime::bytecode::{CallResult, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
+use quench_runtime::bytecode::{CallResult, Pc, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
 
 /// A call's result: the caller's own return for a tail call, else `dst`.

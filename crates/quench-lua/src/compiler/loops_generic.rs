@@ -51,7 +51,7 @@ impl Compiler {
             BINARY_OP_VALUE_NOT_EQUAL,
             Operand::register(v1),
             nil_op,
-            0,
+            Pc::UNPATCHED,
         );
         self.store_reg_to_storage(ctrl, v1);
         self.fn_mut().next_reg = saved;
@@ -102,7 +102,7 @@ impl Compiler {
         let base_depth = top.scope_depth;
         let close_slots = self.fn_mut().close_slots_above(base_depth);
         self.emit_close_list(&close_slots);
-        let j = self.fn_mut().code.jump(0);
+        let j = self.fn_mut().code.jump(Pc::UNPATCHED);
         self.fn_mut()
             .loops
             .last_mut()

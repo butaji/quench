@@ -17,7 +17,7 @@ impl Compiler {
         if !scope.close_slots.is_empty() {
             let close_rev: Vec<u16> = scope.close_slots.iter().copied().rev().collect();
             self.emit_close_list(&close_rev);
-            let normal_done = self.fn_mut().code.jump(0);
+            let normal_done = self.fn_mut().code.jump(Pc::UNPATCHED);
             self.emit_close_unwind(&scope.close_slots, &scope.close_try_starts, end_pc);
             let after = self.fn_mut().code.pc();
             self.fn_mut().code.patch_jump(normal_done, after);
@@ -48,7 +48,7 @@ impl Compiler {
         if !terminated {
             let close_rev: Vec<u16> = close_slots.iter().copied().rev().collect();
             self.emit_close_list(&close_rev);
-            let normal_done = self.fn_mut().code.jump(0);
+            let normal_done = self.fn_mut().code.jump(Pc::UNPATCHED);
             self.emit_close_unwind(&close_slots, &starts, end_pc);
             let after = self.fn_mut().code.pc();
             self.fn_mut().code.patch_jump(normal_done, after);
@@ -66,7 +66,7 @@ impl Compiler {
             self.fn_mut().code.emit_throw(err_reg);
             self.fn_mut().push_catch_handler(
                 start,
-                cur_end.max(start as Pc) as u32,
+                usize::from(cur_end.max(Pc::from(start as usize))) as u32,
                 target as u32,
                 err_reg,
             );
@@ -115,7 +115,7 @@ impl Compiler {
         self.fn_mut().labels.push((
             name.to_owned(),
             LabelDef {
-                pc: pc as u32,
+                pc,
                 scope_path,
                 active_var_count,
                 close_slots_len,
@@ -128,7 +128,7 @@ impl Compiler {
         let scope_path = self.fn_mut().scope_path();
         let active_var_count = self.fn_mut().active_var_count();
         let close_slots_at_goto = self.fn_mut().close_slots_above(0);
-        let jump_pc = self.fn_mut().code.jump(0);
+        let jump_pc = self.fn_mut().code.jump(Pc::UNPATCHED);
         self.fn_mut().pending_gotos.push(PendingGoto {
             jump_pc,
             name: name.to_owned(),

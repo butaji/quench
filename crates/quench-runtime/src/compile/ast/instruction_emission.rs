@@ -8,7 +8,7 @@ use crate::bytecode::{Emit, Pc};
 impl Emit for FunctionCompiler<'_, '_> {
     #[inline]
     fn emit_op(&mut self, op: Op, a: Register, b: Register, c: Register, imm: u32) -> Pc {
-        self.emit(op, a, b, c, imm)
+        Pc::from(self.emit(op, a, b, c, imm))
     }
 }
 

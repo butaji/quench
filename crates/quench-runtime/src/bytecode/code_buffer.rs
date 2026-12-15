@@ -12,7 +12,25 @@ use super::{
 const OBJECT_PAIR_FIELDS: u16 = 2;
 
 /// An instruction's offset in its function's code, as a jump names its target and a patch its jump.
-pub type Pc = usize;
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Pc(usize);
+
+impl Pc {
+    /// The target a forward jump names until `patch_jump` sets it.
+    pub const UNPATCHED: Pc = Pc(0);
+}
+
+impl From<usize> for Pc {
+    fn from(offset: usize) -> Self {
+        Self(offset)
+    }
+}
+
+impl From<Pc> for usize {
+    fn from(pc: Pc) -> Self {
+        pc.0
+    }
+}
 
 /// A function's instructions and the wide records its spilled ones name.
 #[derive(Default)]
@@ -47,7 +65,7 @@ impl CallResult {
 impl CodeBuffer {
     /// The offset the next instruction takes.
     pub fn pc(&self) -> Pc {
-        self.code.len()
+        Pc::from(self.code.len())
     }
 
     /// The instructions and wide records, as a `FunctionDraft` holds them.
@@ -62,8 +80,8 @@ impl CodeBuffer {
 
     /// Points the jump at `jump` to `target`: its immediate, every jump's target field.
     pub fn patch_jump(&mut self, jump: Pc, target: Pc) {
-        let target = target as u32;
-        let packed = self.code[jump];
+        let target = usize::from(target) as u32;
+        let packed = self.code[usize::from(jump)];
         if packed.is_wide() {
             let record = wide_entry_mut(&mut self.wide, packed);
             *record = WideInstruction::new(record.op(), record.a(), record.b(), record.c(), target);
@@ -71,7 +89,7 @@ impl CodeBuffer {
         }
         let old = packed.as_wide();
         let (op, a, b, c) = (old.op(), old.a(), old.b(), old.c());
-        self.code[jump] =
+        self.code[usize::from(jump)] =
             Instr::try_new(op, a, b, c, target).unwrap_or_else(|| self.spill(op, a, b, c, target));
     }
 }
@@ -90,21 +108,21 @@ impl Emit for CodeBuffer {
 pub trait Operations: Emit {
     /// A jump to `target` (a forward one names any target and is patched).
     fn jump(&mut self, target: Pc) -> Pc {
-        self.emit_jump(target as u32)
+        self.emit_jump(usize::from(target) as u32)
     }
 
     /// A jump to `target` taken when `condition`'s truth under `truth` (the front-end's truth
     /// rule, a `JumpFalse`/`JumpTrue` flag) is `when`.
     fn jump_if(&mut self, condition: Register, truth: u16, when: bool, target: Pc) -> Pc {
         let op = if when { Op::JumpTrue } else { Op::JumpFalse };
-        self.emit_op(op, condition, truth, 0, target as u32)
+        self.emit_op(op, condition, truth, 0, usize::from(target) as u32)
     }
 
     /// A jump to `target` taken unless the comparison `operator` (a binary operator code) holds
     /// of `left` and `right`.
     fn jump_unless(&mut self, operator: u32, left: Operand, right: Operand, target: Pc) -> Pc {
         let operator = u16::try_from(operator).expect("comparison operator code fits a field");
-        self.emit_jump_binary_false(operator, left, right, target as u32)
+        self.emit_jump_binary_false(operator, left, right, usize::from(target) as u32)
     }
 
     /// A read of the field `name` of the object in `base`, through the cache site `site`.

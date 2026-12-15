@@ -84,6 +84,6 @@ impl Compiler {
         self.pop_scope();
         self.fn_mut()
             .code
-            .emit_counted_loop_step(visible, window, head as u32);
+            .emit_counted_loop_step(visible, window, usize::from(head) as u32);
     }
 }

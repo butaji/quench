@@ -5,7 +5,7 @@ use super::capture_scan::FnScan;
 use crate::ast::Span;
 use quench_runtime::bytecode::{
     Atom, CodeBuffer, EnvironmentClone, EnvironmentClones, FunctionDraft, Handler, LocalRegister,
-    ProgramBuilder, Register, ThrownValueSlot,
+    Pc, ProgramBuilder, Register, ThrownValueSlot,
 };
 use rustc_hash::FxHashSet;
 
@@ -85,7 +85,7 @@ pub(super) struct LoopFrame {
 
 #[derive(Clone, Debug)]
 pub(super) struct LabelDef {
-    pub(super) pc: u32,
+    pub(super) pc: Pc,
     pub(super) scope_path: Vec<u32>,
     pub(super) active_var_count: usize,
     pub(super) close_slots_len: usize,
@@ -93,7 +93,7 @@ pub(super) struct LabelDef {
 
 #[derive(Clone, Debug)]
 pub(super) struct PendingGoto {
-    pub(super) jump_pc: usize,
+    pub(super) jump_pc: Pc,
     pub(super) name: String,
     pub(super) scope_path: Vec<u32>,
     pub(super) active_var_count: usize,
@@ -286,14 +286,14 @@ impl FnState {
     }
 
     pub(super) fn mark_close_slot(&mut self, slot: u16) {
-        let pc = self.code.pc() as u32;
+        let pc = usize::from(self.code.pc()) as u32;
         let top = self.scopes.last_mut().expect("at least one scope");
         top.close_slots.push(slot);
         top.close_try_starts.push(pc);
     }
 
-    pub(super) fn record_pc_offset(&mut self, pc: usize, offset: u32) {
-        let pc = pc as u32;
+    pub(super) fn record_pc_offset(&mut self, pc: Pc, offset: u32) {
+        let pc = usize::from(pc) as u32;
         match self.source_offsets.last_mut() {
             Some(last) if last.0 == pc => last.1 = offset,
             Some(last) if last.0 > pc => {}
