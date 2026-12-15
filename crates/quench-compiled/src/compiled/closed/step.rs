@@ -56,7 +56,7 @@ fn complete_plans(
     instruction: WideInstruction,
 ) -> Result<(), Residue> {
     use staged::abstract_frame::Effect;
-    let effect = homes.snapshot().and_then(|s| s.effect);
+    let effect = homes.row().and_then(RowFacts::effect);
     views::prepare(builder, homes, plans, effect)?;
     if let Some(Effect::Constant(value)) = effect
         && matches!(instruction.op().staged(), Some(Decoder::Property | Decoder::Element))

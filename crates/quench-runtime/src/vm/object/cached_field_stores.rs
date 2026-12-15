@@ -84,6 +84,7 @@ impl Vm {
         }
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]
     /// The raw address for a warmed, own-data store site whose exact receiver shape still
     /// matches. Shared native execution admits `writes` once, without allocation,

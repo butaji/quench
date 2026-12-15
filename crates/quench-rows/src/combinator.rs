@@ -118,16 +118,9 @@ impl Combinator {
         map(&mut TraceOf(table), self)
     }
 
-    pub fn trace(&self, table: &impl RowTable) -> Trace {
-        let mut trace = Trace::pure();
-        self.steps(table, &mut trace);
-        trace
-    }
-
+    /// The union of the trace's steps: a derived helper, which forgets the order `trace` keeps.
     pub fn effects(&self, table: &impl RowTable) -> Effects {
-        let mut effects = Effects::PURE;
-        self.steps(table, &mut effects);
-        effects
+        self.trace(table).summary()
     }
 
     /// The rows this combinator runs, in order.

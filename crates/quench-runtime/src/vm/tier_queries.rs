@@ -6,7 +6,7 @@
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;

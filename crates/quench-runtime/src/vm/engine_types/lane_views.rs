@@ -84,9 +84,6 @@ pub struct LaneView {
     /// The dependents of the field records whose target hints read through a prototype, by pc (`record_hint`): the
     /// view owns them, so each lives as long as the records it resets.
     pub record_hints: std::cell::RefCell<std::collections::HashMap<u32, std::rc::Rc<RecordHint>>>,
-    /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
-    /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
-    pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
     /// The arms of the polymorphic records (`bake_arm`): each a receiver layout and the prototype's answer for it. A
     /// record's mode names its span. A bump table: a record's arms are appended when it bakes them, and the table is
     /// cleared once no record is baked, so the spans a reset record abandons are reclaimed then.
@@ -99,12 +96,9 @@ pub struct LaneView {
     pub keyed_demands: std::cell::RefCell<Vec<KeyedDemand>>,
     /// The keyed direct callees its bodies call, boxed so their descriptors hold, kept as the bodies they belong to.
     pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
-<<<<<<< HEAD
     /// The records whose answer is baked into the record (`bake_hint`), by pc, with the row each takes once that
     /// answer retires: the record's hint dependency resets it (`reset_field_hint`), so its held row reads no table.
     pub baked_hints: std::cell::RefCell<std::collections::HashMap<u32, LaneRow>>,
-=======
->>>>>>> origin/claude/project-thread-pmhni9
 }
 
 /// A record's hint, as a dependent of the fact its row rests on: the registry retires it when that fact breaks. A

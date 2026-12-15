@@ -114,7 +114,7 @@ impl RowFacts {
     }
 
     /// The effect the row decided, for the staged rows' own rewrites (`Operation::projected`).
-    pub(crate) fn effect(&self) -> Option<Effect> {
+    pub fn effect(&self) -> Option<Effect> {
         self.row.effect
     }
 

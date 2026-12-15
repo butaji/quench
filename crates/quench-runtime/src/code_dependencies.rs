@@ -416,19 +416,5 @@ pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::FIELD_CACHE, site, code)
 }
 
-/// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
-/// fact, a collection) does not name the record, so every enrolled store row retires together.
-const ANY_ORDINARY_ELEMENTS: u32 = 0;
-
-/// Subscribes `code` to the ordinary-elements fact an element store row rests on: an edge that breaks the fact
-/// retires it (`retire_integrity`). `false` where the reader table is full.
-pub fn subscribe_integrity(code: &Rc<dyn DependentCode>) -> bool {
-    subscribe(space::INTEGRITY, ANY_ORDINARY_ELEMENTS, code)
-}
-
-/// An edge broke the ordinary-elements fact: retires the code enrolled on it.
-pub(crate) fn retire_integrity() {
-    retire(space::INTEGRITY, ANY_ORDINARY_ELEMENTS);
-}
 #[cfg(test)]
 mod tests;

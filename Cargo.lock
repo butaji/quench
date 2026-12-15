@@ -2390,6 +2390,7 @@ dependencies = [
  "oxc_ast",
  "quench-bjit",
  "quench-compiled",
+ "quench-edge",
  "quench-emit",
  "quench-macros",
  "quench-regexp",

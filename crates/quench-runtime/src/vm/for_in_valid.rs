@@ -10,7 +10,7 @@
 //! reused slot reads "invalid". The table never reallocates, so its address is fixed for the thread.
 
 use super::cache_dependents::ClearOnRetire;
-use crate::code_dependencies::{DependentCode, retire, space, subscribe};
+use crate::code_dependencies::{retire, space};
 use std::cell::RefCell;
 use std::rc::Rc;
 

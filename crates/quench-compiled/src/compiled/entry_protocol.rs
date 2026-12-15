@@ -20,7 +20,7 @@ pub enum EntryKind {
     Region,
     /// A bare stencil region that reads no heap row, run on the register file (`run_bare`).
     Stencil,
-    /// A numeric image or JIT body over its argument window (`run_numeric_entry`), whose status 0 is success.
+    /// A numeric image or JIT body over its argument window (`entry_protocol::enter`), whose status 0 is success.
     Numeric,
 }
 

@@ -15,7 +15,9 @@ use crate::vm::cache_dependents::{HeldCache, hold_values};
 pub(super) struct HolderHint {
     /// The receiver's header words (`Object::guard_word`): its shape and storage form with
     /// its prototype link, `holder`'s.
+    #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the own-constant hint's test reader only"))]
     pub(super) guard: u64,
+    #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the own-constant hint's test reader only"))]
     pub(super) atom: Atom,
     pub(super) holder: Value,
     pub(super) value: Value,
@@ -32,8 +34,11 @@ const GETTER_HINT_REMAKES: u8 = 2;
 /// returns the own field at `slot` of a receiver whose header words are `guard` (`return
 /// this.field`), held as for a `HolderHint`.
 pub(super) struct GetterHint {
+    #[expect(dead_code, reason = "the getter hint's reader is not in this build yet")]
     guard: u64,
+    #[expect(dead_code, reason = "the getter hint's reader is not in this build yet")]
     atom: Atom,
+    #[expect(dead_code, reason = "the getter hint's reader is not in this build yet")]
     slot: u16,
     /// The holder's exact shape when the hint was taken (`HolderHint::shape`).
     pub(super) shape: u32,

@@ -383,3 +383,70 @@ impl Clone for FrozenAssumptions {
         }
     }
 }
+
+/// Entries of the construct plan cache, indexed by the callee's heap index.
+pub const CONSTRUCT_PLANS: usize = 64;
+
+/// Each occupied slot owns the plan and the dependent that keeps it valid: the dependent retires when a fact the plan
+/// rests on changes (`watch_construct_plan`), which empties the slot's proof (`holds`). Most lanes never construct
+/// anything, and even a lane with constructors needs only the plans it uses.
+pub struct ConstructPlans(Box<[Option<Box<WatchedPlan>>; CONSTRUCT_PLANS]>);
+
+struct WatchedPlan {
+    plan: ConstructPlan,
+    watch: Rc<crate::vm::cache_dependents::ClearOnRetire>,
+}
+
+impl Default for ConstructPlans {
+    fn default() -> Self {
+        Self(Box::new([const { None }; CONSTRUCT_PLANS]))
+    }
+}
+
+impl ConstructPlans {
+    /// Installs `plan` at `index` with a fresh dependent; a displaced plan's dependent is dropped, so its
+    /// subscriptions go with it.
+    pub fn install(&mut self, index: usize, plan: ConstructPlan) {
+        let entry = WatchedPlan {
+            plan,
+            watch: crate::vm::cache_dependents::ClearOnRetire::new(|| {}),
+        };
+        match &mut self.0[index] {
+            Some(previous) => **previous = entry,
+            slot => *slot = Some(Box::new(entry)),
+        }
+    }
+
+    #[inline(always)]
+    pub fn holds(&self, index: usize, callee: Value) -> bool {
+        use crate::code_dependencies::DependentCode;
+        self.0[index]
+            .as_ref()
+            .is_some_and(|entry| entry.plan.callee == callee && entry.watch.is_published())
+    }
+
+    /// Callers extending a proof already have the index of an installed plan.
+    pub fn watch(&self, index: usize) -> Rc<crate::vm::cache_dependents::ClearOnRetire> {
+        self.0[index].as_ref().expect("installed plan").watch.clone()
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = &ConstructPlan> {
+        self.0.iter().flatten().map(|entry| &entry.plan)
+    }
+}
+
+/// Only an installed plan's index reaches a plan consumer.
+impl std::ops::Index<usize> for ConstructPlans {
+    type Output = ConstructPlan;
+
+    #[inline(always)]
+    fn index(&self, index: usize) -> &Self::Output {
+        &self.0[index].as_ref().expect("installed plan").plan
+    }
+}
+
+impl std::ops::IndexMut<usize> for ConstructPlans {
+    fn index_mut(&mut self, index: usize) -> &mut Self::Output {
+        &mut self.0[index].as_mut().expect("installed plan").plan
+    }
+}

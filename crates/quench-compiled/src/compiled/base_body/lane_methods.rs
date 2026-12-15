@@ -339,7 +339,7 @@ impl Vm {
 
     fn install_base_method(
         &mut self,
-        mut method: LaneMethod,
+        method: LaneMethod,
         caller: &crate::compiled::lane_interface::LaneView,
         slot: Slot,
     ) -> LaneBodyOutcome {

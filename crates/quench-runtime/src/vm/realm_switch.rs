@@ -83,7 +83,7 @@ impl Vm {
         self.realm.globals = global;
         // A realm switch is a generation change: the lane's targets and memos of the realm left are stale,
         // and a run the switch was made in continues under the new generation.
-        self.lane_stack.enter_generation((self.cache_epochs.gc, global));
+        self.lane_stack.enter_generation(global);
         crate::vm::engine_calls::retire_running_lane_context();
         let state = match parked {
             Some(parked) => self.unpark_realm_fields(global, parked),
