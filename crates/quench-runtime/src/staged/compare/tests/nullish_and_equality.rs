@@ -19,7 +19,7 @@ fn an_equality_the_words_decide_jumps_without_the_vm() {
             .iter()
             .flat_map(|left| values.iter().map(move |right| (*left, *right)))
         {
-            let mut frame = Probe::of(&[left, right]);
+            let mut frame = compare_frame(&[left, right]);
             let Some(equal) = equality_the_words_decide(left, right, strict) else {
                 continue;
             };
@@ -30,7 +30,7 @@ fn an_equality_the_words_decide_jumps_without_the_vm() {
                 "{strict} {negated} {left:?} {right:?}"
             );
             assert!(
-                frame.calls.is_empty(),
+                frame.binaries.is_empty(),
                 "{left:?} {right:?} is decided by its words"
             );
         }
@@ -47,18 +47,18 @@ fn an_equality_the_words_leave_is_the_vms_decision() {
         negated: true,
     };
     for answer in [true, false] {
-        let mut frame = Probe::of(&pair);
-        frame.answer = Some(answer);
+        let mut frame = compare_frame(&pair);
+        frame.hooks.answer = Some(answer);
         let step = run(&mut frame, comparison, false);
         assert!(
             matches!(step, Step::Control(edge) if edge == if answer { Edge::Target } else { Edge::Following })
         );
         assert_eq!(
-            frame.calls,
+            frame.binaries,
             [registers_decision(BinaryOperator::Inequality as u32)]
         );
     }
-    let mut frame = Probe::of(&pair);
+    let mut frame = compare_frame(&pair);
     assert!(
         matches!(run(&mut frame, comparison, false), Step::Unresolved),
         "no VM decision leaves the row"
@@ -69,10 +69,7 @@ fn an_equality_the_words_leave_is_the_vms_decision() {
 #[test]
 fn an_equality_of_a_constant_the_frame_has_no_word_for_is_unresolved() {
     let mut stage = Concrete::new(std::ptr::null());
-    let mut frame = ConcreteFrame {
-        registers: vec![Value::number(1.5).to_bits()],
-        heap: None,
-    };
+    let mut frame = concrete(vec![Value::number(1.5).to_bits()], None);
     let operation = Operation::CompareJump {
         comparison: Comparison::Equality {
             strict: true,
@@ -125,7 +122,7 @@ fn a_loose_nullish_test_holds_for_both_nullish_values_and_leaves_a_cell_that_may
             Value::number(0.5),
             Value::NAN,
         ] {
-            let mut frame = Probe::of(&[value, Value::NULL]);
+            let mut frame = compare_frame(&[value, Value::NULL]);
             let step = run(&mut frame, nullish_test(expected, false, false), true);
             let equal = value.is_null() || value.is_undefined();
             assert!(
@@ -134,13 +131,13 @@ fn a_loose_nullish_test_holds_for_both_nullish_values_and_leaves_a_cell_that_may
             );
             assert_refined_edges(&frame, Type::NULLISH, Edge::Following);
         }
-        let mut frame = Probe::of(&[cell, Value::NULL]);
+        let mut frame = compare_frame(&[cell, Value::NULL]);
         assert!(matches!(
             run(&mut frame, nullish_test(expected, false, false), true),
             Step::Unresolved
         ));
         assert!(frame.refined.is_empty(), "a left test proves nothing");
-        frame.html_dda = false;
+        frame.hooks.no_html_dda = true;
         let step = run(&mut frame, nullish_test(expected, false, false), true);
         assert!(
             matches!(step, Step::Control(Edge::Target)),
@@ -161,8 +158,8 @@ fn a_type_that_decides_a_nullish_test_folds_it() {
         (Type::NUMBER, false, ValueType::Undefined, false),
         (Type::DIRECT_OBJECT_FAMILY, false, ValueType::Null, false),
     ] {
-        let mut frame = Probe::of(&[Value::NULL, Value::NULL]);
-        frame.types = vec![Some(ty)];
+        let mut frame = compare_frame(&[Value::NULL, Value::NULL]);
+        frame.hooks.types = vec![Some(ty)];
         let step = run(&mut frame, nullish_test(expected, strict, false), false);
         assert!(
             matches!(step, Step::Control(edge) if edge == if equal { Edge::Target } else { Edge::Following }),
@@ -170,8 +167,8 @@ fn a_type_that_decides_a_nullish_test_folds_it() {
         );
         assert!(frame.refined.is_empty());
     }
-    let mut frame = Probe::of(&[Value::NULL, Value::NULL]);
-    frame.types = vec![Some(Type::ANY)];
+    let mut frame = compare_frame(&[Value::NULL, Value::NULL]);
+    frame.hooks.types = vec![Some(Type::ANY)];
     run(
         &mut frame,
         nullish_test(ValueType::Null, true, false),
@@ -180,7 +177,7 @@ fn a_type_that_decides_a_nullish_test_folds_it() {
     assert_refined_edges(&frame, Type::language(ValueType::Null), Edge::Target);
 }
 
-fn assert_refined_edges(frame: &Probe, matched: Type, equal: Edge) {
+fn assert_refined_edges(frame: &TestFrame<'_>, matched: Type, equal: Edge) {
     let other = if equal == Edge::Target { Edge::Following } else { Edge::Target };
     assert_eq!(
         frame.refined,
@@ -213,17 +210,17 @@ fn a_bitwise_jump_tests_the_bits_the_operator_makes_of_the_truncated_operands() 
     for operation in operations {
         for (left, left_bits) in operands {
             for (right, right_bits) in operands {
-                let mut frame = Probe::of(&[left, right]);
+                let mut frame = compare_frame(&[left, right]);
                 let nonzero = bits(operation, left_bits, right_bits) != 0;
                 let step = run(&mut frame, Comparison::Bitwise(operation), true);
                 assert!(
                     matches!(step, Step::Control(edge) if edge == if nonzero { Edge::Following } else { Edge::Target }),
                     "{operation:?} {left:?} {right:?}"
                 );
-                assert!(frame.calls.is_empty());
+                assert!(frame.binaries.is_empty());
             }
         }
-        let mut frame = Probe::of(&[Value::TRUE, Value::integer(1)]);
+        let mut frame = compare_frame(&[Value::TRUE, Value::integer(1)]);
         assert!(
             matches!(
                 run(&mut frame, Comparison::Bitwise(operation), true),
@@ -248,7 +245,7 @@ fn a_boolean_test_is_identity_with_its_constant() {
     for expected in [true, false] {
         for (negated, negate) in [(false, false), (false, true), (true, false), (true, true)] {
             for value in values {
-                let mut frame = Probe::of(&[value, Value::boolean(expected)]);
+                let mut frame = compare_frame(&[value, Value::boolean(expected)]);
                 let step = run(
                     &mut frame,
                     Comparison::Boolean { expected, negated },
@@ -259,7 +256,7 @@ fn a_boolean_test_is_identity_with_its_constant() {
                     matches!(step, Step::Control(edge) if edge == if holds != negate { Edge::Target } else { Edge::Following }),
                     "{expected} {negated} {negate} {value:?}"
                 );
-                assert!(frame.calls.is_empty());
+                assert!(frame.binaries.is_empty());
             }
         }
     }
@@ -270,7 +267,7 @@ fn assert_strict_nullish_edges(expected: ValueType, constant: Value) {
     let values = nullish_values();
     for (negated, negate) in [(false, false), (false, true), (true, false), (true, true)] {
         for value in values {
-            let mut frame = Probe::of(&[value, constant]);
+            let mut frame = compare_frame(&[value, constant]);
             let step = run(&mut frame, nullish_test(expected, true, negated), negate);
             let equal = value == constant;
             let taken = equal ^ negated ^ negate;
@@ -284,7 +281,7 @@ fn assert_strict_nullish_edges(expected: ValueType, constant: Value) {
                 Edge::Following
             };
             assert_refined_edges(&frame, Type::language(expected), equal_edge);
-            assert!(frame.calls.is_empty());
+            assert!(frame.binaries.is_empty());
         }
     }
 }

@@ -3,7 +3,7 @@
 
 use super::*;
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// `frame_protocol` out of line (`Frame::out_of_line`).
     #[inline(never)]
     pub(super) fn out_of_line_protocol(

@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl<const ACC: u8> WasmFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> WasmFrame<Concrete> for LaneFrame<ACC, MODE> {
     /// A Wasm scalar read straight from the register file (never the carried accumulator, which
     /// stands for one operand only). An i32 or f32 is its encoded integer; a 64-bit payload is held
     /// in place where untagged; a raw f64 is its word.

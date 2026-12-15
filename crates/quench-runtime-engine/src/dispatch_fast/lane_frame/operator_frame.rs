@@ -1,28 +1,8 @@
-//! The frame of an operator row (`RowStep::Arith`, `RowStep::Number`, a comparison jump) and of an element read:
-//! the register file, the carried accumulator, the record's operand reads and the lane context its pure operators,
-//! steady decisions, `typeof` names and array records are answered in, and nothing else of the lane frame.
+//! The frame of an operator row (`RowStep::Arith`, `RowStep::Number`, a comparison jump) and of an element read: a
+//! `LaneFrame` in `MODE_OPERATOR`, carrying its record's operand reads, feedback and lane context over the register
+//! file. Its `Frame`, property and element answers are the lane frame's, which every mode shares.
 
 use super::*;
-
-/// The frame an operator row steps over (`operator_frame`, `OperatorFrame::step`): the operator capability
-/// `step_arith` names (`ArithFrame`, `lane_arith_frame!`) and the register reads and writes beneath it.
-pub(super) struct OperatorFrame<const ACC: u8> {
-    registers: Registers,
-    view: Carried,
-    /// The register the carried accumulator stands for (`accumulated_register`).
-    accumulated: u16,
-    /// The constants and plain locals the record's operands name (`operand_reads`).
-    pub(super) reads: Reads,
-    /// The arithmetic or comparison record for which the row observes operand kinds.
-    pub(super) feedback: Option<(*mut LaneContext, super::super::Ip)>,
-    /// Every register operand the record reads is an int32 its view proved (a proven comparison's form).
-    pub(super) operands_int: bool,
-    /// The lane's pure operators answer what the words refuse (`operators`); a steady form that widens to its
-    /// next form on a refusal leaves them out.
-    pub(super) general: bool,
-    /// The lane context the row's pure operators, steady decisions and `typeof` names are answered in.
-    cx: *mut LaneContext,
-}
 
 /// Whether opcode `op`'s row is an operator row, which steps over its own frame (`operator_frame`): a `Binary` or
 /// `Unary` (`RowStep::Arith`), a number row (`RowStep::Number`), or a comparison jump, whose `CompareJump` the
@@ -34,7 +14,7 @@ pub(crate) const fn operator_frame_row(op: Op) -> bool {
 }
 
 /// Whether opcode `op`'s row is an element row (`Decoder::Element`), which steps over the operator frame
-/// (`OperatorFrame::step_element`): its host fallback is its miss sibling (`get_index_miss` / `set_index_miss`).
+/// (`LaneFrame::step_element`): its host fallback is its miss sibling (`get_index_miss` / `set_index_miss`).
 pub(crate) const fn element_row(op: Op) -> bool {
     matches!(
         op.staged(),
@@ -42,8 +22,8 @@ pub(crate) const fn element_row(op: Op) -> bool {
     )
 }
 
-/// The frame of opcode `OP`'s operator row at the record `ip`: its operands unproved, noting operand
-/// feedback at `ip` where `notes`.
+/// The frame of opcode `OP`'s operator row at the record `ip`: its operands unproved, noting operand feedback at
+/// `ip` where `notes`, and its pure operators, steady decisions and `typeof` names answered in the lane context `cx`.
 #[inline(always)]
 pub(super) fn operator_frame<const OP: u16, const ACC: u8>(
     cx: *mut LaneContext,
@@ -51,18 +31,16 @@ pub(super) fn operator_frame<const OP: u16, const ACC: u8>(
     ip: super::super::Ip,
     view: Carried,
     notes: bool,
-) -> OperatorFrame<ACC> {
-    OperatorFrame {
-        registers: r,
-        view,
-        // SAFETY: `ip` is the running record.
-        accumulated: accumulated_register::<OP, ACC>(unsafe { &*ip }),
-        reads: operand_reads::<OP>(cx),
-        feedback: notes.then_some((cx, ip)),
-        operands_int: false,
-        general: true,
-        cx,
-    }
+) -> LaneFrame<ACC, MODE_OPERATOR> {
+    let mut frame = LaneFrame::new(r, view);
+    // SAFETY: `ip` is the running record.
+    frame.accumulated = accumulated_register::<OP, ACC>(unsafe { &*ip });
+    frame.reads = operand_reads::<OP>(cx);
+    frame.feedback = notes.then_some((cx, ip));
+    frame.operators = Some(cx);
+    frame.decisions = Some(Decisions(cx));
+    frame.host = Some(LaneHost { cx, name: None });
+    frame
 }
 
 /// The constants and plain locals opcode `OP`'s operands may name (`Reads::of_jump`): none for a value row (`Unary`,
@@ -81,7 +59,7 @@ fn operand_reads<const OP: u16>(cx: *mut LaneContext) -> Reads {
     }
 }
 
-impl<const ACC: u8> OperatorFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// Opcode `OP`'s operator row stepped over this frame: `step_number` for a number row, else `step_arith`.
     #[inline(always)]
     pub(super) fn step<const OP: u16>(
@@ -116,146 +94,5 @@ impl<const ACC: u8> OperatorFrame<ACC> {
     #[inline(always)]
     pub(super) fn step_element(&mut self, operation: Operation<u64, ()>) -> Step<u64, LaneControl> {
         quench_runtime::staged::step_element(&mut Concrete::new(std::ptr::null()), self, operation)
-    }
-
-    /// The value of `register` as the row reads it: a proven int32 operand re-tagged (`LaneFrame::read_value`), else
-    /// the carried accumulator for the register it stands for.
-    #[inline(always)]
-    fn read_value(&self, register: Register) -> Value {
-        if self.operands_int {
-            return Value::integer(self.registers.get(register).to_bits() as u32 as i32);
-        }
-        carried_value::<ACC>(self.registers, self.view, self.accumulated, register)
-    }
-
-    /// The lane's pure operators, unless the row widens instead (`general`).
-    #[inline(always)]
-    fn operators(&self) -> Option<*mut LaneContext> {
-        self.general.then_some(self.cx)
-    }
-
-    /// An operator row always carries the lane's steady decisions.
-    #[inline]
-    fn decisions(&self) -> Option<Decisions> {
-        Some(Decisions(self.cx))
-    }
-
-    #[inline]
-    fn operands_int(&self) -> bool {
-        self.operands_int
-    }
-}
-
-lane_arith_frame!(OperatorFrame);
-
-impl<const ACC: u8> Frame<Concrete> for OperatorFrame<ACC> {
-    value_frame_steps!();
-
-    #[inline(always)]
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        self.read_value(register).to_bits()
-    }
-
-    /// The truth its word decides; a string's or another cell's is the row's miss, as the lane frame without a
-    /// heap leaves it.
-    #[inline(always)]
-    fn truthiness(&mut self, _stage: &mut Concrete, register: Register) -> Option<bool> {
-        self.read_value(register).truthiness()
-    }
-
-    /// The `typeof` kind of the heap value `word` (`type_of_in_lane`).
-    #[inline(always)]
-    fn type_of(
-        &mut self,
-        _stage: &mut Concrete,
-        word: u64,
-    ) -> Option<quench_runtime::staged::value::TypeofKind> {
-        // SAFETY: the running lane's context, live for the row's step.
-        unsafe { type_of_in_lane(self.cx, Value::from_bits(word)) }
-    }
-
-    /// The interned `typeof` result string of the name index `name` (`typeof_string_in_lane`).
-    #[inline(always)]
-    fn typeof_string(&mut self, _stage: &mut Concrete, name: u64) -> Option<(u64, Boxing)> {
-        // SAFETY: as `type_of`.
-        unsafe { typeof_string_in_lane(self.cx, name) }.map(|text| (text.to_bits(), Boxing::Value))
-    }
-
-    /// `value instanceof constructor` by the steady decision (`Decisions::instance`).
-    #[inline(always)]
-    fn instance_of(&mut self, _stage: &mut Concrete, value: u64, constructor: u64) -> Option<bool> {
-        self.decisions()?
-            .instance(Value::from_bits(value), Value::from_bits(constructor))
-    }
-
-    /// The live object record table an `instanceof` walk addresses.
-    #[inline(always)]
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.decisions()?.records()
-    }
-}
-
-/// An element read plans no property access.
-impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for OperatorFrame<ACC> {
-    type Plans = quench_runtime::staged::NoPlans;
-
-    fn plans(&self) -> quench_runtime::staged::NoPlans {
-        quench_runtime::staged::NoPlans
-    }
-
-    /// The host read is the row's miss sibling.
-    #[inline]
-    fn reads_index_host(&self) -> bool {
-        false
-    }
-}
-
-/// An element row addresses the lane heap's array records, gates stores through its heap, and
-/// reads every backing in place, as values.
-impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete> for OperatorFrame<ACC> {
-    /// The live array record table of the lane's heap.
-    #[inline(always)]
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        // SAFETY: the running lane's context and heap, live for the row.
-        Some(unsafe { vm(self.cx) }.heap_reads().live_array_records() as u64)
-    }
-
-    /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
-    #[inline(always)]
-    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(quench_runtime::tier_surface::index_free_chain_link())
-    }
-
-    /// The live object record table of the lane's heap, where a direct object's elements live.
-    #[inline(always)]
-    fn indexed_object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        // SAFETY: as in `array_records`.
-        Some(unsafe { vm(self.cx) }.heap_reads().live_object_records() as u64)
-    }
-
-    #[inline]
-    fn reads_any_backing(&self) -> bool {
-        true
-    }
-
-    #[inline]
-    fn typed_values(&self) -> bool {
-        true
-    }
-
-    /// The array's write barrier admits `value` unlogged (`Heap::array_store_unlogged`).
-    #[inline(always)]
-    fn array_store_gate(
-        &mut self,
-        _stage: &mut Concrete,
-        base: u64,
-        value: u64,
-        _miss: (),
-    ) -> Option<()> {
-        // SAFETY: as `array_records`.
-        unsafe { vm(self.cx) }
-            .heap_reads()
-            .array_store_unlogged(Value::from_bits(base), Value::from_bits(value))
-            .then_some(())
     }
 }

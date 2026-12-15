@@ -12,7 +12,7 @@ pub(crate) struct EntryHost {
     pub(crate) ip: super::super::Ip,
 }
 
-impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFrame<ACC, MODE> {
     /// The tier prologue's entry: the function is entered in the lane context, which resumes where
     /// the activation continues (`tier_prologue_resumed`).
     fn tier_prologue(
@@ -72,7 +72,7 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
 /// Anything else (another form, a returning call, a failed compare or binding, no room) answers
 /// `CallEntry::Helper` or leaves at the guard before any word is written, so the row is
 /// `Step::Unresolved` and its miss arm (`protocol_miss`) runs the full handler.
-impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<ACC, MODE> {
     /// Whether `value` is an object, by the lane context's VM; `None` without a context.
     fn object_test(&mut self, _stage: &mut Concrete, value: u64) -> Option<bool> {
         // A value outside the heap is no object; only a cell asks the lane context.

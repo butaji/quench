@@ -93,6 +93,30 @@ impl<'a> InterpreterFrame<'a> {
     }
 }
 
+impl crate::staged::Slots for InterpreterFrame<'_> {
+    type Fact = InterpreterFact;
+
+    #[inline(always)]
+    fn load(&self, register: Register) -> Value {
+        // SAFETY: as `slot`.
+        unsafe { *self.slot(register) }
+    }
+
+    #[inline(always)]
+    fn store(&mut self, register: Register, value: Value) {
+        // SAFETY: as `slot`.
+        unsafe { *self.slot(register) = value };
+    }
+
+    #[inline(always)]
+    fn value_of(&self, fact: InterpreterFact, word: u64) -> Value {
+        match fact {
+            InterpreterFact::Value => Value::from_bits(word),
+            InterpreterFact::Double => Value::number(f64::from_bits(word)),
+        }
+    }
+}
+
 impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     type Fact = InterpreterFact;
     type Control = InterpreterControl;
@@ -104,8 +128,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
 
     #[inline(always)]
     fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
-        // SAFETY: as `slot`.
-        unsafe { *self.slot(register) }.to_bits()
+        crate::staged::slot_read(self, register)
     }
 
     #[inline(always)]
@@ -116,12 +139,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
         value: u64,
         fact: InterpreterFact,
     ) {
-        let value = match fact {
-            InterpreterFact::Value => Value::from_bits(value),
-            InterpreterFact::Double => Value::number(f64::from_bits(value)),
-        };
-        // SAFETY: as `slot`.
-        unsafe { *self.slot(register) = value };
+        crate::staged::slot_write(self, register, value, fact);
     }
 
     /// The interpreter's `this` is the frame's own, which the rows this frame decides never read.
@@ -149,8 +167,8 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
-        self.write(stage, destination, this, InterpreterFact::Value);
+    fn define_this(&mut self, _stage: &mut Concrete, destination: Register, this: u64) {
+        crate::staged::slot_define_this(self, destination, this);
     }
 
     #[inline(always)]

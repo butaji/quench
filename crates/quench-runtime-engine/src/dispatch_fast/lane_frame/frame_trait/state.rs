@@ -2,7 +2,7 @@
 
 use super::*;
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     #[inline(always)]
     pub(super) fn frame_rest_view(
         &mut self,
@@ -32,18 +32,6 @@ impl<const ACC: u8> LaneFrame<ACC> {
             unsafe { *first.add(usize::from(fixed) + index as usize) }.to_bits(),
             Boxing::Value,
         ))
-    }
-
-    #[inline(always)]
-    pub(super) fn frame_write(
-        &mut self,
-        _stage: &mut Concrete,
-        register: Register,
-        value: u64,
-        fact: Boxing,
-    ) {
-        self.registers
-            .set(register, fact.boxed(value, self.raw_result));
     }
 
     #[inline(always)]

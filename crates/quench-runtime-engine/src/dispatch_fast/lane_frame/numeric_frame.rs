@@ -1,5 +1,5 @@
 //! The lane's operator capability (`ArithFrame`) over its operands, written once (`lane_arith_frame!`) for each
-//! frame that holds the lane's operand reads: the lane frame and an operator row's own (`OperatorFrame`).
+//! frame that holds the lane's operand reads: the lane frame in every row mode (`MODE`).
 
 use super::*;
 
@@ -9,7 +9,7 @@ use super::*;
 /// (`decisions()`).
 macro_rules! lane_arith_frame {
     ($frame:ident) => {
-        impl<const ACC: u8> $frame<ACC> {
+        impl<const ACC: u8, const MODE: u8> $frame<ACC, MODE> {
             /// The truth of the lane's binary operator of its operands (`ArithFrame::general_decision`): the lane's
             /// steady decision where the row carries it, else the pure operator's boolean (a relation's, an
             /// equality's). A value that is no boolean leaves the row, whose ToBoolean is the interpreter's. The
@@ -46,7 +46,7 @@ macro_rules! lane_arith_frame {
             }
         }
 
-        impl<const ACC: u8> ArithFrame<Concrete> for $frame<ACC> {
+        impl<const ACC: u8, const MODE: u8> ArithFrame<Concrete> for $frame<ACC, MODE> {
             /// The lane's unary operator of the register `source`, by the running lane's pure operator, called out of line
             /// with the operand's value, so no call takes the frame.
             #[inline(always)]
@@ -232,6 +232,6 @@ macro_rules! lane_arith_frame {
 
 lane_arith_frame!(LaneFrame);
 
-impl<const ACC: u8> NumericFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> NumericFrame<Concrete> for LaneFrame<ACC, MODE> {
     const STEP_SHARD: u8 = ACC;
 }

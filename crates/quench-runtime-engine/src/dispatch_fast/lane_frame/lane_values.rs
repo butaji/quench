@@ -8,7 +8,7 @@ use super::*;
 ///
 /// # Safety
 /// `cx` is the running lane's context and `r` its register file. Called directly by a literal row's frame
-/// (`LiteralFrame`), and through `LaneHost::allocate`, a constant function pointer in the inlined frame a
+/// (`LaneFrame` in `MODE_LITERAL`), and through `LaneHost::allocate`, a constant function pointer in the inlined frame a
 /// row builds, so the call inlines and each handler keeps only its allocation's arm.
 #[inline(always)]
 pub(crate) unsafe fn allocation_in_lane(
@@ -73,7 +73,7 @@ fn regexp_allocation(
 /// own run (`Vm::define_literal_element`); false where the general path must define it.
 ///
 /// # Safety
-/// `cx` is the running lane's context (`LiteralFrame::define_element`).
+/// `cx` is the running lane's context (`LaneFrame::define_element`).
 #[inline(always)]
 pub(super) unsafe fn define_element_in_lane(
     cx: *mut LaneContext,

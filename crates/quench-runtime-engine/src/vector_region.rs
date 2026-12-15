@@ -72,6 +72,22 @@ struct RegionFrame<'a> {
     integers: quench_runtime::value::IntegerEncoding,
 }
 
+impl staged::Slots for RegionFrame<'_> {
+    type Fact = ();
+
+    fn load(&self, register: Register) -> Value {
+        self.registers.get(register)
+    }
+
+    fn store(&mut self, register: Register, value: Value) {
+        self.registers.set(register, value);
+    }
+
+    fn value_of(&self, _fact: (), word: u64) -> Value {
+        Value::from_bits(word)
+    }
+}
+
 impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
     type Fact = ();
     type Control = Infallible;
@@ -79,11 +95,11 @@ impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
     fn fact(&self, _register: Register) {}
 
     fn read(&mut self, _stage: &mut staged::Concrete, register: Register) -> u64 {
-        self.registers.get(register).to_bits()
+        staged::slot_read(self, register)
     }
 
     fn write(&mut self, _stage: &mut staged::Concrete, register: Register, value: u64, _fact: ()) {
-        self.registers.set(register, Value::from_bits(value));
+        staged::slot_write(self, register, value, ());
     }
 
     /// The region's activation holds no `this` of its own: a run has no `LoadThis`.
@@ -92,7 +108,7 @@ impl staged::Frame<staged::Concrete> for RegionFrame<'_> {
     }
 
     fn define_this(&mut self, _stage: &mut staged::Concrete, destination: Register, this: u64) {
-        self.registers.set(destination, Value::from_bits(this));
+        staged::slot_define_this(self, destination, this);
     }
 
     fn constant(&mut self, _stage: &mut staged::Concrete, constant: staged::Constant) -> (u64, ()) {

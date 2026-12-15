@@ -59,7 +59,7 @@ macro_rules! vacant_frame {
     };
 }
 
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// A frame for an operation that reads no `this`.
     #[inline(always)]
     pub(crate) fn new(registers: Registers, view: Carried) -> Self {
@@ -150,7 +150,7 @@ impl<const ACC: u8> LaneFrame<ACC> {
 
 /// The field reads a planned named read runs over the running lane's record: the cached read of
 /// a site, the private field of a record, and the private store.
-impl<const ACC: u8> LaneFrame<ACC> {
+impl<const ACC: u8, const MODE: u8> LaneFrame<ACC, MODE> {
     /// The value of `register` as a row reads it (`Frame::read`), typed: a proven int32 operand
     /// (`operands_int`) is its value half re-tagged as a constant, so the staged row's tag tests fold;
     /// the carried accumulator stands for field B, the one register a single-operand row reads, and a
