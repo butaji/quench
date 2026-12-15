@@ -16,32 +16,42 @@ pub(super) fn tier_counts(runs: [&[Measured]; 3]) -> BTreeMap<String, [f64; 3]> 
     counts
 }
 
-/// The faults one op's counts show: a tier that costs more than the tier below it, beyond the
-/// same-count tolerance, and the default mode past its budget or Node JIT.
-#[derive(Debug, Default, PartialEq)]
-pub(super) struct TierFault {
-    pub(super) b_jit_over_no_jit: bool,
-    pub(super) default_over_b_jit: bool,
-    pub(super) default_over_budget: bool,
-    pub(super) default_over_node_jit: bool,
+/// One way an op's counts fault: a tier that costs more than the tier below it, beyond the same-count
+/// tolerance, or the default mode past its budget or Node JIT. Declared in the order the labels read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Fault {
+    BJitOverNoJit,
+    DefaultOverBJit,
+    DefaultOverBudget,
+    DefaultOverNodeJit,
 }
 
+impl Fault {
+    fn label(self) -> &'static str {
+        match self {
+            Self::BJitOverNoJit => "b-jit>no-jit",
+            Self::DefaultOverBJit => "default>b-jit",
+            Self::DefaultOverBudget => "default>budget",
+            Self::DefaultOverNodeJit => "default>node-jit",
+        }
+    }
+}
+
+/// The faults one op's counts show.
+#[derive(Debug, Default, PartialEq)]
+pub(super) struct TierFault(BTreeSet<Fault>);
+
 impl TierFault {
+    pub(super) fn has(&self, fault: Fault) -> bool {
+        self.0.contains(&fault)
+    }
+
     pub(super) fn inverted(&self) -> bool {
-        self.b_jit_over_no_jit || self.default_over_b_jit
+        self.has(Fault::BJitOverNoJit) || self.has(Fault::DefaultOverBJit)
     }
 
     pub(super) fn labels(&self) -> Vec<&'static str> {
-        [
-            (self.b_jit_over_no_jit, "b-jit>no-jit"),
-            (self.default_over_b_jit, "default>b-jit"),
-            (self.default_over_budget, "default>budget"),
-            (self.default_over_node_jit, "default>node-jit"),
-        ]
-        .into_iter()
-        .filter(|(on, _)| *on)
-        .map(|(_, label)| label)
-        .collect()
+        self.0.iter().map(|fault| fault.label()).collect()
     }
 }
 
@@ -60,14 +70,26 @@ pub(super) fn tier_fault_against(
     budget: Option<f64>,
     node_jit: Option<f64>,
 ) -> TierFault {
-    TierFault {
-        b_jit_over_no_jit: above(interpreter, baseline),
-        default_over_b_jit: above(baseline, optimized),
-        // The design target: the default mode within the op's budget.
-        default_over_budget: budget.is_some_and(|budget| optimized > budget + SAME_COUNT),
-        // The competitive bar: the default mode no costlier than Node's optimizing JIT on the op.
-        default_over_node_jit: node_jit.is_some_and(|node| above(node, optimized)),
-    }
+    TierFault(
+        [
+            (above(interpreter, baseline), Fault::BJitOverNoJit),
+            (above(baseline, optimized), Fault::DefaultOverBJit),
+            // The design target: the default mode within the op's budget.
+            (
+                budget.is_some_and(|budget| optimized > budget + SAME_COUNT),
+                Fault::DefaultOverBudget,
+            ),
+            // The competitive bar: the default mode no costlier than Node's optimizing JIT on the op.
+            (
+                node_jit.is_some_and(|node| above(node, optimized)),
+                Fault::DefaultOverNodeJit,
+            ),
+        ]
+        .into_iter()
+        .filter(|(on, _)| *on)
+        .map(|(_, fault)| fault)
+        .collect(),
+    )
 }
 
 /// The tier verdict over the three runs (`[no-jit, b-jit, default]`): the faults its debt lists do
@@ -93,11 +115,11 @@ pub(super) fn tiers(
     let broken = faults.iter().filter(|(_, fault)| fault.inverted()).count();
     let over_budget = faults
         .iter()
-        .filter(|(_, fault)| fault.default_over_budget)
+        .filter(|(_, fault)| fault.has(Fault::DefaultOverBudget))
         .count();
     let over_node = faults
         .iter()
-        .filter(|(_, fault)| fault.default_over_node_jit)
+        .filter(|(_, fault)| fault.has(Fault::DefaultOverNodeJit))
         .count();
     let table = tier_table(&counts, rows, &faults);
     let report = format!(
@@ -137,10 +159,10 @@ fn tier_debt(
     faults: &[(&String, TierFault)],
 ) -> Result<Vec<String>, String> {
     let mode = debt_mode(ops);
-    let inversions = fault_set(faults, |fault| fault.b_jit_over_no_jit, b_jit_key);
-    let default_inversions = fault_set(faults, |fault| fault.default_over_b_jit, default_key);
-    let over_budget = fault_set(faults, |fault| fault.default_over_budget, same_key);
-    let over_node = fault_set(faults, |fault| fault.default_over_node_jit, same_key);
+    let inversions = fault_set(faults, Fault::BJitOverNoJit, b_jit_key);
+    let default_inversions = fault_set(faults, Fault::DefaultOverBJit, default_key);
+    let over_budget = fault_set(faults, Fault::DefaultOverBudget, same_key);
+    let over_node = fault_set(faults, Fault::DefaultOverNodeJit, same_key);
     let mut failures = hold_debt(config, TIER_INVERSIONS, &inversions, measured, mode)?;
     failures.extend(hold_debt(
         config,
@@ -181,15 +203,15 @@ fn same_key(name: &String) -> String {
     name.to_owned()
 }
 
-/// The keys of the ops whose fault `has` holds, made by `key`.
+/// The keys of the ops whose `fault` holds, made by `key`.
 fn fault_set(
     faults: &[(&String, TierFault)],
-    has: fn(&TierFault) -> bool,
+    fault: Fault,
     key: fn(&String) -> String,
 ) -> BTreeSet<String> {
     faults
         .iter()
-        .filter(|(_, fault)| has(fault))
+        .filter(|(_, faulted)| faulted.has(fault))
         .map(|(name, _)| key(name))
         .collect()
 }

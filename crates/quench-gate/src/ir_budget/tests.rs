@@ -1,5 +1,5 @@
 use super::debt::{Debt, judge_debt};
-use super::tier_faults::{TierFault, tier_counts, tier_fault, tier_fault_against};
+use super::tier_faults::{Fault, TierFault, tier_counts, tier_fault, tier_fault_against};
 use super::*;
 
 fn set(entries: &[&str]) -> BTreeSet<String> {
@@ -29,10 +29,10 @@ fn tiers_in_order_pass() {
 #[test]
 fn a_higher_tier_costing_more_is_an_inversion() {
     let fault = tier_fault([10.0, 12.0, 5.0], None);
-    assert!(fault.b_jit_over_no_jit && !fault.default_over_b_jit);
+    assert!(fault.has(Fault::BJitOverNoJit) && !fault.has(Fault::DefaultOverBJit));
     assert_eq!(fault.labels(), vec!["b-jit>no-jit"]);
     let fault = tier_fault([10.0, 8.0, 9.0], None);
-    assert!(fault.default_over_b_jit && !fault.b_jit_over_no_jit);
+    assert!(fault.has(Fault::DefaultOverBJit) && !fault.has(Fault::BJitOverNoJit));
     assert_eq!(fault.labels(), vec!["default>b-jit"]);
 }
 
@@ -45,12 +45,16 @@ fn a_difference_within_tolerance_is_not_an_inversion() {
 #[test]
 fn default_past_its_budget_is_over_budget() {
     // The budget is the row's (here 21).
-    assert!(tier_fault([30.0, 20.0, 22.0], Some(21.0)).default_over_budget);
-    assert!(!tier_fault([30.0, 20.0, 21.4], Some(21.0)).default_over_budget);
+    assert!(tier_fault([30.0, 20.0, 22.0], Some(21.0)).has(Fault::DefaultOverBudget));
+    assert!(!tier_fault([30.0, 20.0, 21.4], Some(21.0)).has(Fault::DefaultOverBudget));
     // An op with no budget row has nothing to be over.
-    assert!(!tier_fault([30.0, 20.0, 99.0], None).default_over_budget);
-    assert!(tier_fault_against([30.0, 20.0, 12.0], None, Some(11.0)).default_over_node_jit);
-    assert!(!tier_fault_against([30.0, 20.0, 11.0], None, Some(11.0)).default_over_node_jit);
+    assert!(!tier_fault([30.0, 20.0, 99.0], None).has(Fault::DefaultOverBudget));
+    assert!(
+        tier_fault_against([30.0, 20.0, 12.0], None, Some(11.0)).has(Fault::DefaultOverNodeJit)
+    );
+    assert!(
+        !tier_fault_against([30.0, 20.0, 11.0], None, Some(11.0)).has(Fault::DefaultOverNodeJit)
+    );
 }
 
 #[test]
@@ -70,7 +74,13 @@ fn counts_join_the_three_runs_per_op() {
 #[test]
 fn an_empty_list_is_seeded_on_a_write_run_only() {
     let faults = set(&["a b-jit"]);
-    let seeded = judge_debt(&BTreeSet::new(), &faults, &set(&["a"]), "list", LedgerMode::Record);
+    let seeded = judge_debt(
+        &BTreeSet::new(),
+        &faults,
+        &set(&["a"]),
+        "list",
+        LedgerMode::Record,
+    );
     assert_eq!(
         seeded,
         Debt {
@@ -78,7 +88,13 @@ fn an_empty_list_is_seeded_on_a_write_run_only() {
             kept: faults.clone()
         }
     );
-    let plain = judge_debt(&BTreeSet::new(), &faults, &set(&["a"]), "list", LedgerMode::Hold);
+    let plain = judge_debt(
+        &BTreeSet::new(),
+        &faults,
+        &set(&["a"]),
+        "list",
+        LedgerMode::Hold,
+    );
     assert_eq!(plain.failures, vec!["a b-jit: not listed in list"]);
     assert!(plain.kept.is_empty());
 }
@@ -113,7 +129,13 @@ fn a_write_run_removes_an_entry_that_no_longer_faults() {
 #[test]
 fn a_plain_run_fails_on_a_stale_entry_and_keeps_it() {
     let listed = set(&["a b-jit"]);
-    let debt = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", LedgerMode::Hold);
+    let debt = judge_debt(
+        &listed,
+        &BTreeSet::new(),
+        &set(&["a"]),
+        "list",
+        LedgerMode::Hold,
+    );
     assert_eq!(
         debt.failures,
         vec!["a b-jit: no longer faults; remove it from list"]
@@ -124,8 +146,20 @@ fn a_plain_run_fails_on_a_stale_entry_and_keeps_it() {
 #[test]
 fn an_entry_for_an_unmeasured_op_is_not_judged() {
     let listed = set(&["z u-jit"]);
-    let plain = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", LedgerMode::Hold);
+    let plain = judge_debt(
+        &listed,
+        &BTreeSet::new(),
+        &set(&["a"]),
+        "list",
+        LedgerMode::Hold,
+    );
     assert!(plain.failures.is_empty());
-    let write = judge_debt(&listed, &BTreeSet::new(), &set(&["a"]), "list", LedgerMode::Record);
+    let write = judge_debt(
+        &listed,
+        &BTreeSet::new(),
+        &set(&["a"]),
+        "list",
+        LedgerMode::Record,
+    );
     assert_eq!(write.kept, listed);
 }
