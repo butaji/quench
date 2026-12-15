@@ -32,7 +32,7 @@ pub(super) fn forward_move_sources(
     current: &mut Option<CodeFacts>,
     scratch: &mut CompileScratch,
 ) -> bool {
-    let analysis = candidate_analysis(
+    let Some(mut analysis) = candidate_analysis(
         function,
         |instruction| instruction.op() == MOVE,
         methods,
@@ -40,31 +40,7 @@ pub(super) fn forward_move_sources(
         superinstructions,
         current,
         scratch,
-    );
-    forward_analysed_moves(
-        analysis,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-        scratch,
-    )
-}
-
-/// Forwards the moves of `function` over its code `analysis` (`None` where it holds no `Move`),
-/// then hands the changed positions on to the code liveness the rest of the pass uses; reports
-/// whether a rewrite happened.
-fn forward_analysed_moves(
-    analysis: Option<CodeLiveness>,
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
-) -> bool {
-    let Some(mut analysis) = analysis else {
+    ) else {
         return false;
     };
     let changed = forward_scanned_moves(
