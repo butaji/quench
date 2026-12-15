@@ -139,10 +139,7 @@ impl Vm {
         let view = args.first().copied().unwrap_or(Value::UNDEFINED);
         let kind = self.atomic_array_kind(p, view)?;
         if waits_or_notifies(native) && !kind.is_waitable() {
-            return Err(self.type_error(
-                p,
-                "Atomics wait/notify requires Int32Array or BigInt64Array".into(),
-            ));
+            return Err(self.expected_error(p, Expected::AtomicsWaitNotifyRequiresIntArrayOrBigIntArray));
         }
         // ValidateAtomicAccess compares against the length read before ToIndex.
         let index = self.atomic_access_index(p, view, args.get(1).copied())?;
@@ -198,7 +195,7 @@ impl Vm {
         self.atomic_validate_index(p, self.typed_array_length(view).unwrap_or(0), index)?;
         let (backing, base, _) = self
             .atomic_shared_backing(view)
-            .ok_or_else(|| self.type_error(p, "Shared backing disappeared".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::SharedBackingDisappeared))?;
         let offset = base
             .checked_add(
                 index
@@ -243,7 +240,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         use crate::shared_backing::WaitResult;
         if !self.host.can_block() {
-            return Err(self.type_error(p, "Atomics.wait cannot block in this agent".into()));
+            return Err(self.expected_error(p, Expected::AtomicsWaitCannotBlockInThisAgent));
         }
         let result = backing
             .wait_with_interrupt(
@@ -253,7 +250,7 @@ impl Vm {
                 operands.timeout,
                 &self.execution_interrupt_handle(),
             )
-            .map_err(|_| self.type_error(p, "Shared wait failed".into()))?;
+            .map_err(|_| self.expected_error(p, Expected::SharedWaitFailed))?;
         if result == WaitResult::Cancelled {
             self.check_execution_interrupt()?;
             return Err(JsError::validation(
@@ -274,7 +271,7 @@ impl Vm {
         backing
             .notify(offset, count)
             .map(|n| Value::number(n as f64))
-            .map_err(|_| self.type_error(p, "Shared notify failed".into()))
+            .map_err(|_| self.expected_error(p, Expected::SharedNotifyFailed))
     }
 
     /// The old bits of the element at `offset` after a plain load, or a read-modify-write of
@@ -293,7 +290,7 @@ impl Vm {
         } else {
             backing.load(offset, kind.width())
         }
-        .map_err(|_| self.type_error(p, "Shared atomic access failed".into()))
+        .map_err(|_| self.expected_error(p, Expected::SharedAtomicAccessFailed))
     }
 
     /// The read-modify-write `native` performs on a shared element; `None` for a plain load.
@@ -313,7 +310,7 @@ impl Vm {
             Native::AtomicsOr => Some(Rmw::Or),
             Native::AtomicsXor => Some(Rmw::Xor),
             Native::AtomicsCompareExchange => Some(Rmw::CompareExchange(first)),
-            _ => return Err(self.type_error(p, "Unsupported shared atomic operation".into())),
+            _ => return Err(self.expected_error(p, Expected::UnsupportedSharedAtomicOperation)),
         })
     }
 }
@@ -355,7 +352,7 @@ impl Vm {
         use crate::shared_backing::{AsyncStart, WaitResult};
         let start = backing
             .wait_async(offset, width, expected, timeout)
-            .map_err(|_| self.type_error(p, "Shared async wait failed".into()))?;
+            .map_err(|_| self.expected_error(p, Expected::SharedAsyncWaitFailed))?;
         let (is_async, value) = match start {
             AsyncStart::Ready(result) => (
                 false,
@@ -401,7 +398,7 @@ impl Vm {
                     key,
                     DescriptorFields::<Value>::data(value),
                 )? {
-                    return Err(self.type_error(p, "Cannot create async wait result".into()));
+                    return Err(self.expected_error(p, Expected::CannotCreateAsyncWaitResult));
                 }
             }
             Ok(self.heap.root_value(result_root).unwrap())

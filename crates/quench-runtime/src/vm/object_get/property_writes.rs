@@ -71,7 +71,7 @@ impl Vm {
             return self.proxy_set_target(p, delegate_target, receiver, property, value, strict);
         }
         if !self.is_function(trap) {
-            return Err(self.type_error(p, "proxy set trap is not callable".into()));
+            return Err(self.expected_error(p, Expected::ProxySetTrapIsNotCallable));
         }
         let result = self.call_proxy_set_trap(p, trap, roots)?;
         let (target, key, value) = (

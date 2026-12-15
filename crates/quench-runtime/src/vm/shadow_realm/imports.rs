@@ -10,25 +10,16 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let Some(Cell::ShadowRealm { realm_global, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(
-                p,
-                "ShadowRealm.prototype.importValue called on incompatible receiver".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ShadowRealmPrototypeImportValueCalledOnIncompatibleReceiver));
         };
         let realm_global = *realm_global;
         let specifier = args.first().copied().unwrap_or(Value::UNDEFINED);
         let specifier = self.to_string(p, specifier)?;
         let Some(export_name) = args.get(1).copied() else {
-            return Err(self.type_error(
-                p,
-                "ShadowRealm.prototype.importValue export name must be a string".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ShadowRealmPrototypeImportValueExportNameMustBeAString));
         };
         if !self.heap.is_string(export_name) {
-            return Err(self.type_error(
-                p,
-                "ShadowRealm.prototype.importValue export name must be a string".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ShadowRealmPrototypeImportValueExportNameMustBeAString));
         }
         let caller_global = self.realm.globals;
         self.start_shadow_realm_import(

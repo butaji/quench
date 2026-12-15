@@ -43,12 +43,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(receiver) {
-            return Err(self.type_error(
-                p,
-                "RegExp.prototype[@@replace] receiver is not an object".into(),
-            ));
-        }
+        self.require_object(p, receiver, Expected::RegExpPrototypeReplaceReceiverIsNotAnObject)?;
         let input = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
         // The protocol path reads the input's units throughout; a rope the program keeps
         // is read through a copy that leaves it a rope (`unkept_flat`), as the fast

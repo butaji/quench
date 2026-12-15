@@ -28,7 +28,7 @@ impl Vm {
             PropertyKey::String(atom) if !self.is_private_name(atom) => Ok(self.atom_string(atom)),
             PropertyKey::Symbol(key) => Ok(key),
             PropertyKey::String(_) | PropertyKey::Private(..) => {
-                Err(self.type_error(p, "private member is not present on this object".into()))
+                Err(self.expected_error(p, Expected::PrivateMemberIsNotPresentOnThisObject))
             }
         }
     }
@@ -80,7 +80,7 @@ impl Vm {
                 return vm.proxy_get_target(p, target, receiver, property, key);
             }
             if !vm.is_function(trap) {
-                return Err(vm.type_error(p, "proxy get trap is not callable".into()));
+                return Err(vm.expected_error(p, Expected::ProxyGetTrapIsNotCallable));
             }
             let result = vm.call_value(p, trap, handler, &[target, key, receiver])?;
             vm.with_call_roots([result], |vm| vm.validate_proxy_get(p, target, key, result))?;
@@ -146,19 +146,13 @@ impl Vm {
             && descriptor.writable == Some(false)
             && !self.same_value(descriptor.value.unwrap_or(Value::UNDEFINED), result)
         {
-            return Err(self.type_error(
-                p,
-                "proxy get trap returned a different value for a frozen property".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetTrapReturnedADifferentValueForAFrozenProperty));
         }
         if descriptor.has_accessor_fields()
             && descriptor.get.is_none_or(Value::is_undefined)
             && !result.is_undefined()
         {
-            return Err(self.type_error(
-                p,
-                "proxy get trap returned a value for an accessor without a getter".into(),
-            ));
+            return Err(self.expected_error(p, Expected::ProxyGetTrapReturnedAValueForAnAccessorWithoutAGetter));
         }
         Ok(())
     }

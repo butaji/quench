@@ -42,11 +42,7 @@ impl Vm {
         self.with_call_roots(
             std::iter::once(receiver).chain(args.iter().copied()),
             |vm| {
-                if !vm.is_object_like(receiver) {
-                    return Err(
-                        vm.type_error(p, "RegExp.prototype.test called on non-object".into())
-                    );
-                }
+                vm.require_object(p, receiver, Expected::RegExpPrototypeTestCalledOnNonObject)?;
                 let input =
                     vm.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
                 // With the builtin exec, only the match and its effects are observable: the
@@ -88,7 +84,7 @@ impl Vm {
                 meta.flags,
                 meta.legacy_constructor,
             )),
-            _ => Err(self.type_error(p, "RegExp method called on incompatible receiver".into())),
+            _ => Err(self.expected_error(p, Expected::RegExpMethodCalledOnIncompatibleReceiver)),
         }
     }
 
@@ -242,7 +238,7 @@ impl Vm {
         self.with_call_roots(std::iter::once(this).chain(args.iter().copied()), |vm| {
             if !matches!(vm.heap.get(this), Some(Cell::RegExp { .. })) {
                 return Err(
-                    vm.type_error(p, "RegExp method called on incompatible receiver".into())
+                    vm.expected_error(p, Expected::RegExpMethodCalledOnIncompatibleReceiver)
                 );
             }
             let input =

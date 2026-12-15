@@ -156,7 +156,7 @@ impl Vm {
             }
             let method = self.get_property(p, value, to_locale_string)?;
             if !self.is_function(method) {
-                return Err(self.type_error(p, "toLocaleString is not callable".into()));
+                return Err(self.expected_error(p, Expected::ToLocaleStringIsNotCallable));
             }
             let element = self.call_value(p, method, value, &invoke_arguments)?;
             // The element's units are appended as they are, so a lone surrogate survives.
@@ -195,7 +195,7 @@ impl Vm {
         if self.define_own_property_record(p, target, key, record)? {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot create data property".into()))
+            Err(self.expected_error(p, Expected::CannotCreateDataProperty))
         }
     }
 
@@ -247,7 +247,7 @@ impl Vm {
         if let Some(value) = comparator
             && !self.is_function(value)
         {
-            return Err(self.type_error(p, "sort comparator is not callable".into()));
+            return Err(self.expected_error(p, Expected::SortComparatorIsNotCallable));
         }
         let object = self.box_object_or_type_error(p, this)?;
         // The receiver, the comparator and every value read stay reachable while guest code
@@ -348,7 +348,7 @@ impl Vm {
         for index in sorted_count + undefined_count..length {
             let deleted = self.object_delete_property(p, &[object, Value::number(index as f64)])?;
             if !self.truthy(deleted) {
-                return Err(self.type_error(p, "cannot delete array-like element".into()));
+                return Err(self.expected_error(p, Expected::CannotDeleteArrayLikeElement));
             }
         }
         Ok(())

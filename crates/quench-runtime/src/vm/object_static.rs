@@ -180,7 +180,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let target = args.first().copied().unwrap_or(Value::UNDEFINED);
         if target.is_null() || target.is_undefined() {
-            return Err(self.type_error(p, "Object.hasOwn target is nullish".into()));
+            return Err(self.expected_error(p, Expected::ObjectHasOwnTargetIsNullish));
         }
         let target = self.box_object(target)?;
         let target_root = self.heap.root(target);

@@ -35,7 +35,7 @@ impl Vm {
         self.require_object_coercible(p, source)?;
         let mapper = args.get(1).copied().filter(|value| !value.is_undefined());
         if mapper.is_some_and(|mapper| !self.is_function(mapper)) {
-            return Err(self.type_error(p, "Array.fromAsync mapper is not callable".into()));
+            return Err(self.expected_error(p, Expected::ArrayFromAsyncMapperIsNotCallable));
         }
         let iterator = match self.get_async_iterator(p, source) {
             Ok(iterator) => Some(iterator),
@@ -268,9 +268,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         match state.awaiting {
             ArrayFromAsyncAwait::IteratorStep => {
-                if !self.is_object_like(value) {
-                    return Err(self.type_error(p, "iterator result is not an object".into()));
-                }
+                self.require_object(p, value, Expected::IteratorResultIsNotAnObject)?;
                 let Some(item) = self.iterator_result_value(p, value)? else {
                     self.set_array_from_async_length(p, state.result, state.index)?;
                     return self.promise_resolve_value(p, state.output, state.result);
@@ -366,7 +364,7 @@ impl Vm {
         if succeeded {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot set result length".into()))
+            Err(self.expected_error(p, Expected::CannotSetResultLength))
         }
     }
 }

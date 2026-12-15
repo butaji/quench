@@ -44,7 +44,7 @@ impl Vm {
             Native::StringIncludes | Native::StringStartsWith | Native::StringEndsWith
         );
         if is_regexp_checked && self.regexp_is_regexp(p, search_value)? {
-            return Err(self.type_error(p, "search string cannot be a RegExp".into()));
+            return Err(self.expected_error(p, Expected::SearchStringCannotBeARegExp));
         }
         let search = self.coerce_js_string(p, search_value)?;
         let length = receiver.units().len();

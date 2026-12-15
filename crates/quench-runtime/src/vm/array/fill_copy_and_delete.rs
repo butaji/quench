@@ -13,7 +13,7 @@ impl Vm {
         if self.truthy(deleted) {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot delete array-like property".into()))
+            Err(self.expected_error(p, Expected::CannotDeleteArrayLikeProperty))
         }
     }
 
@@ -194,10 +194,10 @@ impl Vm {
                 .property_attributes(object, PropertyKey::string(atom))
                 .is_some_and(|attributes| !attributes.writable)
             {
-                return Err(self.type_error(p, "array length is not writable".into()));
+                return Err(self.expected_error(p, Expected::ArrayLengthIsNotWritable));
             }
             if !self.set_array_length(p, object, Value::number(length as f64))? {
-                return Err(self.type_error(p, "cannot set array length".into()));
+                return Err(self.expected_error(p, Expected::CannotSetArrayLength));
             }
             return Ok(());
         }
@@ -206,7 +206,7 @@ impl Vm {
         if success {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot set array-like length".into()))
+            Err(self.expected_error(p, Expected::CannotSetArrayLikeLength))
         }
     }
 }

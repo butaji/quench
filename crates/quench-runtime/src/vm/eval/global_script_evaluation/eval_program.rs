@@ -25,7 +25,7 @@ impl Vm {
         let residual = self
             .programs
             .get(program_id)
-            .ok_or_else(|| self.type_error(p, "dynamic program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::DynamicProgramIsUnavailable))?;
         let active_program = self.replace_active_program(program_id);
         let direct_eval = std::mem::replace(&mut self.eval.direct, false);
         if !direct_eval {

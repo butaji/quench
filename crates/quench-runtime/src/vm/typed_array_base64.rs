@@ -207,10 +207,7 @@ impl Vm {
             matches!(cell,
             Cell::TypedArray { object, .. } if object.native.kind() == TypedArrayKind::Uint8)
         }) else {
-            return Err(self.type_error(
-                p,
-                "Uint8Array base64/hex method requires a Uint8Array receiver".into(),
-            ));
+            return Err(self.expected_error(p, Expected::UintArrayBaseHexMethodRequiresAUintArrayReceiver));
         };
         let buffer = *buffer;
         let length = self.typed_array_length(receiver).unwrap_or_default();
@@ -229,7 +226,7 @@ impl Vm {
                 ..
             })
         ) {
-            return Err(self.type_error(p, "Uint8Array buffer is immutable".into()));
+            return Err(self.expected_error(p, Expected::UintArrayBufferIsImmutable));
         }
         Ok(())
     }
@@ -240,7 +237,7 @@ impl Vm {
         buffer: Value,
     ) -> Result<(), JsError> {
         if self.array_buffer_detached(buffer) {
-            Err(self.type_error(p, "Uint8Array buffer is detached".into()))
+            Err(self.expected_error(p, Expected::UintArrayBufferIsDetached))
         } else {
             Ok(())
         }
@@ -249,7 +246,7 @@ impl Vm {
     fn base64_input(&mut self, p: &ResidualProgram, value: Value) -> Result<String, JsError> {
         match self.heap.string(value) {
             Some(text) => Ok(text.to_string()),
-            None => Err(self.type_error(p, "Uint8Array base64/hex input must be a string".into())),
+            None => Err(self.expected_error(p, Expected::UintArrayBaseHexInputMustBeAString)),
         }
     }
 
@@ -284,7 +281,7 @@ impl Vm {
                 "stop-before-partial" => LastChunk::StopBeforePartial,
                 _ => {
                     return Err(
-                        self.type_error(p, "Invalid Uint8Array lastChunkHandling option".into())
+                        self.expected_error(p, Expected::InvalidUintArrayLastChunkHandlingOption)
                     );
                 }
             }
@@ -318,7 +315,7 @@ impl Vm {
         match self.base64_option_string(p, alphabet)?.as_str() {
             "base64" => Ok(STANDARD_ALPHABET),
             "base64url" => Ok(URL_ALPHABET),
-            _ => Err(self.type_error(p, "Invalid Uint8Array alphabet option".into())),
+            _ => Err(self.expected_error(p, Expected::InvalidUintArrayAlphabetOption)),
         }
     }
 
@@ -329,7 +326,7 @@ impl Vm {
     ) -> Result<String, JsError> {
         match self.heap.string(value) {
             Some(text) => Ok(text.to_string()),
-            None => Err(self.type_error(p, "Uint8Array option must be a string".into())),
+            None => Err(self.expected_error(p, Expected::UintArrayOptionMustBeAString)),
         }
     }
 }

@@ -402,7 +402,7 @@ impl Vm {
         let residual = self
             .programs
             .get(id)
-            .ok_or_else(|| self.type_error(context, "dynamic program is unavailable".into()))?;
+            .ok_or_else(|| self.expected_error(context, Expected::DynamicProgramIsUnavailable))?;
         let eval_script_context = std::mem::replace(&mut self.eval.script_context, true);
         let result = self.instantiate_global_declarations(&residual);
         self.eval.script_context = eval_script_context;

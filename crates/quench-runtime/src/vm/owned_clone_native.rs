@@ -96,10 +96,10 @@ impl Vm {
             || (digits.len() > 1 && digits.starts_with('0'))
             || text == "-0"
         {
-            return Err(self.type_error(&program, "Invalid owned clone BigInt".into()));
+            return Err(self.expected_error(&program, Expected::InvalidOwnedCloneBigInt));
         }
         let Ok(value) = text.parse() else {
-            return Err(self.type_error(&program, "Invalid owned clone BigInt".into()));
+            return Err(self.expected_error(&program, Expected::InvalidOwnedCloneBigInt));
         };
         Ok(self.heap.alloc(Cell::bigint(value)))
     }
@@ -269,11 +269,11 @@ impl Vm {
             ..
         }) = self.heap.get(buffer)
         else {
-            return Err(self.type_error(p, "Owned view needs ArrayBuffer".into()));
+            return Err(self.expected_error(p, Expected::OwnedViewNeedsArrayBuffer));
         };
         let bytes_len = bytes.len();
         if *detached || (tracking && !*resizable) {
-            return Err(self.type_error(p, "Invalid owned view backing".into()));
+            return Err(self.expected_error(p, Expected::InvalidOwnedViewBacking));
         }
         let span = ViewSpan {
             buffer,
@@ -337,7 +337,7 @@ impl Vm {
             .find(|row| row.name.strip_suffix("Array") == Some(stem))
             .map(|row| row.kind)
         else {
-            return Err(self.type_error(p, "Unknown owned view kind".into()));
+            return Err(self.expected_error(p, Expected::UnknownOwnedViewKind));
         };
         self.embedding_clone_typed_fit(p, kind.width(), span)?;
         let proto = self.typed_array_proto(kind);
@@ -389,7 +389,7 @@ impl Vm {
             "SyntaxError" => Native::SyntaxError,
             "TypeError" => Native::TypeError,
             "URIError" => Native::URIError,
-            _ => return Err(self.type_error(p, "Unknown owned Error kind".into())),
+            _ => return Err(self.expected_error(p, Expected::UnknownOwnedErrorKind)),
         };
         let proto = self.intrinsic_builtin_prototype(native);
         Ok(self.heap.alloc_error_object(proto))

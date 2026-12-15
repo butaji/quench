@@ -74,7 +74,7 @@ impl Vm {
             if self.invoke_meta_newindex(p, object, key, value)? {
                 return Ok(());
             }
-            return Err(self.type_error(p, "attempt to index a non-object value".into()));
+            return Err(self.expected_error(p, Expected::AttemptToIndexANonObjectValue));
         }
         self.set_field_on_primitive(p, object, atom, value, strict)
     }

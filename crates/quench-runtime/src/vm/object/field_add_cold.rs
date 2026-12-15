@@ -17,10 +17,7 @@ impl Vm {
         {
             let extensible = self.object_is_extensible(p, &[object])?;
             if !self.truthy(extensible) {
-                return Err(self.type_error(
-                    p,
-                    "Cannot add private field to a non-extensible object".into(),
-                ));
+                return Err(self.expected_error(p, Expected::CannotAddPrivateFieldToANonExtensibleObject));
             }
         }
         self.set_shape_property(object, PropertyKey::string(atom), value)
@@ -53,7 +50,7 @@ impl Vm {
         if written || !strict {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot assign property through proxy".into()))
+            Err(self.expected_error(p, Expected::CannotAssignPropertyThroughProxy))
         }
     }
 
@@ -171,7 +168,7 @@ impl Vm {
         if succeeded || !strict {
             Ok(())
         } else {
-            Err(self.type_error(p, "cannot delete non-configurable array element".into()))
+            Err(self.expected_error(p, Expected::CannotDeleteNonConfigurableArrayElement))
         }
     }
 

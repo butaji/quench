@@ -9,7 +9,7 @@ impl Vm {
         receiver: Value,
     ) -> Result<Value, JsError> {
         if receiver.is_null() || receiver.is_undefined() {
-            return Err(self.type_error(p, "Cannot convert undefined or null to object".into()));
+            return Err(self.expected_error(p, Expected::CannotConvertUndefinedOrNullToObject));
         }
         let primitive = self.to_primitive(p, receiver, "number")?;
         if matches!(primitive.as_number(), Some(number) if !number.is_finite()) {
@@ -26,18 +26,13 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(receiver) {
-            return Err(self.type_error(
-                p,
-                "Date.prototype[Symbol.toPrimitive] requires an object".into(),
-            ));
-        }
+        self.require_object(p, receiver, Expected::DatePrototypeSymbolToPrimitiveRequiresAnObject)?;
         let hint = match args.first().and_then(|value| self.heap.string(*value)) {
             Some(hint) if hint.host_string() == "string" || hint.host_string() == "default" => {
                 "string"
             }
             Some(hint) if hint.host_string() == "number" => "number",
-            _ => return Err(self.type_error(p, "Invalid hint".into())),
+            _ => return Err(self.expected_error(p, Expected::InvalidHint)),
         };
         self.ordinary_to_primitive(p, receiver, hint)
     }

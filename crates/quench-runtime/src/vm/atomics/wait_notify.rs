@@ -67,10 +67,7 @@ impl Vm {
     ) -> Result<(TypedArrayKind, usize), JsError> {
         let kind = self.atomic_array_kind(p, view)?;
         if !kind.is_waitable() || self.typed_array_shared(view) != Some(true) {
-            return Err(self.type_error(
-                p,
-                "Atomics wait requires shared Int32Array or BigInt64Array".into(),
-            ));
+            return Err(self.expected_error(p, Expected::AtomicsWaitRequiresSharedIntArrayOrBigIntArray));
         }
         let length = self.typed_array_length(view).unwrap_or(0);
         let index = self.atomic_index(p, args.get(1).copied())?;
@@ -138,10 +135,10 @@ impl Vm {
         timeout: Option<f64>,
     ) -> Result<(), JsError> {
         if equal && !self.host.can_block() {
-            return Err(self.type_error(p, "Atomics.wait cannot block in this agent".into()));
+            return Err(self.expected_error(p, Expected::AtomicsWaitCannotBlockInThisAgent));
         }
         if equal && timeout.is_none_or(|value| !value.is_finite()) {
-            return Err(self.type_error(p, "Atomics.wait cannot block indefinitely".into()));
+            return Err(self.expected_error(p, Expected::AtomicsWaitCannotBlockIndefinitely));
         }
         Ok(())
     }
@@ -225,10 +222,7 @@ impl Vm {
         let view = args.first().copied().unwrap_or(Value::UNDEFINED);
         let kind = self.atomic_array_kind(p, view)?;
         if !kind.is_waitable() {
-            return Err(self.type_error(
-                p,
-                "Atomics.notify requires Int32Array or BigInt64Array".into(),
-            ));
+            return Err(self.expected_error(p, Expected::AtomicsNotifyRequiresIntArrayOrBigIntArray));
         }
         let length = self.typed_array_length(view).unwrap_or(0);
         let index = self.atomic_index(p, args.get(1).copied())?;

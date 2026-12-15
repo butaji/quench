@@ -24,10 +24,7 @@ impl Vm {
             set: setter,
         };
         if record.has_accessor_fields() && record.has_data_fields() {
-            return Err(self.type_error(
-                p,
-                "Property descriptor cannot mix accessor and data fields".into(),
-            ));
+            return Err(self.expected_error(p, Expected::PropertyDescriptorCannotMixAccessorAndDataFields));
         }
         Ok(record)
     }

@@ -169,7 +169,7 @@ impl Vm {
             .unwrap_or_default();
         let result_length = length - deleted + inserted.len();
         if result_length as f64 > MAX_SAFE_INTEGER {
-            return Err(self.type_error(p, "array-like length exceeds safe integer".into()));
+            return Err(self.expected_error(p, Expected::ArrayLikeLengthExceedsSafeInteger));
         }
         Ok((
             ArrayCopyPlan::Spliced {

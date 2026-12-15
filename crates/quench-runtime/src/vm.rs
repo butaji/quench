@@ -63,6 +63,7 @@ pub mod wasm_global;
 pub mod wasm_host;
 pub mod wasm_js;
 pub(crate) use wasm_exception::{js_tag_cell, js_tag_type};
+mod require;
 mod vm_constants;
 mod vm_reports;
 mod vm_setup;

@@ -13,10 +13,10 @@ impl Vm {
         if let Some(value) = comparator
             && !self.is_function(value)
         {
-            return Err(self.type_error(p, "sort comparator is not callable".into()));
+            return Err(self.expected_error(p, Expected::SortComparatorIsNotCallable));
         }
         let Some(Cell::TypedArray { buffer, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         };
         let buffer = *buffer;
         let immutable = matches!(
@@ -27,7 +27,7 @@ impl Vm {
             })
         );
         if self.typed_array_out_of_bounds(this) || self.array_buffer_detached(buffer) || immutable {
-            return Err(self.type_error(p, "typed array receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::TypedArrayReceiverIsInvalid));
         }
 
         let source = self.heap.root(this);

@@ -273,7 +273,7 @@ impl Vm {
             if let Some(Cell::TypedArray { buffer, .. }) = vm.heap.get(source)
                 && (vm.array_buffer_detached(*buffer) || vm.typed_array_out_of_bounds(source))
             {
-                return Err(vm.type_error(p, "typed array is out of bounds".into()));
+                return Err(vm.expected_error(p, Expected::TypedArrayIsOutOfBounds));
             }
             let typed_length = vm.typed_array_length(source);
             let length = match typed_length {

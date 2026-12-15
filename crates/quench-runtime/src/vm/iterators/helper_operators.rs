@@ -177,11 +177,7 @@ impl Vm {
             Value::UNDEFINED,
             &[value, Value::number(index as f64)],
         )?;
-        if !self.is_object_like(mapped) {
-            return Err(self
-                .type_error(p, "flatMap result is not an object".into())
-                .into());
-        }
+        self.require_object(p, mapped, Expected::FlatMapResultIsNotAnObject)?;
         let next_inner = self.iterator_from(p, &[mapped])?;
         Ok(self.iterator_record(p, next_inner)?)
     }
@@ -239,8 +235,7 @@ impl Vm {
             return Ok(None);
         };
         let Some(next) = methods.get(next_item).copied() else {
-            return Err(self
-                .type_error(p, "Iterator.concat state is invalid".into())
+            return Err(self.expected_error(p, Expected::IteratorConcatStateIsInvalid)
                 .into());
         };
         Ok(Some((iterable, next)))
@@ -257,21 +252,15 @@ impl Vm {
         opened: &mut [Option<Value>],
     ) -> Result<Value, IteratorHelperFailure> {
         if !self.is_function(next) {
-            return Err(self
-                .type_error(p, "iterator method is not callable".into())
+            return Err(self.expected_error(p, Expected::IteratorMethodIsNotCallable)
                 .into());
         }
         let opened_iterator = self.call_value(p, next, iterable, &[])?;
-        if !self.is_object_like(opened_iterator) {
-            return Err(self
-                .type_error(p, "iterator method did not return an object".into())
-                .into());
-        }
+        self.require_object(p, opened_iterator, Expected::IteratorMethodDidNotReturnAnObject)?;
         let next_atom = self.atom.runtime.next;
         let next_method = self.get_property(p, opened_iterator, next_atom)?;
         if !self.is_function(next_method) {
-            return Err(self
-                .type_error(p, "iterator next method is not callable".into())
+            return Err(self.expected_error(p, Expected::IteratorNextMethodIsNotCallable)
                 .into());
         }
         if let Some(slot) = opened.get_mut(next_item) {
@@ -308,9 +297,7 @@ impl Vm {
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        if !self.is_object_like(receiver) {
-            return Err(self.type_error(p, "iterator helper receiver is not an object".into()));
-        }
+        self.require_object(p, receiver, Expected::IteratorHelperReceiverIsNotAnObject)?;
         let (kind, helper) = match native {
             Native::IteratorMap | Native::IteratorFilter | Native::IteratorFlatMap => {
                 let callback = args.first().copied().unwrap_or(Value::UNDEFINED);

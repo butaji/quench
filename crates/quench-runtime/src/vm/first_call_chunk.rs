@@ -322,7 +322,7 @@ impl Vm {
     ) -> Result<FunctionKind, JsError> {
         let chunk = self
             .store_dynamic_program(residual)
-            .ok_or_else(|| self.type_error(p, "dynamic program store is full".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::DynamicProgramStoreIsFull))?;
         self.programs.inherit_scope(chunk, program);
         if let Some(caller) = self.programs.eval_origin(program) {
             self.programs.set_origin(

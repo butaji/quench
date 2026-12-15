@@ -27,7 +27,7 @@ impl Vm {
         // (ArrayDefineOwnProperty step 3.f), so the store fails.
         if !existing && self.index_past_read_only_length(object, index) {
             return if strict {
-                Err(self.type_error(p, "array length is not writable".into()))
+                Err(self.expected_error(p, Expected::ArrayLengthIsNotWritable))
             } else {
                 Ok(true)
             };

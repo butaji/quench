@@ -191,7 +191,7 @@ impl Vm {
     ) -> Result<(), JsError> {
         self.load_global_lexical_binding(p, atom)?;
         if self.realm.is_immutable(atom) {
-            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+            return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
         }
         self.bind_global_lexical(atom, value);
         Ok(())
@@ -318,7 +318,7 @@ impl Vm {
             self.realm.globals,
         )? {
             return if strict {
-                Err(self.type_error(p, "cannot assign to read-only global binding".into()))
+                Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding))
             } else {
                 Ok(true)
             };

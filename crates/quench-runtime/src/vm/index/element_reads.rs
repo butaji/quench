@@ -31,7 +31,7 @@ impl Vm {
         value: Value,
     ) -> Result<(), JsError> {
         if value.is_null() || value.is_undefined() {
-            return Err(self.type_error(p, "cannot convert null or undefined to object".into()));
+            return Err(self.expected_error(p, Expected::CannotConvertNullOrUndefinedToObject));
         }
         Ok(())
     }

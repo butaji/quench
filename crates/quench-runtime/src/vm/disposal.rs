@@ -340,7 +340,7 @@ impl Vm {
 
     fn require_stack(&mut self, p: &ResidualProgram, stack: Value) -> Result<(), JsError> {
         if self.heap.object_record(stack).is_none() {
-            return Err(self.type_error(p, "DisposableStack receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::DisposableStackReceiverIsInvalid));
         }
         let entries = self
             .lookup_atom(ENTRIES)
@@ -350,7 +350,7 @@ impl Vm {
             .lookup_atom(ASYNC_STACK)
             .and_then(|atom| self.own_property(stack, atom));
         if entries.is_none() || async_marker.is_none() {
-            return Err(self.type_error(p, "DisposableStack receiver is invalid".into()));
+            return Err(self.expected_error(p, Expected::DisposableStackReceiverIsInvalid));
         }
         Ok(())
     }
@@ -364,7 +364,7 @@ impl Vm {
         if async_stack {
             Ok(())
         } else {
-            Err(self.type_error(p, "AsyncDisposableStack receiver is invalid".into()))
+            Err(self.expected_error(p, Expected::AsyncDisposableStackReceiverIsInvalid))
         }
     }
 
@@ -375,7 +375,7 @@ impl Vm {
             .and_then(|atom| self.own_property(stack, atom))
             .is_some_and(|value| self.truthy(value));
         if async_stack {
-            Err(self.type_error(p, "DisposableStack receiver is invalid".into()))
+            Err(self.expected_error(p, Expected::DisposableStackReceiverIsInvalid))
         } else {
             Ok(())
         }

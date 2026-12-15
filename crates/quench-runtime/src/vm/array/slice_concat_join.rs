@@ -47,7 +47,7 @@ impl Vm {
             if !self.concat_item_spreadable(p, item, spreadable_atom)? {
                 if next as f64 >= MAX_SAFE_INTEGER {
                     return Err(
-                        self.type_error(p, "array concat index exceeds safe integer".into())
+                        self.expected_error(p, Expected::ArrayConcatIndexExceedsSafeInteger)
                     );
                 }
                 self.create_data_property_or_throw(p, target, next, item)?;
@@ -56,7 +56,7 @@ impl Vm {
             }
             let length = self.array_like_length(p, item)?;
             if next.saturating_add(length) as f64 > MAX_SAFE_INTEGER {
-                return Err(self.type_error(p, "array concat length exceeds safe integer".into()));
+                return Err(self.expected_error(p, Expected::ArrayConcatLengthExceedsSafeInteger));
             }
             self.copy_present_range(p, target, next, item, 0..length)?;
             next += length;

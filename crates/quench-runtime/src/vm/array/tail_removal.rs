@@ -71,7 +71,7 @@ impl Vm {
         let value = self.get_index(p, object, Value::number(last as f64))?;
         let deleted = self.object_delete_property(p, &[object, Value::number(last as f64)])?;
         if !self.truthy(deleted) {
-            return Err(self.type_error(p, "cannot delete array-like element".into()));
+            return Err(self.expected_error(p, Expected::CannotDeleteArrayLikeElement));
         }
         self.set_array_like_length(p, object, last)?;
         Ok(value)

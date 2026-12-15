@@ -14,7 +14,7 @@ impl Vm {
             return result;
         }
         let Some(Cell::Date { milliseconds, .. }) = self.heap.get(this) else {
-            return Err(self.type_error(p, "Date method called on incompatible receiver".into()));
+            return Err(self.expected_error(p, Expected::DateMethodCalledOnIncompatibleReceiver));
         };
         let milliseconds = *milliseconds;
         if let Some(value) = self.date_setter(p, native, this, args)? {

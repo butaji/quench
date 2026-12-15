@@ -248,7 +248,7 @@ impl Vm {
         function: &crate::bytecode::Function,
     ) -> Result<bool, JsError> {
         if function.strict {
-            Err(self.type_error(p, "assignment to function name binding".into()))
+            Err(self.expected_error(p, Expected::AssignmentToFunctionNameBinding))
         } else {
             Ok(false)
         }
@@ -263,7 +263,7 @@ impl Vm {
         initialize: bool,
     ) -> Result<(), JsError> {
         if function.declares_global_immutable(atom) && !initialize {
-            return Err(self.type_error(p, "Assignment to constant variable.".into()));
+            return Err(self.expected_error(p, Expected::AssignmentToConstantVariable));
         }
         Ok(())
     }
@@ -279,7 +279,7 @@ impl Vm {
         let globals = self.realm.globals;
         let written = self.set_property_with_receiver(p, globals, atom, value, globals)?;
         if !written && strict {
-            return Err(self.type_error(p, "cannot assign to read-only global binding".into()));
+            return Err(self.expected_error(p, Expected::CannotAssignToReadOnlyGlobalBinding));
         }
         Ok(())
     }

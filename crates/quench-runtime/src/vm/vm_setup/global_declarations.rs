@@ -88,7 +88,7 @@ impl Vm {
             .object_data(self.realm.globals)
             .is_some_and(|object| !object.is_extensible(self.heap.extras_arena()))
         {
-            return Err(self.type_error(program, "cannot declare global function".into()));
+            return Err(self.expected_error(program, Expected::CannotDeclareGlobalFunction));
         }
         self.set_property(self.realm.globals, atom, Value::UNDEFINED)?;
         self.set_property_attributes(
@@ -120,7 +120,7 @@ impl Vm {
                     PropertyAttributes::data(true, true, false),
                 );
             } else if !attributes.permits_global_function_declaration() {
-                return Err(self.type_error(program, "cannot declare global function".into()));
+                return Err(self.expected_error(program, Expected::CannotDeclareGlobalFunction));
             }
         }
         Ok(())
@@ -139,7 +139,7 @@ impl Vm {
                 .object_data(self.realm.globals)
                 .is_some_and(|object| !object.is_extensible(self.heap.extras_arena()))
             {
-                return Err(self.type_error(program, "cannot declare global var".into()));
+                return Err(self.expected_error(program, Expected::CannotDeclareGlobalVar));
             }
             self.set_property_with_attributes(
                 self.realm.globals,

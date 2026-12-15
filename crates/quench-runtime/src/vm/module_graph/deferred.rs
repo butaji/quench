@@ -9,7 +9,7 @@ impl Vm {
         module: &ModuleSource,
     ) -> Result<Value, JsError> {
         let Some(plan) = self.static_module_plan(module) else {
-            return Err(self.type_error(p, "deferred module metadata is unavailable".into()));
+            return Err(self.expected_error(p, Expected::DeferredModuleMetadataIsUnavailable));
         };
         let mut names = plan
             .link_plan
@@ -34,7 +34,7 @@ impl Vm {
             .set_fresh_deferred_module(namespace, module.clone())
             .is_none()
         {
-            return Err(self.type_error(p, "module namespace allocation failed".into()));
+            return Err(self.expected_error(p, Expected::ModuleNamespaceAllocationFailed));
         }
         Ok(namespace)
     }
@@ -55,13 +55,10 @@ impl Vm {
             return Ok(namespace);
         }
         if !self.ready_for_sync_execution(p, &module, &mut FxHashSet::default())? {
-            return Err(self.type_error(
-                p,
-                "deferred module is not ready for synchronous evaluation".into(),
-            ));
+            return Err(self.expected_error(p, Expected::DeferredModuleIsNotReadyForSynchronousEvaluation));
         }
         let Some(record) = self.realm.promise.modules.get_mut(&cache_key) else {
-            return Err(self.type_error(p, "deferred module record is unavailable".into()));
+            return Err(self.expected_error(p, Expected::DeferredModuleRecordIsUnavailable));
         };
         if record.begin_deferred_evaluation().is_none() {
             return Ok(namespace);
@@ -93,10 +90,7 @@ impl Vm {
                 self.copy_module_namespace(evaluated, namespace, p)?;
                 Ok(Some(namespace))
             }
-            Some(ModuleOutcome::Pending(ModulePhase::Evaluating)) => Err(self.type_error(
-                p,
-                "deferred module is not ready for synchronous evaluation".into(),
-            )),
+            Some(ModuleOutcome::Pending(ModulePhase::Evaluating)) => Err(self.expected_error(p, Expected::DeferredModuleIsNotReadyForSynchronousEvaluation)),
             _ => Ok(None),
         }
     }
@@ -258,13 +252,13 @@ impl Vm {
         let default_atom = self.intern_atom("default");
         let default_value = self
             .own_property(namespace, default_atom)
-            .ok_or_else(|| self.type_error(p, "synthetic module has no default export".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::SyntheticModuleHasNoDefaultExport))?;
         let deferred = self.module_namespace_with_tag(
             vec![("default".into(), default_value)],
             "Deferred Module",
         )?;
         let Some(record) = self.realm.promise.modules.get_mut(&key) else {
-            return Err(self.type_error(p, "synthetic module record is unavailable".into()));
+            return Err(self.expected_error(p, Expected::SyntheticModuleRecordIsUnavailable));
         };
         record.cache_deferred_namespace(deferred);
         Ok(deferred)

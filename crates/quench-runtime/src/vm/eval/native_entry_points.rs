@@ -23,10 +23,7 @@ impl Vm {
             Ok(())
         } else {
             self.record_native_execution_rejection();
-            Err(self.type_error(
-                p,
-                "native guest code required: source compilation is unavailable".into(),
-            ))
+            Err(self.expected_error(p, Expected::NativeGuestCodeRequiredSourceCompilationIsUnavailable))
         }
     }
 

@@ -46,7 +46,7 @@ impl Vm {
                 .lookup_atom(&import.local)
                 .and_then(|atom| local_slots.get(&atom).copied())
                 .and_then(|slot| u16::try_from(slot).ok())
-                .ok_or_else(|| self.type_error(p, "module import slot is unavailable".into()))?;
+                .ok_or_else(|| self.expected_error(p, Expected::ModuleImportSlotIsUnavailable))?;
             let Some(value) = self.resolve_module_import(&site, &module_name, local, active)?
             else {
                 return Ok(Vec::new());
@@ -61,7 +61,7 @@ impl Vm {
         let p = site.p;
         self.resolved_module_name(site.referrer, &site.import.source)
             .map_err(|error| self.module_load_error(p, error))?
-            .ok_or_else(|| self.type_error(p, "module import was not resolved".into()))
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleImportWasNotResolved))
     }
 
     /// One import binding: the value or binding its name reads, with its local slot. `None` when
@@ -117,7 +117,7 @@ impl Vm {
             self.missing_module_export(p, &import.source, name)?;
             return Ok(None);
         }
-        Err(self.type_error(p, "deferred module namespace is unavailable".into()))
+        Err(self.expected_error(p, Expected::DeferredModuleNamespaceIsUnavailable))
     }
 
     /// The namespace an import reads from: the record's own, or one a self-import resolves to.
@@ -189,7 +189,7 @@ impl Vm {
                 }
             }
             Some(ModuleOutcome::Pending(_)) | None => {
-                Err(self.type_error(p, "module import was not evaluated".into()))
+                Err(self.expected_error(p, Expected::ModuleImportWasNotEvaluated))
             }
         }
     }
@@ -322,7 +322,7 @@ impl Vm {
     ) -> Result<ModuleSource, JsError> {
         self.host_resolved_module(referrer, specifier)
             .map_err(|error| self.module_load_error(p, error))?
-            .ok_or_else(|| self.type_error(p, "module import was not resolved".into()))
+            .ok_or_else(|| self.expected_error(p, Expected::ModuleImportWasNotResolved))
     }
 
     pub(in crate::vm) fn resolve_module_request(

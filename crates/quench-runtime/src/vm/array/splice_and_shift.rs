@@ -102,7 +102,7 @@ impl Vm {
         let new_length = length
             .checked_add(args.len())
             .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
-            .ok_or_else(|| self.type_error(p, "array-like length exceeds safe integer".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::ArrayLikeLengthExceedsSafeInteger))?;
         if self
             .splice_dense_elements(object, length, 0, 0, args)
             .is_some()
@@ -198,7 +198,7 @@ impl Vm {
             .checked_sub(delete_count)
             .and_then(|length| length.checked_add(inserted))
             .filter(|length| *length as f64 <= MAX_SAFE_INTEGER)
-            .ok_or_else(|| self.type_error(p, "splice result exceeds safe integer".into()))?;
+            .ok_or_else(|| self.expected_error(p, Expected::SpliceResultExceedsSafeInteger))?;
         if inserted < delete_count {
             for index in start..(length - delete_count) {
                 self.move_array_like_property(p, object, index + inserted, index + delete_count)?;

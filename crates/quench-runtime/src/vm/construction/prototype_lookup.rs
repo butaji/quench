@@ -202,7 +202,7 @@ impl Vm {
             && let Some((buffer, offset, length)) = self.data_view_view(result)
         {
             if self.array_buffer_detached(buffer) {
-                return Err(self.type_error(p, "Cannot use a detached ArrayBuffer".into()));
+                return Err(self.expected_error(p, Expected::CannotUseADetachedArrayBuffer));
             }
             if self.array_buffer_out_of_bounds(buffer, offset, length) {
                 return Err(self.range_error(p, "Invalid DataView byte length".into()));

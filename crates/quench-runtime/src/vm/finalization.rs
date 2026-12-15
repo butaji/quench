@@ -105,7 +105,7 @@ impl Vm {
         if !self.heap.is_function_value(callback)
             && !matches!(self.heap.get(callback), Some(Cell::Proxy { .. }))
         {
-            return Err(self.type_error(p, "FinalizationRegistry callback is not callable".into()));
+            return Err(self.expected_error(p, Expected::FinalizationRegistryCallbackIsNotCallable));
         }
         let prototype_atom = self.prototype_atom();
         let candidate = self.constructor_prototype_value(p, new_target)?;
@@ -145,7 +145,7 @@ impl Vm {
             Native::FinalizationRegistryUnregister => {
                 self.unregister_finalization_entries(p, this, args)
             }
-            _ => Err(self.type_error(p, "invalid finalization native".into())),
+            _ => Err(self.expected_error(p, Expected::InvalidFinalizationNative)),
         }
     }
 
@@ -164,14 +164,11 @@ impl Vm {
             .ok_or_else(|| JsError("FinalizationRegistry target is not live".into()))?;
         let held = args.get(1).copied().unwrap_or(Value::UNDEFINED);
         if self.same_value(target_value, held) {
-            return Err(self.type_error(
-                p,
-                "FinalizationRegistry target and held value must differ".into(),
-            ));
+            return Err(self.expected_error(p, Expected::FinalizationRegistryTargetAndHeldValueMustDiffer));
         }
         let token = self.register_token_handle(p, args)?;
         let Some(Cell::FinalizationRegistry { entries, .. }) = self.heap.get_mut(this) else {
-            return Err(self.type_error(p, "invalid FinalizationRegistry receiver".into()));
+            return Err(self.expected_error(p, Expected::InvalidFinalizationRegistryReceiver));
         };
         entries.push(FinalizationEntry {
             target,
@@ -214,7 +211,7 @@ impl Vm {
             return Ok(Value::FALSE);
         };
         let Some(Cell::FinalizationRegistry { entries, .. }) = self.heap.get_mut(this) else {
-            return Err(self.type_error(p, "invalid FinalizationRegistry receiver".into()));
+            return Err(self.expected_error(p, Expected::InvalidFinalizationRegistryReceiver));
         };
         let before = entries.len();
         entries.retain(|entry| entry.token != Some(token));
