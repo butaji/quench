@@ -45,7 +45,7 @@ pub struct Proofs<'a> {
 /// once, by reference or by move; the solve hands out a fresh one per query.
 #[must_use]
 #[derive(Debug, PartialEq, Eq)]
-pub enum Exit {
+pub enum BodyExit {
     /// It returns normally on some path.
     Returns,
     /// No path returns normally: every path leaves abruptly or never leaves.
@@ -192,12 +192,12 @@ impl<'a> Proofs<'a> {
     }
 
     /// How body `function` leaves, or `None` where the solve does not reach it.
-    pub fn exit_of(&self, function: u32) -> Option<Exit> {
+    pub fn exit_of(&self, function: u32) -> Option<BodyExit> {
         let exits = self.body(function)?.exits;
         Some(match (exits.abrupt, exits.normal) {
-            (Some(_), _) => Exit::Throws(exits.kinds),
-            (None, Some(_)) => Exit::Returns,
-            (None, None) => Exit::NoReturn,
+            (Some(_), _) => BodyExit::Throws(exits.kinds),
+            (None, Some(_)) => BodyExit::Returns,
+            (None, None) => BodyExit::NoReturn,
         })
     }
 

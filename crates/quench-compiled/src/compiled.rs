@@ -220,7 +220,7 @@ pub mod lane_body_run;
 #[path = "compiled/lane_storage.rs"]
 pub mod lane_storage;
 pub use lane_body_run::{
-    BodyRun, CALLEE_ACTIVATION_PENDING, EntryCall, EntryKind, EntrySite, NO_PENDING_ACTIVATIONS,
+    BodyRun, CALLEE_ACTIVATION_PENDING, EntryCall, EntryPath, EntrySite, NO_PENDING_ACTIVATIONS,
 };
 #[path = "compiled/constructions.rs"]
 pub mod constructions;

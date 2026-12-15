@@ -204,7 +204,7 @@ pub fn leave_chain(
         .collect();
     let mut code = vec![0u8; crate::compiled::stitcher::room(&rows)];
     let (len, _) = crate::compiled::stitcher::place_rows(&mut code, 0, &rows, |_, _| {
-        crate::compiled::stitcher::Exit::Address(0)
+        crate::compiled::stitcher::HoleExit::Address(0)
     });
     code.truncate(len);
     Ok(code)
@@ -495,11 +495,11 @@ fn certify_exit_kinds(layout: &Layout, planned: &[Planned], labels: &[String], b
 
 /// What an exit is, as the census counts it: 0 a guard that leaves the code (`Spilling`, `At`), 1 the
 /// status a helper left with (an effect, `Status`), 2 a fast arm's miss into its helper (`Ahead`).
-fn exit_class(exit: &Exit) -> usize {
+fn exit_class(exit: &HoleKind) -> usize {
     match exit {
-        Exit::Spilling(_) | Exit::At(_) => 0,
-        Exit::Status => 1,
-        Exit::Ahead(_) => 2,
+        HoleKind::Spilling(_) | HoleKind::At(_) => 0,
+        HoleKind::Status => 1,
+        HoleKind::Ahead(_) => 2,
     }
 }
 

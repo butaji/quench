@@ -26,7 +26,7 @@
 //!
 //! Successors are chain-local: a part's `taken` is the index of the part it branches to, and
 //! `parts.len()` means the part after the chain (the next instruction). A part's `exits`, by
-//! exit kind, say which leave the linker patches in (`Exit`: `At(pc)` leaves at `pc` without
+//! exit kind, say which leave the linker patches in (`HoleKind`: `At(pc)` leaves at `pc` without
 //! spilling, the spills already ran; `Status` is `quench_bjit::call::LEAVE_STATUS`, the (status,
 //! word) in the first two pinned ints being the leave's result). The chain's record
 //! lives in the chain: the code that uses the chain must not outlive it.
@@ -48,7 +48,7 @@ pub mod shape;
 pub const MAX_NATIVE_ARGUMENTS: u16 = 2;
 use super::super::direct_callee::DirectCallee;
 use super::super::{LaneHelper, LaneHelpers};
-use super::{Exit, NO_SYMBOLS, SLOT, Symbolic};
+use super::{HoleKind, NO_SYMBOLS, SLOT, Symbolic};
 use crate::aot_image::Symbol;
 use crate::compiled::Refusal;
 use builtin::BuiltinCall;
@@ -196,7 +196,7 @@ pub struct CallPart {
     pub stencil: &'static Stencil,
     pub holes: [u64; HOLES],
     pub taken: Option<usize>,
-    pub exits: Vec<Exit>,
+    pub exits: Vec<HoleKind>,
     /// The holes whose run-time addresses are symbols the loader resolves, each with its symbol
     /// (`HelperHole::Symbol`, the generic row's entry and operand record).
     pub symbols: Symbolic,
@@ -370,7 +370,7 @@ fn leading_parts(plan: &CallPlan, direct_count: usize) -> Result<Vec<CallPart>, 
             stencil,
             holes,
             taken: None,
-            exits: vec![Exit::Ahead(helper)],
+            exits: vec![HoleKind::Ahead(helper)],
             symbols: NO_SYMBOLS,
         });
     }

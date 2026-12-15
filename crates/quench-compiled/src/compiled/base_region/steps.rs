@@ -383,7 +383,7 @@ fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned,
     };
     let mut row = helper_chain(layout, pc, &[], (raise, helpers), None)?;
     row.post.push(Planned {
-        exits: vec![Exit::At(layout.record(pc))],
+        exits: vec![HoleKind::At(layout.record(pc))],
         ..Planned::single(call::stencil(CallRow::Here).map_err(|_| Refusal::Unlowered(None))?, [0; HOLES], None, None)
     });
     Ok(row)

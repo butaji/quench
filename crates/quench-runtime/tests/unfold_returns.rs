@@ -1,8 +1,8 @@
 //! A fused frame return becomes a definition and a continuation when a call is unfolded.
-use quench_runtime::bytecode::unfold::{Body, Refused, Site, read_registers, unfold};
+use quench_runtime::bytecode::unfold::{Body, Refused, UnfoldSite, read_registers, unfold};
 use quench_runtime::bytecode::{Op, Operand, RETURN_REGISTER, WideInstruction};
 
-const SITE: Site = Site {
+const SITE: UnfoldSite = UnfoldSite {
     result: 0,
     this: 1,
     window: 2,

@@ -33,7 +33,7 @@ pub(super) fn holder_run(
         ]);
         let mut row = Planned::single(stencil, holes, None, last.then_some(pc));
         if !last {
-            row.exits = vec![Exit::Ahead(PARTS_PER_ARM)];
+            row.exits = vec![HoleKind::Ahead(PARTS_PER_ARM)];
         }
         parts.push(row);
         if !last {

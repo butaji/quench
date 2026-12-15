@@ -49,7 +49,7 @@ pub(super) fn assert_stale_cells_decline() {
 pub(super) fn assert_helper_row(chain: &CallChain, helper_at: usize) {
     assert_eq!(
         chain.parts[helper_at].exits,
-        [Exit::At(SHAPE.call_pc), Exit::Status]
+        [HoleKind::At(SHAPE.call_pc), HoleKind::Status]
     );
     assert_eq!(
         chain.parts[helper_at].holes[..2],
@@ -113,7 +113,7 @@ pub(super) fn assert_method_form_needs_read(shape: CallShape, direct: &DirectFac
 pub(super) fn assert_method_chain_rows(chain: &CallChain) {
     assert_eq!(
         chain.parts[1].exits,
-        vec![crate::compiled::base_region::plan::Exit::Ahead(2)],
+        vec![crate::compiled::base_region::plan::HoleKind::Ahead(2)],
         "a miss takes the helper row behind the direct row"
     );
     assert_eq!(

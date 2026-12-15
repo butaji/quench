@@ -363,7 +363,7 @@ impl Vm {
         // A body native callers call by its entry (`bind_callees`) pays for itself whatever its
         // length, as a Cranelift body does (`start_lane_method`).
         if !method.amortizes_entry() && !caller.called_by_bodies() {
-            refuse(self, Refusal::NotAmortized);
+            refuse(self, AdmissionRefusal::NotAmortized);
             return LaneBodyOutcome::Short;
         }
         // Recovery uses the exit word itself. Only the trace reads per-PC descriptions.
@@ -414,7 +414,7 @@ impl Vm {
         match super::admission::specialize(request) {
             super::admission::Decision::Compile(_) => Ok(()),
             super::admission::Decision::Short => {
-                refuse(self, Refusal::NotAmortized);
+                refuse(self, AdmissionRefusal::NotAmortized);
                 Err(LaneBodyOutcome::Short)
             }
             super::admission::Decision::Declined => Err(LaneBodyOutcome::Declined),

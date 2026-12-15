@@ -10,7 +10,7 @@ use quench_bjit::{HOLES, Row, Stencil};
 
 /// Where a row's exit goes: an address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]
-pub enum Exit {
+pub enum HoleExit {
     Address(usize),
     Row(usize),
 }
@@ -72,7 +72,7 @@ pub fn place_rows(
     code: &mut [u8],
     at: usize,
     rows: &[Row],
-    exit: impl Fn(usize, u32) -> Exit,
+    exit: impl Fn(usize, u32) -> HoleExit,
 ) -> (usize, Vec<usize>) {
     assert!(
         code.len() >= at + room(rows),
@@ -80,9 +80,9 @@ pub fn place_rows(
     );
     let (len, starts) = placement(rows);
     let base = code.as_ptr() as usize + at;
-    let address = |target: Exit| match target {
-        Exit::Address(address) => address,
-        Exit::Row(row) => base + starts[row],
+    let address = |target: HoleExit| match target {
+        HoleExit::Address(address) => address,
+        HoleExit::Row(row) => base + starts[row],
     };
     // SAFETY: `code` holds every stencil's full length past `at` (asserted above), which bounds the copy.
     let (copied, copied_starts) = unsafe {
@@ -123,8 +123,8 @@ pub fn stitch_behind(
         code[*at..*at + routine.code.len()].copy_from_slice(&routine.code);
     }
     let exit = match exit {
-        Behind::Routine(index) => Exit::Address(code.as_ptr() as usize + routine_at[index]),
-        Behind::Row(row) => Exit::Row(row),
+        Behind::Routine(index) => HoleExit::Address(code.as_ptr() as usize + routine_at[index]),
+        Behind::Row(row) => HoleExit::Row(row),
     };
     let (len, starts) = place_rows(&mut code, rows_at, rows, |_, _| exit);
     code.truncate(rows_at + len);

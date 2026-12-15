@@ -9,7 +9,7 @@ pub(super) fn slot(register: Register) -> u64 {
 }
 
 #[quench_macros::test_visible]
-pub(super) fn part(stencil: &'static Stencil, holes: [u64; HOLES], exits: Vec<Exit>) -> CallPart {
+pub(super) fn part(stencil: &'static Stencil, holes: [u64; HOLES], exits: Vec<HoleKind>) -> CallPart {
     CallPart {
         stencil,
         holes,
@@ -59,7 +59,7 @@ pub(super) fn helper_part(
             ],
         ),
     };
-    let exits = vec![Exit::At(call_pc), Exit::Status];
+    let exits = vec![HoleKind::At(call_pc), HoleKind::Status];
     let mut holes = [0; HOLES];
     holes[HelperHole::CallPc as usize] = u64::from(call_pc);
     holes[HelperHole::Helper as usize] = address;

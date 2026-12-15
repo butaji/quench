@@ -149,7 +149,7 @@ fn fuse(
         holes,
         branch: second.branch,
         exits: if leaves {
-            vec![Exit::Spilling(pc)]
+            vec![HoleKind::Spilling(pc)]
         } else {
             Vec::new()
         },

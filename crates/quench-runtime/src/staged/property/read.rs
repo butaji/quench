@@ -8,7 +8,7 @@ use super::super::optic::{FieldLens, Lens};
 use super::super::{ShapeFact, Shaped, Stage, entry, value};
 use super::owned::{guard_receiver_shape, own_slot, run_owned};
 use super::{
-    Arm, EntryKind, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, read_with,
+    Arm, EntryLookup, FieldPlan, Owner, PlanSource, PropertyFrame, PrototypeProof, read_with,
 };
 use crate::bytecode::{FieldBase, FieldLookup};
 use crate::typed_ir::Representation;
@@ -270,7 +270,7 @@ fn hinted_read<S: Stage, F: PropertyFrame<S>>(
     (owner, readable): (Owner, bool),
     object: S::Word,
     ops: &[IcOp<'_>],
-    entry: EntryKind,
+    entry: EntryLookup,
     miss: S::Miss,
 ) -> Option<S::Word> {
     frame.entried(

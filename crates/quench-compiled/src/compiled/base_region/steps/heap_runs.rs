@@ -98,7 +98,7 @@ pub(super) fn fast_heap_run(
     });
     Ok(match slow {
         Some(slow) => {
-            run.exits = vec![Exit::Ahead(1)];
+            run.exits = vec![HoleKind::Ahead(1)];
             behind(run, slow)
         }
         None => run,

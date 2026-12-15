@@ -4,7 +4,7 @@
 use super::*;
 #[cfg(feature = "jit")]
 use crate::compiled::LaneBodyStart;
-use crate::compiled::{EntryCall, EntryKind, EntrySite, LaneBodyOutcome, LaneExit};
+use crate::compiled::{EntryCall, EntryPath, EntrySite, LaneBodyOutcome, LaneExit};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -273,7 +273,7 @@ fn run_body_method(
         direct_calls: direct_calls_in_lane(cx),
         materialized: false,
     };
-    let exit = vm.run_lane_method(EntryKind::Top, site, call);
+    let exit = vm.run_lane_method(EntryPath::Top, site, call);
     unsafe { (*cx).callee_warming = false };
     exit
 }

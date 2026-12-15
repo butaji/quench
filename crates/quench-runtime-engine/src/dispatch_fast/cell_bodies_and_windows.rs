@@ -3,7 +3,7 @@
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_entry_of;
-use crate::compiled::{EntryCall, EntryKind, EntrySite};
+use crate::compiled::{EntryCall, EntryPath, EntrySite};
 
 /// A plain call of `target`, of the running program, passed the `argc` values at `passed` (at
 /// most its parameters) and not completing its caller, whose entry cell holds a published body
@@ -53,7 +53,7 @@ pub(super) fn enter_cell_body_in_lane(
         direct_calls,
         materialized,
     };
-    let exit = unsafe { vm(cx) }.run_lane_method(EntryKind::Cell, site, call);
+    let exit = unsafe { vm(cx) }.run_lane_method(EntryPath::Cell, site, call);
     let ended = cell_body_ended_in_lane(cx, window, own, target.function, method, exit);
     Some(ended)
 }

@@ -214,7 +214,7 @@ fn decoded(function: &Function) -> Vec<WideInstruction> {
 }
 
 /// A function's code as the unit splices it: per PC, the call it inlines there, if any.
-struct Plan {
+struct SplicePlan {
     code: Vec<WideInstruction>,
     /// Per PC, the callees its call inlines, as a switch on the callee; empty for none.
     calls: Vec<Vec<InlinedPlan>>,
@@ -232,10 +232,10 @@ struct InlinedPlan {
     /// The callee's register 0 in the unit.
     base: u32,
     registers: u16,
-    plan: Plan,
+    plan: SplicePlan,
 }
 
-impl Plan {
+impl SplicePlan {
     /// The unit PCs the function takes where `root` keeps its own instructions; an inlined
     /// callee's completions add their moves and jumps.
     fn length(&self, root: bool) -> u32 {
@@ -288,7 +288,7 @@ impl Planner<'_, '_> {
         mut code: Vec<WideInstruction>,
         strict: bool,
         depth: usize,
-    ) -> Plan {
+    ) -> SplicePlan {
         let mut blocked = false;
         let mut through_call = vec![None; code.len()];
         let mut called = Vec::new();
@@ -309,7 +309,7 @@ impl Planner<'_, '_> {
         for (pc, call) in called {
             code[pc] = call;
         }
-        Plan {
+        SplicePlan {
             code,
             calls,
             blocked,

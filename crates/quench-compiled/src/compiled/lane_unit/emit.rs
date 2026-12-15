@@ -19,7 +19,7 @@ struct Emitter {
 /// completions move to, and the unit PC of each of its instructions (`flat`, and past its last).
 #[derive(Clone, Copy)]
 struct Placement<'a> {
-    plan: &'a Plan,
+    plan: &'a SplicePlan,
     frame: Option<usize>,
     base: Register,
     receiver: Register,
@@ -46,7 +46,7 @@ impl Emitter {
     /// `receiver`, and its completions move to `result` and jump to `continuation`.
     fn emit(
         &mut self,
-        plan: &Plan,
+        plan: &SplicePlan,
         frame: Option<usize>,
         base: Register,
         receiver: Register,
@@ -116,7 +116,7 @@ impl Emitter {
     }
 
     /// The unit PC of each instruction of `plan`, and of the position past its last.
-    fn flat_pcs(&self, plan: &Plan, root: bool) -> Vec<u32> {
+    fn flat_pcs(&self, plan: &SplicePlan, root: bool) -> Vec<u32> {
         let mut flat = Vec::with_capacity(plan.code.len() + 1);
         let mut at = self.unit.instructions.len() as u32;
         for length in plan.lengths(root) {

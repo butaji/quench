@@ -33,7 +33,7 @@ pub fn operand(homes: &Homes, source: Option<Source>) -> (Place, u64) {
 /// Where an exit hole of a row, by exit kind, is patched to. Every exit lies in the cold area
 /// after the hot rows, so a row falls through to its successor.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Exit {
+pub enum HoleKind {
     /// A stub that names `pc` and enters the routine writing the live pinned registers back, then
     /// leaves at `pc`: a guard that failed before the row's effects.
     Spilling(u32),
@@ -72,7 +72,7 @@ pub struct Planned {
     pub holes: [u64; HOLES],
     pub branch: Option<Branch>,
     /// The exits of the row by exit kind.
-    pub exits: Vec<Exit>,
+    pub exits: Vec<HoleKind>,
     /// Rows that run before and after this one at the same PC (a heap row reads and writes tagged
     /// frame slots only; these move its operands and result between the slot and a pinned register).
     pub pre: Vec<Planned>,
@@ -145,7 +145,7 @@ impl Planned {
             node: None,
             holes,
             branch: target.map(Branch::Pc),
-            exits: exit_pc.map(Exit::Spilling).into_iter().collect(),
+            exits: exit_pc.map(HoleKind::Spilling).into_iter().collect(),
             pre: Vec::new(),
             post: Vec::new(),
             stop: None,
@@ -429,7 +429,7 @@ fn heap_row(
 }
 
 /// The run's stores test before a store the proofs re-admit (`Decoded::recheck`), a mid-body guard: a miss leaves at the
-/// store's PC with nothing written, as a failed store guard does (`Exit::Spilling`), and a hit falls into the store.
+/// store's PC with nothing written, as a failed store guard does (`HoleKind::Spilling`), and a hit falls into the store.
 fn stores_guard(pc: u32) -> Result<Planned, Refusal> {
     let row = HeapRow {
         heap: Heap::Stores,

@@ -1,8 +1,8 @@
-//! Refusal naming for compile admission: each refusal's report name.
+//! `AdmissionRefusal` naming for compile admission: each refusal's report name.
 
 use super::*;
 
-impl Refusal {
+impl AdmissionRefusal {
     /// The refusal's report name.
     pub(super) fn name(self) -> &'static str {
         match self {
@@ -53,7 +53,7 @@ fn region_name(reason: super::super::osr_loop::RegionRejection) -> &'static str 
 
 /// Counts `refusal` and, where the lane diagnostics name it as a plan miss, counts that too
 /// (`lane_body_stats::miss`, which also names the decline reason).
-pub fn refuse(vm: &Vm, refusal: Refusal) {
+pub fn refuse(vm: &Vm, refusal: AdmissionRefusal) {
     if let Some(reason) = refusal.miss() {
         miss(vm, reason);
     }

@@ -43,13 +43,13 @@ pub struct BodyRun<'a> {
 /// How a lane body is entered: from its caller's lane (`Top`), nested in a body that is running
 /// (`Nested`), or through its entry cell by a call whose activation may not be pushed yet (`Cell`).
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub enum EntryKind {
+pub enum EntryPath {
     Top,
     Nested,
     Cell,
 }
 
-/// The entry words one kind binds the same way, whatever its call (`EntryKind::rules`).
+/// The entry words one kind binds the same way, whatever its call (`EntryPath::rules`).
 #[derive(Clone, Copy)]
 pub struct EntryRules {
     /// Whether the run keeps the entry words of the body running around it (`Vm::run_lane_method`).
@@ -64,7 +64,7 @@ pub struct EntryRules {
     pub method_locals: bool,
 }
 
-/// The entry words of each kind, indexed by `EntryKind as usize`.
+/// The entry words of each kind, indexed by `EntryPath as usize`.
 const ENTRY_RULES: [EntryRules; 3] = [
     // Top: the caller's own lane, whose bases are checked as any entry checks them.
     EntryRules {
@@ -92,7 +92,7 @@ const ENTRY_RULES: [EntryRules; 3] = [
     },
 ];
 
-impl EntryKind {
+impl EntryPath {
     pub const fn rules(self) -> EntryRules {
         ENTRY_RULES[self as usize]
     }
@@ -121,7 +121,7 @@ pub struct EntryCall {
 
 impl<'a> BodyRun<'a> {
     /// The run of a body entered as `kind` at `site`, by `call`: the one constructor of a lane body's run.
-    pub fn enter(kind: EntryKind, site: EntrySite<'a>, call: EntryCall) -> Self {
+    pub fn enter(kind: EntryPath, site: EntrySite<'a>, call: EntryCall) -> Self {
         let rules = kind.rules();
         BodyRun {
             method: site.method,

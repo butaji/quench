@@ -116,18 +116,18 @@ pub fn exit_targets(
         let mut row_targets = Vec::with_capacity(row.exits.len());
         for exit in &row.exits {
             row_targets.push(match *exit {
-                Exit::Spilling(pc) if layout.inlined(pc) => {
+                HoleKind::Spilling(pc) if layout.inlined(pc) => {
                     Target::Row(leaf_base + leaves.index(layout, Leave::Pc(pc))?)
                 }
-                Exit::Spilling(pc) => Target::Stub {
+                HoleKind::Spilling(pc) => Target::Stub {
                     pc: layout.record(pc),
                     routine: routine_index(layout, &mut routines, pc)?,
                 },
-                Exit::At(pc) => {
+                HoleKind::At(pc) => {
                     Target::Row(leaf_base + leaves.index(layout, Leave::Word(u64::from(pc)))?)
                 }
-                Exit::Status => Target::Row(leaf_base + leaves.index(layout, Leave::Status)?),
-                Exit::Ahead(parts) => Target::Row(entry + at + parts),
+                HoleKind::Status => Target::Row(leaf_base + leaves.index(layout, Leave::Status)?),
+                HoleKind::Ahead(parts) => Target::Row(entry + at + parts),
             });
         }
         targets.push(row_targets);

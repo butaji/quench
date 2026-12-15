@@ -12,7 +12,7 @@ use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::ic::Reached;
 use crate::staged::object::Layout;
-use crate::staged::property::{EntryKind, Owner};
+use crate::staged::property::{EntryLookup, Owner};
 use crate::staged::{ElementFrame, KeyedStore, PropertyFrame, ShapeFact, Shaped, Stage};
 use crate::typed_ir::Type;
 
@@ -156,7 +156,7 @@ impl<S: Stage, F: PropertyFrame<S>> PropertyFrame<Guided<S>> for GuidedFrame<'_,
         stage: &mut Guided<S>,
         owner: Owner,
         object: GuidedWord<S>,
-        kind: EntryKind,
+        kind: EntryLookup,
         miss: S::Miss,
     ) -> Option<GuidedWord<S>> {
         self.inner

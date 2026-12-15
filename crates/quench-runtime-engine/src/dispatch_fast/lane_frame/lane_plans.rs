@@ -104,7 +104,7 @@ pub(crate) struct LanePlans {
     pub(super) store: Option<quench_runtime::staged::property::StorePlan<'static>>,
     pub(super) nested: Option<[(quench_runtime::staged::ic::IcOp<'static>, u16, Form); 2]>,
     pub(super) host: Option<quench_runtime::staged::property::FieldPlan<'static>>,
-    pub(super) entry: Option<quench_runtime::staged::property::EntryKind>,
+    pub(super) entry: Option<quench_runtime::staged::property::EntryLookup>,
     pub(super) own: Option<(u32, u16, Option<u32>)>,
 }
 

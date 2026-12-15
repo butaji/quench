@@ -404,7 +404,7 @@ fn unfold_at(
     shape: &CallShape,
     base: Register,
 ) -> Result<unfold::Unfolded, Refused> {
-    let site = unfold::Site {
+    let site = unfold::UnfoldSite {
         result: shape.result,
         this: shape.this,
         window: shape.window,

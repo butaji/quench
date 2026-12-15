@@ -277,7 +277,7 @@ fn a_tile_is_one_stencil_that_exits_at_its_first_pc_with_the_rows_own_holes() {
     for fed in [Operand::A, Operand::B] {
         let tile = fuse(40, &first, &second, fed, supernode)
             .expect("a stencil for MUL then ADD over pins");
-        assert!(tile.node.is_none() && tile.exits == [Exit::Spilling(40)] && tile.branch.is_none());
+        assert!(tile.node.is_none() && tile.exits == [HoleKind::Spilling(40)] && tile.branch.is_none());
         assert_eq!(
             &tile.holes[..3],
             &[20, 12, 21],

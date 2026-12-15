@@ -9,7 +9,7 @@ use execute::execute_instruction;
 
 /// The activation a callout runs in: the VM, the dispatch payload it was entered with, the residual
 /// program and the function body that payload names.
-struct Site<'a> {
+struct CalloutActivation<'a> {
     vm: &'a mut Vm,
     dispatch: &'a mut JsStepDispatch,
     program: &'a ResidualProgram,
@@ -67,7 +67,7 @@ pub(super) unsafe fn run_callout(
 unsafe fn enter_activation<'a>(
     context: &CallContext,
     entered_from: &std::cell::Cell<Option<ProgramId>>,
-) -> Site<'a> {
+) -> CalloutActivation<'a> {
     // SAFETY: as the caller promises.
     let dispatch = unsafe { &mut *context.adapter_payload.cast::<JsStepDispatch>() };
     // SAFETY: as the caller promises.
@@ -80,7 +80,7 @@ unsafe fn enter_activation<'a>(
     // program until native execution (including reentry) finishes; release needs it unique.
     let program = unsafe { &*(dispatch.residual as *const ResidualProgram) };
     let body = unsafe { &*dispatch.body };
-    Site {
+    CalloutActivation {
         vm,
         dispatch,
         program,
@@ -93,7 +93,7 @@ unsafe fn enter_activation<'a>(
 /// # Safety
 /// `arguments` is null or a live `NativeJsOperands` matching the instruction.
 unsafe fn decode_entry(
-    site: &Site<'_>,
+    site: &CalloutActivation<'_>,
     operation: Option<&StaticJsOperation>,
     arguments: *const u64,
     pc: usize,
@@ -108,7 +108,7 @@ unsafe fn decode_entry(
 }
 
 /// The callout's stop at `pc`, the PC an entry resumes at (`stop_pc`): the frame resumes there.
-fn stop_at_resume(site: &mut Site<'_>, pc: usize) -> JsCalloutStep {
+fn stop_at_resume(site: &mut CalloutActivation<'_>, pc: usize) -> JsCalloutStep {
     let frame = &mut site.vm.frames[site.dispatch.frame];
     frame.pc = pc;
     frame.pc_is_resume = true;
@@ -121,7 +121,7 @@ fn stop_at_resume(site: &mut Site<'_>, pc: usize) -> JsCalloutStep {
 
 /// Enters the instruction at `pc` in the frame, unless the VM is interrupted there: the callout's
 /// stop then, with the interrupt as its error.
-fn enter_instruction(site: &mut Site<'_>, pc: usize, next_pc: usize) -> Option<JsCalloutStep> {
+fn enter_instruction(site: &mut CalloutActivation<'_>, pc: usize, next_pc: usize) -> Option<JsCalloutStep> {
     // Entry admits these homes, and every effectful continuation validates
     // them before native code resumes. No frame-storage mutation occurs
     // between that edge and this callout; polling here duplicates its proof.
@@ -143,7 +143,7 @@ fn enter_instruction(site: &mut Site<'_>, pc: usize, next_pc: usize) -> Option<J
 /// # Safety
 /// `arguments` is a live `NativeJsOperands` of this compiler build, or null.
 unsafe fn semantic_instruction(
-    site: &Site<'_>,
+    site: &CalloutActivation<'_>,
     operation: Option<&StaticJsOperation>,
     arguments: *const u64,
     packed: quench_runtime::bytecode::Instr,
@@ -160,7 +160,7 @@ unsafe fn semantic_instruction(
 /// The semantic operation of an entry, once its opcode is checked against the instruction `packed`
 /// and its operands are present.
 fn checked_semantic_operation<'o>(
-    site: &Site<'_>,
+    site: &CalloutActivation<'_>,
     operation: Option<&'o StaticJsOperation>,
     arguments: *const u64,
     packed: quench_runtime::bytecode::Instr,
@@ -185,7 +185,7 @@ fn checked_semantic_operation<'o>(
 /// Runs the instruction at `pc` once, and the step that follows it: the callout's stop where the
 /// instruction stops or the frame may not go on, else the continuation at its next PC.
 fn run_step(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     operation: Option<&StaticJsOperation>,
     (pc, instruction, mut next): (usize, WideInstruction, usize),
     entry: ChainEntry,
@@ -212,7 +212,7 @@ fn run_step(
 /// outside the function, or the frame changed hands. Otherwise the frame is moved on to `next`, and
 /// `None` is returned.
 fn leave_chain(
-    site: &mut Site<'_>,
+    site: &mut CalloutActivation<'_>,
     pc: usize,
     next: usize,
     entry: ChainEntry,

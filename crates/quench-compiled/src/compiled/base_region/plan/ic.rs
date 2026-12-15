@@ -88,7 +88,7 @@ pub(super) fn ic_fast_run(
     };
     let holes = heap_holes(decoded, homes, ic, false, [dst_hole, a_hole, 0]);
     let mut fast = Planned::single(base_rows::stencil(row)?, holes, Some(pc + 1), None);
-    fast.exits = vec![Exit::Ahead(1)];
+    fast.exits = vec![HoleKind::Ahead(1)];
     Ok(fast)
 }
 

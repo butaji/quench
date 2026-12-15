@@ -118,10 +118,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         _stage: &mut Concrete,
         _owner: quench_runtime::staged::property::Owner,
         object: u64,
-        kind: quench_runtime::staged::property::EntryKind,
+        kind: quench_runtime::staged::property::EntryLookup,
         _miss: (),
     ) -> Option<u64> {
-        use quench_runtime::staged::property::EntryKind;
+        use quench_runtime::staged::property::EntryLookup;
         let entries = self.entries?;
         // The row names the lookup its own `kind` reads, so each runs as a direct call the
         // compiler can inline into the row: an erased call per field read costs more than the hit.
@@ -129,10 +129,10 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete> for LaneFram
         let cx = entries.context;
         let object = Value::from_bits(object);
         let value = match kind {
-            EntryKind::Polymorphic => super::super::polymorphic_entry(cx, entries.site, object),
-            EntryKind::Hashed => super::super::hashed_entry(cx, entries.site, object),
-            EntryKind::Holder => super::super::holder_entry(cx, entries.site, object),
-            EntryKind::Inherited => super::super::inherited_entry(cx, entries.site, object),
+            EntryLookup::Polymorphic => super::super::polymorphic_entry(cx, entries.site, object),
+            EntryLookup::Hashed => super::super::hashed_entry(cx, entries.site, object),
+            EntryLookup::Holder => super::super::holder_entry(cx, entries.site, object),
+            EntryLookup::Inherited => super::super::inherited_entry(cx, entries.site, object),
         };
         value.map(Value::to_bits)
     }

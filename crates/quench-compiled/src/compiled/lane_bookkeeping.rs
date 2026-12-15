@@ -1,7 +1,7 @@
 //! Bookkeeping a lane body runs with: field reads and leaves, nested lane runs, window adoption, direct-call rearming and region base refresh.
 
 use super::*;
-use super::lane_body_run::{EntryCall, EntryKind, EntrySite};
+use super::lane_body_run::{EntryCall, EntryPath, EntrySite};
 
 /// The caller's lane frame, saved by a nested entry (`enter_nested_entry`) and handed back by `leave_nested_entry`.
 struct NestedEntry {
@@ -145,9 +145,9 @@ impl Vm {
     }
 
     /// Runs a lane body entered as `kind` at `site` by `call`; the PC the lane continues at, or that it returned.
-    /// A nested entry (`EntryKind::Nested`) keeps the entry words of the body running around it, which it hands back.
+    /// A nested entry (`EntryPath::Nested`) keeps the entry words of the body running around it, which it hands back.
     /// A native `Return` leaves at its own record, whose register already holds the result.
-    pub fn run_lane_method(&mut self, kind: EntryKind, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
+    pub fn run_lane_method(&mut self, kind: EntryPath, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
         let nested = kind.rules().nests.then(|| self.enter_nested_entry());
         let exit = self.run_lane_body(&BodyRun::enter(kind, site, call));
         if let Some(nested) = nested {

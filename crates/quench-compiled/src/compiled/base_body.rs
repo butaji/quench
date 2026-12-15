@@ -5,7 +5,7 @@
 //! the callee's descriptor owned by the method like a Cranelift body's `direct`), any other call
 //! takes the helper row, and an instruction with no row leaves the body at its PC.
 
-use super::admission::{Refusal, refuse};
+use super::admission::{AdmissionRefusal, refuse};
 use crate::compiled::Refusal as BuildRefusal;
 use super::base_region::callees::{Callees, Feedback, InlineBody};
 use super::base_region::function::{Body, BodySpec, ClassProto, build_body};

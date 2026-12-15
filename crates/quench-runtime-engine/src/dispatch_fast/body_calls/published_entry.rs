@@ -1,7 +1,7 @@
 //! The entry of a published body (`enter_published_body`) on the lane's activation, and the start of a
 //! root frame at its first instruction where an AOT image holds its body (`enter_frame_body`).
 use super::*;
-use crate::compiled::{EntryCall, EntryKind, EntrySite};
+use crate::compiled::{EntryCall, EntryPath, EntrySite};
 
 /// The one entry of `function`'s published body, from a prologue record `ip` or a frame's first instruction
 /// (`enter_frame_body`); an AOT image's body installs at the first entry. The lane continues where the run ends.
@@ -95,11 +95,11 @@ fn run_entry_body(
     let receiver = entry_receiver_in_lane(cx, binds_this);
     // SAFETY: the activation just set the context to its own captures.
     let captures = unsafe { (*cx).registers }.capture();
-    // A frame entered while another body runs keeps that body's entry words (`EntryKind::Nested`).
+    // A frame entered while another body runs keeps that body's entry words (`EntryPath::Nested`).
     let kind = if crate::compiled::body_running_in_lane() {
-        EntryKind::Nested
+        EntryPath::Nested
     } else {
-        EntryKind::Top
+        EntryPath::Top
     };
     let site = EntrySite {
         method,

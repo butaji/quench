@@ -17,7 +17,7 @@ use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
 use quench_runtime::staged::lifetime::{Passable, Proven};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{Exit, RepResult, Target};
+use quench_runtime::staged::proofs::{BodyExit, RepResult, Target};
 use quench_runtime::staged::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -25,7 +25,7 @@ use quench_runtime::staged::{Invocation, Receiver};
 struct Declared {
     number: u32,
     signature: Signature,
-    exit: Exit,
+    exit: BodyExit,
 }
 
 /// An argument register with the proof its value may be passed to the callee, and the representation the solve proves
@@ -222,7 +222,7 @@ impl Definer<'_, '_, '_> {
             Some(handler) => code::call_protected(self.builder, reference, &words, handler),
             None => code::call(self.builder, reference, &words),
         };
-        if exit == Exit::NoReturn {
+        if exit == BodyExit::NoReturn {
             // The callee never returns normally, so nothing after the call runs.
             code::unreachable(self.builder);
             return Ok(false);
@@ -266,12 +266,12 @@ impl Definer<'_, '_, '_> {
 
     /// How the closed function `callee` leaves, where a call of it lowers. A throw out of it lowers as the throw edge
     /// does, which unwinds to the frames' handlers, unless the thrown value is one no edge prints (`Thrown::Other`).
-    fn lowerable_exit(&self, callee: u32) -> Result<Exit, Missing> {
+    fn lowerable_exit(&self, callee: u32) -> Result<BodyExit, Missing> {
         match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
             // A throw of a value no edge prints refuses. Any other kind set lowers: each throw passes its own kind, and a
             // catch that binds a mixed set reads it at run time (`catch::bound`).
-            Exit::Throws(kinds) if kinds.contains(Thrown::Other) => Err(Missing::ThrowOf(Thrown::Other)),
-            exit @ (Exit::Returns | Exit::NoReturn | Exit::Throws(_)) => Ok(exit),
+            BodyExit::Throws(kinds) if kinds.contains(Thrown::Other) => Err(Missing::ThrowOf(Thrown::Other)),
+            exit @ (BodyExit::Returns | BodyExit::NoReturn | BodyExit::Throws(_)) => Ok(exit),
         }
     }
 

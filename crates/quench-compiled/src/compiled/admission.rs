@@ -1,6 +1,7 @@
 //! The one admission policy for compiles: every question that decides whether a callee or a
 //! body compiles, and every reason it does not, lives here. A refused compile records its
-//! `Refusal`, named by `Refusal::describe`.
+//! `AdmissionRefusal`, named by `AdmissionRefusal::describe`. It is the gate's verdict, not the build's
+//! cause: a build that fails records a `compiled::Refusal` instead.
 
 mod refusals;
 pub use refusals::*;
@@ -13,7 +14,7 @@ use quench_runtime::vm::Vm;
 /// Why a compile or a callee's admission is refused. Each variant is one refusal site, recorded
 /// by `record` and named by `describe`; an OSR region's reason is its `RegionRejection`, held whole.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
+pub enum AdmissionRefusal {
     /// The compile does not repay its entries (`PlanNotAmortized`).
     NotAmortized,
     /// The callee may not run inline (`admit_callee`).
@@ -242,17 +243,17 @@ pub fn admit_callee(
     program: &ResidualProgram,
     callee: &Function,
     binding: CalleeBinding,
-) -> Result<(), Refusal> {
+) -> Result<(), AdmissionRefusal> {
     let admitted = binding != CalleeBinding::Function
         || (callee.plain_activation(program) && crate::js_compiled::eligible(callee, program));
     if admitted {
         Ok(())
     } else {
-        Err(Refusal::CalleeNotEligible)
+        Err(AdmissionRefusal::CalleeNotEligible)
     }
 }
 
-impl From<super::osr_loop::RegionRejection> for Refusal {
+impl From<super::osr_loop::RegionRejection> for AdmissionRefusal {
     fn from(reason: super::osr_loop::RegionRejection) -> Self {
         Self::Region(reason)
     }
