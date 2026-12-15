@@ -8,6 +8,10 @@ mod table;
 mod window;
 #[path = "stage/words.rs"]
 mod words;
+#[path = "stage/kinds.rs"]
+mod kinds;
+
+pub use kinds::{AllocKind, CallKind};
 
 pub use words::{StagedRecordSpace, run_words_loop, word_bytes, word_offset};
 
@@ -248,6 +252,13 @@ pub trait Stage: Machine + crate::projection::Sealed {
     /// `shape_in` of a site's shapes, each a per-site operand: a stage with holes takes one hole
     /// per entry, in entry order whatever the shapes are; Concrete and Emit take `shape_in`.
     fn shape_in_site(&mut self, shape: Self::Word, shapes: &[u32]) -> Self::Cond;
+    /// The effect a row declares: a callee of `kind` runs here.
+    fn call(&mut self, kind: CallKind);
+    /// The effect a row declares: storage of `kind` is allocated here, and a collection may come due.
+    fn allocate(&mut self, kind: AllocKind);
+    /// The effect a row declares: the row reads or writes the heap at this point.
+    fn heap_read(&mut self);
+    fn heap_write(&mut self);
     /// The word `then` computes where `cond` holds, else `otherwise`'s.
     fn choose(
         &mut self,
@@ -288,8 +299,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
         then: impl FnOnce(&mut Self),
         cold: impl FnOnce(&mut Self),
     ) {
-        // Where the stage knows the first condition (the interpreter's and the stencils' words), the second is
-        // computed only past it; a specializer overrides this with a branch to one cold block.
+        // Where the stage knows `first`, `second` is computed only past it.
         let both = match self.known(first) {
             Some(false) => first,
             Some(true) => second(self),
@@ -464,12 +474,9 @@ pub trait Stage: Machine + crate::projection::Sealed {
         super::spans::case_first_change_by_rows(self, source, length, upper)
     }
 
-    /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
-    /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
-    /// first are followed, in the object record table at `records`, and a link naming no object
-    /// record (a proxy, an array, a function) or a longer chain leaves it undecided, for the
-    /// caller's residual. The default unrolls the walk, one nested conditional per link, as a
-    /// specializer emits it; a stage that knows its words loops.
+    /// Whether the encoded prototype link `target` lies on the chain of object record `object`, as
+    /// `(decided, holds)`, at most `max_depth` links past the first, in the record table `records`.
+    /// A link naming no object record, or a longer chain, is undecided (the caller's residual).
     #[inline(always)]
     fn walk_prototypes(
         &mut self,
@@ -487,6 +494,7 @@ pub trait Stage: Machine + crate::projection::Sealed {
 
 /// The tagless-final algebra of the staged rows, under the name the analyses use: one `Sem` per
 /// interpretation. A row written over `Sem` runs as the interpreter (`Concrete`), a stencil
-/// (`StencilStage`), Cranelift (`Emit`), the fact solver (`Abstract`) or a recorder (`Trace`); an
-/// analysis is one more instance, not a second walk over the opcodes.
+/// (`StencilStage`), Cranelift (`Emit`), the fact solver (`Abstract`), a recorder (`Trace`), or the
+/// effect and cost summaries (`sem_effects`, `sem_cost`); an analysis is one more instance, not a
+/// second walk over the opcodes. `Trace` is the pretty instance: it prints each primitive a row runs.
 pub use self::Stage as Sem;

@@ -6,7 +6,7 @@
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
-use super::{Stage, Table};
+use super::{AllocKind, CallKind, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -85,6 +85,18 @@ impl Stage for Trace {
     type Cond = u32;
     type Miss = ();
     type Imm = Imm;
+    fn call(&mut self, kind: CallKind) {
+        self.ops.push(format!("call {kind:?}"));
+    }
+    fn allocate(&mut self, kind: AllocKind) {
+        self.ops.push(format!("allocate {kind:?}"));
+    }
+    fn heap_read(&mut self) {
+        self.ops.push("heap_read".to_owned());
+    }
+    fn heap_write(&mut self) {
+        self.ops.push("heap_write".to_owned());
+    }
 
     fn site(&mut self, v: u64) -> Imm {
         self.holes.push(v);

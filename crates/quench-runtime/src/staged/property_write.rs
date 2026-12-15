@@ -62,6 +62,7 @@ pub(super) fn store_word<S: Stage, F: PropertyFrame<S>>(
     (atom, site): (u32, u16),
     miss: S::Miss,
 ) -> Option<S::Word> {
+    stage.heap_write();
     store_value(stage, frame, base, (value, fact), value, (atom, site), miss)
 }
 

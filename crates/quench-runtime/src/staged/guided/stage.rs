@@ -6,7 +6,7 @@ use super::spans::{split_passed, split_span};
 use super::{Guided, GuidedCond, GuidedImm, GuidedWord};
 use crate::staged::region::Access;
 use crate::staged::spans::UnitSpan;
-use crate::staged::{Float64, ImageWord, NumberFact, Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{AllocKind, CallKind, Float64, ImageWord, NumberFact, Passed, Stage, StagedRecordSpace, Table};
 use crate::staged::machine::Machine;
 use crate::staged::wasm::Width;
 use crate::wasm::conversion::ScalarConversionOperator;
@@ -35,6 +35,22 @@ impl<S: Stage> Stage for Guided<S> {
     type Cond = GuidedCond<S>;
     type Miss = S::Miss;
     type Imm = GuidedImm<S::Imm>;
+    fn call(&mut self, kind: CallKind) {
+        self.inner().call(kind);
+        self.abstract_op(|f| Stage::call(f, kind));
+    }
+    fn allocate(&mut self, kind: AllocKind) {
+        self.inner().allocate(kind);
+        self.abstract_op(|f| Stage::allocate(f, kind));
+    }
+    fn heap_read(&mut self) {
+        self.inner().heap_read();
+        self.abstract_op(|f| Stage::heap_read(f));
+    }
+    fn heap_write(&mut self) {
+        self.inner().heap_write();
+        self.abstract_op(|f| Stage::heap_write(f));
+    }
 
     fn site(&mut self, v: u64) -> Self::Imm {
         GuidedImm {

@@ -4,7 +4,7 @@ use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
 use super::wasm_concrete::ConcreteWasm;
-use super::{Stage, Table};
+use super::{AllocKind, CallKind, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -99,6 +99,10 @@ impl Stage for Concrete {
     type Cond = bool;
     type Miss = ();
     type Imm = u64;
+    fn call(&mut self, _kind: CallKind) {}
+    fn allocate(&mut self, _kind: AllocKind) {}
+    fn heap_read(&mut self) {}
+    fn heap_write(&mut self) {}
 
     #[inline]
     fn site(&mut self, v: u64) -> u64 {

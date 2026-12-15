@@ -30,6 +30,11 @@ pub(crate) const HEAP_READ: Effects = Effects::READS_HEAP.union(Effects::reads_r
 /// An opcode row that writes the heap.
 pub(crate) const HEAP_WRITE: Effects = Effects::WRITES_HEAP.union(Effects::writes_regions(HEAP_MASK));
 
+/// Reads `region`: a read of any region but the frame is a heap read.
+pub(super) const fn reads(region: Region) -> Effects {
+    Effects::reads_region(region as u32).union(heap_flag(region, Effects::READS_HEAP))
+}
+
 /// Writes `region`: a write of any region but the frame is a heap write.
 pub(super) const fn writes(region: Region) -> Effects {
     Effects::writes_region(region as u32).union(heap_flag(region, Effects::WRITES_HEAP))

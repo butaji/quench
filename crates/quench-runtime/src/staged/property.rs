@@ -50,6 +50,7 @@ pub(in crate::staged) fn read_with<S: Stage, F: PropertyFrame<S>>(
     plan: FieldPlan<'_>,
     miss: S::Miss,
 ) -> Option<S::Word> {
+    stage.heap_read();
     match plan {
         FieldPlan::Arms(list) => {
             let at = frame.receiver_record(stage, owner, object, readable, miss)?;
