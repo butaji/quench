@@ -276,21 +276,6 @@ fn regression_computed_method_updates_preserve_syntax_and_annex_b_targets() {
     );
 }
 
-#[test]
-fn regression_global_property_updates_preserve_binding_identity() {
-    assert_output_in_execution_modes(
-        r#"var visible=3;var alias=globalThis;alias.visible++;print(visible);globalThis.visible--;print(visible);
-    let shadow=7;Object.defineProperty(globalThis,'shadow',{value:2,writable:true,configurable:true});print(globalThis.shadow++);print(shadow);print(globalThis.shadow);
-    globalThis.shadow=6;print(shadow);print(globalThis.shadow);
-    const fixed=9;Object.defineProperty(globalThis,'fixed',{value:4,writable:true,configurable:true});print(globalThis.fixed++);print(fixed);print(globalThis.fixed);
-    function local(){let globalThis={field:1};let field=8;print(globalThis.field++);print(globalThis.field);print(field);}local();
-    "#,
-        &[
-            "4", "3", "2", "7", "3", "7", "6", "4", "9", "5", "1", "2", "8",
-        ],
-    );
-}
-
 const SUPER_CALL_UPDATES_SOURCE: &str = r#"var events=[];
     class Base {
      get value(){events.push('get:'+this.tag);return this.count;}

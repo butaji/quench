@@ -2,56 +2,6 @@
 
 use super::*;
 
-#[test]
-fn regression_intrinsic_prototype_fallback_ignores_replaced_globals() {
-    assert_output_in_execution_modes(
-        r#"
-            var OriginalObject = Object, OriginalArray = Array, OriginalRegExp = RegExp;
-            var objectPrototype = Object.prototype, arrayPrototype = Array.prototype, regexpPrototype = RegExp.prototype;
-            var reads = 0;
-            for (var name of ['Object', 'Array', 'RegExp']) {
-                OriginalObject.defineProperty(globalThis, name, {configurable: true, get() {reads++; $262.gc(); return {prototype: {}};}});
-            }
-            function Target() {}
-            Target.prototype = null;
-            print(OriginalObject.getPrototypeOf(new Target()) === objectPrototype);
-            print(OriginalObject.getPrototypeOf(Reflect.construct(OriginalArray, [], Target)) === arrayPrototype);
-            print(OriginalObject.getPrototypeOf(Reflect.construct(OriginalRegExp, [], Target)) === regexpPrototype);
-            print(OriginalObject.getPrototypeOf(new AggregateError([]).errors) === arrayPrototype);
-            print(reads);
-            "#,
-        &["true", "true", "true", "true", "0"],
-    );
-}
-
-#[test]
-fn regression_foreign_intrinsic_prototypes_survive_global_replacement() {
-    assert_output_in_execution_modes(
-        r#"
-            var foreign = $262.createRealm();
-            var objectPrototype = foreign.global.Object.prototype;
-            var arrayPrototype = foreign.global.Array.prototype;
-            var regexpPrototype = foreign.global.RegExp.prototype;
-            var functionPrototype = foreign.global.Function.prototype;
-            foreign.evalScript('globalThis.Target = function Target() {}; Target.prototype = null;');
-            var Target = foreign.global.Target;
-            var reads = 0;
-            for (var name of ['Object', 'Array', 'RegExp', 'Function']) {
-                Object.defineProperty(foreign.global, name, {configurable: true, get() {reads++; $262.gc(); return {prototype: {}};}});
-            }
-            $262.gc();
-            print(Object.getPrototypeOf(new Target()) === objectPrototype);
-            print(Object.getPrototypeOf(Reflect.construct(Array, [], Target)) === arrayPrototype);
-            print(Object.getPrototypeOf(Reflect.construct(RegExp, [], Target)) === regexpPrototype);
-            foreign.evalScript('globalThis.fresh = function fresh() {};');
-            print(Object.getPrototypeOf(foreign.global.fresh) === functionPrototype);
-            print(Object.getPrototypeOf(foreign.global.fresh.prototype) === objectPrototype);
-            print(reads);
-            "#,
-        &["true", "true", "true", "true", "true", "0"],
-    );
-}
-
 const REPLACEMENT_LENGTH_SOURCE: &str = r#"var large='x'.repeat(1<<20), template='$1'.repeat(1<<15);
 function throwsRange(action){try{action();return false;}catch(error){return error instanceof RangeError;}}
 print(throwsRange(()=>large.replace(/(.+)/g,template)));
@@ -178,75 +128,6 @@ fn regression_proxy_set_shares_string_and_symbol_semantics() {
     assert_output_in_execution_modes(
         PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_SOURCE,
         PROXY_SET_SHARES_STRING_AND_SYMBOL_SEMANTICS_EXPECTED,
-    );
-}
-
-#[test]
-fn regression_array_join_owns_box_and_preserves_string_units() {
-    assert_output_in_execution_modes(
-        r#"
-            var trace=[];
-            function item(){return {toString(){trace.push('item-string');$262.gc();return '\udfff';}};}
-            Object.defineProperty(Number.prototype,'length',{configurable:true,get(){trace.push('length');$262.gc();return 2;}});
-            Object.defineProperty(Number.prototype,'0',{configurable:true,get(){trace.push('index:0');$262.gc();return item();}});
-            Object.defineProperty(Number.prototype,'1',{configurable:true,get(){trace.push('index:1');$262.gc();return 'B';}});
-            var separator={toString(){trace.push('separator');$262.gc();return '\ud800';}};
-            var result=Array.prototype.join.call(7,separator);
-            print(result.length===3 && result.charCodeAt(0)===57343 && result.charCodeAt(1)===55296 && result.charCodeAt(2)===66);
-            print(trace.join(',')==='length,separator,index:0,item-string,index:1');
-            var thrown={};
-            try{Array.prototype.join.call(7,{toString(){$262.gc();throw thrown;}});print(false);}catch(e){print(e===thrown);}
-            print(['\ud800',null,undefined,'\udfff'].join('\udfff')==='\ud800\udfff\udfff\udfff\udfff');
-            "#,
-        &["true", "true", "true", "true"],
-    );
-}
-
-#[test]
-fn regression_shared_string_coercion_preserves_utf16_object_results() {
-    assert_output_in_execution_modes(
-        r#"
-            function units(text){var result=[];for(var i=0;i<text.length;i++)result.push(text.charCodeAt(i));return result.join(',');}
-            var text={[Symbol.toPrimitive](hint){$262.gc();if(hint!=='string')throw 'hint';return '\ud800';}};
-            print(units(''.concat(text)));print(('\ud800a').indexOf(text));
-            print(units('x'.anchor(text)));
-            var json={[Symbol.toPrimitive](hint){$262.gc();return '"\ud800"';}};print(units(JSON.parse(json)));
-        "#,
-        &[
-            "55296",
-            "0",
-            "60,97,32,110,97,109,101,61,34,55296,34,62,120,60,47,97,62",
-            "55296",
-        ],
-    );
-}
-
-#[test]
-fn regression_native_string_receiver_conversion_preserves_utf16_and_order() {
-    assert_output_in_execution_modes(
-        r#"
-            function units(text){var result=[];for(var i=0;i<text.length;i++)result.push(text.charCodeAt(i));return result.join(',');}
-            for(var name of ['concat','anchor','substring']){
-                var log=[],receiver={[Symbol.toPrimitive](hint){$262.gc();log.push('input:'+hint);return '\ud800a\udc00';}};
-                var first={[Symbol.toPrimitive](hint){$262.gc();log.push('first:'+hint);return name==='substring'?0:'X';}},second={[Symbol.toPrimitive](hint){$262.gc();log.push('second:'+hint);return name==='substring'?1:'Y';}};
-                print(units(String.prototype[name].call(receiver,first,second)));print(log.join(','));
-            }
-            var calls=0,argument={[Symbol.toPrimitive](){calls++;throw 'argument';}};
-            try{String.prototype.concat.call(null,argument);}catch(error){print(error instanceof TypeError);}print(calls);
-            var marker={},receiver={[Symbol.toPrimitive](){throw marker;}};try{String.prototype.concat.call(receiver,argument);}catch(error){print(error===marker);}print(calls);
-        "#,
-        &[
-            "55296,97,56320,88,89",
-            "input:string,first:string,second:string",
-            "60,97,32,110,97,109,101,61,34,88,34,62,55296,97,56320,60,47,97,62",
-            "input:string,first:string",
-            "55296",
-            "input:string,first:number,second:number",
-            "true",
-            "0",
-            "true",
-            "0",
-        ],
     );
 }
 

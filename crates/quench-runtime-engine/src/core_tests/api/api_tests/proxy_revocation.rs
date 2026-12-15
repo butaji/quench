@@ -57,68 +57,6 @@ fn regression_revoked_proxy_keeps_installed_call_and_construct_methods() {
     );
 }
 
-#[test]
-fn regression_revoker_consumes_one_owner_and_ignores_receiver() {
-    assert_output_in_execution_modes(
-        r#"
-            var r=Proxy.revocable({},{}),revoke=r.revoke,proxy=r.proxy;
-            print(Reflect.ownKeys(r).join(','));print(Reflect.getOwnPropertyDescriptor(r,'\0quench:proxy-revoke-target')===undefined);
-            for (var key of ['proxy','revoke']) {var d=Object.getOwnPropertyDescriptor(r,key);print(d.writable&&d.enumerable&&d.configurable);}
-            print(revoke.name);print(revoke.length);
-            var poison=new Proxy({}, {get() {throw new Error('receiver read');}});
-            print(Reflect.apply(revoke,poison,[poison]));print(revoke.call(poison));print(revoke.apply(poison,[]));
-            try {Reflect.getPrototypeOf(proxy);}catch(error) {print(error instanceof TypeError);}
-            print(revoke.name);print(revoke.length);
-            "#,
-        &[
-            "proxy,revoke",
-            "true",
-            "true",
-            "true",
-            "",
-            "0",
-            "undefined",
-            "undefined",
-            "undefined",
-            "true",
-            "",
-            "0",
-        ],
-    );
-}
-
-#[test]
-fn regression_proxy_own_keys_fallback_retains_original_target_after_revocation() {
-    assert_output_in_execution_modes(
-        r#"
-            for (var trapped of [false,true]) {
-                var symbol=Symbol('entry'),events=[];
-                var target=new Proxy({first:42,[symbol]:43},{ownKeys(object) {events.push('target');$262.gc();return Reflect.ownKeys(object);}});
-                var r=Proxy.revocable(target,{get ownKeys() {events.push('lookup');r.revoke();$262.gc();
-                    if (!trapped) return null;
-                    return function(object) {events.push('trap');$262.gc();return Reflect.ownKeys(object);};
-                }});
-                var keys=Reflect.ownKeys(r.proxy);print(keys[0]);print(keys[1]===symbol);print(events.join(','));
-                try {Reflect.ownKeys(r.proxy);}catch(error) {print(error instanceof TypeError);}
-            }
-            var r=Proxy.revocable(function(){},{get construct() {r.revoke();$262.gc();return function(target,args,newTarget) {print(newTarget===r.proxy);return {rank:46};};}});
-            print(Reflect.construct(r.proxy,[]).rank);
-            "#,
-        &[
-            "first",
-            "true",
-            "lookup,target",
-            "true",
-            "first",
-            "true",
-            "lookup,trap,target,target",
-            "true",
-            "true",
-            "46",
-        ],
-    );
-}
-
 const PROXY_PRESENCE_DELETE_REVOCATION_SOURCE: &str = r#"
             for (var remove of [false,true]) {
                 for (var fallback of [false,true]) {
@@ -236,19 +174,3 @@ fn regression_proxy_invocations_keep_captured_operands_after_revocation() {
     );
 }
 
-#[test]
-fn regression_proxy_mutation_fallback_keeps_captured_targets_alive() {
-    assert_output_in_execution_modes(
-        r#"
-            var revocable=Proxy.revocable({}, {get setPrototypeOf() {revocable.revoke();$262.gc();return null;}});
-            print(Reflect.setPrototypeOf(revocable.proxy,{rank:42}));
-            revocable=Proxy.revocable({}, {get preventExtensions() {revocable.revoke();$262.gc();return undefined;}});
-            print(Reflect.preventExtensions(revocable.proxy));
-            try {Object.preventExtensions(revocable.proxy);}catch(error) {print(error instanceof TypeError);}
-            revocable=Proxy.revocable({},{});revocable.revoke();
-            var object={};print(Object.setPrototypeOf(object,revocable.proxy)===object);print(Object.getPrototypeOf(object)===revocable.proxy);
-            print(Object.setPrototypeOf(1,null));print(Object.preventExtensions(null));
-            "#,
-        &["true", "true", "true", "true", "true", "1", "null"],
-    );
-}

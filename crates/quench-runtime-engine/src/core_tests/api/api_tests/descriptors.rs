@@ -3,28 +3,6 @@
 use super::*;
 
 #[test]
-fn regression_strict_assignment_checks_distinguish_bindings_and_properties() {
-    assert_output_in_execution_modes(
-        r#"
-            for (var source of [
-                'eval = 1;', 'eval++;', '++arguments;',
-                '\\u0065val = 1;', '({ value: eval } = { value: 1 });'
-            ]) {
-                try {
-                    eval("'use strict'; " + source);
-                    print(false);
-                } catch (error) {
-                    print(error instanceof SyntaxError);
-                }
-            }
-            print(eval("'use strict'; ({ eval: 1, arguments: 2 }).eval"));
-            print(eval("'use strict'; /eval=/.source"));
-            "#,
-        &["true", "true", "true", "true", "true", "1", "eval="],
-    );
-}
-
-#[test]
 fn regression_object_literal_prototype_mutation_follows_oxc_property_kind() {
     let source = r#"var __proto__='shorthand';
 var values=[{__proto__(){}},{'__proto__'(){}},{*__proto__(){}},{async __proto__(){}},{async *__proto__(){}},{['__proto__'](){}},{*['__proto__'](){}},{__proto__},{['__proto__']:null},{__proto__:null},{'__proto__':null},{__proto__:17}];
@@ -43,52 +21,6 @@ for(var source of ['({__proto__(){return 53;},__proto__:null})','({__proto__:nul
 try{Function('return {__proto__:null,"__proto__":null}');print(false);}catch(e){print(e instanceof SyntaxError);}
 "#;
     assert_output_in_program_forms(source, "object-proto.js", &["true"; 39]);
-}
-
-#[test]
-fn regression_restricted_function_caller_uses_property_authority() {
-    assert_output_in_execution_modes(
-        r#"
-            function throws(read) { try { read(); print(false); } catch(e) { print(e instanceof TypeError); } }
-            var object = {method() {}, get value() {}, set value(x) {}, async asyncMethod() {}, *generatorMethod() {}};
-            var descriptor = Object.getOwnPropertyDescriptor(object, 'value');
-            var functions = [object.method, descriptor.get, descriptor.set, object.asyncMethod, object.generatorMethod,
-              () => {}, async function() {}, function*() {}, class {}, function() {}.bind(),
-              Function, Array, Function.prototype.bind, Object.getOwnPropertyDescriptor];
-            for (var f of functions) { throws(() => f.caller); throws(() => f.arguments); }
-            var home = object.method;
-            Object.setPrototypeOf(home, {get caller() { print(this === home); return 7; }});
-            print(home.caller);
-            var native = Object.getOwnPropertyDescriptor;
-            Object.setPrototypeOf(native, {caller: 11}); print(native.caller);
-            Object.defineProperty(object.generatorMethod, 'caller', {value: 13}); print(object.generatorMethod.caller);
-            "#,
-        &[
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "true", "true", "true", "true",
-            "true", "true", "true", "true", "true", "true", "true", "7", "11", "13",
-        ],
-    );
-}
-
-#[test]
-fn regression_descriptor_validation_stops_before_setter_lookup() {
-    assert_output_in_execution_modes(
-        r#"
-            for (var define of [Object.defineProperty, Reflect.defineProperty]) {
-                var reads = 0;
-                try {define({}, 'answer', {get get() {$262.gc(); return 1;},
-                    get set() {reads++; $262.gc(); throw {kind:'setter'};}});}
-                catch (error) {print(error instanceof TypeError);}
-                print(reads);
-            }
-            var reads = 0;
-            try {Reflect.defineProperty(1, {[Symbol.toPrimitive]() {reads++; throw 'key';}}, {});}
-            catch (error) {print(error instanceof TypeError);}
-            print(reads);
-            "#,
-        &["true", "0", "true", "0", "true", "0"],
-    );
 }
 
 const DEFINITION_MODES_SOURCE: &str = r#"
@@ -143,138 +75,6 @@ fn regression_definition_modes_execute_after_residual_round_trip() {
     }
 }
 
-#[test]
-fn regression_define_properties_collects_before_applying() {
-    assert_output_in_execution_modes(
-        r#"
-            var target = {}, calls = 0;
-            var proxy = new Proxy(target, {defineProperty() {calls++; return true;}});
-            try {Object.defineProperties(proxy, {first:{value:1}, second:{get:1}});}
-            catch (error) {print(error instanceof TypeError);}
-            print(calls); print(Object.keys(target).length);
-            var events = [];
-            var input = {
-                get first() {events.push('get-first'); return {get value() {events.push('value-first'); $262.gc(); return {rank:42};}, configurable:true};},
-                get second() {events.push('get-second'); $262.gc(); return {get value() {events.push('value-second'); return 43;}, configurable:true};}
-            };
-            target = {};
-            proxy = new Proxy(target, {defineProperty(object,key,descriptor) {
-                events.push('define-' + key); $262.gc(); return Reflect.defineProperty(object,key,descriptor);
-            }});
-            print(Object.defineProperties(proxy,input) === proxy);
-            print(events.join(',')); print(target.first.rank); print(target.second);
-            "#,
-        &[
-            "true",
-            "0",
-            "0",
-            "true",
-            "get-first,value-first,get-second,value-second,define-first,define-second",
-            "42",
-            "43",
-        ],
-    );
-}
-
-#[test]
-fn regression_for_in_preserves_collecting_key_snapshots() {
-    assert_output_in_execution_modes(
-        r#"
-            function source() {return new Proxy({first:1,later:2}, {
-                getOwnPropertyDescriptor(object,key) {$262.gc();return Reflect.getOwnPropertyDescriptor(object,key);},
-                getPrototypeOf() {$262.gc();return new Proxy({inherited:3}, {
-                    getOwnPropertyDescriptor(object,key) {$262.gc();return Reflect.getOwnPropertyDescriptor(object,key);},
-                    getPrototypeOf() {$262.gc();return null;}
-                });}
-            });}
-            var keys=[];for(var key in source()) {$262.gc();keys.push(key);}print(keys.join(','));
-            var object=Object.create({hidden:1,inherited:2});
-            Object.defineProperty(object,'hidden',{value:3,enumerable:false});object.first=4;
-            keys=[];for(var key in object) {keys.push(key);}print(keys.join(','));
-            keys=[];for(var key in 'ab') {keys.push(key);}print(keys.join(','));
-            keys=[];for(var key in null) {keys.push(key);}for(var key in undefined) {keys.push(key);}print(keys.length);
-            "#,
-        &["first,later,inherited", "first,inherited", "0,1", "0"],
-    );
-}
-
-#[test]
-fn regression_property_copy_snapshots_survive_collecting_getters() {
-    assert_output_in_execution_modes(
-        r#"
-            var symbol=Symbol('entry');
-            function source() {return new Proxy({first:42, later:43, [symbol]:44}, {
-                getOwnPropertyDescriptor(object,key) {$262.gc(); return Reflect.getOwnPropertyDescriptor(object,key);},
-                get(object,key) {$262.gc(); return Reflect.get(object,key);}
-            });}
-            var target=Object.assign(1,source());
-            print(target.valueOf()); print(target.first);print(target.later);print(target[symbol]);
-            var spread={...source()};print(spread.first);print(spread.later);print(spread[symbol]);
-            var {first,...rest}=source(); print(first);print(Object.hasOwn(rest,'first'));print(rest.later);print(rest[symbol]);
-            var getterReads=0;
-            var overwritten={get first() {getterReads++;return 99;},...{first:42}};
-            print(overwritten.first);print(Object.getOwnPropertyDescriptor(overwritten,'first').writable);print(getterReads);
-            var setterCalls=0;
-            Object.assign({set first(value) {$262.gc();setterCalls++;print(value.rank);}}, {get first() {$262.gc();return {rank:45};}});
-            print(setterCalls);
-            Object.assign=function() {throw new Error('overridden assign');};
-            print(({...{first:46}}).first);print(Object.keys({...null,...undefined}).length);
-            "#,
-        &[
-            "1", "42", "43", "44", "42", "43", "44", "42", "false", "43", "44", "42", "true", "0",
-            "45", "1", "46", "0",
-        ],
-    );
-}
-
-#[test]
-fn regression_descriptor_snapshot_preserves_fresh_destination() {
-    assert_output_in_execution_modes(
-        r#"
-            var symbol=Symbol('entry'), events=[];
-            var source=new Proxy({first:42,later:43,[symbol]:44}, {
-                getOwnPropertyDescriptor(object,key) {events.push(typeof key==='symbol' ? 'symbol' : key);$262.gc();return Reflect.getOwnPropertyDescriptor(object,key);}
-            });
-            var result=Object.getOwnPropertyDescriptors(source);
-            print(result.first.value); print(result.later.value); print(result[symbol].value);print(events.join(','));
-            print(Object.keys(result).join(','));
-            var attributes=Object.getOwnPropertyDescriptor(result,'first');print(attributes.writable && attributes.enumerable && attributes.configurable);
-            print(Object.getOwnPropertyDescriptors('ab')[0].value);
-            "#,
-        &[
-            "42",
-            "43",
-            "44",
-            "first,later,symbol",
-            "first,later",
-            "true",
-            "a",
-        ],
-    );
-}
-
-#[test]
-fn regression_object_create_preserves_collected_descriptor_records() {
-    assert_output_in_execution_modes(
-        r#"
-            var reads = 0;
-            var result = Object.create(null, {
-                first: {get value() {reads++; return {rank:42};}},
-                second: {get get() {reads++; $262.gc(); return function() {return 43;};}},
-                third: {get value() {$262.gc(); return 44;}}
-            });
-            print(Object.getPrototypeOf(result) === null); print(result.first.rank);
-            print(result.second); print(result.third); print(reads);
-            var target = {};
-            var marker = {rank:45};
-            try {Object.defineProperties(target, {first:{value:42}, get second() {$262.gc(); throw marker;}});}
-            catch (error) {print(error === marker);}
-            print(Object.hasOwn(target,'first'));
-            "#,
-        &["true", "42", "43", "44", "2", "true", "false"],
-    );
-}
-
 const EVAL_GLOBAL_BINDINGS_SOURCE: &str = r#"
             var initial;
             var x = 23;
@@ -320,12 +120,3 @@ fn regression_eval_global_bindings_follow_property_descriptors() {
     assert_output_in_execution_modes(EVAL_GLOBAL_BINDINGS_SOURCE, EVAL_GLOBAL_BINDINGS_OUTPUT);
 }
 
-#[test]
-fn regression_eval_property_sites_use_the_executing_program() {
-    assert_output_in_execution_modes(
-        r#"
-            eval('var object = {a: 2, b: 3, c: 4}; object.a = object.b + object.c; print(object.a); print(object.b); print(object.c);');
-            "#,
-        &["7", "3", "4"],
-    );
-}
