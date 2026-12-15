@@ -62,7 +62,7 @@ struct Source {
     raw: Fnv128,
     normalized: Vec<u8>,
     // Consecutive families share most of their sorted source prefix.
-    transition: Option<(Fnv, Fnv)>,
+    transition: Option<(Fnv128, Fnv128)>,
 }
 
 impl Sources {

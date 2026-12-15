@@ -41,7 +41,7 @@ pub const fn fnv128_bytes(mut hash: u128, bytes: &[u8]) -> u128 {
 /// A 128-bit FNV-1a state that hashes fields: each `field` or `fragments` sequence is framed by its
 /// length, so the concatenation of two fields is not ambiguous.
 #[allow(dead_code)] // The engine's build script hashes 64 bits only.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Fnv128(pub u128);
 
 #[allow(dead_code)] // The engine's build script hashes 64 bits only.
