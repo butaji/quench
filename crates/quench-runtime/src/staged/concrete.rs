@@ -156,11 +156,7 @@ impl ArenaStage for Concrete<Arenas> {
 
     #[inline(always)]
     fn table(&mut self, table: Table, _: Resolve) -> u64 {
-        match self.arenas.base(table) {
-            Some(base) => base,
-            // A static's address: no field to load.
-            None => crate::heap::layouts::table_base() as u64,
-        }
+        self.arenas.base(table)
     }
 }
 
