@@ -4,11 +4,9 @@ use super::errors::{self, StreamError};
 use super::readable::{adopt_options, needs_new, shape_events, READABLE_EVENTS};
 use super::state::{self, change};
 use super::writable::{WRITABLE_EVENTS, WRITABLE_OPTIONS};
-use super::{get_slot, intrinsic, next_tick, number, on, plain_method, put_bool, put_slot, Class, Slot};
+use super::{get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Slot};
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
-};
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName, Key as MemberKey, Member};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_nullish, methods, put, Context, Outcome,
     THIRD_ARGUMENT,
@@ -400,13 +398,10 @@ pub(crate) fn build_pass_through(c: &mut Context<'_>, transform: RootId) -> Outc
     let transform_prototype = get(c, transform, "prototype")?;
     c.set_prototype_rooted(prototype, transform_prototype)?;
     c.set_prototype_rooted(constructor, transform)?;
-    let members = [Member::Method(
-        Method::keyed(
-            MemberKey::Name("_transform"),
-            crate::host::shared_vm::marked_operation!("streamPassThroughTransform"),
-            MethodData::Plain,
-        )
-        .with_function_name(FunctionName::Empty),
+    let members = [plain_method(
+        "_transform",
+        crate::host::shared_vm::marked_operation!("streamPassThroughTransform"),
+        FunctionName::Empty,
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
     Ok(constructor)

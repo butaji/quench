@@ -1,7 +1,7 @@
 //! `internal/streams/legacy`: the `Stream` base class and its old-style `pipe`.
 
-use super::{emit, intrinsic, listener_count, on, plain_method, put_bool, remove_listener, Class};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, FunctionName, Member};
+use super::{emit, intrinsic, listener_count, on, put_bool, remove_listener, Class};
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, Context, Outcome, THIRD_ARGUMENT,
 };

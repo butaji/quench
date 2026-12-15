@@ -36,18 +36,7 @@ pub(crate) use ticks::Tick;
 
 use quench_runtime::{RootId, RootedError};
 
-use crate::host::shared_vm::MarkedOperation;
-use crate::modules::event_target_shared_vm::{FunctionName, Member, Method, MethodData};
 use crate::modules::js::{call_method, get, is_undefined, node_state, put, Context, Outcome};
-
-/// A plain method named `name` that runs `op`, its function named by `function`.
-pub(crate) const fn plain_method(
-    name: &'static str,
-    op: MarkedOperation,
-    function: FunctionName,
-) -> Member {
-    Member::Method(Method::named(name, op, MethodData::Plain).with_function_name(function))
-}
 
 /// The module's constructors.
 #[derive(Clone, Copy, PartialEq, Eq)]

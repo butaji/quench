@@ -4,8 +4,8 @@
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::errors;
 use super::state::{self, bits, change, raw_bits};
-use super::{attempt, emit, intrinsic, plain_method, tick, utils, Slot, Tick};
-use crate::modules::event_target_shared_vm::{install_members, Attrs, FunctionName, Member};
+use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, set_capture, Context, Outcome, THIRD_ARGUMENT,
 };

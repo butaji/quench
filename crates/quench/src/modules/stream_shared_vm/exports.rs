@@ -7,11 +7,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{call_method, get, Context, Outcome};
 
 use super::utils;
-use crate::modules::event_target_shared_vm::{
-    install_members, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName,
-    Key as MemberKey, Member, MethodData,
-};
-use super::plain_method;
+use crate::modules::event_target_shared_vm::{install_members, plain_method, Accessor, AccessorName, Attr, Attrs, DataValue, FunctionName, Key as MemberKey, Member, MethodData};
 
 /// Fills the `stream` export object, in Node's order of definition.
 pub(super) fn exports(
