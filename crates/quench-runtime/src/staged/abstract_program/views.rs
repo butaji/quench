@@ -1,6 +1,6 @@
 //! Elide views when every observer has a proven result. Reject escaping sites independently, including uses
 //! through joins that no longer retain a unique receiver.
-use super::{Abstract, BitSet, Effect, ResidualProgram, Slot, Solved, Type};
+use super::{Abstract, BitSet, Effect, Slot, Solved, Type};
 use crate::bytecode::{Op, WideInstruction};
 use crate::compile::liveness::{RegisterSet, transfer};
 use crate::staged::Operation;
@@ -8,6 +8,7 @@ use crate::staged::abstract_frame::{Access, Snapshot};
 use crate::staged::abstract_host::numbers::exact_number;
 use crate::staged::abstract_objects::Contents;
 use crate::staged::abstract_stage::Site;
+use crate::staged::program_set::ProgramSet;
 
 impl Abstract {
     pub fn virtual_view(&self, slot: Slot) -> bool {
@@ -29,7 +30,7 @@ fn single(stage: &Abstract, slot: Slot) -> Option<Site> {
 #[cold]
 pub(super) fn scalarize(
     stage: &mut Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     solved: &mut [Option<Solved>],
 ) {
     stage.objects.virtual_views.clear();
@@ -47,7 +48,7 @@ pub(super) fn scalarize(
     let mut edits = Vec::new();
     for (index, body) in solved.iter().enumerate() {
         let Some(body) = body else { continue };
-        if !check_body(stage, program, body, &mut demand, |pc, site, effect| {
+        if !check_body(stage, set, body, &mut demand, |pc, site, effect| {
             edits.push((index, pc, site, effect));
         }) {
             return;
@@ -168,14 +169,16 @@ impl Demand {
     }
 }
 
+/// Checks one body under its own file's tables: `program` is the file that defines its function.
 fn check_body(
     stage: &Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     body: &Solved,
     demand: &mut Demand,
     mut edit: impl FnMut(usize, Site, (Effect, Effect)),
 ) -> bool {
-    let function = program.function(body.source as usize);
+    let (program, _) = set.function(body.source);
+    let function = set.record(body.source);
     if u32::from(function.registers) > RegisterSet::BITS {
         return false;
     }
@@ -203,7 +206,7 @@ fn check_body(
 
 fn candidate(
     stage: &Abstract,
-    program: &ResidualProgram,
+    set: &ProgramSet<'_>,
     body: &Solved,
     (pc, instruction): (usize, WideInstruction),
     row: &Snapshot,

@@ -68,17 +68,18 @@ impl<H: Homes> ClosedFrame<'_, H> {
                 || ty.is_subtype(quench_runtime::typed_ir::Type::NULLABLE_DIRECT_OBJECT)
         })
     }
-    /// The record holding the planned environment slot (`SlotAt::Sealed`), out `links` parent links, and its place.
+    /// The record holding `at` (`SlotAt::Sealed`), out `links` parent links, and its place.
     fn slot_record(
         &mut self,
         stage: &mut Emit<'_, '_>,
+        at: SlotAt,
     ) -> Option<(ir::Value, staged::sealed::Place, bool)> {
         let SlotAt::Sealed {
             record,
             links,
             place,
             widen,
-        } = self.plans.slot?
+        } = at
         else {
             return None;
         };
@@ -91,24 +92,32 @@ impl<H: Homes> ClosedFrame<'_, H> {
     }
     /// The planned environment slot's value: its word at its place, or nothing for one the build holds whole.
     pub(super) fn slot_read(&mut self, stage: &mut Emit<'_, '_>) -> Option<(ir::Value, Rep)> {
-        if let SlotAt::Known = self.plans.slot? {
+        let at = self.plans.slot?;
+        self.read_at(stage, at)
+    }
+    /// The value at `at`: its word at its place, or nothing for one the build holds whole.
+    fn read_at(&mut self, stage: &mut Emit<'_, '_>, at: SlotAt) -> Option<(ir::Value, Rep)> {
+        if let SlotAt::Known = at {
             return Some((stage.constant(0), Rep::Static));
         }
-        let (record, place, _) = self.slot_record(stage)?;
+        let (record, place, _) = self.slot_record(stage, at)?;
         let word = staged::sealed::read(stage, record, place);
         let rep = held_rep(place.held);
         Some((byte_of(stage.builder, word, rep), rep))
     }
-    /// Writes `value` to the planned environment slot, widened where its place holds a binary64.
+    /// Writes `value` to the planned environment slot, widened where its place holds a binary64. A word a binary64 slot
+    /// takes is `undefined`'s (the slot's join admits no other word), which it holds as its Number-or-undefined binary64.
     pub(super) fn slot_write(&mut self, stage: &mut Emit<'_, '_>, value: ir::Value) -> Option<()> {
-        if let SlotAt::Known = self.plans.slot? {
+        let at = self.plans.slot?;
+        if let SlotAt::Known = at {
             return Some(());
         }
-        let (record, place, widen) = self.slot_record(stage)?;
-        let value = if widen {
-            widened(stage, value, place.held)
-        } else {
-            value
+        let (record, place, widen) = self.slot_record(stage, at)?;
+        let word = stage.builder.func().dfg.value_type(value) == ir::types::I64;
+        let value = match place.held {
+            _ if widen => widened(stage, value, place.held),
+            staged::sealed::Held::Float64 if word => closed_code::maybe_of_absent(stage.builder, value),
+            _ => value,
         };
         staged::sealed::write(stage, record, place, value);
         Some(())
@@ -188,23 +197,25 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         if !self.plans.call {
             return None;
         }
-        use staged::abstract_frame::Effect;
-        match self.homes.snapshot().and_then(|row| row.effect) {
-            Some(Effect::Math { call, first, second }) => {
-                let (word, rep) = staged::call_native::math_from_frame(stage, self, call, first, second)?;
-                self.homes.write(stage.builder, site.result, word, rep);
-                return Some(word);
-            }
-            Some(Effect::Choice(choice)) => return self.select_literal(stage, site.result, choice),
-            Some(Effect::Recognize { source, grammar, .. }) => {
-                let (text, Rep::Word) = self.operand(stage, Operand::register(source))? else {
-                    return None;
-                };
-                let present = grammar.recognizes(stage, text);
-                self.homes.write(stage.builder, site.result, present, Rep::Byte);
-                return Some(present);
-            }
-            _ => {}
+        let (math, choice, recognize) = match self.homes.row() {
+            Some(row) => (row.math(), row.choice(), row.recognize()),
+            None => (None, None, None),
+        };
+        if let Some((call, first, second)) = math {
+            let (word, rep) = staged::call_native::math_from_frame(stage, self, call, first, second)?;
+            self.homes.write(stage.builder, site.result, word, rep);
+            return Some(word);
+        }
+        if let Some(choice) = choice {
+            return self.select_literal(stage, site.result, choice);
+        }
+        if let Some((source, grammar)) = recognize {
+            let (text, Rep::Word) = self.operand(stage, Operand::register(source))? else {
+                return None;
+            };
+            let present = grammar.recognizes(stage, text);
+            self.homes.write(stage.builder, site.result, present, Rep::Byte);
+            return Some(present);
         }
         self.called = Some(*site);
         Some(stage.constant(0))
@@ -217,7 +228,7 @@ impl<H: Homes> ClosedFrame<'_, H> {
         &mut self,
         stage: &mut Emit<'_, '_>,
         result: Register,
-        choice: staged::abstract_frame::LiteralChoice,
+        choice: staged::proofs::LiteralChoice,
     ) -> Option<ir::Value> {
         let (input, Rep::Word) = self.operand(stage, Operand::register(choice.source))? else {
             return None;

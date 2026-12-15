@@ -7,6 +7,7 @@ use super::*;
 use crate::staged::abstract_frame::NormalResults;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
+use crate::staged::program_set::TextId;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
@@ -45,7 +46,7 @@ pub enum Count {
 pub enum Extra {
     Integer(i32),
     Boolean(bool),
-    Text(u32),
+    Text(TextId),
     Nil,
 }
 
@@ -97,9 +98,9 @@ impl Flow<'_> {
         let original = frame.effect.take();
         let call = self.arguments(pc, frame, original);
         let effect = match (call, self.program.as_mut()) {
-            (Some(Effect::Call(site, array)), Some((program, caller, calls))) => Some(realize(
+            (Some(Effect::Call(site, array)), Some((set, caller, calls))) => Some(realize(
                 (self.stage.get_mut(), calls),
-                (program, self.context),
+                set,
                 (*caller, frame),
                 (site, array),
             )),
@@ -125,8 +126,8 @@ impl Flow<'_> {
     /// if its initializer only moves registers or loads constants. Keep the
     /// initializing store itself, including its captured cell and all uses.
     fn overwritten_open(&self, source: u32, pc: usize, opened: u16) -> bool {
-        let Some((program, ..)) = self.program.as_ref() else { return false };
-        if !program.function(source as usize).handlers.is_empty() || self.code[pc].returns_from_frame() {
+        let Some((set, ..)) = self.program.as_ref() else { return false };
+        if !set.record(source).handlers.is_empty() || self.code[pc].returns_from_frame() {
             return false;
         }
         for (at, &row) in self.code.iter().enumerate().skip(pc + 1) {
@@ -179,14 +180,14 @@ impl Flow<'_> {
     /// A projected call names its body. A whole-function solve retains
     /// the callee value and can use the same summary for a unique closure.
     pub(super) fn resume(&self, pc: usize, frame: &mut AbstractFrame) -> bool {
-        let Some((program, _, calls)) = self.program.as_ref() else {
+        let Some((set, _, calls)) = self.program.as_ref() else {
             return true;
         };
         if matches!(self.effect_at(pc), Some(Effect::Abrupt)) {
             return false;
         }
         let Some(body) = self.callee_body(pc) else { return true };
-        let function = program.function(calls.source(body) as usize);
+        let function = set.record(calls.source(body));
         function.is_async || function.is_generator || calls.resume(body, frame)
     }
 
@@ -205,8 +206,7 @@ impl Flow<'_> {
     }
 
     /// Joins what the callee of the call at `pc` throws out of this function (`Calls::abrupt`).
-    /// A completely projected call has only its normal results. An
-    /// unresolved callee may throw any word.
+    /// A completely projected call has only its normal results. An unresolved callee may throw any word.
     pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
         if !call || self.effect_at(pc).and_then(Effect::normal_results).is_some() {
             return;
@@ -429,17 +429,18 @@ impl Flow<'_> {
     /// solve lazily and keep its answer for the remaining calls of this body.
     #[cold]
     fn dead_after(&mut self, source: u32, pc: usize, temp: Register) -> bool {
-        let Some((program, _, _)) = self.program.as_ref() else {
+        let Some((set, _, _)) = self.program.as_ref() else {
             return false;
         };
-        if let Some(masks) = program.register_root_masks(source) {
+        let (program, local) = set.function(source);
+        if let Some(masks) = program.register_root_masks(local) {
             return !masks.is_live(pc, temp);
         }
         self.masks
             .get_or_init(|| {
                 RegisterMasks::of(
-                    program.function(source as usize),
-                    *program,
+                    set.record(source),
+                    program,
                     &program.field_sites,
                     &program.superinstructions,
                 )

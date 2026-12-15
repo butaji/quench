@@ -395,3 +395,52 @@ fn a_store_past_the_elements_may_leave_a_hole() {
     let returned = solved_from_script("function g(x, y) { var a = [x, y, x]; a[7] = 4; return a[1]; } g(2, 3);", "g").returned;
     assert!(!returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER), "g returns {returned:?}");
 }
+
+#[test]
+fn a_prototype_method_stored_before_the_read_is_its_own_function() {
+    use quench_runtime::{ValueType, typed_ir::Type};
+    let source = "function C() { this.v = 1; } C.prototype.get = function () { return this.v; }; \
+                  function run() { var c = new C(); return c.get; } run();";
+    let returned = solved_from_script(source, "run").returned;
+    assert!(returned.ty.is_subtype(Type::language(ValueType::Function)), "run returns {returned:?}");
+}
+
+#[test]
+fn a_prototype_method_call_returns_its_number() {
+    let source = "function C() { this.v = 1; } C.prototype.get = function () { return this.v; }; \
+                  function run() { var c = new C(); return c.get(); } run();";
+    let returned = solved_from_script(source, "run").returned;
+    assert!(returned.ty.is_subtype(quench_runtime::typed_ir::Type::NUMBER), "run returns {returned:?}");
+}
+
+#[test]
+fn a_proto_store_redirects_the_chain_a_method_read_follows() {
+    use quench_runtime::{ValueType, typed_ir::Type};
+    let source = "function C() { } C.prototype.get = function () { return 1; }; \
+                  function run() { var c = new C(); c.__proto__ = {}; return c.get; } run();";
+    let returned = solved_from_script(source, "run").returned;
+    assert!(!returned.ty.is_subtype(Type::language(ValueType::Function)), "run returns {returned:?}");
+}
+
+#[test]
+fn a_prototype_replaced_after_its_method_store_keeps_the_missing_case() {
+    use quench_runtime::{ValueType, typed_ir::Type};
+    let source = "function C() { } C.prototype.get = function () { return 1; }; \
+                  C.prototype = {}; function run() { return new C().get; } run();";
+    let returned = solved_from_script(source, "run").returned;
+    assert!(!returned.ty.is_subtype(Type::language(ValueType::Function)), "run returns {returned:?}");
+}
+
+#[test]
+fn a_realm_array_of_a_length_holds_holes_of_that_length() {
+    use quench_runtime::staged::abstract_frame::Slot;
+    use quench_runtime::typed_ir::{IntRange, Type};
+    let source = "function run() { var a = new Array(3); a[0] = 1; \
+                  console.log(a[0] + a[1]); return a; } run();";
+    let (mut stage, solved) = common::solve_with_stage(source, None, "run");
+    let &[site] = stage.sites(solved.returned.value) else { panic!("one array site") };
+    assert_eq!(stage.dense_at(site), Some(3));
+    let read = stage.element_at(solved.returned, Slot::of_ints(IntRange { min: 1, max: 1 }));
+    assert!(Type::UNDEFINED.is_subtype(read.ty), "a hole reads undefined: {read:?}");
+    assert!(Type::NUMBER.is_subtype(read.ty), "a stored element reads a Number: {read:?}");
+}

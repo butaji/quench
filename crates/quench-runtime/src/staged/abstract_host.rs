@@ -11,6 +11,7 @@ use super::abstract_objects::{ELEMENTS, Position};
 use super::abstract_stage::Abstract;
 use super::abstract_word::AbstractWord;
 use super::host_rows::HostRow;
+use super::program_set::{ProgramSet, TextId};
 use crate::ValueType;
 use crate::typed_ir::{IntRange, Type};
 
@@ -57,7 +58,7 @@ pub(super) struct Bare {
     bodies: &'static [crate::bytecode::GlobalBody],
     installed: std::collections::HashMap<&'static str, u32>,
     strings: &'static [(&'static str, &'static str)],
-    literals: std::collections::HashMap<&'static str, u32>,
+    literals: std::collections::HashMap<&'static str, TextId>,
     methods: std::collections::HashMap<&'static str, HostBindings>,
     globals: HostBindings,
 }
@@ -147,26 +148,28 @@ impl Abstract {
     /// Match only declared bindings. A literal chunk has no parent and
     /// can never impersonate an installed closure with the same name.
     #[cold]
-    pub(super) fn bind_globals(&mut self, program: &crate::ResidualProgram) {
+    pub(super) fn bind_globals(&mut self, set: &ProgramSet<'_>) {
         let Some(bare) = &mut self.bare else { return };
         bare.installed.clear();
+        let count = set.function_count() as u32;
         for body in bare.bodies {
-            let found = program.functions.iter().rposition(|slot| {
-                let header = slot.header();
-                header.parent == Some(0)
-                    && header.name.and_then(|atom| program.atoms.get(atom as usize)) == Some(body.name)
+            let found = (0..count).rev().find(|&global| {
+                let header = set.header(global);
+                let file = set.file(global);
+                // A body is a child of its own file's root, and is named by its file's atom.
+                header.parent.map(|parent| set.sibling(global, parent)) == Some(set.global(file, 0))
+                    && header.name.and_then(|atom| {
+                        set.names().get(set.atom(file, atom) as usize).map(|name| &**name)
+                    }) == Some(body.name)
             });
             if let Some(index) = found {
-                bare.installed.insert(body.name, index as u32);
+                bare.installed.insert(body.name, index);
             }
         }
         bare.literals.clear();
         for &(name, text) in bare.strings {
-            let found = program.constants.iter().position(|entry| {
-                matches!(entry, crate::bytecode::Constant::String(s) if &**s == text)
-            });
-            if let Some(index) = found {
-                bare.literals.insert(name, index as u32);
+            if let Some(index) = set.find_text(text) {
+                bare.literals.insert(name, index);
             }
         }
     }
@@ -232,14 +235,8 @@ impl Abstract {
     }
 
     /// Keep the resolved callee unless the exact host operation is known.
-    pub(super) fn call_effect(
-        &self,
-        callee: Slot,
-        args: &[Slot],
-        program: &crate::ResidualProgram,
-        direct: bool,
-    ) -> Effect {
-        if direct && self.line_call(callee, args, program) {
+    pub(super) fn call_effect(&self, callee: Slot, args: &[Slot], direct: bool) -> Effect {
+        if direct && self.line_call(callee, args) {
             Effect::Line
         } else {
             Effect::Callee(callee)
@@ -248,7 +245,7 @@ impl Abstract {
 
     /// Which calls reduce to writing a line without further host steps.
     #[cold]
-    fn line_call(&self, callee: Slot, args: &[Slot], program: &crate::ResidualProgram) -> bool {
+    fn line_call(&self, callee: Slot, args: &[Slot]) -> bool {
         match self.host_value(callee) {
             Some(HostObject::ConsoleLog) => true,
             Some(HostObject::Operation(_, HostRow::AsciiOrIntegerLine))
@@ -258,10 +255,7 @@ impl Abstract {
                     && self.string_indices(&slot.value).is_some_and(|indices| {
                         !indices.is_empty()
                             && indices.iter().all(|&i| {
-                                matches!(
-                                    program.constants.get(i as usize),
-                                    Some(crate::bytecode::Constant::String(text)) if text.is_ascii()
-                                )
+                                self.objects.text_of(i).is_some_and(|text| text.is_ascii())
                             })
                     })
             }),

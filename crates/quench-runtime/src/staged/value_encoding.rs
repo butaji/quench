@@ -391,6 +391,11 @@ impl ValueLayout {
     /// with a Number is false for both, as NaN's is. No Number the residual computes carries this payload: its NaNs are
     /// the canonical one, and it declines the typed arrays that could build another.
     pub const NULL_NUMBER: u64 = Self::CANONICAL_NAN | 1;
+    /// The binary64 a Number-or-`undefined` home (`closed::Rep::MaybeNumber`) holds `undefined` as, beside every
+    /// Number including NaN: a quiet NaN of its own payload, apart from `NULL_NUMBER`'s. No arithmetic on canonical
+    /// inputs produces these exact bits (a NaN result carries an input's payload or the machine's default NaN), and
+    /// a read of the home as a Number turns them into the canonical NaN, so no Number value ever carries them.
+    pub const UNDEFINED_NUMBER: u64 = Self::CANONICAL_NAN | 2;
     /// The int32-or-absent word (`undefined` or `null`) holds where it is absent: an int32 is held sign-extended
     /// to a word, and this word is no sign-extended int32. Its low half is 0, so ToInt32 of the value (0 for `undefined`
     /// and `null`) and its truthiness read the low half alone.

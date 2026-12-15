@@ -3,9 +3,9 @@
 use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::bytecode::{ControlFlowLayout, Decoder};
-use quench_runtime::staged::abstract_stage::Abstract;
+use quench_runtime::staged::closed_world::Facts;
+use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
-use std::cell::RefCell;
 
 /// What a register or flow step did: defined its registers, realized its own jump or branch on its plan's successor
 /// blocks, ended in control the caller realizes (a return, raise or branch table), or decoded a call site the caller
@@ -27,13 +27,13 @@ pub enum Stepped {
 pub fn step(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
+    (plans, facts): (ClosedPlans, &Facts),
     instruction: WideInstruction,
     context: DecodeContext<'_>,
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
-    let Some(operation) = decoded_operation(plans, instruction, context, homes.snapshot()) else {
+    let Some(operation) = decoded_operation(plans, instruction, context, homes.row()) else {
         return Ok(None);
     };
     // A projected no-op has no residual access requiring a plan.
@@ -63,7 +63,8 @@ fn complete_plans(
     {
         plans.host = Some(immediate(builder, value).ok_or(Residue)?);
     }
-    if let Some(Effect::Literal(index)) = effect {
+    let literal = homes.row().and_then(RowFacts::literal);
+    if let Some(index) = literal {
         let address = homes.string_address(builder, index).ok_or(Residue)?;
         plans.host = Some((address, Rep::Word));
     }
@@ -85,7 +86,7 @@ fn complete_plans(
 fn run_row(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
+    (plans, facts): (ClosedPlans, &Facts),
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
@@ -102,7 +103,7 @@ fn run_row(
 fn execute(
     builder: &mut Builder<'_>,
     homes: &mut impl Homes,
-    (plans, facts): (ClosedPlans, &RefCell<Abstract>),
+    (plans, facts): (ClosedPlans, &Facts),
     miss: ir::Block,
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
@@ -193,7 +194,7 @@ fn decoded_operation<W>(
     plans: ClosedPlans,
     instruction: WideInstruction,
     context: DecodeContext<'_>,
-    snapshot: Option<&staged::abstract_frame::Snapshot>,
+    facts: Option<&RowFacts>,
 ) -> Option<staged::Operation<W, EmitProof>> {
     let decoded = staged::Operation::<W, EmitProof>::decode_projected(
         instruction,
@@ -203,7 +204,7 @@ fn decoded_operation<W>(
     );
     decoded.map(|operation| {
         operation
-            .projected(snapshot)
+            .projected(facts)
             .initialized(plans.initialized)
             .defined(&plans)
             .decided(plans.truth)

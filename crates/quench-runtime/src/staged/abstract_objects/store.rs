@@ -1,6 +1,7 @@
 //! The abstract object store. Reads, escape and representation proofs
 //! follow the same cells. A growing cell wakes its readers.
 use super::*;
+use crate::staged::program_set::{ProgramSet, TextId};
 
 impl Objects {
     /// Unknown-key reads and escape follow just this record's outgoing edges.
@@ -14,11 +15,12 @@ impl Objects {
             .map(|(&(_, atom), &value)| (atom, value))
     }
 
-    /// The objects of `program`, none stored yet.
+    /// The objects of the programs of `set`, none stored yet. The object sites are every file's, numbered
+    /// as `ProgramSet::object_site` gives them; the key rule is the set's (`ProgramSet::new` checked it).
     #[cold]
-    pub fn of(program: &ResidualProgram) -> Self {
-        let mut names: Vec<std::rc::Rc<str>> =
-            program.atoms.iter().map(std::rc::Rc::from).collect();
+    pub fn of(set: &ProgramSet<'_>) -> Self {
+        let program = set.entry();
+        let mut names: Vec<std::rc::Rc<str>> = set.names().to_vec();
         // The realm's own atoms a solve reads by itself: past the program's where it names none.
         let mut atom = |name: &str| match names.iter().position(|text| &**text == name) {
             Some(at) => at as u32,
@@ -28,22 +30,39 @@ impl Objects {
             }
         };
         let (prototype, length) = (atom("prototype"), atom("length"));
+        let proto_atom = atom("__proto__");
         let nullish = [atom("undefined"), atom("null")];
         let value_of = atom("valueOf");
         Self {
             key_rule: program.key_rule,
-            literals: (&program.object_sites)
-                .into_iter()
-                .map(|site| site.atoms.to_vec())
+            literals: set
+                .programs()
+                .flat_map(|(file, program)| {
+                    program.object_sites.iter().map(move |site| {
+                        site.atoms.iter().map(|&local| set.atom(file, local)).collect()
+                    })
+                })
                 .collect(),
             prototype,
+            proto_atom,
             length,
             nullish,
             value_of,
-            string_keys: crate::staged::abstract_keys::string_keys(program, &mut names),
+            string_keys: crate::staged::abstract_keys::string_keys(set.texts(), program.key_rule, &mut names),
+            texts: set.texts().to_vec(),
             names,
             ..Self::default()
         }
+    }
+
+    /// The text of global text id `text`, where the id names a string.
+    pub fn text_of(&self, text: TextId) -> Option<&str> {
+        self.texts.get(text.index() as usize)?.as_deref()
+    }
+
+    /// The atom of the property a string key of global text id `text` names, where the key names one.
+    pub fn string_key(&self, text: TextId) -> Option<u32> {
+        self.string_keys.get(text.index() as usize).copied().flatten()
     }
 }
 
@@ -68,6 +87,9 @@ impl Abstract {
         }
         if atom == self.objects.length {
             self.holed(base);
+        }
+        if atom == self.objects.proto_atom {
+            self.redirected(base);
         }
         let sites = self.sites(base.value).to_vec();
         for site in sites {
@@ -109,6 +131,7 @@ impl Abstract {
 
     /// Joins `value` into the cell `key`: the program's store, so a growth re-runs its readers.
     fn grow(&mut self, key: (Site, u32), value: Slot) {
+        self.leak([value]);
         let old = self.objects.cells.get(&key).copied().unwrap_or(Slot::UNSET);
         let mut new = old.join(self, value);
         if new == old {

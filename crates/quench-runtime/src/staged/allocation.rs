@@ -7,6 +7,7 @@
 
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
+use super::program_set::ConstantId;
 use crate::bytecode::{Register, RegisterList, RegisterWindow};
 
 /// What an allocation row makes. Every operand is static: the registers it reads are named by
@@ -38,8 +39,8 @@ pub enum Allocation {
     /// tier keeps it: while that callee is the realm's String method the site may answer its one
     /// shared object (`Vm::regexp_literal_argument_of`), keyed by the activation that evaluates it.
     RegExp { site: u32, callee: Option<Register> },
-    /// The array of the `count` program constants from constant `constant`.
-    ConstArray { constant: u32, count: u16 },
+    /// The array of the `count` program constants from constant `constant` (its file's, once `in_set`).
+    ConstArray { constant: ConstantId, count: u16 },
     /// An ordinary object of literal `site`'s shape holding registers `first` and `second`.
     ObjectPair {
         site: u32,
@@ -125,6 +126,36 @@ impl Allocation {
     }
 
     #[cfg(not(stencil_build))]
+    /// The allocation with the ids its decoding file numbers locally made global: a closure's function,
+    /// an object row's site and a constant array's constant, in the file that defines global function
+    /// `source` of `owner`'s set. Without a set the ids are the program's own.
+    pub fn in_set(self, owner: Option<(&super::program_set::ProgramSet<'_>, u32)>) -> Self {
+        let Some((set, source)) = owner else {
+            return self;
+        };
+        let file = set.file(source);
+        match self {
+            Self::Closure { function } => Self::Closure {
+                function: set.sibling(source, function),
+            },
+            Self::ConstArray { constant, count } => Self::ConstArray {
+                constant: set.constant(file, constant.index()),
+                count,
+            },
+            Self::ObjectPair { site, first, second } => Self::ObjectPair {
+                site: set.object_site(file, site),
+                first,
+                second,
+            },
+            Self::ObjectLiteral { site, window } => Self::ObjectLiteral {
+                site: set.object_site(file, site),
+                window,
+            },
+            other => other,
+        }
+    }
+
+    #[cfg(not(stencil_build))]
     /// The register `instruction` defines and the allocation it makes, given the instructions
     /// `following` it (an array literal's element definitions); `None` for an opcode that makes
     /// no such value.
@@ -181,7 +212,7 @@ impl Allocation {
                 callee: instruction.optional_register_b(),
             },
             Op::MakeConstArray => Self::ConstArray {
-                constant: u32::try_from(instruction.constant_index()).ok()?,
+                constant: ConstantId::local(u32::try_from(instruction.constant_index()).ok()?),
                 count: instruction.element_count(),
             },
             Op::MakeLiteralTemplate => Self::Template {
@@ -273,7 +304,7 @@ mod tests {
             Some((
                 3,
                 Allocation::ConstArray {
-                    constant: 5,
+                    constant: ConstantId::local(5),
                     count: 2
                 }
             ))

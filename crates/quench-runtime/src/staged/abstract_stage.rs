@@ -11,6 +11,7 @@
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
+use super::abstract_frame::Slot;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{ArenaStage, Resolve, Stage, Table};
@@ -90,7 +91,7 @@ impl Abstract {
     /// The entry has no caller unless re-entered. Other bodies require
     /// a whole-program proof that no call inspects the count.
     pub fn unobserved_return_count(&self, function: u32) -> bool {
-        self.scalar_calls || self.bindings().once == Some(function)
+        self.scalar_calls || self.bindings().once.contains(function as usize)
     }
 
     /// The stage of an open-world solve of one function, as the interpreter runs it: the heap and
@@ -147,13 +148,13 @@ impl Abstract {
         &mut self.bindings
     }
 
-    /// Starts the solve of `program`: its bindings, none stored yet.
+    /// Starts the solve of the programs of `set`: its bindings, none stored yet.
     #[cold]
-    pub fn bind_program(&mut self, program: &crate::ResidualProgram) {
+    pub fn bind_program(&mut self, set: &super::program_set::ProgramSet<'_>) {
         self.scalar_calls = false;
-        self.bind_globals(program);
-        self.bindings = super::abstract_bindings::Bindings::of(program);
-        self.objects = super::abstract_objects::Objects::of(program);
+        self.bind_globals(set);
+        self.bindings = super::abstract_bindings::Bindings::of(set);
+        self.objects = super::abstract_objects::Objects::of(set);
     }
 
     /// Whether a step the stage does not run may have written any heap record.

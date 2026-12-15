@@ -6,10 +6,11 @@
 
 use super::super::Table;
 use super::super::abstract_word::AbstractWord;
+use crate::staged::program_set::TextId;
 use crate::typed_ir::{IntRange, Reals};
 use std::sync::Arc;
 
-/// An interned set of sites; 0 is the empty set.
+/// An interned set of sites, or of texts for a `Form::Strings`; 0 is the empty set.
 pub type SiteSet = u32;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -25,7 +26,7 @@ enum Form {
     // on every path. Two instances at one site need not have the same fields.
     Record(Option<i64>, SiteSet),
     Table(Table),
-    String(u32),
+    String(TextId),
     Strings(SiteSet),
 }
 
@@ -65,11 +66,11 @@ impl Points {
         }
     }
 
-    /// Literal pool indices never enter the set of record sites.
-    pub(crate) const fn string(index: u32) -> Self {
+    /// A string constant's text id. Texts never enter the set of record sites.
+    pub(crate) const fn string(text: TextId) -> Self {
         Self {
             set: 0,
-            form: Form::String(index),
+            form: Form::String(text),
         }
     }
 
@@ -141,6 +142,9 @@ impl Points {
 pub(super) struct Interner {
     sets: Vec<Arc<[Site]>>,
     index: std::collections::HashMap<Arc<[Site]>, SiteSet>,
+    /// The string sets (`Form::Strings`), interned alike, of text ids.
+    texts: Vec<Arc<[TextId]>>,
+    text_index: std::collections::HashMap<Arc<[TextId]>, SiteSet>,
 }
 
 impl Default for Interner {
@@ -149,22 +153,38 @@ impl Default for Interner {
         Self {
             sets: vec![Arc::default()],
             index: std::collections::HashMap::from([(Arc::default(), 0)]),
+            texts: vec![Arc::from(Vec::<TextId>::new())],
+            text_index: std::collections::HashMap::from([(Arc::from(Vec::<TextId>::new()), 0)]),
         }
     }
+}
+
+/// The id of the set of `members` among `sets`, adding it when new. Equal members share one id.
+fn intern_in<T: Clone + Eq + std::hash::Hash>(
+    sets: &mut Vec<Arc<[T]>>,
+    index: &mut std::collections::HashMap<Arc<[T]>, SiteSet>,
+    members: &[T],
+) -> SiteSet {
+    if let Some(&set) = index.get(members) {
+        return set;
+    }
+    let set = sets.len() as SiteSet;
+    let members: Arc<[T]> = Arc::from(members);
+    sets.push(members.clone());
+    index.insert(members, set);
+    set
 }
 
 impl Interner {
     /// The analysis interns site sets once per compilation, off the per-operation path.
     #[cold]
     fn intern(&mut self, members: &[Site]) -> SiteSet {
-        if let Some(&set) = self.index.get(members) {
-            return set;
-        }
-        let set = self.sets.len() as SiteSet;
-        let members: Arc<[Site]> = Arc::from(members);
-        self.sets.push(members.clone());
-        self.index.insert(members, set);
-        set
+        intern_in(&mut self.sets, &mut self.index, members)
+    }
+
+    #[cold]
+    fn intern_texts(&mut self, members: &[TextId]) -> SiteSet {
+        intern_in(&mut self.texts, &mut self.text_index, members)
     }
 
     #[cold]
@@ -176,18 +196,17 @@ impl Interner {
         &self.sets[set as usize]
     }
 
-    /// String pool indices use the same set interner as allocation sites.
-    /// A singleton needs no allocation or lookup.
-    fn strings<'a>(&'a self, points: &'a Points) -> Option<&'a [u32]> {
+    /// The texts a string word may name. A singleton needs no allocation or lookup.
+    fn strings<'a>(&'a self, points: &'a Points) -> Option<&'a [TextId]> {
         match &points.form {
-            Form::String(index) => Some(std::slice::from_ref(index)),
-            Form::Strings(set) => Some(self.members(*set)),
+            Form::String(text) => Some(std::slice::from_ref(text)),
+            Form::Strings(set) => Some(&*self.texts[*set as usize]),
             _ => None,
         }
     }
 
     #[cold]
-    fn union(a: &[u32], b: &[u32]) -> Vec<u32> {
+    fn union<T: Copy + Ord>(a: &[T], b: &[T]) -> Vec<T> {
         let mut members = Vec::with_capacity(a.len() + b.len());
         members.extend_from_slice(a);
         members.extend_from_slice(b);
@@ -218,10 +237,10 @@ impl Interner {
             return a;
         }
         if let (Some(left), Some(right)) = (self.strings(&a), self.strings(&b)) {
-            let indices = Self::union(left, right);
+            let texts = Self::union(left, right);
             return Points {
                 set: 0,
-                form: Form::Strings(self.intern(&indices)),
+                form: Form::Strings(self.intern_texts(&texts)),
             };
         }
         let form = match (a.form, b.form) {
@@ -294,11 +313,11 @@ impl super::Abstract {
             if self.sets.members(fields).binary_search(&atom).is_ok())
     }
 
-    /// The possible pool indices of a literal or a join of literals.
+    /// The possible text ids of a string or a join of strings.
     pub(in crate::staged) fn string_indices<'a>(
         &'a self,
         value: &'a AbstractValue,
-    ) -> Option<&'a [u32]> {
+    ) -> Option<&'a [TextId]> {
         self.sets.strings(&value.points)
     }
 }

@@ -15,11 +15,12 @@ pub const ALLOCATION_FORMS: usize = 3;
 /// The dependency the placement forms rest on: a publication of a function's placements retires it.
 pub(in crate::vm) const PLACEMENTS: Dep = Dep::global(Global::Placements);
 
-/// The index of `placement`'s form in a record's `ALLOCATION_FORMS`.
+/// The index of `placement`'s form in a record's `ALLOCATION_FORMS`. A `Register` placement takes the activation
+/// form: the interpreter keeps the heap object, and only AOT lowering turns it into variables.
 pub const fn form_index(placement: Placement) -> usize {
     match placement {
         Placement::Collector => 0,
-        Placement::ActivationFrame => 1,
+        Placement::ActivationFrame | Placement::Register => 1,
         Placement::StaticData => 2,
     }
 }

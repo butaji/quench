@@ -64,7 +64,7 @@ impl RegionFacts {
             let entry = AbstractFrame::new(usize::from(function.registers), Slot::ANY);
             let mut stage = Abstract::open(speculate);
             let (open, solved) = body.solve_open(&mut stage, context, (index, entry), demand);
-            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(&stage, &[Some(solved)]));
+            let columns = PlacementColumns::from_plans(&stage, &lifetime::plans(None, &stage, &[Some(solved)], &|_, _| false));
             (open, columns)
         };
         let operand_kinds = readers::registry(|registry| registry.generation(OPERAND_KINDS));

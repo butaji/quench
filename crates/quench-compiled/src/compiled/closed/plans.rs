@@ -11,12 +11,38 @@ pub enum FieldAt {
     Known(Option<(ir::Value, Rep)>),
 }
 
-/// Where a field store of the running instruction goes: a sealed record's place, or nowhere (a store
-/// the build made, a prototype's method).
+/// Where a field store of the running instruction goes: a sealed record's place, with the proof its value carries
+/// (`StoredProof`, built by the solve's `Proofs::store_proof`: a record's `StoreProof`, or none for a scalar), or nowhere
+/// (a store the build made, a prototype's method).
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt {
-    Sealed(staged::sealed::Place),
+    Sealed(staged::sealed::Place, staged::lifetime::StoredProof),
     Folded,
+}
+
+/// A record the lowering emitted for the running instruction: its word, and the lifetime its placement proof gave it.
+/// Built by the lowering from a `Placed` proof only, so the word is never an unproven record's.
+#[derive(Debug, Clone, Copy)]
+pub struct AllocatedRecord {
+    word: ir::Value,
+    held: staged::lifetime::HeldLifetime,
+}
+
+impl AllocatedRecord {
+    /// The record at `word`, whose lifetime its proof gave as `held`.
+    pub fn new(word: ir::Value, held: staged::lifetime::HeldLifetime) -> Self {
+        Self { word, held }
+    }
+
+    /// The word the record is addressed by.
+    pub fn word(self) -> ir::Value {
+        self.word
+    }
+
+    /// The lifetime the record's placement proof gave it.
+    pub fn held(self) -> staged::lifetime::HeldLifetime {
+        self.held
+    }
 }
 
 /// Where an element read of a closed array literal is: its word in the sealed array at the fixed index, at
@@ -61,19 +87,20 @@ pub enum ElementAt {
     },
 }
 
-/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or a Number's NaN. The
-/// plan names it; the read builds it on the path the key is absent on, so the in-range path holds no constant.
+/// The word a planned read holds where its key is absent: `undefined`'s word of a pointer type, or, beside a binary64
+/// element, `undefined`'s Number-or-undefined binary64 (`ValueLayout::UNDEFINED_NUMBER`). The plan names it; the read
+/// builds it on the path the key is absent on, so the in-range path holds no constant.
 #[derive(Debug, Clone, Copy)]
 pub enum Absent {
     Word(ir::Type, i64),
-    Nan,
+    UndefinedNumber,
 }
 
 impl Absent {
     pub(super) fn ty(self) -> ir::Type {
         match self {
             Absent::Word(ty, _) => ty,
-            Absent::Nan => ir::types::F64,
+            Absent::UndefinedNumber => ir::types::F64,
         }
     }
 
@@ -87,7 +114,9 @@ impl Absent {
     pub(super) fn materialize(self, builder: &mut Builder<'_>) -> ir::Value {
         match self {
             Absent::Word(ty, word) => closed_code::constant(builder, ty, word),
-            Absent::Nan => closed_code::number(builder, f64::NAN),
+            Absent::UndefinedNumber => {
+                closed_code::absent_number(builder, staged::closed_numbers::Absent::Undefined)
+            }
         }
     }
 }
@@ -155,8 +184,8 @@ pub struct ClosedPlans {
     pub call: bool,
     pub unobserved_return_count: bool,
     pub generic: bool,
-    /// The only use of this exact sum observes its low 32 bits.
-    pub truncated_sum: bool,
+    /// The proof at this row's pc (`Wraps::proof_at`): a sum whose proof `wraps` is an `Overflow::Wrap`.
+    pub truncated_sum: Option<quench_runtime::staged::demand::WrapProof>,
     /// The operands' facts type the Number row binary64 (an int32 update whose range leaves int32): its
     /// int32 operand reads decline, so the row takes its binary64 arm.
     pub float: bool,
@@ -178,9 +207,9 @@ pub struct ClosedPlans {
     pub slot: Option<SlotAt>,
     /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
     pub this: bool,
-    /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
-    /// stack slot, by the literal's lifetime): the row's allocation is that word (`AllocationFrame::allocate_value`).
-    pub allocated: Option<ir::Value>,
+    /// The record the instruction allocates, where the caller placed it (an arena, a stack slot or a static image, by
+    /// the literal's lifetime): the row's allocation is that record's word (`AllocationFrame::allocate_value`).
+    pub allocated: Option<AllocatedRecord>,
     /// The element an indexed read reads (`ElementFrame::planned_element`).
     pub element_read: Option<ElementAt>,
     /// A typed view with a proved index into an activation-local slot.
@@ -220,7 +249,8 @@ pub struct ClosedPlans {
 }
 
 /// How an operator reads a Number operand that may be absent: a Number-or-absent binary64 holds `undefined` as NaN and
-/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`.
+/// `null` as `ValueLayout::NULL_NUMBER`, an int32-or-absent word as `ValueLayout::ABSENT_INT32` and `ValueLayout::NULL_INT32`,
+/// a Number-or-undefined binary64 `undefined` as `ValueLayout::UNDEFINED_NUMBER`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Absence {
     /// As NaN, which no number equals: an operator with no absent operand, or an equality with one.
@@ -244,9 +274,15 @@ impl staged::property::PlanSource for ClosedPlans {
     }
     fn store_plan(&self, _site: u16) -> Option<staged::property::StorePlan<'_>> {
         Some(match self.store? {
-            StoreAt::Sealed(place) => staged::property::StorePlan::Sealed(place),
+            StoreAt::Sealed(place, _proof) => staged::property::StorePlan::Sealed(place),
             StoreAt::Folded => staged::property::StorePlan::Folded,
         })
+    }
+    fn stored_proof(&self, _site: u16) -> Option<staged::lifetime::StoredProof> {
+        match self.store? {
+            StoreAt::Sealed(_, proof) => Some(proof),
+            StoreAt::Folded => None,
+        }
     }
 }
 
@@ -272,6 +308,10 @@ impl ClosedPlans {
             }) if absent.widens(element) => {
                 return Some((word, Rep::Optional));
             }
+            Some(ElementAt::Optional {
+                absent: Absent::UndefinedNumber,
+                ..
+            }) => return Some((word, Rep::MaybeNumber)),
             Some(ElementAt::Optional { element: place, .. }) => {
                 return Some((word, held_rep(place.held)));
             }

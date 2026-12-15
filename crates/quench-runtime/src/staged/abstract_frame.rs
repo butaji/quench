@@ -201,9 +201,9 @@ impl AbstractFrame {
 
     /// An operand's slot: a register's or a constant's (`operand_slot`), or a local slot's as the
     /// stage binds it.
-    pub(super) fn operand_in(&self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
+    pub(super) fn operand_in(&mut self, stage: &mut Abstract, operand: Operand) -> Option<Slot> {
         match operand.decode()? {
-            OperandRef::Local(slot) => Some(self.local(stage, slot)),
+            OperandRef::Local(slot) => Some(self.local_read(stage, slot)),
             _ => self.operand_slot(operand),
         }
     }
@@ -343,7 +343,7 @@ impl Frame<Abstract> for AbstractFrame {
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(AbstractValue, Type)> {
-        let read = self.local(stage, slot);
+        let read = self.local_read(stage, slot);
         self.time_copy(stage, read);
         Some((read.value, read.ty))
     }

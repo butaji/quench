@@ -2,6 +2,7 @@
 //! only the grammar when the consumer observes conversion success.
 use super::{Abstract, Effect, Slot, Type, ValueType};
 use crate::staged::abstract_frame::{AbstractFrame, LiteralChoice, constant_word};
+use crate::staged::program_set::TextId;
 use crate::staged::{Constant, Invocation, call_native};
 use crate::{ResidualProgram, Value};
 
@@ -78,7 +79,7 @@ impl Abstract {
         if arg.ty == text
             && let Some(indices) = self.string_indices(&arg.value)
         {
-            let parse = |index| parse_literal(program, parser, index);
+            let parse = |index| self.objects.text_of(index).and_then(|text| parse_literal(parser, text));
             if let Some(fold) = fold_literals(indices, parse)
                 && let Some(result) = self.literal_result(source, fold)
             {
@@ -104,7 +105,7 @@ impl Abstract {
 
 enum Fold {
     Constant(Value),
-    Choice(u32, [Value; 2]),
+    Choice(TextId, [Value; 2]),
 }
 
 fn dynamic(
@@ -120,14 +121,7 @@ fn dynamic(
     (effect, Slot::of_type(ty))
 }
 
-fn parse_literal(
-    program: &ResidualProgram,
-    parser: &crate::staged::host_rows::NumberParser,
-    index: u32,
-) -> Option<Value> {
-    let crate::bytecode::Constant::String(text) = program.constants.get(index as usize)? else {
-        return None;
-    };
+fn parse_literal(parser: &crate::staged::host_rows::NumberParser, text: &str) -> Option<Value> {
     parser.immediate(text.is_ascii().then_some(text)?)
 }
 
@@ -144,8 +138,8 @@ fn immediate(value: Value) -> Slot {
 /// Compare the result bits to preserve signed zero and subtype distinctions.
 #[cold]
 fn fold_literals(
-    indices: &[u32],
-    parse: impl Fn(u32) -> Option<Value>,
+    indices: &[TextId],
+    parse: impl Fn(TextId) -> Option<Value>,
 ) -> Option<Fold> {
     let (&first, rest) = indices.split_first()?;
     let a = parse(first)?;

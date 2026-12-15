@@ -3,6 +3,7 @@ mod elements;
 use super::*;
 use crate::heap::TypedArrayKind;
 use crate::staged::abstract_frame::Effect;
+use crate::staged::program_set::ProgramSet;
 use crate::staged::abstract_host::numbers::exact_number;
 use crate::vm::typed_array::accessors::{geometry_getter, geometry_value};
 use crate::vm::typed_array_construct::buffer_views::{aligned_offset, view_length};
@@ -44,7 +45,7 @@ impl Abstract {
     #[cold]
     pub(in crate::staged) fn new_view(
         &mut self,
-        context: crate::staged::DecodeContext<'_>,
+        set: &ProgramSet<'_>,
         at: (u32, u32),
         callee: Slot,
         args: &[Slot],
@@ -53,7 +54,7 @@ impl Abstract {
         let (source, offset, length) = match args {
             [] => (None, 0, Some(0)),
             [size] if size.ty.is_subtype(Type::NUMBER) => (None, 0, index(*size)),
-            [source, rest @ ..] => self.object_view(context, kind, *source, rest)?,
+            [source, rest @ ..] => self.object_view(set, kind, *source, rest)?,
         };
         // Virtual allocations stay within the signed index domain.
         let length = length.filter(|&n| {
@@ -82,7 +83,7 @@ impl Abstract {
 
     fn object_view(
         &mut self,
-        context: crate::staged::DecodeContext<'_>,
+        set: &ProgramSet<'_>,
         kind: TypedArrayKind,
         source: Slot,
         rest: &[Slot],
@@ -105,7 +106,7 @@ impl Abstract {
             return Some((None, 0, Some(view.length?)));
         }
         if !matches!(self.sites[site as usize].0, Position::Backing(_)) {
-            return Some((None, 0, Some(self.numeric_list(context, site, kind)?)));
+            return Some((None, 0, Some(self.numeric_list(set, site, kind)?)));
         }
         let width = kind.width();
         let bytes = self.backing_bytes(site)?;
@@ -124,7 +125,7 @@ impl Abstract {
     /// list of Numbers can skip snapshotting before element conversion.
     fn numeric_list(
         &mut self,
-        context: crate::staged::DecodeContext<'_>,
+        set: &ProgramSet<'_>,
         site: Site,
         kind: TypedArrayKind,
     ) -> Option<usize> {
@@ -136,7 +137,7 @@ impl Abstract {
         {
             return None;
         }
-        let length = self.numeric_literal_length(context, site)?;
+        let length = self.numeric_literal_length(set, site)?;
         let prototype = self.holder_site(Holder::ArrayPrototype);
         self.watch(Location::ArrayIteration);
         if self.objects.unknown_array_iteration || !self.pristine(prototype) {
@@ -149,18 +150,13 @@ impl Abstract {
     /// Inspect a constant run only on first demand. Register definitions
     /// already joined their element types and proved presence separately.
     #[cold]
-    fn numeric_literal_length(
-        &mut self,
-        context: crate::staged::DecodeContext<'_>,
-        site: Site,
-    ) -> Option<usize> {
+    fn numeric_literal_length(&mut self, set: &ProgramSet<'_>, site: Site) -> Option<usize> {
         match self.allocation(site) {
             Allocation::ConstArray { constant, count } => {
                 let length = usize::from(count);
                 let numeric = self.objects.view_inputs.contains(site as usize)
                     || (0..length).all(|i| {
-                        context
-                            .constant(constant as usize + i)
+                        set.constant_at(constant, i)
                             .and_then(|c| c.value.as_number())
                             .is_some()
                     });

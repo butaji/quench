@@ -86,6 +86,7 @@ impl Abstract {
         (position, allocation): (Position, Allocation),
         atom: u32,
         seen: &mut Vec<Site>,
+        stored: &[super::abstract_bindings::Stored],
     ) -> Slot {
         if self.typed_table(site) {
             return undefined();
@@ -105,7 +106,7 @@ impl Abstract {
         match parent_of(allocation, position) {
             Parent::Realm(holder) => {
                 let parent = self.holder_site(holder);
-                self.site_load(parent, atom, seen)
+                self.site_load(parent, atom, seen, stored)
             }
             Parent::End if object_prototype_has(&name) => Slot::ANY,
             Parent::End => undefined(),

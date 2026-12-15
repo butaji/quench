@@ -162,6 +162,16 @@ impl Abstract {
         }
     }
 
+    /// A store of `__proto__` replaces the records' chains through the legacy setter, which the
+    /// solve does not model: their links read any value from here on.
+    pub(super) fn redirected(&mut self, base: Slot) {
+        for site in self.sites(base.value).to_vec() {
+            if self.objects.links.insert(site, Slot::ANY) != Some(Slot::ANY) {
+                self.changed(Location::Object(site));
+            }
+        }
+    }
+
     /// A missing own cell may use an inherited closure. Dynamic inherited
     /// data would need an actual parent address, so leave it unresolved.
     pub(super) fn delegated_load(
@@ -173,10 +183,10 @@ impl Abstract {
         seen: &mut Vec<Site>,
     ) -> Slot {
         let Some(parent) = self.objects.links.get(&site).copied() else {
-            return self.site_load(site, atom, seen);
+            return self.site_load(site, atom, seen, stored);
         };
         if !matches!(self.sites[site as usize].0, Position::Allocation(..)) {
-            return self.site_load(site, atom, seen);
+            return self.site_load(site, atom, seen, stored);
         }
         let own = self.own(site, atom);
         if self.objects.released.contains(site as usize) || !self.has_field(base.value, LINK) {
@@ -218,7 +228,7 @@ impl Abstract {
         {
             // The closure may not have been installed yet. Include the
             // ordinary lookup miss so only a proven target becomes Direct.
-            return self.site_load(at, atom, seen);
+            return self.site_load(at, atom, seen, stored);
         }
         inherited
     }

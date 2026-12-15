@@ -2,6 +2,7 @@
 //! construction's fresh record is reached by no other code until the constructor exposes or returns `this`, or
 //! runs anything that may reach it, so at that point every atom stored on all paths to it is its own. A path that
 //! raises makes no record and counts for nothing.
+use super::program_set::ProgramSet;
 use super::{DecodeContext, Operation};
 use crate::bytecode::{
     FieldBase, FieldLookup, Op, ResidualProgram, WideInstruction, arrow_chain_reads_implicit_bindings, for_each_instruction_successor,
@@ -76,15 +77,17 @@ fn effect(program: &ResidualProgram, instruction: WideInstruction, context: Deco
     }
 }
 
-/// The atoms function `index` stores on `this` on every path before `this` can be observed.
+/// The atoms function `index` stores on `this` on every path before `this` can be observed, as global atoms: its
+/// own file's rows decode it (`ProgramSet::context`, `ProgramSet::instructions`).
 #[cold]
-pub(super) fn receiver_prefix(program: &ResidualProgram, index: usize, context: DecodeContext<'_>) -> Vec<u32> {
-    let function = program.function(index);
+pub(super) fn receiver_prefix(set: &ProgramSet<'_>, index: u32) -> Vec<u32> {
+    let (program, _) = set.function(index);
     // Exceptional edges can bypass stores along the ordinary successors.
-    if !function.handlers.is_empty() {
+    if !set.record(index).handlers.is_empty() {
         return Vec::new();
     }
-    let code: Vec<WideInstruction> = function.instructions().collect();
+    let context = set.context(index);
+    let code: Vec<WideInstruction> = set.instructions(index);
     let effects: Vec<Effect> = code.iter().map(|&instruction| effect(program, instruction, context)).collect();
     let stored = must_store(&code, &effects);
     let mut observed = effects.iter().zip(&stored).filter_map(|(effect, entry)| {

@@ -46,11 +46,9 @@ pub(super) fn store_past_length<H: Homes>(
 ) {
     let within = staged::closed_access::wide_in_bounds(stage.builder, grow.key, grow.length);
     let index = staged::closed_access::narrowed_index(stage.builder, grow.key);
-    let (in_place, past, settled) = (
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-        stage.builder.create_block(),
-    );
+    let in_place = stage.builder.create_block();
+    let past = closed_code::cold_block(stage.builder);
+    let settled = stage.builder.create_block();
     branch(stage.builder, within, in_place, past);
     stage.builder.switch_to_block(in_place);
     let elements = homes.grown_values(stage.builder, grow.register);

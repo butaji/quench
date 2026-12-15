@@ -4,6 +4,7 @@
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::Region;
+use super::files::Closed;
 use super::refusal::{ProgramRefusal, Rule};
 use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
 use quench_runtime::ResidualProgram;
@@ -29,20 +30,39 @@ const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::
 /// Everything else is a run-time input the residual reads at an edge and never folds: the arguments, the
 /// environment, standard input and the clock. The contract is the one fact an edge proves of the program
 /// (`contract`); the projection takes no other.
-///
-/// The snapshot an image is specialized against: the closed world, proven of `program` at the edge, or why the
-/// program is outside the contract.
-pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, Rule> {
+#[derive(Clone, Copy)]
+struct ClosedWorld;
+
+impl quench_rows::Fact for ClosedWorld {
+    type Subject = ResidualProgram;
+    fn holds(self, program: &ResidualProgram) -> bool {
+        program.dynamic_code().is_none()
+    }
+}
+
+/// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
+/// changed script, never patched).
+const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
+
+/// The snapshot an image is specialized against: the closed world, proven of every file's program at the edge, or why
+/// a file is outside the contract.
+pub(super) fn contract(closed: &Closed) -> Result<quench_rows::snapshot::Snapshot, Rule> {
     use quench_rows::snapshot::{Proof, Snapshot};
     use quench_rows::{Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
-    let open_because = program.dynamic_code();
-    match quench_edge::prove_closed_world(open_because) {
-        Some(proven) => {
-            let proof = Proof::new(CLOSED_WORLD, proven, stamp);
-            Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof]))
+    let proofs = Edge::scope(|edge| {
+        closed
+            .files()
+            .iter()
+            .map(|file| edge.check(ClosedWorld, &file.program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)))
+            .collect::<Option<Vec<Proof>>>()
+    });
+    match proofs {
+        Some(proofs) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), proofs)),
+        None => {
+            let construct = closed.files().iter().find_map(|file| file.program.dynamic_code());
+            Err(Rule::DynamicCode(construct.unwrap_or_default().to_string()))
         }
-        None => Err(Rule::DynamicCode(open_because.unwrap_or_default().to_string())),
     }
 }
 
@@ -68,18 +88,16 @@ impl ResidualExits for Object {
     }
 }
 
-/// The AOT projection of `program`, for `target`, its entry script named `path`.
+/// The AOT projection of a closed world, for `target`.
 pub(super) struct Aot<'a> {
     pub(super) target: &'a NativeTarget,
-    pub(super) path: String,
-    pub(super) realm: super::Realm,
 }
 
 quench_stack::projection!([] Aot<'_> => Emit);
 
 impl Projection for Aot<'_> {
     const TIER: Tier = Tier::Aot;
-    type Program = ResidualProgram;
+    type Program = Closed;
     /// The relocatable object of the closed program, certified Jones-optimal before `image_link` links it.
     type Residual = JonesOptimal<Object>;
     /// Why the projection refuses the program: a whole-program rule, or the functions whose rows refuse.
@@ -95,13 +113,13 @@ impl Projection for Aot<'_> {
 
     fn project_program(
         &mut self,
-        program: &Self::Program,
+        closed: &Closed,
         facts: &impl quench_rows::projection::Facts,
     ) -> Result<Self::Residual, ProgramRefusal> {
         if !facts.holds(CLOSED_WORLD) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
-        let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
+        let object = super::module::object(closed, self.target)?;
         certify(Object(object))
             .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
     }

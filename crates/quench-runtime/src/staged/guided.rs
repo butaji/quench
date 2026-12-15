@@ -10,6 +10,7 @@ use super::Stage;
 use super::machine::Machine;
 use super::abstract_stage::{Abstract, AbstractValue};
 use super::abstract_word::AbstractCond;
+use super::closed_world::Facts;
 use std::cell::RefCell;
 use std::ptr::NonNull;
 
@@ -18,7 +19,7 @@ use std::ptr::NonNull;
 /// stage that control hands the arm, so each half has one live borrow at a time.
 pub struct Guided<S> {
     inner: NonNull<S>,
-    facts: NonNull<RefCell<Abstract>>,
+    facts: NonNull<Facts>,
 }
 
 crate::projection!([S: Stage] Guided<S> => as S);
@@ -27,7 +28,7 @@ impl<S: Stage> Guided<S> {
     /// Runs `body` on the product of `inner` and `facts`.
     pub fn run<T>(
         inner: &mut S,
-        facts: &RefCell<Abstract>,
+        facts: &Facts,
         body: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let mut guided = Self {
@@ -52,12 +53,12 @@ impl<S: Stage> Guided<S> {
     /// The abstract half.
     pub(super) fn facts(&self) -> &RefCell<Abstract> {
         // SAFETY: `run` lent `facts` for the life of `self`.
-        unsafe { self.facts.as_ref() }
+        unsafe { self.facts.as_ref() }.cell()
     }
 
     /// Both halves at once, for an inner control that re-lends the inner half to its arms: the
     /// returned borrows end before `self` is used again.
-    pub(super) fn halves<'b>(&mut self) -> (&'b RefCell<Abstract>, &'b mut S) {
+    pub(super) fn halves<'b>(&mut self) -> (&'b Facts, &'b mut S) {
         let (facts, mut inner) = (self.facts, self.inner);
         // SAFETY: `run` lent both halves for the life of `self`; the caller uses `self` only once
         // these borrows end (each inner control returns before the product goes on).
@@ -73,12 +74,12 @@ impl<S: Stage> Guided<S> {
     /// abstract half did not decide: its writes are weak (`Abstract::undecided`).
     pub(super) fn arm<T>(
         inner: &mut S,
-        facts: &RefCell<Abstract>,
+        facts: &Facts,
         arm: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        facts.borrow_mut().enter_undecided();
+        facts.cell().borrow_mut().enter_undecided();
         let result = Self::run(inner, facts, arm);
-        facts.borrow_mut().leave_undecided();
+        facts.cell().borrow_mut().leave_undecided();
         result
     }
 }

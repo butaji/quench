@@ -5,6 +5,7 @@
 //! Shared by the support object (`replay_support`) and the process's own residual run (`host`): one definition.
 
 use super::site_layout::{FRAMED, HEADER_BYTES, HEADER_COUNTS, SITE_BYTES, SPAN_BYTES};
+use super::thrown_kind;
 
 /// The exit status of a process an uncaught throw ends.
 pub(crate) const UNCAUGHT_STATUS: i32 = 1;
@@ -186,31 +187,67 @@ fn table() -> Table {
     unsafe { Table::at(SITES.load(core::sync::atomic::Ordering::Acquire)) }
 }
 
-/// The throw edge (`lower::Edge::Throw`): a residual function calls it with the error to throw. It reads the call's
-/// return address and its caller's frame pointer, then resumes at the handler `throw_from` finds.
+/// The throw edge (`Edge::Throw`): a residual function calls it with the thrown word and its kind (`thrown_kind`). It
+/// reads the call's return address and its caller's frame pointer, then resumes at the handler `throw_from` finds.
 #[cfg(target_arch = "x86_64")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn quench_throw(_error: usize) -> ! {
-    core::arch::naked_asm!("mov rsi, [rsp]", "mov rdx, rbp", "jmp {from}", from = sym throw_from)
+pub(crate) unsafe extern "C" fn quench_throw(_error: usize, _kind: i32) -> ! {
+    core::arch::naked_asm!("mov rdx, [rsp]", "mov rcx, rbp", "jmp {from}", from = sym throw_from)
 }
 
-/// The throw edge (`lower::Edge::Throw`) on AArch64: the return address is the link register.
+/// The throw edge (`Edge::Throw`) on AArch64: the return address is the link register.
 #[cfg(target_arch = "aarch64")]
 #[unsafe(naked)]
 #[unsafe(no_mangle)]
-pub(crate) unsafe extern "C" fn quench_throw(_error: usize) -> ! {
-    core::arch::naked_asm!("mov x1, x30", "mov x2, x29", "b {from}", from = sym throw_from)
+pub(crate) unsafe extern "C" fn quench_throw(_error: usize, _kind: i32) -> ! {
+    core::arch::naked_asm!("mov x2, x30", "mov x3, x29", "b {from}", from = sym throw_from)
 }
 
-/// Resumes the throw of `error` from the call whose return address is `pc` in the frame `fp`: at its handler, or the
-/// run ends with the uncaught error (`super::uncaught`).
-extern "C" fn throw_from(error: usize, pc: usize, fp: usize) -> ! {
+/// The type-error edge (`lower::Edge::TypeError`): a call edge whose argument fails its declared type's test calls it.
+/// It throws the TypeError `TYPE_MISMATCH` as `quench_throw` does, from the call's return address and frame pointer.
+#[cfg(target_arch = "x86_64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn quench_type_error() -> ! {
+    core::arch::naked_asm!(
+        "lea rdi, [rip + {record}]",
+        "mov esi, {kind}",
+        "mov rdx, [rsp]",
+        "mov rcx, rbp",
+        "jmp {from}",
+        record = sym TYPE_MISMATCH,
+        kind = const thrown_kind::ERROR_RECORD,
+        from = sym throw_from,
+    )
+}
+
+/// The type-error edge on AArch64: the return address is the link register.
+#[cfg(target_arch = "aarch64")]
+#[unsafe(naked)]
+#[unsafe(no_mangle)]
+pub(crate) unsafe extern "C" fn quench_type_error() -> ! {
+    core::arch::naked_asm!(
+        "adrp x0, {record}",
+        "add x0, x0, :lo12:{record}",
+        "mov w1, #{kind}",
+        "mov x2, x30",
+        "mov x3, x29",
+        "b {from}",
+        record = sym TYPE_MISMATCH,
+        kind = const thrown_kind::ERROR_RECORD,
+        from = sym throw_from,
+    )
+}
+
+/// Resumes the throw of `error`, of kind `kind`, from the call whose return address is `pc` in the frame `fp`: at its
+/// handler, or the run ends with the uncaught throw (`super::uncaught`).
+extern "C" fn throw_from(error: usize, kind: i32, pc: usize, fp: usize) -> ! {
     // SAFETY: the throw edge passes its own call's return address and frame pointer.
     match unsafe { table().resume_call(pc, fp) } {
         // SAFETY: the handler's frame is live: every frame above it is abandoned.
         Some(resume) => unsafe { resume_at(&resume, error) },
-        None => super::uncaught(error),
+        None => super::uncaught(error, kind),
     }
 }
 
@@ -320,11 +357,38 @@ pub(crate) unsafe fn resume_fault(_context: *mut u8, _error: usize) -> bool {
     false
 }
 
+/// What an uncaught throw prints, by its kind.
+pub(crate) enum Described<'a> {
+    /// An error record's class name and message (`ERROR_WORDS`).
+    Record(&'static [u8], &'static [u8]),
+    /// A string's text.
+    Text(&'a [u8]),
+    /// A Number's value.
+    Number(f64),
+}
+
+/// What an uncaught throw of `error`, of kind `kind`, prints.
+///
+/// # Safety
+/// `error` must be the thrown word of kind `kind`: an error record, a string value, or a Number's bits.
+pub(crate) unsafe fn describe<'a>(error: usize, kind: i32) -> Described<'a> {
+    match kind {
+        // SAFETY: the caller's contract: a string value's word.
+        thrown_kind::TEXT => Described::Text(unsafe { super::edges::string_text(error as *const u8) }),
+        thrown_kind::NUMBER => Described::Number(f64::from_bits(error as u64)),
+        // SAFETY: the caller's contract: an error record.
+        _ => {
+            let (name, message) = unsafe { record(error) };
+            Described::Record(name, message)
+        }
+    }
+}
+
 /// An error record's class name and message (`ERROR_WORDS`).
 ///
 /// # Safety
 /// `error` must address an error record.
-pub(crate) unsafe fn describe(error: usize) -> (&'static [u8], &'static [u8]) {
+unsafe fn record(error: usize) -> (&'static [u8], &'static [u8]) {
     // SAFETY: the caller's contract: three words, the message's bytes live for the run.
     unsafe {
         let words = error as *const usize;
@@ -357,4 +421,14 @@ pub(crate) static NULL_READ: Record = Record {
     class: TYPE_ERROR,
     bytes: NULL_READ_MESSAGE.as_ptr(),
     length: NULL_READ_MESSAGE.len(),
+};
+
+/// The message of the TypeError a call edge's failed argument test raises.
+const TYPE_MISMATCH_MESSAGE: &[u8] = b"Argument does not match its declared type";
+
+/// The TypeError a call edge raises where its argument fails the test of its declared type (`quench_type_error`).
+static TYPE_MISMATCH: Record = Record {
+    class: TYPE_ERROR,
+    bytes: TYPE_MISMATCH_MESSAGE.as_ptr(),
+    length: TYPE_MISMATCH_MESSAGE.len(),
 };

@@ -36,7 +36,15 @@ pub mod abstract_bindings;
 #[cfg(not(stencil_build))]
 pub mod abstract_flow;
 #[cfg(not(stencil_build))]
+pub mod declared_checks;
+#[cfg(not(stencil_build))]
+pub mod edge_checks;
+#[cfg(not(stencil_build))]
+pub mod abstract_modules;
+#[cfg(not(stencil_build))]
 pub mod exits;
+pub mod thrown;
+mod thrown_kind;
 mod abstract_prefix;
 pub mod demand;
 #[cfg(not(stencil_build))]
@@ -52,8 +60,18 @@ pub mod abstract_program;
 #[cfg(not(stencil_build))]
 pub mod abstract_host;
 pub mod abstract_realm;
+pub mod program_set;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
+/// The solve's facts as sealed, decision-shaped answers for the lowering driver (`Proofs::of`).
+#[cfg(not(stencil_build))]
+pub mod proofs;
+/// The closed program's solve, sealed: the one solve, its placements and its storage (`ClosedWorld`).
+#[cfg(not(stencil_build))]
+pub mod closed_world;
+/// The storage each field, cell and element of a closed program keeps, as the solve proves it (`StorageFacts`).
+#[cfg(not(stencil_build))]
+pub mod storage_facts;
 /// The lifetime each allocation site's records have, proven from the solve (`plans`).
 #[cfg(not(stencil_build))]
 pub mod lifetime;
