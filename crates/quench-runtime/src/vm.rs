@@ -138,6 +138,7 @@ pub mod call_arguments;
 pub mod call_printer;
 pub mod inplace;
 pub mod native_rows;
+mod native_family;
 pub(crate) use call_printer::freeze_call_sites;
 pub mod call_out;
 pub mod call_out_calls;

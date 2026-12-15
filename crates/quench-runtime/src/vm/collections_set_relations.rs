@@ -99,7 +99,7 @@ impl Vm {
     pub(super) fn set_relation(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: SetNative,
         receiver: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -249,7 +249,7 @@ impl Vm {
     fn apply_set_relation(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: SetNative,
         own: Value,
         other: &SetRecord,
         values: &mut Vec<Value>,
@@ -257,16 +257,23 @@ impl Vm {
     ) -> Result<SetRelationResult, JsError> {
         let own_size = self.own_set_size(p, own)?;
         match native {
-            Native::SetDifference => self.set_difference(p, own, own_size, other, values, roots),
-            Native::SetIntersection => {
+            SetNative::Difference => self.set_difference(p, own, own_size, other, values, roots),
+            SetNative::Intersection => {
                 self.set_intersection(p, own, own_size, other, values, roots)
             }
-            Native::SetSymmetricDifference => self.set_union(p, own, other, true, values, roots),
-            Native::SetUnion => self.set_union(p, own, other, false, values, roots),
-            Native::SetIsDisjointFrom => self.set_is_disjoint(p, own, own_size, other),
-            Native::SetIsSubsetOf => self.set_is_subset(p, own, own_size, other),
-            Native::SetIsSupersetOf => self.set_is_superset(p, own, own_size, other),
-            _ => Err(JsError("invalid Set relation native".into())),
+            SetNative::SymmetricDifference => self.set_union(p, own, other, true, values, roots),
+            SetNative::Union => self.set_union(p, own, other, false, values, roots),
+            SetNative::IsDisjointFrom => self.set_is_disjoint(p, own, own_size, other),
+            SetNative::IsSubsetOf => self.set_is_subset(p, own, own_size, other),
+            SetNative::IsSupersetOf => self.set_is_superset(p, own, own_size, other),
+            SetNative::Add
+            | SetNative::Delete
+            | SetNative::Clear
+            | SetNative::Keys
+            | SetNative::Values
+            | SetNative::Entries
+            | SetNative::ForEach
+            | SetNative::SpeciesGetter => Err(JsError("invalid Set relation native".into())),
         }
     }
 

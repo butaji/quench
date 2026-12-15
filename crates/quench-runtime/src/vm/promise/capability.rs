@@ -1,28 +1,9 @@
 //! Promise construction: the intrinsic, a promise object, its resolving functions and capabilities.
 
 use super::*;
+use crate::vm::native_family::native_family;
 
-/// Declares a family of natives: an enum of its members, and `of` the member a `Native` is.
-macro_rules! native_members {
-    ($(#[$meta:meta])* $name:ident { $($variant:ident => $native:ident),* $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Clone, Copy, PartialEq, Eq)]
-        enum $name {
-            $($variant),*
-        }
-
-        impl $name {
-            fn of(native: Native) -> Option<Self> {
-                match native {
-                    $(Native::$native => Some(Self::$variant),)*
-                    _ => None,
-                }
-            }
-        }
-    };
-}
-
-native_members! {
+native_family! {
     /// The Promise settlers: `resolve` and `reject`.
     PromiseSettlerNative {
         Resolve => PromiseResolve,
@@ -30,7 +11,7 @@ native_members! {
     }
 }
 
-native_members! {
+native_family! {
     /// The Promise constructor, its statics and capability executor, and the dynamic import.
     PromiseConstructorNative {
         DynamicImport => DynamicImport,
@@ -42,7 +23,7 @@ native_members! {
     }
 }
 
-native_members! {
+native_family! {
     /// The Promise prototype methods and the finally handlers.
     PromiseReactionNative {
         Try => PromiseTry,
@@ -54,7 +35,7 @@ native_members! {
     }
 }
 
-native_members! {
+native_family! {
     /// The Promise combinators and their aggregate job.
     PromiseAggregateNative {
         All => PromiseAll,
@@ -67,7 +48,7 @@ native_members! {
     }
 }
 
-native_members! {
+native_family! {
     /// The reactions of `Array.fromAsync` and async generator delegation.
     AsyncReactionNative {
         ArrayFromAsyncFulfilled => ArrayFromAsyncFulfilled,

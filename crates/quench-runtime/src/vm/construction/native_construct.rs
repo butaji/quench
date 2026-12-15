@@ -239,11 +239,13 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        match native {
-            #[cfg(feature = "wasm")]
-            native if super::super::wasm_js::is_wasm_js_constructor(native) => {
-                self.construct_wasm_js_routed(p, native, args)
+        #[cfg(feature = "wasm")]
+        {
+            if let Some(constructor) = super::super::wasm_js::ConstructorNative::of(native) {
+                return self.construct_wasm_js_routed(p, constructor, args);
             }
+        }
+        match native {
             Native::WeakMap | Native::WeakSet => {
                 self.construct_weak_collection_native(p, native, args, new_target)
             }
