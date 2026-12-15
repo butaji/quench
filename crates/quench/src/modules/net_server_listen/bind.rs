@@ -1,6 +1,7 @@
 //! Wildcard TCP binds for net.Server listen, the connection key they record, and listen errors.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
@@ -140,33 +141,15 @@ fn define_error_fields(
     for (name, text) in [("syscall", "listen"), ("address", address)] {
         let key = context.string_rooted(name);
         let value = context.string_rooted(text);
-        install_members(
-            context,
-            object,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     if let Some(errno) = errno {
         let key = context.string_rooted("errno");
         let value = context.number(errno);
-        install_members(
-            context,
-            object,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     let key = context.string_rooted("port");
     let port = context.number(f64::from(port));
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[port],
-    )?;
+    define_data(context, object, &[(Key::Rooted(key), port)], Attrs::ENUMERABLE)?;
     Ok(())
 }
