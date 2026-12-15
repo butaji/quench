@@ -17,6 +17,7 @@ use super::abstract_bindings::Stored;
 use super::abstract_flow::{Count, Solved};
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_stage::Abstract;
+use super::edge_checks::EdgeCheck;
 use super::program_set::{ProgramSet, TextId};
 use crate::bitset::BitSet;
 use crate::bytecode::ResidualProgram;
@@ -102,6 +103,8 @@ pub struct Calls {
     pub(super) callers: Vec<Vec<u32>>,
     /// What each function's calls pass past its parameters, which its `arguments` holds.
     pub(super) extras: Vec<Slot>,
+    /// The call edges the body being solved decided to test (`edge_checks`), taken into its `Solved`.
+    pub(super) edges: Vec<EdgeCheck>,
     pub(super) dirty: crate::bitset::BitSet,
     /// The atoms each function stores on its receiver before the receiver can reach other code
     /// (`receiver_prefix`): what a construction calling it makes every record hold as its own.
@@ -126,6 +129,7 @@ impl Calls {
             rounds: crate::dataflow::Widening::default(),
             callers: vec![Vec::new(); functions],
             extras: vec![Slot::UNSET; functions],
+            edges: Vec::new(),
             dirty: crate::bitset::BitSet::new(functions),
             prefix: vec![None; functions],
             origins: (0..functions as u32).collect(),

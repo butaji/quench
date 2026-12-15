@@ -54,6 +54,9 @@ pub struct Solved {
     /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
     /// computes none, so every reader observes its value whole.
     pub demand: super::demand::Demands,
+    /// The call edges of this function's rows the closed solve tests against a declared parameter type. Empty where
+    /// no call is tested, and in an open solve, which realizes no call.
+    pub edge_checks: Vec<super::edge_checks::EdgeCheck>,
 }
 
 /// The interpreter retains just the proofs it can fold into its records.
@@ -115,6 +118,7 @@ impl<'code> Body<'code> {
             exits: Exits::of(flow.returned, flow.thrown),
             count: flow.count,
             demand: super::demand::Demands::default(),
+            edge_checks: Vec::new(),
         };
         (open, solved)
     }
@@ -156,6 +160,7 @@ impl<'code> Body<'code> {
             exits: Exits::of(returned, thrown),
             count,
             demand,
+            edge_checks: Vec::new(),
         }
     }
 }

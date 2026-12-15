@@ -39,6 +39,9 @@ pub enum Missing {
     Throw,
     /// A branch table: multi-way control flow the image does not lower.
     BranchTable,
+    /// A call whose argument the closed solve tests against a declared parameter type (`EdgeCheck`). The test raises a
+    /// TypeError on mismatch, and the image lowers no raise, so the calling function is refused.
+    EdgeTest { argument: u16 },
     /// A line's argument of a representation the line cannot write.
     LineOutput(Option<Rep>),
     /// A value of representation `held` passed where `rep` is required, which no conversion reaches.
@@ -91,6 +94,9 @@ impl fmt::Display for Missing {
             Self::NoReturnValue => f.write_str("a fused return without a normal result"),
             Self::Throw => f.write_str("a throw"),
             Self::BranchTable => f.write_str("a branch table"),
+            Self::EdgeTest { argument } => {
+                write!(f, "argument {argument} of a call tested against its declared type")
+            }
             Self::LineOutput(rep) => write!(f, "line output of a {rep:?}"),
             Self::Conversion { held, rep } => write!(f, "a {held:?} passed as a {rep:?}"),
             Self::NoWordOperand => f.write_str("an operand no word holds"),

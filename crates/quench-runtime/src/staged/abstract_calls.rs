@@ -5,6 +5,7 @@ use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
 use super::abstract_program::Calls;
 use super::abstract_stage::Abstract;
+use super::edge_checks::parameter_entry;
 use super::{Allocation, Frame, Invocation};
 
 mod elements;
@@ -105,7 +106,8 @@ fn enter(
     for callee in callees {
         let source = calls.source(callee);
         stage.observe_call(source, call.entry_edge);
-        let mut entry = entered(stage, set, (this, passed), source);
+        let edge = stage.closed().then_some(call.at);
+        let mut entry = entered(stage, set, calls, (this, passed), source, edge);
         entry.stored.extend_from_slice(&call.stored);
         calls.enter(stage, set, callee, entry);
         calls.pass_extras(stage, set, callee, passed);
@@ -382,14 +384,16 @@ fn parameter_home(homes: &[(u16, Register)], parameter: u16) -> Option<Register>
 
 /// The frame `callee` is entered with: each parameter the value `passed` at its position, in its
 /// home register or else its local slot, its `this` the call's receiver, and every other register
-/// any word. A TypeScript parameter type is no fact here: a caller may pass any value through a cast,
-/// so the entry keeps exactly what the call passes.
+/// any word. `edge` is the call edge (the caller's body and pc) of a known caller, which tests a
+/// TypeScript parameter type against its argument (`parameter_entry`); a released closure has none.
 #[cold]
 pub(super) fn entered(
     stage: &mut Abstract,
     set: &ProgramSet<'_>,
+    calls: &mut Calls,
     (this, passed): (Slot, &Passed),
     callee: u32,
+    edge: Option<(u32, u32)>,
 ) -> AbstractFrame {
     let function = set.record(callee);
     let mut entry = AbstractFrame::new(usize::from(function.registers), this);
@@ -398,7 +402,10 @@ pub(super) fn entered(
     for parameter in 0..function.params {
         let index = usize::from(parameter);
         let value = if index < function.fixed_parameters() {
-            passed.at(index)
+            match edge {
+                Some(at) => parameter_entry(calls, set, callee, (parameter, passed.at(index)), at),
+                None => passed.at(index),
+            }
         } else if function.rest_view() {
             super::abstract_objects::undefined()
         } else {
