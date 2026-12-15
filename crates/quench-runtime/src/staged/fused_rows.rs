@@ -153,6 +153,10 @@ macro_rules! with_fused_rows {
             ($crate::bytecode::Op::WasmF64Load, $crate::bytecode::Op::WasmF64Binary),
             // An f64 operator then the f64 store of its result. Subsumes `lane_f64_store_pair`.
             ($crate::bytecode::Op::WasmF64Binary, $crate::bytecode::Op::WasmF64Store),
+            // An indexed value in condition position. The jump row keeps the
+            // language's truth test and owns both successors.
+            ($crate::bytecode::Op::GetIndex, $crate::bytecode::Op::JumpFalse),
+            ($crate::bytecode::Op::GetIndex, $crate::bytecode::Op::JumpTrue),
         )
     };
 }
