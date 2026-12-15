@@ -2,6 +2,52 @@
 
 use super::*;
 
+/// A keyed collection constructor: the Map, Set, WeakMap or WeakSet it builds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum KeyedCtor {
+    Map,
+    Set,
+    WeakMap,
+    WeakSet,
+}
+
+impl KeyedCtor {
+    pub(super) fn native(self) -> Native {
+        match self {
+            Self::Map => Native::Map,
+            Self::Set => Native::Set,
+            Self::WeakMap => Native::WeakMap,
+            Self::WeakSet => Native::WeakSet,
+        }
+    }
+
+    /// The entry shape, adder method name and not-callable message of this constructor.
+    fn adder(self) -> (CollectionEntries, &'static str, &'static str) {
+        match self {
+            Self::Map => (
+                CollectionEntries::Pairs,
+                "set",
+                "Map.prototype.set is not callable",
+            ),
+            Self::WeakMap => (
+                CollectionEntries::Pairs,
+                "set",
+                "WeakMap.prototype.set is not callable",
+            ),
+            Self::Set => (
+                CollectionEntries::Values,
+                "add",
+                "Set.prototype.add is not callable",
+            ),
+            Self::WeakSet => (
+                CollectionEntries::Values,
+                "add",
+                "WeakSet.prototype.add is not callable",
+            ),
+        }
+    }
+}
+
 impl Vm {
     pub(in crate::vm) fn is_collection_native(native: Native) -> bool {
         Self::is_keyed_collection_native(native)
@@ -120,40 +166,13 @@ impl Vm {
         )
     }
 
-    /// The entry shape, adder method name and not-callable message of a keyed collection constructor.
-    fn collection_adder(native: Native) -> (CollectionEntries, &'static str, &'static str) {
-        match native {
-            Native::Map => (
-                CollectionEntries::Pairs,
-                "set",
-                "Map.prototype.set is not callable",
-            ),
-            Native::WeakMap => (
-                CollectionEntries::Pairs,
-                "set",
-                "WeakMap.prototype.set is not callable",
-            ),
-            Native::Set => (
-                CollectionEntries::Values,
-                "add",
-                "Set.prototype.add is not callable",
-            ),
-            Native::WeakSet => (
-                CollectionEntries::Values,
-                "add",
-                "WeakSet.prototype.add is not callable",
-            ),
-            _ => unreachable!("collection initialization requires a keyed collection"),
-        }
-    }
-
     /// AddEntriesFromIterable invokes arbitrary getters, iterators and adders.
     /// Every value retained across those callbacks belongs to a bounded root
     /// scope, including an abrupt completion while IteratorClose runs.
     pub(super) fn initialize_collection_iterable(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        ctor: KeyedCtor,
         collection: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -165,13 +184,13 @@ impl Vm {
             else {
                 return Ok(collection);
             };
-            let (entries, name, error) = Self::collection_adder(native);
+            let (entries, name, error) = ctor.adder();
             let atom = vm.intern_atom(name);
             let adder = vm.get_property(p, collection, atom)?;
             if !vm.is_function(adder) {
                 return Err(vm.type_error(p, error.into()));
             }
-            if vm.add_intact_entries(native, collection, adder, iterable) {
+            if vm.add_intact_entries(ctor.native(), collection, adder, iterable) {
                 return Ok(collection);
             }
             vm.with_call_roots([adder], |vm| {
@@ -258,23 +277,30 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
+        let ctor = match native {
+            Native::Map => KeyedCtor::Map,
+            Native::Set => KeyedCtor::Set,
+            _ => return Err(JsError("invalid collection constructor".into())),
+        };
         let prototype = self.prototype_from_new_target(p, new_target, |vm, p, realm| {
-            let (name, intrinsic) = if native == Native::Map {
+            let (name, intrinsic) = if ctor == KeyedCtor::Map {
                 ("Map", vm.proto.map)
             } else {
                 ("Set", vm.proto.set)
             };
             vm.realm_constructor_prototype(p, realm, name, Some(intrinsic))
         })?;
-        let collection = match native {
-            Native::Map => self
+        let collection = match ctor {
+            KeyedCtor::Map => self
                 .heap
                 .alloc_map(Self::empty_object(prototype), Default::default()),
-            Native::Set => self
+            KeyedCtor::Set => self
                 .heap
                 .alloc_set(Self::empty_object(prototype), Default::default()),
-            _ => return Err(JsError("invalid collection constructor".into())),
+            KeyedCtor::WeakMap | KeyedCtor::WeakSet => {
+                return Err(JsError("invalid collection constructor".into()));
+            }
         };
-        self.initialize_collection_iterable(p, native, collection, args)
+        self.initialize_collection_iterable(p, ctor, collection, args)
     }
 }

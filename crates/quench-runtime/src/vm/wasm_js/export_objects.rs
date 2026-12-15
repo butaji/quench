@@ -52,7 +52,14 @@ impl Vm {
             Ok(WasmValue::I32(value)) => Value::number(f64::from(value)),
             Ok(WasmValue::F32(bits)) => Value::number(f64::from(f32::from_bits(bits))),
             Ok(WasmValue::F64(bits)) => Value::number(f64::from_bits(bits)),
-            _ => unreachable!("a pushed export's result is a validated scalar"),
+            Ok(
+                WasmValue::I64(_)
+                | WasmValue::V128(_)
+                | WasmValue::FuncRef(_)
+                | WasmValue::ExternRef(_)
+                | WasmValue::GcRef(_),
+            )
+            | Err(_) => unreachable!("a pushed export's result is a validated scalar"),
         }
     }
 

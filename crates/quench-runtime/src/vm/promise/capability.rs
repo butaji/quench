@@ -2,6 +2,101 @@
 
 use super::*;
 
+/// Declares a family of natives: an enum of its members, and `of` the member a `Native` is.
+macro_rules! native_members {
+    ($(#[$meta:meta])* $name:ident { $($variant:ident => $native:ident),* $(,)? }) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, PartialEq, Eq)]
+        enum $name {
+            $($variant),*
+        }
+
+        impl $name {
+            fn of(native: Native) -> Option<Self> {
+                match native {
+                    $(Native::$native => Some(Self::$variant),)*
+                    _ => None,
+                }
+            }
+        }
+    };
+}
+
+native_members! {
+    /// The Promise settlers: `resolve` and `reject`.
+    PromiseSettlerNative {
+        Resolve => PromiseResolve,
+        Reject => PromiseReject,
+    }
+}
+
+native_members! {
+    /// The Promise constructor, its statics and capability executor, and the dynamic import.
+    PromiseConstructorNative {
+        DynamicImport => DynamicImport,
+        AbstractModuleSource => AbstractModuleSource,
+        Promise => Promise,
+        PromiseWithResolvers => PromiseWithResolvers,
+        PromiseCapabilityExecutor => PromiseCapabilityExecutor,
+        PromiseSpeciesGetter => PromiseSpeciesGetter,
+    }
+}
+
+native_members! {
+    /// The Promise prototype methods and the finally handlers.
+    PromiseReactionNative {
+        Try => PromiseTry,
+        Then => PromiseThen,
+        Catch => PromiseCatch,
+        Finally => PromiseFinally,
+        FinallyHandler => PromiseFinallyHandler,
+        FinallyContinuationHandler => PromiseFinallyContinuationHandler,
+    }
+}
+
+native_members! {
+    /// The Promise combinators and their aggregate job.
+    PromiseAggregateNative {
+        All => PromiseAll,
+        AllKeyed => PromiseAllKeyed,
+        Race => PromiseRace,
+        AllSettled => PromiseAllSettled,
+        AllSettledKeyed => PromiseAllSettledKeyed,
+        Any => PromiseAny,
+        Job => PromiseAggregateJob,
+    }
+}
+
+native_members! {
+    /// The reactions of `Array.fromAsync` and async generator delegation.
+    AsyncReactionNative {
+        ArrayFromAsyncFulfilled => ArrayFromAsyncFulfilled,
+        ArrayFromAsyncRejected => ArrayFromAsyncRejected,
+        AsyncGeneratorDelegateFulfilled => AsyncGeneratorDelegateFulfilled,
+        AsyncGeneratorDelegateRejected => AsyncGeneratorDelegateRejected,
+    }
+}
+
+/// A Promise native, sorted once at the call edge into the family that runs it.
+enum PromiseCall {
+    Settler(PromiseSettlerNative),
+    Constructor(PromiseConstructorNative),
+    Reaction(PromiseReactionNative),
+    Aggregate(PromiseAggregateNative),
+    AsyncReaction(AsyncReactionNative),
+}
+
+impl PromiseCall {
+    fn of(native: Native) -> Option<Self> {
+        PromiseSettlerNative::of(native)
+            .map(Self::Settler)
+            .or_else(|| PromiseConstructorNative::of(native).map(Self::Constructor))
+            .or_else(|| PromiseReactionNative::of(native).map(Self::Reaction))
+            .or_else(|| PromiseAggregateNative::of(native).map(Self::Aggregate))
+            .or_else(|| AsyncReactionNative::of(native).map(Self::AsyncReaction))
+    }
+}
+
 impl Vm {
     pub(in crate::vm) fn install_promise(
         &mut self,
@@ -90,9 +185,10 @@ impl Vm {
             None
         };
         let record = PromiseRecord::pending(&mut self.heap.promise_rare, host_context.into());
-        let promise = self
-            .heap
-            .alloc_promise(crate::heap::PromiseCell::new(Self::empty_object(prototype), record));
+        let promise = self.heap.alloc_promise(crate::heap::PromiseCell::new(
+            Self::empty_object(prototype),
+            record,
+        ));
         if let Some(identity) = host_context {
             let mut context = crate::NativeContext::new(self);
             let resource = context.scoped_value(promise);
@@ -237,63 +333,51 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        match native {
-            Native::PromiseResolve | Native::PromiseReject => {
-                self.call_promise_settler(p, native, this, args)
+        match PromiseCall::of(native) {
+            Some(PromiseCall::Settler(native)) => self.call_promise_settler(p, native, this, args),
+            Some(PromiseCall::Constructor(native)) => {
+                self.call_promise_constructor_native(p, native, this, args)
             }
-            Native::PromiseTry
-            | Native::PromiseThen
-            | Native::PromiseCatch
-            | Native::PromiseFinally
-            | Native::PromiseFinallyHandler
-            | Native::PromiseFinallyContinuationHandler => {
+            Some(PromiseCall::Reaction(native)) => {
                 self.call_promise_reaction_native(p, native, this, args)
             }
-            Native::PromiseAll
-            | Native::PromiseAllKeyed
-            | Native::PromiseRace
-            | Native::PromiseAllSettled
-            | Native::PromiseAllSettledKeyed
-            | Native::PromiseAny
-            | Native::PromiseAggregateJob => {
+            Some(PromiseCall::Aggregate(native)) => {
                 self.call_promise_aggregate_native(p, native, this, args)
             }
-            Native::ArrayFromAsyncFulfilled
-            | Native::ArrayFromAsyncRejected
-            | Native::AsyncGeneratorDelegateFulfilled
-            | Native::AsyncGeneratorDelegateRejected => {
+            Some(PromiseCall::AsyncReaction(native)) => {
                 self.call_async_reaction_native(p, native, this, args)
             }
-            _ => self.call_promise_constructor_native(p, native, this, args),
+            None => Err(JsError("not a Promise native".into())),
         }
     }
 
     fn call_promise_constructor_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: PromiseConstructorNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::DynamicImport => self.dynamic_import(p, args),
-            Native::AbstractModuleSource => {
+            PromiseConstructorNative::DynamicImport => self.dynamic_import(p, args),
+            PromiseConstructorNative::AbstractModuleSource => {
                 Err(self.type_error(p, "AbstractModuleSource cannot be called".into()))
             }
-            Native::Promise => Err(JsError(
+            PromiseConstructorNative::Promise => Err(JsError(
                 "Promise constructor must be called with new".into(),
             )),
-            Native::PromiseWithResolvers => self.promise_with_resolvers(p, this),
-            Native::PromiseCapabilityExecutor => self.promise_capability_executor(p, args),
-            Native::PromiseSpeciesGetter => Ok(this),
-            _ => unreachable!(),
+            PromiseConstructorNative::PromiseWithResolvers => self.promise_with_resolvers(p, this),
+            PromiseConstructorNative::PromiseCapabilityExecutor => {
+                self.promise_capability_executor(p, args)
+            }
+            PromiseConstructorNative::PromiseSpeciesGetter => Ok(this),
         }
     }
 
     fn call_promise_settler(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: PromiseSettlerNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
@@ -304,7 +388,7 @@ impl Vm {
         let Some(promise) = self.take_promise_resolving_promise(p, state)? else {
             return Ok(Value::UNDEFINED);
         };
-        if native == Native::PromiseResolve {
+        if native == PromiseSettlerNative::Resolve {
             self.promise_resolve_value(p, promise, value)?;
         } else {
             self.promise_settle(p, promise, PromiseState::Rejected, value)?;
@@ -315,11 +399,11 @@ impl Vm {
     fn call_promise_static_settler(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: PromiseSettlerNative,
         this: Value,
         value: Value,
     ) -> Result<Value, JsError> {
-        if native != Native::PromiseResolve {
+        if native != PromiseSettlerNative::Resolve {
             let (promise, _, reject) = self.new_promise_capability(p, this)?;
             self.call_value(p, reject, Value::UNDEFINED, &[value])?;
             return Ok(promise);
@@ -333,74 +417,80 @@ impl Vm {
     fn call_promise_reaction_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: PromiseReactionNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::PromiseTry => self.promise_try(p, this, args),
-            Native::PromiseThen => self.promise_then(
+            PromiseReactionNative::Try => self.promise_try(p, this, args),
+            PromiseReactionNative::Then => self.promise_then(
                 p,
                 this,
                 args.first().copied().unwrap_or(Value::UNDEFINED),
                 args.get(1).copied().unwrap_or(Value::UNDEFINED),
             ),
-            Native::PromiseCatch => self.promise_catch(p, this, args),
-            Native::PromiseFinally => self.promise_finally(p, this, args),
-            Native::PromiseFinallyHandler => self.promise_finally_handler(p, args),
-            Native::PromiseFinallyContinuationHandler => {
+            PromiseReactionNative::Catch => self.promise_catch(p, this, args),
+            PromiseReactionNative::Finally => self.promise_finally(p, this, args),
+            PromiseReactionNative::FinallyHandler => self.promise_finally_handler(p, args),
+            PromiseReactionNative::FinallyContinuationHandler => {
                 self.promise_finally_continuation_handler(p, args)
             }
-            _ => unreachable!(),
         }
     }
 
     fn call_promise_aggregate_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: PromiseAggregateNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::PromiseAll => self.promise_aggregate(p, this, args, AggregateMode::All),
-            Native::PromiseAllKeyed => {
+            PromiseAggregateNative::All => {
+                self.promise_aggregate(p, this, args, AggregateMode::All)
+            }
+            PromiseAggregateNative::AllKeyed => {
                 self.promise_aggregate(p, this, args, AggregateMode::AllKeyed)
             }
-            Native::PromiseRace => self.promise_aggregate(p, this, args, AggregateMode::Race),
-            Native::PromiseAllSettled => {
+            PromiseAggregateNative::Race => {
+                self.promise_aggregate(p, this, args, AggregateMode::Race)
+            }
+            PromiseAggregateNative::AllSettled => {
                 self.promise_aggregate(p, this, args, AggregateMode::AllSettled)
             }
-            Native::PromiseAllSettledKeyed => {
+            PromiseAggregateNative::AllSettledKeyed => {
                 self.promise_aggregate(p, this, args, AggregateMode::AllSettledKeyed)
             }
-            Native::PromiseAny => self.promise_aggregate(p, this, args, AggregateMode::Any),
-            Native::PromiseAggregateJob => {
+            PromiseAggregateNative::Any => {
+                self.promise_aggregate(p, this, args, AggregateMode::Any)
+            }
+            PromiseAggregateNative::Job => {
                 self.promise_aggregate_job(p, args.first().copied().unwrap_or(Value::UNDEFINED))
             }
-            _ => unreachable!(),
         }
     }
 
     fn call_async_reaction_native(
         &mut self,
         p: &ResidualProgram,
-        native: Native,
+        native: AsyncReactionNative,
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
         let first = args.first().copied().unwrap_or(Value::UNDEFINED);
         match native {
-            Native::ArrayFromAsyncFulfilled | Native::ArrayFromAsyncRejected => {
-                self.array_from_async_reaction(p, native == Native::ArrayFromAsyncFulfilled, first)
+            AsyncReactionNative::ArrayFromAsyncFulfilled => {
+                self.array_from_async_reaction(p, true, first)
             }
-            Native::AsyncGeneratorDelegateFulfilled => {
+            AsyncReactionNative::ArrayFromAsyncRejected => {
+                self.array_from_async_reaction(p, false, first)
+            }
+            AsyncReactionNative::AsyncGeneratorDelegateFulfilled => {
                 self.async_generator_delegate_fulfilled(p, this, first)
             }
-            Native::AsyncGeneratorDelegateRejected => {
+            AsyncReactionNative::AsyncGeneratorDelegateRejected => {
                 self.async_generator_delegate_rejected(p, this, first)
             }
-            _ => unreachable!(),
         }
     }
 }
