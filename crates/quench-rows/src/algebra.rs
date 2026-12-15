@@ -1,9 +1,10 @@
 //! Tiers as functors over the combinators. An `Algebra` gives an image for each row and for each composition form
-//! (`id`, `seq`, `guard`, `kernel`, `call`). `map` folds a combinator term through it, so composition is mapped by
-//! `map` itself and an algebra defines only the images of the generators. The cost and the trace of a combinator are
+//! (`id`, `seq`, `leave`, `branch`, `loop_`, `call`). `map` folds a combinator term through it, so composition is mapped
+//! by `map` itself and an algebra defines only the images of the generators. The cost and the trace of a combinator are
 //! its two algebras; a tier that composes rows is another, and it cannot restate how rows compose.
 
-use crate::combinator::Combinator;
+use crate::combinator::{Combinator, Test, Trip};
+use crate::effects::{CallSig, EffectSet};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
 use crate::trace::{Step, Trace};
@@ -18,8 +19,11 @@ pub trait Algebra {
     fn id(&mut self) -> Self::Code;
     /// The image of `first`, then `then`.
     fn seq(&mut self, first: Self::Code, then: Self::Code) -> Self::Code;
-    fn guard(&mut self, fact: u32, body: Self::Code) -> Self::Code;
-    fn kernel(&mut self, trip: u32, trips: u64, body: Self::Code) -> Self::Code;
+    /// The image of `Leave`: the residual's exit, which runs nothing.
+    fn leave(&mut self) -> Self::Code;
+    /// The image of `taken` where `test` holds, else `other`.
+    fn branch(&mut self, test: Test, taken: Self::Code, other: Self::Code) -> Self::Code;
+    fn loop_(&mut self, trip: Trip, body: Self::Code) -> Self::Code;
     fn call(&mut self, function: FunctionId) -> Self::Code;
 }
 
@@ -40,24 +44,34 @@ pub fn map<A: Algebra>(algebra: &mut A, term: &Combinator) -> A::Code {
             let then = map(algebra, then);
             algebra.seq(first, then)
         }
-        Combinator::Guard { fact, row } => {
-            let body = map(algebra, row);
-            algebra.guard(*fact, body)
+        Combinator::Leave => algebra.leave(),
+        Combinator::Branch { test, taken, other } => {
+            let taken = map(algebra, taken);
+            let other = map(algebra, other);
+            algebra.branch(*test, taken, other)
         }
-        Combinator::Kernel { trip, trips, body } => {
+        Combinator::Loop { trip, body } => {
             let body = map(algebra, body);
-            algebra.kernel(*trip, *trips, body)
+            algebra.loop_(*trip, body)
         }
         Combinator::Call(function) => algebra.call(*function),
     }
 }
 
-/// The effects of a call alone: control, a throw, and any heap access the callee may make.
-const CALL_EFFECTS: Effects =
-    Effects::CONTROL.union(Effects::MAY_THROW).union(Effects::READS_HEAP).union(Effects::WRITES_HEAP);
+/// The effects of a call alone, as its type: `CallSig`.
+const CALL_EFFECTS: Effects = CallSig::EFFECTS;
 
-/// The cost tier: the cost of running a term once, additive along `seq`.
+/// The cost tier: the cost of running a term once, additive along `seq`. A branch is its test and its dearer arm.
 pub struct CostOf<'a, T: RowTable>(pub &'a T);
+
+impl<T: RowTable> CostOf<'_, T> {
+    fn test(&self, test: Test) -> Cost {
+        match test {
+            Test::Pure => Cost::ZERO,
+            Test::Fact(fact) => self.0.guard_cost(fact),
+        }
+    }
+}
 
 impl<T: RowTable> Algebra for CostOf<'_, T> {
     type Code = Cost;
@@ -70,18 +84,22 @@ impl<T: RowTable> Algebra for CostOf<'_, T> {
     fn seq(&mut self, first: Cost, then: Cost) -> Cost {
         first + then
     }
-    fn guard(&mut self, fact: u32, body: Cost) -> Cost {
-        self.0.guard_cost(fact) + body
+    fn leave(&mut self) -> Cost {
+        Cost::ZERO
     }
-    fn kernel(&mut self, _trip: u32, trips: u64, body: Cost) -> Cost {
-        body.times(trips)
+    fn branch(&mut self, test: Test, taken: Cost, other: Cost) -> Cost {
+        self.test(test) + taken.max(other)
+    }
+    fn loop_(&mut self, trip: Trip, body: Cost) -> Cost {
+        body.times(trip.estimate())
     }
     fn call(&mut self, _function: FunctionId) -> Cost {
         self.0.call_cost()
     }
 }
 
-/// The ordered trace tier: the steps a term runs, in order. `seq` concatenates; a loop is one summary step.
+/// The ordered trace tier: the steps a term runs, in order. `seq` concatenates; a loop is one summary step. A guard's
+/// miss is its test's step, so the path that stays keeps its order; any other branch summarizes its arms.
 pub struct TraceOf<'a, T: RowTable>(pub &'a T);
 
 impl<T: RowTable> Algebra for TraceOf<'_, T> {
@@ -95,10 +113,23 @@ impl<T: RowTable> Algebra for TraceOf<'_, T> {
     fn seq(&mut self, first: Trace, then: Trace) -> Trace {
         first.then(then)
     }
-    fn guard(&mut self, _fact: u32, body: Trace) -> Trace {
-        Trace::of(Step::Atom(Effects::MAY_EXIT)).then(body)
+    fn leave(&mut self) -> Trace {
+        Trace::pure()
     }
-    fn kernel(&mut self, _trip: u32, _trips: u64, body: Trace) -> Trace {
+    fn branch(&mut self, test: Test, taken: Trace, other: Trace) -> Trace {
+        let other_pure = other.summary().is_pure();
+        let head = match test {
+            Test::Pure => Trace::pure(),
+            Test::Fact(_) => Trace::of(Step::Atom(Effects::MAY_EXIT)),
+        };
+        let arms = match test {
+            Test::Fact(_) if other_pure => taken,
+            _ if other_pure && taken.summary().is_pure() => Trace::pure(),
+            _ => Trace::of(Step::Branch(taken.summary() | other.summary())),
+        };
+        head.then(arms)
+    }
+    fn loop_(&mut self, _trip: Trip, body: Trace) -> Trace {
         Trace::of(Step::Loop(body.summary().union(Effects::CONTROL)))
     }
     fn call(&mut self, _function: FunctionId) -> Trace {

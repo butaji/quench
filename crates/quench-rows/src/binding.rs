@@ -27,8 +27,8 @@ pub trait Dependency: Copy {
     fn id(self) -> u64;
 }
 
-/// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). The fixed spaces
-/// are named here; the runtime names its own owner spaces, numbered from 3, where it defines them.
+/// An owner space: one kind of dependency, whose owners are dense numbers within it (`Dep::owner`). Every space of
+/// the thread is named here once: the fixed ones, then the runtime's owner spaces, numbered from 3.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Space(pub u8);
 
@@ -39,6 +39,41 @@ impl Space {
     pub const SHAPE: Space = Space(1);
     /// A prototype object's identity and contents.
     pub const PROTOTYPE: Space = Space(2);
+    /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
+    pub const SLOT: Space = Space(3);
+    /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
+    pub const LAYOUT: Space = Space(4);
+    /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
+    pub const ROOT_CONSTANT: Space = Space(5);
+    /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
+    pub const GLOBAL_SLOT: Space = Space(6);
+    pub const GLOBAL_BINDING: Space = Space(7);
+    /// A global table's object layout, by table.
+    pub const GLOBAL_LAYOUT: Space = Space(8);
+    /// The lane's trusted `this` (`heap::this_holders`): one owner.
+    pub const THIS_HOLDER: Space = Space(9);
+    /// The typed views held (`heap::view_holders`): one owner.
+    pub const VIEW_HOLDER: Space = Space(10);
+    /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
+    pub const PROTOTYPE_VALUE: Space = Space(11);
+    /// Code whose prototype chain names no subject: one owner (`prototype_values`).
+    pub const PROTOTYPE_LAYOUT: Space = Space(12);
+    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
+    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
+    pub const SITE_FEEDBACK: Space = Space(13);
+    /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
+    /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
+    pub const FIELD_CACHE: Space = Space(14);
+    /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
+    /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
+    /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
+    pub const INTEGRITY: Space = Space(17);
+    /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
+    /// count it read at its fill retires here.
+    pub const COLLECTION: Space = Space(18);
+    /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
+    /// grows or is replaced.
+    pub const FIELD_TABLE: Space = Space(19);
 }
 
 /// A dependency as the registry names it: the concrete `Dependency` snapshots and registries share. Its space is part

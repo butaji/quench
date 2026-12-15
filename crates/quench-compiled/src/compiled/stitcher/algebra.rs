@@ -1,12 +1,13 @@
 //! The b-jit stitcher as an instance of the row algebra (`quench_rows::algebra`). A row's image is its piece: its
 //! stencil, its hole words and the piece it branches to, indexed within its fragment. `seq` places one fragment after
-//! another and moves its branches with it (the hole relocation). `guard`, `kernel` and `call` are the composite
-//! emitters of the stitch: a guard's fact is proven at its edge, so its miss exits are the body's own pieces; a
-//! kernel's back edge is a branch inside its body; a call is the fragment the family planned for its callee.
+//! another and moves its branches with it (the hole relocation). `branch`, `loop_` and `call` are the composite
+//! emitters of the stitch: a fact test is proven at its edge, so its miss exits are the taken arm's own pieces, and
+//! `leave` is empty; a loop's back edge is a branch inside its body; a call is the fragment the family planned for its
+//! callee. A pure branch has no stencil yet: the planner emits only fact tests, so its arms are not stitched.
 
 use quench_bjit::{HOLES, Row, Stencil};
 use quench_rows::algebra::{Algebra, map};
-use quench_rows::{Combinator, FunctionId, RowRef};
+use quench_rows::{Combinator, FunctionId, RowRef, Test, Trip};
 
 use crate::compiled::Refusal;
 
@@ -87,10 +88,13 @@ impl Algebra for StencilAlgebra<'_> {
     fn seq(&mut self, first: Fragment, then: Fragment) -> Fragment {
         first.then(then)
     }
-    fn guard(&mut self, _fact: u32, body: Fragment) -> Fragment {
-        body
+    fn leave(&mut self) -> Fragment {
+        Fragment::default()
     }
-    fn kernel(&mut self, _trip: u32, _trips: u64, body: Fragment) -> Fragment {
+    fn branch(&mut self, _test: Test, taken: Fragment, _other: Fragment) -> Fragment {
+        taken
+    }
+    fn loop_(&mut self, _trip: Trip, body: Fragment) -> Fragment {
         body
     }
     fn call(&mut self, function: FunctionId) -> Fragment {

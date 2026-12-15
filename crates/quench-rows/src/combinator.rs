@@ -1,12 +1,35 @@
-//! Combinators: the only way to build a row out of rows. A fused pair is `seq`, a quickened form is `guard`, a loop
-//! kernel is `kernel`; each carries the cost and effects of its parts, so fusion is specialize(compose(rows)) and
-//! never a hand-written body.
+//! Combinators: the only way to build a row out of rows. The glue is four forms: `seq`, `branch` (a guard is a branch
+//! whose other arm leaves), `loop_` and `call`. Each carries the cost and effects of its parts, so fusion is
+//! `compose` of mapped rows and never a hand-written body.
 
 use crate::algebra::{CostOf, TraceOf, map};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
 use crate::trace::Trace;
 use crate::{Cost, Effects};
+
+/// What a branch tests. `Pure` has no effect and no cost; `Fact` is a proven fact checked at its edge, and its
+/// failure leaves the straight line (a guard).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Test {
+    Pure,
+    Fact(u32),
+}
+
+/// How often a loop body runs: a fixed count, or a trip fact with its static estimate (what cost prices it at).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Trip {
+    Fixed(u64),
+    Fact { fact: u32, estimate: u64 },
+}
+
+impl Trip {
+    pub const fn estimate(self) -> u64 {
+        match self {
+            Trip::Fixed(count) | Trip::Fact { estimate: count, .. } => count,
+        }
+    }
+}
 
 /// A row built from rows. Values compare and hash, so a rewrite rule can match and pick among them.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -17,13 +40,14 @@ pub enum Combinator {
     Leaf(RowRef),
     /// A maximal straight-line sequence of at least two staged rows.
     Run(Vec<RowRef>),
-    /// Sequential composition across a guard, kernel or call boundary.
     /// `first`, then `then`: a miss in `first` leaves before `then` runs.
     Seq(Box<Combinator>, Box<Combinator>),
-    /// `row` where `fact` holds: the fact is proven at the edge where it is cheaper than the guard, else checked once.
-    Guard { fact: u32, row: Box<Combinator> },
-    /// `body` repeated over a trip fact (`trip` names it; `trips` is its static estimate for cost).
-    Kernel { trip: u32, trips: u64, body: Box<Combinator> },
+    /// Leaves the straight line to the residual's exit (a miss). Runs nothing itself: the miss arm of a guard.
+    Leave,
+    /// `taken` where `test` holds, else `other`.
+    Branch { test: Test, taken: Box<Combinator>, other: Box<Combinator> },
+    /// `body` repeated over `trip`.
+    Loop { trip: Trip, body: Box<Combinator> },
     /// A call of a program's function (`region::Program`): its cost and effects are its region's, which the projection
     /// that sees the whole program reads; alone it is a call's.
     Call(FunctionId),
@@ -44,8 +68,8 @@ impl GuardedLeaf {
 
 impl Combinator {
     pub fn guarded_leaf(&self) -> Option<GuardedLeaf> {
-        let Self::Guard { fact, row } = self else { return None };
-        let Self::Leaf(leaf) = row.as_ref() else { return None };
+        let Self::Branch { test: Test::Fact(fact), taken, other } = self else { return None };
+        let (Self::Leaf(leaf), Self::Leave) = (taken.as_ref(), other.as_ref()) else { return None };
         Some(GuardedLeaf { fact: *fact, leaf: *leaf })
     }
 
@@ -91,21 +115,32 @@ impl Combinator {
         }
     }
 
-    /// Build a block directly in execution order, without one tree node per instruction.
-    pub fn sequence(mut rows: impl Iterator<Item = RowRef>) -> Self {
-        let Some(first) = rows.next() else { return Self::Id };
-        let Some(second) = rows.next() else { return Self::Leaf(first) };
-        Self::Run([first, second].into_iter().chain(rows).collect())
+    /// A block in execution order: `seq` folded over its rows. `seq` keeps adjacent leaves in one `Run`, so the fold
+    /// builds the block flat, without a tree node per instruction.
+    pub fn sequence(rows: impl Iterator<Item = RowRef>) -> Self {
+        rows.map(Self::leaf).fold(Self::Id, Self::seq)
     }
 
     pub const fn call(function: FunctionId) -> Self {
         Combinator::Call(function)
     }
-    pub fn guard(fact: u32, row: Combinator) -> Self {
-        Combinator::Guard { fact, row: Box::new(row) }
+    /// `taken` where `test` holds. A pure branch whose arms are equal is its arm.
+    pub fn branch(test: Test, taken: Combinator, other: Combinator) -> Self {
+        match (test, taken == other) {
+            (Test::Pure, true) => taken,
+            _ => Combinator::Branch { test, taken: Box::new(taken), other: Box::new(other) },
+        }
     }
+    /// A guard: `row` where `fact` holds, else a miss that leaves the straight line.
+    pub fn guard(fact: u32, row: Combinator) -> Self {
+        Self::branch(Test::Fact(fact), row, Combinator::Leave)
+    }
+    pub fn loop_(trip: Trip, body: Combinator) -> Self {
+        Combinator::Loop { trip, body: Box::new(body) }
+    }
+    /// A loop over a trip fact: `trip` names the fact, `trips` is its static estimate.
     pub fn kernel(trip: u32, trips: u64, body: Combinator) -> Self {
-        Combinator::Kernel { trip, trips, body: Box::new(body) }
+        Self::loop_(Trip::Fact { fact: trip, estimate: trips }, body)
     }
 
     /// The cost of running this combinator once, from the one row table: the cost algebra's image, additive along `seq`.
@@ -126,15 +161,18 @@ impl Combinator {
     /// The rows this combinator runs, in order.
     pub fn rows(&self, out: &mut Vec<RowRef>) {
         match self {
-            Combinator::Id | Combinator::Call(_) => {}
+            Combinator::Id | Combinator::Leave | Combinator::Call(_) => {}
             Combinator::Leaf(row) => out.push(*row),
             Combinator::Run(rows) => out.extend_from_slice(rows),
             Combinator::Seq(a, b) => {
                 a.rows(out);
                 b.rows(out);
             }
-            Combinator::Guard { row, .. } => row.rows(out),
-            Combinator::Kernel { body, .. } => body.rows(out),
+            Combinator::Branch { taken, other, .. } => {
+                taken.rows(out);
+                other.rows(out);
+            }
+            Combinator::Loop { body, .. } => body.rows(out),
         }
     }
 }

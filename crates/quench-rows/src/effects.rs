@@ -1,10 +1,48 @@
 //! Effects as data: what a row may do besides computing its result. Each step of a trace carries one `Effects` set
 //! (`trace` module); their union is a derived summary. Order is what a trace keeps, and what `commutes_with` asks about.
 
+use core::marker::PhantomData;
 use core::ops::BitOr;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Effects(u16);
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// A statically known effect signature: a bitset as a type (`Eff`) or the union of two (`Union`). A term's type
+/// carries its signature (`typed::Term`), so composition unions signatures in the type; `EFFECTS` is the value.
+pub trait EffectSet: sealed::Sealed {
+    /// The signature's bits, as `Effects` stores them.
+    const BITS: u16;
+    const EFFECTS: Effects = Effects(Self::BITS);
+}
+
+/// The signature of exactly the effects `E` (an `Effects` bitset).
+pub struct Eff<const E: u16>;
+
+impl<const E: u16> sealed::Sealed for Eff<E> {}
+impl<const E: u16> EffectSet for Eff<E> {
+    const BITS: u16 = E;
+}
+
+/// What running `A`, then `B`, may do: the union of their signatures, computed by the type checker's constant folding.
+pub struct Union<A, B>(PhantomData<fn() -> (A, B)>);
+
+impl<A: EffectSet, B: EffectSet> sealed::Sealed for Union<A, B> {}
+impl<A: EffectSet, B: EffectSet> EffectSet for Union<A, B> {
+    const BITS: u16 = A::BITS | B::BITS;
+}
+
+pub type Pure = Eff<0>;
+pub type Reads = Eff<{ Effects::READS_HEAP.bits() }>;
+pub type Writes = Eff<{ Effects::WRITES_HEAP.bits() }>;
+pub type Throws = Eff<{ Effects::MAY_THROW.bits() }>;
+pub type Control = Eff<{ Effects::CONTROL.bits() }>;
+pub type MayExit = Eff<{ Effects::MAY_EXIT.bits() }>;
+/// The effects of a call alone: control, a throw, and any heap access the callee may make.
+pub type CallSig = Union<Union<Control, Throws>, Union<Reads, Writes>>;
 
 impl Effects {
     pub const PURE: Effects = Effects(0);
@@ -17,6 +55,9 @@ impl Effects {
     /// May leave the residual for the interpreter (a miss): the one exit every projection shares.
     pub const MAY_EXIT: Effects = Effects(1 << 5);
 
+    pub const fn bits(self) -> u16 {
+        self.0
+    }
     pub const fn union(self, other: Effects) -> Effects {
         Effects(self.0 | other.0)
     }

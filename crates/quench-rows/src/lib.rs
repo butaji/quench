@@ -6,8 +6,9 @@
 //!   and `Dyn`. Nothing converts `Dyn` to `Static` or `Stable`; the only promotion takes a `Proven` fact, and a
 //!   `Proven` is made only by an edge's prover (`quench_edge::prove_*`), so a residual cannot check again what an edge
 //!   proved.
-//! - A **combinator** (`combinator`) composes rows: `seq` (fusion), `guard` (a row under a proven fact, a quickened
-//!   form) and `kernel` (a loop body over a trip fact). Rows and combinators form a category: `seq` is associative,
+//! - A **combinator** (`combinator`) composes rows with four glue forms: `seq` (fusion), `branch` (a guard is a branch
+//!   whose miss arm leaves: a row under a proven fact, a quickened form), `loop_` (a body over a trip) and `call`. The
+//!   signature of effects is also a type (`typed::Term`, `effects::EffectSet`). Rows and combinators form a category: `seq` is associative,
 //!   `id` is its unit, and cost is additive along it. Effects are ordered: `trace` (`trace` module) keeps the steps in
 //!   order, `commutes_with` decides reordering, and `effects` is only the union of the trace.
 //! - An **algebra** (`algebra`) is a tier as a functor over combinators: `map` folds a term through its images of the
@@ -53,6 +54,7 @@ pub mod row;
 pub mod snapshot;
 pub mod specialization;
 pub mod trace;
+pub mod typed;
 
 #[cfg(test)]
 mod laws;
@@ -61,7 +63,7 @@ mod testing;
 
 pub use admission::{Admission, Admitted, CodeBudget, Declined, admit};
 pub use binding::{Dep, Dyn, Fact, Generation, Global, Proven, Space, Stable, Stamp, Static};
-pub use combinator::{Combinator, GuardedLeaf, compose};
+pub use combinator::{Combinator, GuardedLeaf, Test, Trip, compose};
 pub use cost::Cost;
 pub use depth::{Depth, DepthCap};
 pub use dependencies::Dependencies;

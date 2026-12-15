@@ -9,6 +9,7 @@ use quench_edge::{Observed, SiteFact, prove_site};
 use crate::algebra::{Algebra, map};
 use crate::binding::{Dep, Generation, Stable, Stamp, Static};
 use crate::projection::{Facts, Projection};
+use crate::combinator::{Test, Trip};
 use crate::region::{FunctionId, Program, Region};
 use crate::snapshot::{Proof, Snapshot};
 use crate::{Combinator, Cost, Effects, RowRef, RowTable, Tier};
@@ -72,11 +73,14 @@ impl Algebra for Renumber {
     fn seq(&mut self, first: Combinator, then: Combinator) -> Combinator {
         Combinator::seq(first, then)
     }
-    fn guard(&mut self, fact: u32, body: Combinator) -> Combinator {
-        Combinator::guard(fact, body)
+    fn leave(&mut self) -> Combinator {
+        Combinator::Leave
     }
-    fn kernel(&mut self, trip: u32, trips: u64, body: Combinator) -> Combinator {
-        Combinator::kernel(trip, trips, body)
+    fn branch(&mut self, test: Test, taken: Combinator, other: Combinator) -> Combinator {
+        Combinator::branch(test, taken, other)
+    }
+    fn loop_(&mut self, trip: Trip, body: Combinator) -> Combinator {
+        Combinator::loop_(trip, body)
     }
     fn call(&mut self, function: FunctionId) -> Combinator {
         Combinator::call(function)
