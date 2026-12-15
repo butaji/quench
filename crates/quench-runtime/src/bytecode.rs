@@ -163,6 +163,7 @@ pub use crate::units::MAX_ARRAY_LENGTH;
 
 mod denotation;
 mod op_catalog;
+mod op_routes;
 mod op_roles;
 mod opcode_table;
 pub use op_catalog::{
@@ -170,13 +171,17 @@ pub use op_catalog::{
     opcode_name,
 };
 pub(crate) use op_catalog::{AllocationRoute, MethodReceiver, SpreadRoute};
+pub(crate) use op_routes::{
+    ProtocolClassRoute, ProtocolLiteralRoute, ProtocolOwnedRoute, ProtocolValueRoute, ProtocolWasmRoute,
+    WasmAtomicRoute, WasmExceptionRoute, WasmFloatRoute, WasmJumpRoute, WasmMemoryRoute, WasmOperandRoute,
+};
 pub(crate) use op_roles::{
     CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
     env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
 };
 
 macro_rules! opcodes {
-    ($d:tt; $($name:ident; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? ; class $class:ident ; staged $decoder:ident ; spread_route $spread:ident ; method_receiver $receiver:ident ; allocation_route $allocation:ident $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
+    ($d:tt; $($name:ident; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? ; class $class:ident ; staged $decoder:ident ; spread_route $spread:ident ; method_receiver $receiver:ident ; allocation_route $allocation:ident; protocol_class_route $pc:ident; protocol_literal_route $pl:ident; protocol_owned_route $po:ident; protocol_value_route $pv:ident; protocol_wasm_route $pw:ident; wasm_atomic_route $wa:ident; wasm_exception_route $we:ident; wasm_jump_route $wj:ident; wasm_float_route $wf:ident; wasm_memory_route $wm:ident; wasm_operand_route $wo:ident $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         #[repr(u16)]
         #[quench_macros::native_operation_exports(19, "quench_js_op_")]
@@ -193,6 +198,7 @@ macro_rules! opcodes {
         impl Op {
             pub const COUNT: usize = [$(stringify!($name)),+].len();
             pub const NAMES: [&'static str; Self::COUNT] = [$(stringify!($name)),+];
+            crate::bytecode::op_routes::route_tables! { $($name $pc $pl $po $pv $pw $wa $we $wj $wf $wm $wo;)+ }
             const CLASSES: [Class; Self::COUNT] = [$(opcodes!(@class $class)),+];
             #[inline(always)] pub const fn class(self) -> Class { Self::CLASSES[self as usize] }
             const TRAITS: [Traits; Self::COUNT] = [$(opcodes!(@traits $($($trait)+)?)),+];

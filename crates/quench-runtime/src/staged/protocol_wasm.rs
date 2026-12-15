@@ -3,7 +3,7 @@
 //! interpreter's own helper (`vm/dispatch_wasm`), which the host makes (`Vm::call_out` ->
 //! `Vm::wasm_host_step`).
 use super::Protocol;
-use crate::bytecode::{Op, Register, Traits, WideInstruction};
+use crate::bytecode::{Op, ProtocolWasmRoute, Register, Traits, WasmOperandRoute, WideInstruction};
 
 /// The fields of the instruction a host step runs: its opcode, its three register fields and its
 /// immediate. The host rebuilds the instruction from them, so its helper reads what the
@@ -50,9 +50,9 @@ macro_rules! host_steps {
             #[inline(always)]
             fn of(instruction: WideInstruction) -> Option<Self> {
                 let fields = WasmHostFields::of(instruction);
-                Some(match instruction.op() {
-                    $(Op::$op => Self::$op(fields),)*
-                    _ => return None,
+                Some(match instruction.op().protocol_wasm_route() {
+                    $(ProtocolWasmRoute::$op => Self::$op(fields),)*
+                    ProtocolWasmRoute::None => return None,
                 })
             }
 
@@ -89,64 +89,12 @@ host_steps! {
 #[inline(always)]
 pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
     let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
-    let op = instruction.op();
-    pair_operands(op, a, b, c).unwrap_or_else(|| single_operands(op, a, b))
-}
-
-/// The two-register opcodes: a write or fill reading `a` and `b`, or a read of `b` and `c`.
-#[inline]
-fn pair_operands(op: Op, a: Register, b: Register, c: Register) -> Option<[Option<Register>; 2]> {
-    match op {
-        Op::WasmArrayCopy
-        | Op::WasmArrayFill
-        | Op::WasmArrayInitData
-        | Op::WasmArrayInitElem
-        | Op::WasmArraySet
-        | Op::WasmStructSet
-        | Op::WasmArraySetRaw
-        | Op::WasmStructSetRaw
-        | Op::WasmTableFill
-        | Op::WasmTableCopy
-        | Op::WasmTableInit
-        | Op::WasmMemoryInit => Some([Some(a), Some(b)]),
-        Op::WasmArrayGet
-        | Op::WasmArrayGetRaw
-        | Op::WasmArrayGetS
-        | Op::WasmArrayGetU
-        | Op::WasmArrayNew
-        | Op::WasmDescriptorCast
-        | Op::WasmDescriptorTest
-        | Op::WasmExceptionMatch
-        | Op::WasmRefEq
-        | Op::WasmTableGet
-        | Op::WasmTableSet
-        | Op::WasmTableGrow
-        | Op::WasmIndirectTarget => Some([Some(b), Some(c)]),
-        _ => None,
-    }
-}
-
-/// The one-register opcodes and the throw, whose single operand is `a`; `[None, None]` for any other.
-#[inline]
-fn single_operands(op: Op, a: Register, b: Register) -> [Option<Register>; 2] {
-    match op {
-        Op::WasmThrowRef => [Some(a), None],
-        Op::WasmArrayLen
-        | Op::WasmArrayNewDefault
-        | Op::WasmExceptionPayload
-        | Op::WasmExternalConversion
-        | Op::WasmI31
-        | Op::WasmRefAsNonNull
-        | Op::WasmRefCast
-        | Op::WasmRefGetDesc
-        | Op::WasmRefIsNull
-        | Op::WasmRefTest
-        | Op::WasmStructGet
-        | Op::WasmStructGetRaw
-        | Op::WasmStructGetS
-        | Op::WasmStructGetU
-        | Op::WasmTableSize => [Some(b), None],
-        _ => [None, None],
+    match instruction.op().wasm_operand_route() {
+        WasmOperandRoute::WriteAB => [Some(a), Some(b)],
+        WasmOperandRoute::ReadBC => [Some(b), Some(c)],
+        WasmOperandRoute::ThrowA => [Some(a), None],
+        WasmOperandRoute::ReadB => [Some(b), None],
+        WasmOperandRoute::None => [None, None],
     }
 }
 

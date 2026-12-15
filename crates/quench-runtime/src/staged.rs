@@ -350,6 +350,8 @@ pub mod wasm_instance;
 pub mod wasm_invoke;
 pub mod wasm_machine;
 pub mod wasm_memory;
+#[cfg(not(stencil_build))]
+mod wasm_memory_direct;
 pub mod wasm_memory_bytes;
 pub mod wasm_memory_vector;
 pub mod wasm_operation;

@@ -139,7 +139,7 @@ pub(crate) use operation::{WasmFloatOperation, step};
 #[cfg(not(stencil_build))]
 mod operation {
     use super::*;
-    use crate::bytecode::{ImmediateLayout, Op, Register, WideInstruction};
+    use crate::bytecode::{ImmediateLayout, Op, Register, WasmFloatRoute, WideInstruction};
     use crate::staged::machine::MachineStage;
     use crate::staged::register_frame::{Step, WasmFrame, WasmRep, wasm_operand, wasm_result};
     use crate::staged::wasm_concrete::ConcreteWasm;
@@ -204,8 +204,8 @@ mod operation {
         /// and `WasmSelect`'s condition is the first register of its immediate pair.
         #[inline(always)]
         pub(crate) fn decode(instruction: WideInstruction) -> Option<Self> {
-            match instruction.op() {
-                Op::WasmSelect => {
+            match instruction.op().wasm_float_route() {
+                WasmFloatRoute::WasmSelect => {
                     let (condition, _) = ImmediateLayout::register_pair(instruction.imm());
                     Some(Self::Select {
                         destination: instruction.a(),
@@ -214,7 +214,8 @@ mod operation {
                         other: instruction.c(),
                     })
                 }
-                op => Self::decode_scalar(instruction, op),
+                WasmFloatRoute::WasmScalar => Self::decode_scalar(instruction, instruction.op()),
+                WasmFloatRoute::None => None,
             }
         }
 
