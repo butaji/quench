@@ -1,7 +1,8 @@
 use super::*;
+use quench_intl::is_region_shape;
 use crate::intl_display_names::{
     ALPHA2_LENGTH, LONG_SUBTAG_LENGTHS, REGION_DIGIT_LENGTH, SCRIPT_CODE_LENGTH,
-    SHORT_LANGUAGE_LENGTHS, VARIANT_DIGIT_LENGTH,
+    VARIANT_DIGIT_LENGTH, valid_language_subtag,
 };
 use std::collections::BTreeMap;
 use std::ops::RangeInclusive;
@@ -182,22 +183,11 @@ pub(super) fn is_region_part(part: &str) -> bool {
         || (part.len() == REGION_DIGIT_LENGTH && part.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-/// A region as a user may set it, which is stricter than `is_region_part` on letters.
-fn is_region_code(text: &str) -> bool {
-    (text.len() == ALPHA2_LENGTH && text.bytes().all(|byte| byte.is_ascii_alphabetic()))
-        || (text.len() == REGION_DIGIT_LENGTH && text.bytes().all(|byte| byte.is_ascii_digit()))
-}
-
 pub(super) fn is_variant_subtag(part: &str) -> bool {
     (LONG_SUBTAG_LENGTHS.contains(&part.len())
         && part.bytes().all(|byte| byte.is_ascii_alphanumeric()))
         || (part.len() == VARIANT_DIGIT_LENGTH
             && part.as_bytes().first().is_some_and(u8::is_ascii_digit))
-}
-
-fn valid_language(value: &str) -> bool {
-    (SHORT_LANGUAGE_LENGTHS.contains(&value.len()) || LONG_SUBTAG_LENGTHS.contains(&value.len()))
-        && value.bytes().all(|byte| byte.is_ascii_alphabetic())
 }
 
 pub(super) fn option_value(
@@ -260,7 +250,7 @@ fn set_language(
     parts: &mut [String],
     text: &str,
 ) -> Result<(), JsError> {
-    if text.contains('-') || !valid_language(text) {
+    if text.contains('-') || !valid_language_subtag(text) {
         return Err(vm.range_error(p, "invalid language".into()));
     }
     parts[0] = quench_intl::language_alias(text.to_ascii_lowercase());
@@ -291,7 +281,7 @@ fn set_region(
     parts: &mut Vec<String>,
     text: &str,
 ) -> Result<(), JsError> {
-    if !is_region_code(text) {
+    if !is_region_shape(text) {
         return Err(vm.range_error(p, "invalid region".into()));
     }
     let language = parts.first().cloned().unwrap_or_default();
