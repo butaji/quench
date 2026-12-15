@@ -1,5 +1,6 @@
 //! A child's lifecycle: its signals, its reference to the event loop, its disposal, and the
 //! exit, abort and timeout events that end it or arm it.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 
@@ -192,15 +193,7 @@ pub(super) fn subscribe_timeout(
         )?;
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[expire, timeout])?;
-        install_members(
-            c,
-            this,
-            &[
-                Member::Data(Key::Name(TIMEOUT_TIMER), DataValue::Capture(0)),
-            ],
-            Attrs::HIDDEN,
-            &[timer],
-        )?;
+        define_data(c, this, &[(Key::Name(TIMEOUT_TIMER), timer)], Attrs::HIDDEN)?;
     }
     Ok(())
 }
