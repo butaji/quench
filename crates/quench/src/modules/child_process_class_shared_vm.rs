@@ -298,19 +298,6 @@ fn report_spawn(c: &mut Context<'_>, report: SpawnReport) -> Done {
             &[this],
         )?;
     }
-    if !c.is_object_rooted(options)? {
-        return Ok(c.undefined());
-    }
-    invoke(
-        c,
-        crate::host::shared_vm::operation!("childProcessRegister"),
-        &[id, this, stdout, stderr, stdin],
-    )?;
-    invoke(
-        c,
-        crate::host::shared_vm::operation!("childProcessSpawnSucceeded"),
-        &[this],
-    )?;
     Ok(())
 }
 

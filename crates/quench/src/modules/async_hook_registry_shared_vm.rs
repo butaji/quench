@@ -123,6 +123,20 @@ fn install_host_functions(context: &mut NativeContext<'_>, api: RootId) -> Resul
     Ok(())
 }
 
+/// Installs the `hooks` set and its `add`, `delete` and `has` methods on the registry API.
+fn install_hook_set(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
+    let global = context.global_root()?;
+    let constructor = get(context, global, "Set")?;
+    let prototype = get(context, constructor, "prototype")?;
+    let hooks = context.construct_rooted(constructor, constructor, &[])?;
+    context.assign_named_property_rooted(api, "hooks", hooks)?;
+    for name in ["add", "delete", "has"] {
+        let method = get(context, prototype, name)?;
+        context.assign_named_property_rooted(api, name, method)?;
+    }
+    Ok(())
+}
+
 fn install_hook_metadata(context: &mut NativeContext<'_>, api: RootId) -> Result<(), RootedError> {
     let keys = HookKind::ALL
         .iter()

@@ -2,10 +2,10 @@
 //! function, or an object of properties. `expectedException` and `hasMatchingError` check it.
 use super::comparison::regexp_matches;
 use super::error_object::{assertion_error, fail_with};
-use super::{Invocation, cache, cached, is_object_like};
+use super::{Invocation, is_object_like};
 use crate::host::shared_vm::operation;
 use crate::modules::console_format_shared_vm::{self as format, Options};
-use crate::modules::js::{Context, get, is_undefined, put};
+use crate::modules::js::{Context, cache, cached, get, is_undefined, put};
 use crate::modules::util_comparisons_shared_vm::{self as comparisons, Mode};
 use quench_runtime::{RootId, RootedError, ValueType};
 
