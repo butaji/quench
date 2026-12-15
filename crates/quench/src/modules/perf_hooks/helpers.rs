@@ -109,21 +109,6 @@ pub(in crate::modules) fn type_error_arg(
     }
 }
 
-/// `validateObject(value, name)`: an object, not null, an array or a function.
-pub(in crate::modules) fn validate_object(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if c.is_object_rooted(value)?
-        && !is_nullish(c, value)
-        && !c.is_array_rooted(value)?
-        && !c.is_callable_rooted(value)?
-    {
-        return Ok(());
-    }
-    Err(type_error_arg(c, value, name, "Object"))
-}
 
 /// `${value}`, a symbol throwing.
 pub(in crate::modules) fn to_text(

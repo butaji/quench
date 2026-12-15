@@ -1,6 +1,7 @@
 //! `node:v8` heap snapshots: V8's format holding only its synthetic root.
 
-use super::{validate_boolean_option, validate_object};
+use super::validate_boolean_option;
+use crate::modules::util_shared_vm::validate_object;
 use crate::modules::js::{Context, arg, call_method, get, is_undefined, node_state, put};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::{RootId, RootedError};

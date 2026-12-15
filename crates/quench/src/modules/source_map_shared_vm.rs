@@ -1,7 +1,7 @@
 //! Source map support (lib/internal/source_map): the support switches
 //! `--enable-source-maps`, `process.setSourceMapsEnabled` and `module.setSourceMapsSupport`
 //! set, the cache of the source maps loaded modules name, and `module.SourceMap`.
-use super::util_shared_vm::validate_boolean;
+use super::util_shared_vm::{validate_boolean, validate_object};
 use crate::host::shared_vm::{MarkedOperation, commonjs, marked_operation};
 use crate::modules::js::{Context, arg, define, functions, get, is_undefined, methods, node_state};
 use quench_runtime::{DescriptorFields, RootId, RootedError};
@@ -120,7 +120,7 @@ pub(crate) fn set_support_operation(
     let options = arg(c, args, 1);
     let mut switches = [false; SUPPORT_SWITCHES.len()];
     if !is_undefined(c, options) {
-        super::perf_hooks::validate_object(c, options, "options")?;
+        validate_object(c, options, "options")?;
         for (switch, name) in switches.iter_mut().zip(SUPPORT_SWITCHES) {
             let value = get(c, options, name)?;
             if !is_undefined(c, value) {
@@ -450,7 +450,7 @@ pub(crate) fn source_map_class(c: &mut Context<'_>) -> Result<RootId, RootedErro
 
 /// Node's `cloneSourceMapV3`: a copy whose array members are copied too.
 fn clone_payload(c: &mut Context<'_>, payload: RootId) -> Result<RootId, RootedError> {
-    super::perf_hooks::validate_object(c, payload, "payload")?;
+    validate_object(c, payload, "payload")?;
     let clone = c.object_rooted()?;
     for key in c.enumerable_own_keys_rooted(payload, true, true)? {
         let mut value = c.get_property_rooted(payload, key)?;

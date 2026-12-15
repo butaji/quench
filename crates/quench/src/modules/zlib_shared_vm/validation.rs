@@ -114,18 +114,6 @@ pub(super) fn option_in_range(
     in_range_or(c, value, &format!("options.{member}"), bounds, default)
 }
 
-pub(super) fn require_function(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if c.is_callable_rooted(value)? {
-        Ok(())
-    } else {
-        Err(invalid_type(c, value, name, "of type function"))
-    }
-}
-
 pub(super) fn brand(
     c: &mut Context<'_>,
     value: RootId,

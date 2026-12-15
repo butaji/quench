@@ -48,16 +48,6 @@ fn put_number(
     put(c, object, name, value)
 }
 
-fn validate_object(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    let object = c.value_type_rooted(value) == Some(quench_runtime::ValueType::Object)
-        && !c.is_array_rooted(value)?;
-    if !object {
-        return Err(super::util_shared_vm::argument_type_error(
-            c, value, name, "Object",
-        )?);
-    }
-    Ok(())
-}
 
 fn validate_boolean_option(
     c: &mut Context<'_>,

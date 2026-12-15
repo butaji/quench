@@ -28,7 +28,6 @@ pub(super) use helpers::{
     api_member, attach_slot, class, define_getter, define_inspect, define_methods, elapsed_ms,
     illegal_constructor, inspect_as, intrinsic, invalid_this, milestone_ms, number_of,
     out_of_range, plain_object, receiver_slot, shared_api, slot, to_text, type_error_arg,
-    validate_object,
 };
 use performance::{brand, create_performance, performance_class, required};
 pub(crate) use performance::{

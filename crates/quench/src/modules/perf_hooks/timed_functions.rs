@@ -1,6 +1,7 @@
 //! `timerify`: wrapping a function so each call or construction is timed as a `function`
 //! entry and recorded in an optional histogram.
 use super::*;
+use crate::modules::util_shared_vm::validate_object;
 
 /// `timerify(fn, options)`: `fn` wrapped to time each call or construction as a `function`
 /// entry, recording the nanoseconds in `options.histogram` when given.

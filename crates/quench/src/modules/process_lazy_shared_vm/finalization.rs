@@ -87,7 +87,7 @@ fn register(
 ) -> Result<RootId, RootedError> {
     super::super::process_warning_shared_vm::emit_experimental(c, FINALIZATION_FUNCTIONS[index].2)?;
     let target = arg(c, args, 0);
-    super::super::perf_hooks::validate_object(c, target, "obj")?;
+    crate::modules::util_shared_vm::validate_object(c, target, "obj")?;
     let callback = arg(c, args, 1);
     let state = c.host_function_data()?;
     let entries = get(c, state, event)?;

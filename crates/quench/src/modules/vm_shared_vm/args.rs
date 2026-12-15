@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::js::{get, Context};
 use crate::modules::util_shared_vm::{
-    argument_type_error, argument_type_error_with_expected, argument_value_error, validate_integer,
+    argument_type_error, argument_type_error_with_expected, argument_value_error, validate_object,
 };
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -19,26 +19,7 @@ pub(super) fn is_undefined(c: &Context<'_>, value: RootId) -> bool {
     kind(c, value) == ValueType::Undefined
 }
 
-/// `validateObject(value, name)`: an object, neither null, an array nor a function.
-pub(super) fn validate_object(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<(), RootedError> {
-    if kind(c, value) != ValueType::Object || c.is_array_rooted(value)? {
-        return Err(argument_type_error(c, value, name, "Object")?);
-    }
-    Ok(())
-}
 
-pub(super) fn validate_int32(
-    c: &mut Context<'_>,
-    value: RootId,
-    name: &str,
-) -> Result<f64, RootedError> {
-    let maximum = c.number(f64::from(i32::MAX));
-    validate_integer(c, value, name, f64::from(i32::MIN), maximum)
-}
 
 /// `validateBuffer`: an ArrayBuffer view.
 pub(super) fn validate_buffer_source(

@@ -7,7 +7,8 @@ use quench_runtime::{BuiltinBrand, RootId, RootedError};
 use super::buffers::{buffer_over, concat, create_buffer_too_large, empty_buffer};
 use super::processing::process_chunk_sync;
 use super::tables::THIRD_ARGUMENT_INDEX;
-use super::validation::{brand, invalid_type, is_function, out_of_range, require_function};
+use super::validation::{brand, invalid_type, is_function, out_of_range};
+use crate::modules::util_shared_vm::validate_function;
 use super::{internal, Internal};
 
 /// `zlibBufferSync(engine, buffer)`.
@@ -64,7 +65,7 @@ pub(crate) fn async_wrapper(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
         options = c.object_rooted()?;
     }
     let engine = c.construct_rooted(class, class, &[options])?;
-    require_function(c, callback, "callback")?;
+    validate_function(c, callback, "callback")?;
     if brand(c, buffer, BuiltinBrand::ArrayBufferView)?
         && !brand(c, buffer, BuiltinBrand::Uint8Array)?
     {

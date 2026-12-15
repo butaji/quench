@@ -182,18 +182,10 @@ fn thrown(c: &mut Context<'_>, built: Outcome) -> RootedError {
     }
 }
 
-use super::util_shared_vm::invalid_type;
+use super::util_shared_vm::validate_function;
 
 fn invalid_value(c: &mut Context<'_>, value: RootId, name: &str) -> RootedError {
     super::util_shared_vm::invalid_value(c, value, name, "is invalid")
-}
-
-fn require_function(c: &mut Context<'_>, value: RootId, name: &str) -> Result<(), RootedError> {
-    if c.is_callable_rooted(value)? {
-        Ok(())
-    } else {
-        Err(invalid_type(c, value, name, "of type function"))
-    }
 }
 
 /// `new AbortError(message)`.

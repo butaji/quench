@@ -11,6 +11,7 @@ use super::{
     settle_undefined, slots, state_of, this_state, throw, upon,
 };
 use crate::modules::host_members::members;
+use crate::modules::util_shared_vm::validate_abort_signal;
 use quench_runtime::{RootId, RootedError};
 
 #[path = "pipe/dispatch.rs"]
@@ -89,10 +90,6 @@ impl Action {
     ];
 }
 
-fn validate_signal(c: &mut Context<'_>, signal: RootId) -> Done {
-    crate::modules::util_shared_vm::validate_abort_signal(c, signal, "options.signal")
-}
-
 /// The validated `(preventClose, preventAbort, preventCancel, signal)` of pipe options.
 fn pipe_options(
     c: &mut Context<'_>,
@@ -104,7 +101,7 @@ fn pipe_options(
     let prevent_cancel = optional(c, options, PREVENT_CANCEL)?;
     let prevent_close = optional(c, options, PREVENT_CLOSE)?;
     let signal = optional(c, options, SIGNAL)?;
-    validate_signal(c, signal)?;
+    validate_abort_signal(c, signal, "options.signal")?;
     let prevent_abort = c.truthy_rooted(prevent_abort)?;
     let prevent_cancel = c.truthy_rooted(prevent_cancel)?;
     let prevent_close = c.truthy_rooted(prevent_close)?;

@@ -105,6 +105,32 @@ pub(crate) fn validate_number(
     }
 }
 
+/// Node's `validateObject(value, name)`: a non-array object, or `ERR_INVALID_ARG_TYPE`.
+/// Functions, arrays and primitives are rejected.
+pub(crate) fn validate_object(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<(), RootedError> {
+    let object = context.value_type_rooted(value) == Some(quench_runtime::ValueType::Object);
+    if object && !context.is_array_rooted(value)? {
+        return Ok(());
+    }
+    Err(argument_type_error(context, value, name, "Object")?)
+}
+
+/// Node's `validateInt32(value, name)`: an integer in the `i32` range, as an `i32`.
+pub(crate) fn validate_int32(
+    context: &mut NativeContext<'_>,
+    value: RootId,
+    name: &str,
+) -> Result<i32, RootedError> {
+    let maximum = context.number(f64::from(i32::MAX));
+    let number = validate_integer(context, value, name, f64::from(i32::MIN), maximum)?;
+    // `validate_integer` proved `number` is integral and within the `i32` range.
+    Ok(number as i32)
+}
+
 /// Node's `validateFunction(value, name)`: a callable, or `ERR_INVALID_ARG_TYPE`.
 pub(crate) fn validate_function(
     context: &mut NativeContext<'_>,

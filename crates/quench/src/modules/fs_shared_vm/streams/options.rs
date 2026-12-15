@@ -1,11 +1,12 @@
 //! The options a stream is built from: the copied `options` object, the file it opens or the
 //! descriptor it is given, and the `fs` operations it uses in place of the host's.
 
-use super::{invalid_type, is_function, is_number, non_negative_integer, require_function, Slot};
+use super::{invalid_type, is_function, is_number, non_negative_integer, Slot};
 use crate::modules::js::{
     get, get_slot, is_null, is_nullish, is_string, is_undefined, put, put_slot, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::put_number;
+use crate::modules::util_shared_vm::validate_function;
 use quench_runtime::{RootId, RootedError};
 
 /// The default creation mode, `0o666`.
@@ -132,7 +133,7 @@ fn initialize_operations(
     put_slot(c, stream, Slot::Fs, operations)?;
     if !is_null(c, operations) {
         let open = get(c, operations, "open")?;
-        require_function(c, open, "options.fs.open")?;
+        validate_function(c, open, "options.fs.open")?;
     }
     Ok(())
 }
@@ -191,7 +192,7 @@ pub(super) fn require_operation(
     name: &str,
 ) -> Result<(), RootedError> {
     if let Some(operation) = custom_operation(c, stream, name)? {
-        require_function(c, operation, &format!("options.fs.{name}"))?;
+        validate_function(c, operation, &format!("options.fs.{name}"))?;
     }
     Ok(())
 }

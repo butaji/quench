@@ -1,21 +1,10 @@
 //! `os.getPriority` and `os.setPriority`: the argument checks and the binding calls.
 use super::*;
+use crate::modules::util_shared_vm::{validate_int32, validate_integer_in};
 
 /// `os.constants.priority`'s bounds, which `setPriority` validates against.
 const PRIORITY_HIGHEST: f64 = -20.0;
 const PRIORITY_LOW: f64 = 19.0;
-
-/// `validateInt32(value, name, min, max)`.
-fn validate_int32(
-    context: &mut NativeContext<'_>,
-    value: RootId,
-    name: &str,
-    minimum: f64,
-    maximum: f64,
-) -> Result<f64, RootedError> {
-    let maximum = context.number(maximum);
-    super::super::util_shared_vm::validate_integer(context, value, name, minimum, maximum)
-}
 
 /// `os.getPriority(pid)`.
 pub(crate) fn get_priority(
@@ -29,13 +18,7 @@ pub(crate) fn get_priority(
             .is_some_and(|value| value.is_undefined())
     }) {
         Some(pid) => {
-            validate_int32(
-                context,
-                pid,
-                "pid",
-                f64::from(i32::MIN),
-                f64::from(i32::MAX),
-            )?;
+            validate_int32(context, pid, "pid")?;
             pid
         }
         None => context.number(0.0),
@@ -73,20 +56,8 @@ pub(crate) fn set_priority(
 ) -> Result<RootId, RootedError> {
     let undefined = context.undefined();
     let (pid, priority) = priority_arguments(context, args, undefined);
-    validate_int32(
-        context,
-        pid,
-        "pid",
-        f64::from(i32::MIN),
-        f64::from(i32::MAX),
-    )?;
-    validate_int32(
-        context,
-        priority,
-        "priority",
-        PRIORITY_HIGHEST,
-        PRIORITY_LOW,
-    )?;
+    validate_int32(context, pid, "pid")?;
+    validate_integer_in(context, priority, "priority", PRIORITY_HIGHEST, PRIORITY_LOW)?;
     let ctx = context.object_rooted()?;
     let status = crate::modules::os_binding_shared_vm::set_priority(
         context,
