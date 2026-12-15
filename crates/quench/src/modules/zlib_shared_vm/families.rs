@@ -24,7 +24,13 @@ impl Family {
         match mode {
             Mode::BrotliCompress | Mode::BrotliDecompress => Self::Brotli,
             Mode::ZstdCompress | Mode::ZstdDecompress => Self::Zstd,
-            _ => Self::Zlib,
+            Mode::Deflate
+            | Mode::Inflate
+            | Mode::Gzip
+            | Mode::Gunzip
+            | Mode::DeflateRaw
+            | Mode::InflateRaw
+            | Mode::Unzip => Self::Zlib,
         }
     }
 

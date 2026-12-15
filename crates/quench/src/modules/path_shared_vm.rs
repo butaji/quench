@@ -312,7 +312,14 @@ fn apply(
         Method::Resolve if matches!(flavor, Flavor::Posix) => {
             operations::posix_resolve(context, args)
         }
-        _ => operations::string_path_operation(context, args, flavor, method),
+        Method::Join
+        | Method::Resolve
+        | Method::Relative
+        | Method::Basename
+        | Method::Dirname
+        | Method::Extname
+        | Method::Normalize
+        | Method::IsAbsolute => operations::string_path_operation(context, args, flavor, method),
     }
 }
 

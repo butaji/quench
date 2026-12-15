@@ -90,7 +90,17 @@ pub(super) fn get_family(
     let operation = match member {
         Member::Get => "FormData.get",
         Member::GetAll => "FormData.getAll",
-        _ => "FormData.has",
+        Member::Construct
+        | Member::Append
+        | Member::Delete
+        | Member::Has
+        | Member::Set
+        | Member::Keys
+        | Member::Values
+        | Member::Entries
+        | Member::ForEach
+        | Member::Inspect
+        | Member::IteratorNext => "FormData.has",
     };
     required(c, args, 1, operation)?;
     let wanted = usv_string(c, args[0])?;
@@ -103,7 +113,17 @@ pub(super) fn get_family(
     Ok(match member {
         Member::Get => found.first().copied().unwrap_or_else(|| c.null()),
         Member::GetAll => c.array_rooted(&found)?,
-        _ => c.boolean(!found.is_empty()),
+        Member::Construct
+        | Member::Append
+        | Member::Delete
+        | Member::Has
+        | Member::Set
+        | Member::Keys
+        | Member::Values
+        | Member::Entries
+        | Member::ForEach
+        | Member::Inspect
+        | Member::IteratorNext => c.boolean(!found.is_empty()),
     })
 }
 

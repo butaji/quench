@@ -326,7 +326,8 @@ fn receive_completion(c: &mut Context<'_>, i: usize) -> Result<Option<Completed>
     let state = shared.borrow();
     let received = match &state.native.zlib.entries[i].phase {
         Phase::Busy(rx) => rx.try_recv(),
-        _ => {
+        Phase::New
+        | Phase::Ready(..) => {
             return Err(RootedError::host(
                 "compression completion has no pending work",
             ));

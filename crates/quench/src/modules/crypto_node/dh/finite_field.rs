@@ -132,7 +132,12 @@ pub(super) fn dh<R>(
 ) -> Result<R, RootedError> {
     with_variant(c, this, |native| match native {
         Native::DiffieHellman(state) => Some(f(state)),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })
 }
 
@@ -165,7 +170,9 @@ impl Field {
     fn missing(self) -> &'static str {
         match self {
             Self::PublicKey => "No public key - did you forget to generate one?",
-            _ => "No private key - did you forget to generate one?",
+            Self::Prime
+            | Self::Generator
+            | Self::PrivateKey => "No private key - did you forget to generate one?",
         }
     }
 }

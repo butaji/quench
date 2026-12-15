@@ -345,7 +345,12 @@ fn stringify_escaped(
             text
         }
         ValueType::BigInt | ValueType::Boolean => return c.to_string_code_units(value),
-        _ => return Ok(Vec::new()),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Number
+        | ValueType::Symbol
+        | ValueType::Object
+        | ValueType::Function => return Ok(Vec::new()),
     };
     match encode_units(&text, unreserved) {
         Some(encoded) => Ok(encoded),
@@ -364,7 +369,12 @@ fn stringify_custom(
         ValueType::String => value,
         ValueType::Number if finite_number => text_root(c, value)?,
         ValueType::BigInt | ValueType::Boolean => text_root(c, value)?,
-        _ => c.string_rooted(""),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Number
+        | ValueType::Symbol
+        | ValueType::Object
+        | ValueType::Function => c.string_rooted(""),
     };
     let undefined = c.undefined();
     let encoded = c.call_rooted(encoder, undefined, &[primitive])?;

@@ -239,7 +239,33 @@ pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome
         | Member::SinkClose
         | Member::SinkDrain
         | Member::SinkFinished => sink::member(c, member, args),
-        _ => node_side::member(c, member, args),
+        Member::NodeRead
+        | Member::NodeReadResult
+        | Member::NodeReadFailed
+        | Member::NodeReaderClosed
+        | Member::NodeReaderFailed
+        | Member::NodeWrite
+        | Member::NodeWritev
+        | Member::NodeFinal
+        | Member::NodeWriteReady
+        | Member::NodeWritevReady
+        | Member::NodeWriteDone
+        | Member::NodeWritevDone
+        | Member::NodeWriterClosed
+        | Member::NodeWriterFailed
+        | Member::NodeDestroy
+        | Member::NodeDestroyDone
+        | Member::NodeDestroyLater
+        | Member::NodeThrowLater
+        | Member::Ignore
+        | Member::PumpResult
+        | Member::PumpSyncValue
+        | Member::PumpReady
+        | Member::PumpDrained
+        | Member::PumpClosed
+        | Member::PumpFailed
+        | Member::PumpAborted
+        | Member::PumpAbortFailed => node_side::member(c, member, args),
     }
 }
 

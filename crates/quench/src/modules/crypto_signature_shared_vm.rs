@@ -57,7 +57,8 @@ fn error(c: &mut Context<'_>, error: Error) -> RootedError {
                 "Malformed signature",
             )
         }
-        _ => throw_plain_coded(
+        Error::Digest(..)
+        | Error::Key(..) => throw_plain_coded(
             c,
             Plain::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,

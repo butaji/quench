@@ -56,7 +56,24 @@ fn construct_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: 
             on(c, this, "tlsClientError", client_error)?;
             Ok(undefined)
         }
-        _ => unreachable!("only the construct_member members route to construct_member"),
+        Member::SetTimeout
+        | Member::UpdateSettings
+        | Member::SecureClose
+        | Member::Close
+        | Member::CloseIdleConnections
+        | Member::AsyncDispose
+        | Member::Disposed
+        | Member::CaptureRejection
+        | Member::Connection
+        | Member::SetupCompat
+        | Member::ServerStream
+        | Member::SessionStream
+        | Member::SessionError
+        | Member::SessionTimeout
+        | Member::TlsClientError
+        | Member::UnknownProtocolTimeout
+        | Member::ClearUnknownProtocolTimeout
+        | Member::ShouldUpgrade => unreachable!("only the construct_member members route to construct_member"),
     }
 }
 
@@ -97,7 +114,23 @@ fn control_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
             close_all_sessions(c, this)?;
             Ok(result)
         }
-        _ => unreachable!("only the control_member members route to control_member"),
+        Member::Construct
+        | Member::SecureConstruct
+        | Member::Close
+        | Member::CloseIdleConnections
+        | Member::AsyncDispose
+        | Member::Disposed
+        | Member::CaptureRejection
+        | Member::Connection
+        | Member::SetupCompat
+        | Member::ServerStream
+        | Member::SessionStream
+        | Member::SessionError
+        | Member::SessionTimeout
+        | Member::TlsClientError
+        | Member::UnknownProtocolTimeout
+        | Member::ClearUnknownProtocolTimeout
+        | Member::ShouldUpgrade => unreachable!("only the control_member members route to control_member"),
     }
 }
 
@@ -134,7 +167,23 @@ fn close_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             c.call_rooted(close, this, &[done])?;
             Ok(promise)
         }
-        _ => unreachable!("only the close_member members route to close_member"),
+        Member::Construct
+        | Member::SecureConstruct
+        | Member::SetTimeout
+        | Member::UpdateSettings
+        | Member::SecureClose
+        | Member::Disposed
+        | Member::CaptureRejection
+        | Member::Connection
+        | Member::SetupCompat
+        | Member::ServerStream
+        | Member::SessionStream
+        | Member::SessionError
+        | Member::SessionTimeout
+        | Member::TlsClientError
+        | Member::UnknownProtocolTimeout
+        | Member::ClearUnknownProtocolTimeout
+        | Member::ShouldUpgrade => unreachable!("only the close_member members route to close_member"),
     }
 }
 
@@ -173,7 +222,22 @@ fn dispose_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Me
             }
             Ok(undefined)
         }
-        _ => unreachable!("only the dispose_member members route to dispose_member"),
+        Member::Construct
+        | Member::SecureConstruct
+        | Member::SetTimeout
+        | Member::UpdateSettings
+        | Member::SecureClose
+        | Member::Close
+        | Member::CloseIdleConnections
+        | Member::AsyncDispose
+        | Member::ServerStream
+        | Member::SessionStream
+        | Member::SessionError
+        | Member::SessionTimeout
+        | Member::TlsClientError
+        | Member::UnknownProtocolTimeout
+        | Member::ClearUnknownProtocolTimeout
+        | Member::ShouldUpgrade => unreachable!("only the dispose_member members route to dispose_member"),
     }
 }
 
@@ -202,7 +266,24 @@ fn event_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             let count = crate::modules::stream_shared_vm::listener_count(c, this, "upgrade")?;
             Ok(c.boolean(count > 0.0))
         }
-        _ => unreachable!("only the event_member members route to event_member"),
+        Member::Construct
+        | Member::SecureConstruct
+        | Member::SetTimeout
+        | Member::UpdateSettings
+        | Member::SecureClose
+        | Member::Close
+        | Member::CloseIdleConnections
+        | Member::AsyncDispose
+        | Member::Disposed
+        | Member::CaptureRejection
+        | Member::Connection
+        | Member::SetupCompat
+        | Member::SessionStream
+        | Member::SessionError
+        | Member::SessionTimeout
+        | Member::TlsClientError
+        | Member::UnknownProtocolTimeout
+        | Member::ClearUnknownProtocolTimeout => unreachable!("only the event_member members route to event_member"),
     }
 }
 
@@ -233,7 +314,24 @@ fn session_event_member(
             }
             Ok(undefined)
         }
-        _ => unreachable!("only the session_event_member members route to session_event_member"),
+        Member::Construct
+        | Member::SecureConstruct
+        | Member::SetTimeout
+        | Member::UpdateSettings
+        | Member::SecureClose
+        | Member::Close
+        | Member::CloseIdleConnections
+        | Member::AsyncDispose
+        | Member::Disposed
+        | Member::CaptureRejection
+        | Member::Connection
+        | Member::SetupCompat
+        | Member::ServerStream
+        | Member::SessionTimeout
+        | Member::TlsClientError
+        | Member::UnknownProtocolTimeout
+        | Member::ClearUnknownProtocolTimeout
+        | Member::ShouldUpgrade => unreachable!("only the session_event_member members route to session_event_member"),
     }
 }
 
@@ -271,6 +369,21 @@ fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
             crate::modules::timers_shared_vm::clear_timer(c, undefined, &[timer])?;
             Ok(undefined)
         }
-        _ => unreachable!("only the socket_member members route to socket_member"),
+        Member::Construct
+        | Member::SecureConstruct
+        | Member::SetTimeout
+        | Member::UpdateSettings
+        | Member::SecureClose
+        | Member::Close
+        | Member::CloseIdleConnections
+        | Member::AsyncDispose
+        | Member::Disposed
+        | Member::CaptureRejection
+        | Member::Connection
+        | Member::SetupCompat
+        | Member::ServerStream
+        | Member::SessionStream
+        | Member::SessionError
+        | Member::ShouldUpgrade => unreachable!("only the socket_member members route to socket_member"),
     }
 }

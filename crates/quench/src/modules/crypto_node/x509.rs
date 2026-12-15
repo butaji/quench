@@ -79,7 +79,13 @@ pub(crate) fn set_issuer(
 fn certificate(c: &mut Context<'_>, this: RootId) -> Result<X509, RootedError> {
     let found = with_native(c, this, |native| match native {
         Native::Certificate(Certificate(certificate)) => Some(certificate.clone()),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::DiffieHellman(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })?;
     found
         .flatten()

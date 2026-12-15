@@ -169,7 +169,15 @@ fn derived_view(
             let prevented = flag(c, state, field::PREVENTED)?;
             c.boolean(!prevented)
         }
-        _ => c.null(),
+        EventView::Type
+        | EventView::Bubbles
+        | EventView::Cancelable
+        | EventView::Composed
+        | EventView::DefaultPrevented
+        | EventView::TimeStamp
+        | EventView::Target
+        | EventView::CurrentTarget
+        | EventView::CancelBubble => c.null(),
     })
 }
 

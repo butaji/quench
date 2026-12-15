@@ -16,7 +16,56 @@ pub(super) fn construction(
         Member::ClientConstruct => lifecycle::construct_client(c, this, args),
         Member::Inspect => properties::inspect(c, this, args),
         Member::Socket => socket::socket_proxy(c, this),
-        _ => readers(c, this, args, member),
+        Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Type
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::PendingSettingsAck
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::Server
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::EmitClose
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::PingCancelled
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => readers(c, this, args, member),
     }
 }
 
@@ -34,7 +83,52 @@ fn readers(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: Membe
         Member::PendingSettingsAck => {
             slot_number(c, this, Slot::PendingAck).map(|pending| c.boolean(pending > 0.0))
         }
-        _ => state_readers(c, this, args, member),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Socket
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::EmitClose
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::PingCancelled
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::Inspect
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => state_readers(c, this, args, member),
     }
 }
 
@@ -58,7 +152,56 @@ fn state_readers(
         Member::State => properties::session_state(c, this),
         Member::LocalSettings => properties::settings_of(c, this, Slot::LocalSettings),
         Member::RemoteSettings => properties::settings_of(c, this, Slot::RemoteSettings),
-        _ => proxy_members(c, this, args, member),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Socket
+        | Member::Type
+        | Member::PendingSettingsAck
+        | Member::Server
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::EmitClose
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::PingCancelled
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::Inspect
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => proxy_members(c, this, args, member),
     }
 }
 
@@ -73,7 +216,58 @@ fn proxy_members(
         Member::ProxyGet => socket::proxy_get(c, args.at(0), args.at(1)),
         Member::ProxySet => socket::proxy_set(c, args.at(0), args.at(1), args.at(TRAP_VALUE)),
         Member::ProxyPrototype => socket::proxy_prototype(c, args.at(0)),
-        _ => commands(c, this, args, member),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Socket
+        | Member::Type
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::PendingSettingsAck
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::Server
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::EmitClose
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::PingCancelled
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::Inspect => commands(c, this, args, member),
     }
 }
 
@@ -90,7 +284,52 @@ fn commands(c: &mut Context<'_>, this: RootId, args: Arguments<'_>, member: Memb
         Member::Destroy => teardown::destroy(c, this, args.values).map(|()| args.undefined),
         Member::Close => teardown::close(c, this, args.at(0)).map(|()| args.undefined),
         Member::Ref | Member::Unref => socket::ref_socket(c, this, member),
-        _ => protocol_commands(c, this, args, member),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Socket
+        | Member::Type
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::PendingSettingsAck
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::Server
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::EmitClose
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::PingCancelled
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::Inspect
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => protocol_commands(c, this, args, member),
     }
 }
 
@@ -108,7 +347,55 @@ fn protocol_commands(
         Member::Altsvc => control::altsvc(c, this, args.at(0), args.at(1)).map(|()| args.undefined),
         Member::Origin => control::origin(c, this, args.values).map(|()| args.undefined),
         Member::Request => requests::request(c, this, args.at(0), args.at(1)),
-        _ => socket_callbacks(c, this, args, member),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Socket
+        | Member::Type
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::PendingSettingsAck
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::Server
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::EmitClose
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::PingCancelled
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::Inspect
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => socket_callbacks(c, this, args, member),
     }
 }
 
@@ -140,7 +427,55 @@ fn socket_callbacks(
             let [socket, error] = captured(c)?;
             call_method(c, socket, "destroy", &[error]).map(|_| args.undefined)
         }
-        _ => stream_callbacks(c, args, member),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Socket
+        | Member::Type
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::PendingSettingsAck
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::Server
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::EmitClose
+        | Member::PingCancelled
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::Inspect
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => stream_callbacks(c, args, member),
     }
 }
 
@@ -171,7 +506,55 @@ fn stream_callbacks(c: &mut Context<'_>, args: Arguments<'_>, member: Member) ->
             let [callback] = captured(c)?;
             control::ping_cancelled(c, callback).map(|()| args.undefined)
         }
-        _ => session_callbacks(c, args, member),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Socket
+        | Member::Type
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::PendingSettingsAck
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::Server
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::EmitClose
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::FlushWrites
+        | Member::ContinueDelivery
+        | Member::MaybeDestroy
+        | Member::TimerFired
+        | Member::RequestAborted
+        | Member::Inspect
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => session_callbacks(c, args, member),
     }
 }
 
@@ -202,6 +585,54 @@ fn session_callbacks(c: &mut Context<'_>, args: Arguments<'_>, member: Member) -
             let [stream, signal] = captured(c)?;
             requests::abort_request(c, stream, signal).map(|()| args.undefined)
         }
-        _ => unreachable!("every session member has a family"),
+        Member::Construct
+        | Member::ServerConstruct
+        | Member::ClientConstruct
+        | Member::Encrypted
+        | Member::AlpnProtocol
+        | Member::OriginSet
+        | Member::Connecting
+        | Member::Closed
+        | Member::Destroyed
+        | Member::Socket
+        | Member::Type
+        | Member::GoawayCode
+        | Member::GoawayLastStreamId
+        | Member::PendingSettingsAck
+        | Member::State
+        | Member::LocalSettings
+        | Member::RemoteSettings
+        | Member::Server
+        | Member::SetNextStreamId
+        | Member::SetLocalWindowSize
+        | Member::Ping
+        | Member::Settings
+        | Member::Goaway
+        | Member::Destroy
+        | Member::Close
+        | Member::Ref
+        | Member::Unref
+        | Member::SetTimeout
+        | Member::OnTimeout
+        | Member::CaptureRejection
+        | Member::Altsvc
+        | Member::Origin
+        | Member::Request
+        | Member::SocketError
+        | Member::SocketClose
+        | Member::SocketData
+        | Member::Setup
+        | Member::SubmitSettings
+        | Member::SubmitGoaway
+        | Member::RequestOnConnect
+        | Member::RunPendingRequests
+        | Member::RequestFailed
+        | Member::SocketEnded
+        | Member::DestroySocket
+        | Member::PingCancelled
+        | Member::Inspect
+        | Member::ProxyGet
+        | Member::ProxySet
+        | Member::ProxyPrototype => unreachable!("every session member has a family"),
     }
 }

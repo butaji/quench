@@ -408,7 +408,34 @@ pub(super) fn stream_reaction(c: &mut Context<'_>, args: &[RootId], member: Memb
             reject_close_and_closed(c, stream)?;
             Ok(c.undefined())
         }
-        _ => {
+        Member::Construct
+        | Member::Locked
+        | Member::Abort
+        | Member::Close
+        | Member::GetWriter
+        | Member::Inspect
+        | Member::IsErrored
+        | Member::IsWritable
+        | Member::WriterConstruct
+        | Member::WriterClosed
+        | Member::WriterDesiredSize
+        | Member::WriterReady
+        | Member::WriterAbort
+        | Member::WriterClose
+        | Member::WriterReleaseLock
+        | Member::WriterWrite
+        | Member::WriterInspect
+        | Member::ControllerConstruct
+        | Member::ControllerSignal
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::WriteFulfilled
+        | Member::WriteRejected
+        | Member::AbortRejected => {
             let [stream, promise] = captured(c)?;
             let error = arg(c, args, 0);
             fail(c, promise, error)?;

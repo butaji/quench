@@ -93,7 +93,12 @@ pub(crate) fn key_object_key(
 ) -> Result<Option<Arc<Key>>, RootedError> {
     let key = with_native(c, value, |native| match native {
         Native::Key(key) => Some(key.clone()),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Ecdh(..)
+        | Native::DiffieHellman(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })?;
     Ok(key.flatten())
 }

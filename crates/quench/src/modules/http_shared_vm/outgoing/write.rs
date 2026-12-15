@@ -38,7 +38,46 @@ pub(super) fn write_member(
             Ok(c.boolean(written))
         }
         Member::End => end(c, this, args),
-        _ => flush_member(c, this, args, member),
+        Member::Construct
+        | Member::Errored
+        | Member::Closed
+        | Member::WritableFinished
+        | Member::WritableObjectMode
+        | Member::WritableLength
+        | Member::WritableHighWaterMark
+        | Member::WritableCorked
+        | Member::Connection
+        | Member::SetConnection
+        | Member::RenderHeaders
+        | Member::Cork
+        | Member::Uncork
+        | Member::SetTimeout
+        | Member::Destroy
+        | Member::StoreHeader
+        | Member::SetHeader
+        | Member::SetHeaders
+        | Member::AppendHeader
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetRawHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::ImplicitHeader
+        | Member::HeadersSent
+        | Member::WritableEnded
+        | Member::WritableNeedDrain
+        | Member::AddTrailers
+        | Member::Finish
+        | Member::Flush
+        | Member::FlushOutput
+        | Member::FlushHeaders
+        | Member::Pipe
+        | Member::OnFinish
+        | Member::EmitError
+        | Member::UncorkSocket
+        | Member::SocketSetTimeout
+        | Member::SocketDestroy => flush_member(c, this, args, member),
     }
 }
 

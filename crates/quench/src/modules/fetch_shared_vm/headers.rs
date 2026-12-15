@@ -369,6 +369,16 @@ fn iteration_kind(member: Member) -> f64 {
     match member {
         Member::Keys => KEYS,
         Member::Values => VALUES,
-        _ => ENTRIES,
+        Member::Construct
+        | Member::Append
+        | Member::Delete
+        | Member::Get
+        | Member::Has
+        | Member::Set
+        | Member::GetSetCookie
+        | Member::Entries
+        | Member::ForEach
+        | Member::Inspect
+        | Member::IteratorNext => ENTRIES,
     }
 }

@@ -107,7 +107,16 @@ fn key_operation_error(
 ) -> RootedError {
     let message = match error {
         KeyError::Unsupported(message) => message,
-        _ => fallback,
+        KeyError::OpenSsl(..)
+        | KeyError::InvalidRawKey
+        | KeyError::UnsupportedPrivatePkcs1
+        | KeyError::InvalidCurve(..)
+        | KeyError::UnsupportedJwkCurve(..)
+        | KeyError::UnsupportedJwkAlgorithm
+        | KeyError::UnsupportedJwkKeyType
+        | KeyError::MissingKeySeed
+        | KeyError::InvalidJwk
+        | KeyError::MissingPassphrase => fallback,
     };
     throw_plain_coded(
         c,
@@ -144,7 +153,17 @@ fn key_pair_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
             crate::modules::codes::CRYPTO_UNKNOWN_CIPHER,
             "Unknown cipher",
         ),
-        _ => thrown_error(c, "Key generation job failed"),
+        KeyError::OpenSsl(..)
+        | KeyError::Unsupported(..)
+        | KeyError::InvalidRawKey
+        | KeyError::UnsupportedPrivatePkcs1
+        | KeyError::InvalidCurve(..)
+        | KeyError::UnsupportedJwkCurve(..)
+        | KeyError::UnsupportedJwkAlgorithm
+        | KeyError::UnsupportedJwkKeyType
+        | KeyError::MissingKeySeed
+        | KeyError::InvalidJwk
+        | KeyError::MissingPassphrase => thrown_error(c, "Key generation job failed"),
     }
 }
 #[cfg(quench_openssl_provider)]

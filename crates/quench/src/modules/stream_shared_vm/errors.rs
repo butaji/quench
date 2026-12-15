@@ -49,7 +49,13 @@ impl StreamError<'_> {
             Self::MissingArgs(_) => MISSING_ARGS,
             Self::UnknownEncoding(_) => UNKNOWN_ENCODING,
             Self::InvalidReturnValue(..) => INVALID_RETURN_VALUE,
-            _ => self.plain().0,
+            Self::PushAfterEof
+            | Self::UnshiftAfterEndEvent
+            | Self::MultipleCallback
+            | Self::CannotPipe
+            | Self::NullValues
+            | Self::WriteAfterEnd
+            | Self::PrematureClose => self.plain().0,
         }
     }
 
@@ -59,7 +65,15 @@ impl StreamError<'_> {
             | Self::MissingArgs(_)
             | Self::UnknownEncoding(_)
             | Self::InvalidReturnValue(..) => ErrorClass::TypeError,
-            _ => ErrorClass::Error,
+            Self::MethodNotImplemented(..)
+            | Self::Destroyed(..)
+            | Self::AlreadyFinished(..)
+            | Self::PushAfterEof
+            | Self::UnshiftAfterEndEvent
+            | Self::MultipleCallback
+            | Self::CannotPipe
+            | Self::WriteAfterEnd
+            | Self::PrematureClose => ErrorClass::Error,
         }
     }
 
@@ -80,7 +94,12 @@ impl StreamError<'_> {
             Self::NullValues => (STREAM_NULL_VALUES, "May not write null values to stream"),
             Self::WriteAfterEnd => (STREAM_WRITE_AFTER_END, "write after end"),
             Self::PrematureClose => (STREAM_PREMATURE_CLOSE, "Premature close"),
-            _ => unreachable!("payload errors are described by their own arms"),
+            Self::MethodNotImplemented(..)
+            | Self::Destroyed(..)
+            | Self::AlreadyFinished(..)
+            | Self::MissingArgs(..)
+            | Self::UnknownEncoding(..)
+            | Self::InvalidReturnValue(..) => unreachable!("payload errors are described by their own arms"),
         }
     }
 
@@ -101,7 +120,13 @@ impl StreamError<'_> {
                     returned_type(c, *value)?
                 )
             }
-            _ => self.plain().1.to_owned(),
+            Self::PushAfterEof
+            | Self::UnshiftAfterEndEvent
+            | Self::MultipleCallback
+            | Self::CannotPipe
+            | Self::NullValues
+            | Self::WriteAfterEnd
+            | Self::PrematureClose => self.plain().1.to_owned(),
         })
     }
 }

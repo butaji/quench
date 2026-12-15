@@ -230,7 +230,37 @@ fn context_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: S
         Surface::CreateSecureContext => super::facade::create(c, undefined, &[at(0)]),
         Surface::CreateServer => super::server::create(c, undefined, &[at(0), at(1)]),
         Surface::Server => construct_server(c, this, args),
-        _ => unreachable!("routed to a context member"),
+        Surface::TlsSocket
+        | Surface::Connect
+        | Surface::GetCiphers
+        | Surface::ConvertAlpnProtocols
+        | Surface::GetCaCertificates
+        | Surface::SetDefaultCaCertificates
+        | Surface::CheckServerIdentity
+        | Surface::GetProtocol
+        | Surface::GetPeerCertificate
+        | Surface::GetCertificate
+        | Surface::GetPeerX509Certificate
+        | Surface::GetX509Certificate
+        | Surface::GetCipher
+        | Surface::GetSession
+        | Surface::GetTlsTicket
+        | Surface::IsSessionReused
+        | Surface::DestroySoon
+        | Surface::Start
+        | Surface::TlsError
+        | Surface::EmitTlsError
+        | Surface::HandleTimeout
+        | Surface::KeylogNewListener
+        | Surface::ServerSocketKeylog
+        | Surface::ReleaseControl
+        | Surface::ServerRejection
+        | Surface::SetSecureContext
+        | Surface::SetTicketKeys
+        | Surface::GetTicketKeys
+        | Surface::AddContext
+        | Surface::ConnectEnd
+        | Surface::ConnectError => unreachable!("routed to a context member"),
     }
 }
 
@@ -246,7 +276,35 @@ fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Su
         Surface::SetTicketKeys | Surface::GetTicketKeys => ticket_keys(c, this, args, surface),
         Surface::AddContext => add_context(c, this, args),
         Surface::HandleTimeout => handle_timeout(c, this),
-        _ => unreachable!("routed to a server member"),
+        Surface::NativeSecureContext
+        | Surface::NativeExternal
+        | Surface::SecureContext
+        | Surface::CreateSecureContext
+        | Surface::TlsSocket
+        | Surface::Server
+        | Surface::CreateServer
+        | Surface::Connect
+        | Surface::GetCiphers
+        | Surface::ConvertAlpnProtocols
+        | Surface::GetCaCertificates
+        | Surface::SetDefaultCaCertificates
+        | Surface::CheckServerIdentity
+        | Surface::GetProtocol
+        | Surface::GetPeerCertificate
+        | Surface::GetCertificate
+        | Surface::GetPeerX509Certificate
+        | Surface::GetX509Certificate
+        | Surface::GetCipher
+        | Surface::GetSession
+        | Surface::GetTlsTicket
+        | Surface::IsSessionReused
+        | Surface::DestroySoon
+        | Surface::Start
+        | Surface::TlsError
+        | Surface::EmitTlsError
+        | Surface::ReleaseControl
+        | Surface::ConnectEnd
+        | Surface::ConnectError => unreachable!("routed to a server member"),
     }
 }
 
@@ -274,7 +332,36 @@ fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Su
             let certificate = call_method(c, this, "getCertificate", &[])?;
             x509(c, certificate)
         }
-        _ => unreachable!("routed to a module member"),
+        Surface::NativeSecureContext
+        | Surface::NativeExternal
+        | Surface::SecureContext
+        | Surface::CreateSecureContext
+        | Surface::TlsSocket
+        | Surface::Server
+        | Surface::CreateServer
+        | Surface::Connect
+        | Surface::GetProtocol
+        | Surface::GetPeerCertificate
+        | Surface::GetCertificate
+        | Surface::GetCipher
+        | Surface::GetSession
+        | Surface::GetTlsTicket
+        | Surface::IsSessionReused
+        | Surface::DestroySoon
+        | Surface::Start
+        | Surface::TlsError
+        | Surface::EmitTlsError
+        | Surface::HandleTimeout
+        | Surface::KeylogNewListener
+        | Surface::ServerSocketKeylog
+        | Surface::ReleaseControl
+        | Surface::ServerRejection
+        | Surface::SetSecureContext
+        | Surface::SetTicketKeys
+        | Surface::GetTicketKeys
+        | Surface::AddContext
+        | Surface::ConnectEnd
+        | Surface::ConnectError => unreachable!("routed to a module member"),
     }
 }
 
@@ -290,7 +377,36 @@ fn info_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Surf
         Surface::GetSession => info(c, this, "session", &[]),
         Surface::GetTlsTicket => info(c, this, "ticket", &[]),
         Surface::IsSessionReused => info(c, this, "sessionReused", &[]),
-        _ => unreachable!("routed to an info member"),
+        Surface::NativeSecureContext
+        | Surface::NativeExternal
+        | Surface::SecureContext
+        | Surface::CreateSecureContext
+        | Surface::TlsSocket
+        | Surface::Server
+        | Surface::CreateServer
+        | Surface::Connect
+        | Surface::GetCiphers
+        | Surface::ConvertAlpnProtocols
+        | Surface::GetCaCertificates
+        | Surface::SetDefaultCaCertificates
+        | Surface::CheckServerIdentity
+        | Surface::GetPeerX509Certificate
+        | Surface::GetX509Certificate
+        | Surface::DestroySoon
+        | Surface::Start
+        | Surface::TlsError
+        | Surface::EmitTlsError
+        | Surface::HandleTimeout
+        | Surface::KeylogNewListener
+        | Surface::ServerSocketKeylog
+        | Surface::ReleaseControl
+        | Surface::ServerRejection
+        | Surface::SetSecureContext
+        | Surface::SetTicketKeys
+        | Surface::GetTicketKeys
+        | Surface::AddContext
+        | Surface::ConnectEnd
+        | Surface::ConnectError => unreachable!("routed to an info member"),
     }
 }
 
@@ -308,7 +424,37 @@ fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: Su
             Ok(undefined)
         }
         Surface::ReleaseControl => super::socket::release_control(c, undefined, &[this]),
-        _ => unreachable!("routed to a socket member"),
+        Surface::NativeSecureContext
+        | Surface::NativeExternal
+        | Surface::SecureContext
+        | Surface::CreateSecureContext
+        | Surface::Server
+        | Surface::CreateServer
+        | Surface::GetCiphers
+        | Surface::ConvertAlpnProtocols
+        | Surface::GetCaCertificates
+        | Surface::SetDefaultCaCertificates
+        | Surface::CheckServerIdentity
+        | Surface::GetProtocol
+        | Surface::GetPeerCertificate
+        | Surface::GetCertificate
+        | Surface::GetPeerX509Certificate
+        | Surface::GetX509Certificate
+        | Surface::GetCipher
+        | Surface::GetSession
+        | Surface::GetTlsTicket
+        | Surface::IsSessionReused
+        | Surface::DestroySoon
+        | Surface::HandleTimeout
+        | Surface::KeylogNewListener
+        | Surface::ServerSocketKeylog
+        | Surface::ServerRejection
+        | Surface::SetSecureContext
+        | Surface::SetTicketKeys
+        | Surface::GetTicketKeys
+        | Surface::AddContext
+        | Surface::ConnectEnd
+        | Surface::ConnectError => unreachable!("routed to a socket member"),
     }
 }
 
@@ -325,7 +471,40 @@ fn connection_member(
         Surface::DestroySoon => destroy_soon(c, this),
         Surface::ConnectEnd => connect_end(c, this),
         Surface::ConnectError => connect_error(c, this, at(0)),
-        _ => unreachable!("routed to a connection member"),
+        Surface::NativeSecureContext
+        | Surface::NativeExternal
+        | Surface::SecureContext
+        | Surface::CreateSecureContext
+        | Surface::TlsSocket
+        | Surface::Server
+        | Surface::CreateServer
+        | Surface::Connect
+        | Surface::GetCiphers
+        | Surface::ConvertAlpnProtocols
+        | Surface::GetCaCertificates
+        | Surface::SetDefaultCaCertificates
+        | Surface::CheckServerIdentity
+        | Surface::GetProtocol
+        | Surface::GetPeerCertificate
+        | Surface::GetCertificate
+        | Surface::GetPeerX509Certificate
+        | Surface::GetX509Certificate
+        | Surface::GetCipher
+        | Surface::GetSession
+        | Surface::GetTlsTicket
+        | Surface::IsSessionReused
+        | Surface::Start
+        | Surface::TlsError
+        | Surface::EmitTlsError
+        | Surface::HandleTimeout
+        | Surface::KeylogNewListener
+        | Surface::ServerSocketKeylog
+        | Surface::ReleaseControl
+        | Surface::ServerRejection
+        | Surface::SetSecureContext
+        | Surface::SetTicketKeys
+        | Surface::GetTicketKeys
+        | Surface::AddContext => unreachable!("routed to a connection member"),
     }
 }
 

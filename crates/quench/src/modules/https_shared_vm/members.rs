@@ -57,7 +57,14 @@ fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Htt
             let name = name_of(c, this, at(0))?;
             Ok(c.string_rooted(&name))
         }
-        _ => unreachable!("only the server members route to server_member"),
+        Https::GetSession
+        | Https::KeepSocketAlive
+        | Https::CacheSession
+        | Https::EvictSession
+        | Https::Request
+        | Https::Get
+        | Https::SessionArrived
+        | Https::SessionClosed => unreachable!("only the server members route to server_member"),
     }
 }
 
@@ -89,7 +96,17 @@ fn session_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Ht
             evict_session(c, this, at(0))?;
             Ok(undefined)
         }
-        _ => unreachable!("only the session members route to session_member"),
+        Https::Server
+        | Https::CreateServer
+        | Https::TlsClientError
+        | Https::Close
+        | Https::Agent
+        | Https::CreateConnection
+        | Https::GetName
+        | Https::Request
+        | Https::Get
+        | Https::SessionArrived
+        | Https::SessionClosed => unreachable!("only the session members route to session_member"),
     }
 }
 
@@ -119,6 +136,16 @@ fn request_member(c: &mut Context<'_>, args: &[RootId], member: Https) -> Outcom
             }
             Ok(undefined)
         }
-        _ => unreachable!("only the request members route to request_member"),
+        Https::Server
+        | Https::CreateServer
+        | Https::TlsClientError
+        | Https::Close
+        | Https::Agent
+        | Https::CreateConnection
+        | Https::GetName
+        | Https::GetSession
+        | Https::KeepSocketAlive
+        | Https::CacheSession
+        | Https::EvictSession => unreachable!("only the request members route to request_member"),
     }
 }

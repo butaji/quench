@@ -239,7 +239,26 @@ fn response_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: M
         Member::WriteEarlyHints => unit(c, |c| write_early_hints(c, this, args)),
         Member::ImplicitHeader => unit(c, |c| implicit_header(c, this)),
         Member::WriteHead => write_head(c, this, args),
-        _ => unreachable!("member routed to another family"),
+        Member::ServerConstruct
+        | Member::Close
+        | Member::CloseAllConnections
+        | Member::CloseIdleConnections
+        | Member::SetTimeout
+        | Member::AsyncDispose
+        | Member::OnResponseClose
+        | Member::EmitClose
+        | Member::SocketData
+        | Member::SocketEnd
+        | Member::SocketClose
+        | Member::SocketDrain
+        | Member::SocketError
+        | Member::SocketTimeout
+        | Member::PendingData
+        | Member::ResponseFinished
+        | Member::ClearIncoming
+        | Member::TrackConnections
+        | Member::CheckConnections
+        | Member::ShouldUpgrade => unreachable!("member routed to another family"),
     }
 }
 
@@ -255,7 +274,26 @@ fn server_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
         Member::TrackConnections => unit(c, |c| track_connections(c, this)),
         Member::CheckConnections => unit(c, check_captured),
         Member::ShouldUpgrade => should_upgrade(c, this),
-        _ => unreachable!("member routed to another family"),
+        Member::ResponseConstruct
+        | Member::ResponseFinish
+        | Member::AssignSocket
+        | Member::DetachSocket
+        | Member::WriteContinue
+        | Member::WriteProcessing
+        | Member::WriteEarlyHints
+        | Member::ImplicitHeader
+        | Member::WriteHead
+        | Member::OnResponseClose
+        | Member::EmitClose
+        | Member::SocketData
+        | Member::SocketEnd
+        | Member::SocketClose
+        | Member::SocketDrain
+        | Member::SocketError
+        | Member::SocketTimeout
+        | Member::PendingData
+        | Member::ResponseFinished
+        | Member::ClearIncoming => unreachable!("member routed to another family"),
     }
 }
 
@@ -271,6 +309,25 @@ fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
         Member::SocketError => unit(c, |c| socket_error_captured(c, args)),
         Member::SocketTimeout => unit(c, socket_timeout_captured),
         Member::PendingData => unit(c, |c| pending_data(c, args)),
-        _ => unreachable!("member routed to another family"),
+        Member::ResponseConstruct
+        | Member::ResponseFinish
+        | Member::AssignSocket
+        | Member::DetachSocket
+        | Member::WriteContinue
+        | Member::WriteProcessing
+        | Member::WriteEarlyHints
+        | Member::ImplicitHeader
+        | Member::WriteHead
+        | Member::ServerConstruct
+        | Member::Close
+        | Member::CloseAllConnections
+        | Member::CloseIdleConnections
+        | Member::SetTimeout
+        | Member::AsyncDispose
+        | Member::ResponseFinished
+        | Member::ClearIncoming
+        | Member::TrackConnections
+        | Member::CheckConnections
+        | Member::ShouldUpgrade => unreachable!("member routed to another family"),
     }
 }

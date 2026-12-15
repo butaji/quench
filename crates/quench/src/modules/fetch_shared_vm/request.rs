@@ -305,7 +305,28 @@ fn state_member(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
             let used = body::used(c, body)?;
             Ok(c.boolean(used))
         }
-        _ => Ok(c.undefined()),
+        Member::Construct
+        | Member::Method
+        | Member::Url
+        | Member::Headers
+        | Member::ReferrerPolicy
+        | Member::Mode
+        | Member::Credentials
+        | Member::Cache
+        | Member::Redirect
+        | Member::Integrity
+        | Member::Keepalive
+        | Member::Signal
+        | Member::Duplex
+        | Member::Clone
+        | Member::Blob
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Json
+        | Member::FormData
+        | Member::Bytes
+        | Member::Inspect
+        | Member::FollowAbort => Ok(c.undefined()),
     }
 }
 
@@ -328,7 +349,30 @@ fn inspect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
             Member::Destination => c.string_rooted(""),
             Member::IsReloadNavigation | Member::IsHistoryNavigation => c.boolean(false),
             Member::Referrer => referrer(c, state)?,
-            _ => get(c, state, field_getter(member).unwrap_or(name))?,
+            Member::Construct
+            | Member::Method
+            | Member::Url
+            | Member::Headers
+            | Member::ReferrerPolicy
+            | Member::Mode
+            | Member::Credentials
+            | Member::Cache
+            | Member::Redirect
+            | Member::Integrity
+            | Member::Keepalive
+            | Member::Signal
+            | Member::Body
+            | Member::BodyUsed
+            | Member::Duplex
+            | Member::Clone
+            | Member::Blob
+            | Member::ArrayBuffer
+            | Member::Text
+            | Member::Json
+            | Member::FormData
+            | Member::Bytes
+            | Member::Inspect
+            | Member::FollowAbort => get(c, state, field_getter(member).unwrap_or(name))?,
         };
         fields.push((name, value));
     }
@@ -358,7 +402,24 @@ fn object_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
         Member::Clone => clone(c, this),
         Member::Inspect => inspect(c, this, args),
         Member::FollowAbort => follow_abort(c),
-        _ => Ok(c.undefined()),
+        Member::Method
+        | Member::Url
+        | Member::Headers
+        | Member::ReferrerPolicy
+        | Member::Mode
+        | Member::Credentials
+        | Member::Cache
+        | Member::Redirect
+        | Member::Integrity
+        | Member::Keepalive
+        | Member::Signal
+        | Member::Duplex
+        | Member::Blob
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Json
+        | Member::FormData
+        | Member::Bytes => Ok(c.undefined()),
     }
 }
 
@@ -375,6 +436,27 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         Member::Json => consume(c, this, Consume::Json),
         Member::FormData => consume(c, this, Consume::FormData),
         Member::Bytes => consume(c, this, Consume::Bytes),
-        _ => object_member(c, this, args, member),
+        Member::Construct
+        | Member::Method
+        | Member::Url
+        | Member::Headers
+        | Member::Destination
+        | Member::Referrer
+        | Member::ReferrerPolicy
+        | Member::Mode
+        | Member::Credentials
+        | Member::Cache
+        | Member::Redirect
+        | Member::Integrity
+        | Member::Keepalive
+        | Member::IsReloadNavigation
+        | Member::IsHistoryNavigation
+        | Member::Signal
+        | Member::Body
+        | Member::BodyUsed
+        | Member::Duplex
+        | Member::Clone
+        | Member::Inspect
+        | Member::FollowAbort => object_member(c, this, args, member),
     }
 }

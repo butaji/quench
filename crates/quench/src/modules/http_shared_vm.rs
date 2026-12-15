@@ -192,7 +192,17 @@ fn entry_member(c: &mut Context<'_>, member: Module, this: RootId, args: &[RootI
             server::pre_close(c, value)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("only the entry members route to entry_member"),
+        Module::ValidateHeaderName
+        | Module::ValidateHeaderValue
+        | Module::SetMaxIdleParsers
+        | Module::MaxHeaderSize
+        | Module::GlobalAgent
+        | Module::SetGlobalAgent
+        | Module::CheckInvalidHeaderChar
+        | Module::CheckIsHttpToken
+        | Module::FreeParser
+        | Module::IsLenient
+        | Module::PrepareError => unreachable!("only the entry members route to entry_member"),
     }
 }
 
@@ -219,7 +229,20 @@ fn header_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcom
             let token = outgoing::is_token(c, name)?;
             Ok(c.boolean(token))
         }
-        _ => unreachable!("only the header members route to header_member"),
+        Module::ConnectionListener
+        | Module::CreateServer
+        | Module::Get
+        | Module::Request
+        | Module::SetMaxIdleParsers
+        | Module::MaxHeaderSize
+        | Module::GlobalAgent
+        | Module::SetGlobalAgent
+        | Module::ReadStart
+        | Module::ReadStop
+        | Module::PreClose
+        | Module::FreeParser
+        | Module::IsLenient
+        | Module::PrepareError => unreachable!("only the header members route to header_member"),
     }
 }
 
@@ -249,7 +272,21 @@ fn parser_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outcom
             c.assign_named_property_rooted(error, "rawPacket", raw)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("only the parser members route to parser_member"),
+        Module::ConnectionListener
+        | Module::CreateServer
+        | Module::ValidateHeaderName
+        | Module::ValidateHeaderValue
+        | Module::Get
+        | Module::Request
+        | Module::SetMaxIdleParsers
+        | Module::MaxHeaderSize
+        | Module::GlobalAgent
+        | Module::SetGlobalAgent
+        | Module::ReadStart
+        | Module::ReadStop
+        | Module::PreClose
+        | Module::CheckInvalidHeaderChar
+        | Module::CheckIsHttpToken => unreachable!("only the parser members route to parser_member"),
     }
 }
 
@@ -278,7 +315,20 @@ fn setting_member(c: &mut Context<'_>, member: Module, args: &[RootId]) -> Outco
             set_class(c, Class::GlobalAgent, value)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("only the settings members route to setting_member"),
+        Module::ConnectionListener
+        | Module::CreateServer
+        | Module::ValidateHeaderName
+        | Module::ValidateHeaderValue
+        | Module::Get
+        | Module::Request
+        | Module::ReadStart
+        | Module::ReadStop
+        | Module::PreClose
+        | Module::CheckInvalidHeaderChar
+        | Module::CheckIsHttpToken
+        | Module::FreeParser
+        | Module::IsLenient
+        | Module::PrepareError => unreachable!("only the settings members route to setting_member"),
     }
 }
 

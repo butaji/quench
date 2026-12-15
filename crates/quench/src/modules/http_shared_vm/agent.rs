@@ -153,7 +153,19 @@ fn method_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[Root
             sockets::reuse_socket(c, first, second)
         }
         Member::Destroy => pools::destroy_sockets(c, this),
-        _ => unreachable!("only the agent methods route to method_member"),
+        Member::Construct
+        | Member::GetName
+        | Member::OnFree
+        | Member::FreeSocketError
+        | Member::SocketCreated
+        | Member::AssignCreated
+        | Member::FreeCreated
+        | Member::SocketFree
+        | Member::SocketClose
+        | Member::SocketTimeout
+        | Member::SocketRemove
+        | Member::MaybeEnableKeylog
+        | Member::OnKeylog => unreachable!("only the agent methods route to method_member"),
     }
 }
 
@@ -165,7 +177,20 @@ fn listener_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[Ro
         Member::SocketCreated => sockets::socket_created(c, args),
         Member::AssignCreated => sockets::assign_created(c, args),
         Member::FreeCreated => sockets::free_created(c, args),
-        _ => unreachable!("only the agent listeners route to listener_member"),
+        Member::Construct
+        | Member::GetName
+        | Member::AddRequest
+        | Member::CreateSocket
+        | Member::RemoveSocket
+        | Member::KeepSocketAlive
+        | Member::ReuseSocket
+        | Member::Destroy
+        | Member::SocketFree
+        | Member::SocketClose
+        | Member::SocketTimeout
+        | Member::SocketRemove
+        | Member::MaybeEnableKeylog
+        | Member::OnKeylog => unreachable!("only the agent listeners route to listener_member"),
     }
 }
 
@@ -182,6 +207,18 @@ fn socket_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[Root
             Ok(c.undefined())
         }
         Member::OnKeylog => sockets::on_keylog(c, this, args),
-        _ => unreachable!("only the socket listeners route to socket_member"),
+        Member::Construct
+        | Member::GetName
+        | Member::AddRequest
+        | Member::CreateSocket
+        | Member::RemoveSocket
+        | Member::KeepSocketAlive
+        | Member::ReuseSocket
+        | Member::Destroy
+        | Member::OnFree
+        | Member::FreeSocketError
+        | Member::SocketCreated
+        | Member::AssignCreated
+        | Member::FreeCreated => unreachable!("only the socket listeners route to socket_member"),
     }
 }

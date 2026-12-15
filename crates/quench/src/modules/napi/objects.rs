@@ -20,7 +20,13 @@ const KEY_NUMBERS_TO_STRINGS: i32 = 1;
 pub(super) fn object(c: &mut Context<'_>, value: RootId) -> Result<RootId, Status> {
     match value_type(c, value)? {
         ValueType::Object | ValueType::Function => Ok(value),
-        _ => Err(Status::ObjectExpected),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Boolean
+        | ValueType::Number
+        | ValueType::String
+        | ValueType::Symbol
+        | ValueType::BigInt => Err(Status::ObjectExpected),
     }
 }
 
@@ -108,7 +114,11 @@ fn to_object(env: &Env, c: &mut Context<'_>, value: RootId) -> Result<RootId, St
     match value_type(c, value)? {
         ValueType::Object | ValueType::Function => Ok(value),
         ValueType::Undefined | ValueType::Null => Err(Status::ObjectExpected),
-        _ => {
+        ValueType::Boolean
+        | ValueType::Number
+        | ValueType::String
+        | ValueType::Symbol
+        | ValueType::BigInt => {
             let constructor = intrinsic(env, c, &["Object"])?;
             c.call_rooted(constructor, constructor, &[value])
                 .napi(env, c)

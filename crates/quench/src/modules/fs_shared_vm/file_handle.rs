@@ -163,7 +163,9 @@ pub(crate) fn call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
             .iter()
             .find_map(|member| match member {
                 Member::Promise(_, _, candidate, syscall) if *candidate == op => Some(*syscall),
-                _ => None,
+                Member::Promise(..)
+                | Member::Method(..)
+                | Member::Fd => None,
             })
             .unwrap_or_default();
         let error = plain_text_coded(c, Plain::Error, "EBADF", "file closed")?;

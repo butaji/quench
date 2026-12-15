@@ -77,7 +77,12 @@ impl Connection {
             Kind::RstStream => self.rst_stream_frame(header, payload),
             Kind::PushPromise => self.push_promise(header, payload),
             Kind::Continuation => self.continuation(header, payload),
-            _ => self.control_frame(kind, header, payload),
+            Kind::Settings
+            | Kind::Ping
+            | Kind::Goaway
+            | Kind::WindowUpdate
+            | Kind::AltSvc
+            | Kind::Origin => self.control_frame(kind, header, payload),
         }
     }
 
@@ -90,7 +95,12 @@ impl Connection {
             Kind::WindowUpdate => self.window_update_frame(header, payload),
             Kind::AltSvc => self.altsvc_frame(header, payload),
             Kind::Origin => self.origin_frame(header, payload),
-            _ => {}
+            Kind::Data
+            | Kind::Headers
+            | Kind::Priority
+            | Kind::RstStream
+            | Kind::PushPromise
+            | Kind::Continuation => {}
         }
     }
 

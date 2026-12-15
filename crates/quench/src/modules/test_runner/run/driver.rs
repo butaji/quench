@@ -38,7 +38,11 @@ fn advance(c: &mut Context<'_>, id: NodeId, kind: Kind, step: Step) -> Result<Fl
         Step::Children => run_children(c, id, kind),
         Step::Finishing => finish(c, id).map(|()| Flow::Suspend),
         Step::Finished { .. } => Ok(Flow::Suspend),
-        _ => run_hook(c, id, kind, step),
+        Step::ParentBefore(..)
+        | Step::OwnBefore(..)
+        | Step::BeforeEach(..)
+        | Step::AfterEach(..)
+        | Step::After(..) => run_hook(c, id, kind, step),
     }
 }
 
@@ -63,7 +67,17 @@ fn start_node(
 fn await_pending(c: &mut Context<'_>, id: NodeId, step: Step) -> Result<Flow, RootedError> {
     let pending = with_state(c, |state| match step {
         Step::Build => state.tree[id].build.take(),
-        _ => state.tree[id]
+        Step::Pending
+        | Step::AwaitBefore
+        | Step::ParentBefore(..)
+        | Step::OwnBefore(..)
+        | Step::BeforeEach(..)
+        | Step::Body
+        | Step::Children
+        | Step::AfterEach(..)
+        | Step::After(..)
+        | Step::Finishing
+        | Step::Finished { .. } => state.tree[id]
             .parent
             .and_then(|parent| state.tree[parent].before_pending),
     });
@@ -180,7 +194,17 @@ fn mark_before_ran(c: &mut Context<'_>, id: NodeId, owner: NodeId, step: Step) {
     with_state(c, |state| match step {
         Step::ParentBefore(_) if owner != id => state.tree[owner].ran_before = true,
         Step::OwnBefore(_) => state.tree[id].ran_before = true,
-        _ => {}
+        Step::Pending
+        | Step::Build
+        | Step::AwaitBefore
+        | Step::ParentBefore(..)
+        | Step::BeforeEach(..)
+        | Step::Body
+        | Step::Children
+        | Step::AfterEach(..)
+        | Step::After(..)
+        | Step::Finishing
+        | Step::Finished { .. } => {}
     });
 }
 

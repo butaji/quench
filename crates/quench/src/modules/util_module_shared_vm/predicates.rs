@@ -162,7 +162,19 @@ pub(super) fn export_predicates(c: &mut Context<'_>, module: RootId) -> Result<(
 fn legacy_length(test: LegacyTest) -> u8 {
     match test {
         LegacyTest::RegExp | LegacyTest::Date => 0,
-        _ => 1,
+        LegacyTest::Array
+        | LegacyTest::Boolean
+        | LegacyTest::Buffer
+        | LegacyTest::Null
+        | LegacyTest::NullOrUndefined
+        | LegacyTest::Number
+        | LegacyTest::String
+        | LegacyTest::Symbol
+        | LegacyTest::Undefined
+        | LegacyTest::Object
+        | LegacyTest::Error
+        | LegacyTest::Function
+        | LegacyTest::Primitive => 1,
     }
 }
 
@@ -197,7 +209,15 @@ fn legacy_matches(
         LegacyTest::Date => c.has_builtin_brand_rooted(value, BuiltinBrand::Date),
         LegacyTest::Error => Ok(c.is_object_rooted(value)? && inspect::is_error(c, value)?),
         LegacyTest::Primitive => Ok(!matches!(kind, ValueType::Object | ValueType::Function)),
-        _ => Ok(kind_test(test, kind)),
+        LegacyTest::Boolean
+        | LegacyTest::Null
+        | LegacyTest::NullOrUndefined
+        | LegacyTest::Number
+        | LegacyTest::String
+        | LegacyTest::Symbol
+        | LegacyTest::Undefined
+        | LegacyTest::Object
+        | LegacyTest::Function => Ok(kind_test(test, kind)),
     }
 }
 
@@ -222,6 +242,11 @@ fn kind_test(test: LegacyTest, kind: ValueType) -> bool {
         LegacyTest::Undefined => kind == ValueType::Undefined,
         LegacyTest::Object => kind == ValueType::Object,
         LegacyTest::Function => kind == ValueType::Function,
-        _ => unreachable!("object tests are dispatched by legacy_matches"),
+        LegacyTest::Array
+        | LegacyTest::Buffer
+        | LegacyTest::RegExp
+        | LegacyTest::Date
+        | LegacyTest::Error
+        | LegacyTest::Primitive => unreachable!("object tests are dispatched by legacy_matches"),
     }
 }

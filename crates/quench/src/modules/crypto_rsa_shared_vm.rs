@@ -95,7 +95,16 @@ fn rsa_failure(c: &mut Context<'_>, error: super::crypto_asymmetric::KeyError) -
         super::crypto_asymmetric::KeyError::OpenSsl(stack) => {
             super::crypto_error_shared_vm::decorated(c, stack)
         }
-        _ => throw_plain_coded(
+        super::crypto_asymmetric::KeyError::Unsupported(..)
+        | super::crypto_asymmetric::KeyError::InvalidRawKey
+        | super::crypto_asymmetric::KeyError::UnsupportedPrivatePkcs1
+        | super::crypto_asymmetric::KeyError::InvalidCurve(..)
+        | super::crypto_asymmetric::KeyError::UnsupportedJwkCurve(..)
+        | super::crypto_asymmetric::KeyError::UnsupportedJwkAlgorithm
+        | super::crypto_asymmetric::KeyError::UnsupportedJwkKeyType
+        | super::crypto_asymmetric::KeyError::MissingKeySeed
+        | super::crypto_asymmetric::KeyError::InvalidJwk
+        | super::crypto_asymmetric::KeyError::MissingPassphrase => throw_plain_coded(
             c,
             Plain::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,

@@ -194,7 +194,8 @@ pub(crate) fn get_id(
 ) -> Result<RootId, RootedError> {
     let id = match view(c, receiver)? {
         View::Active(resource) => resource.id as f64,
-        _ => UNINITIALIZED_ASYNC_ID as f64,
+        View::NotNative
+        | View::Detached => UNINITIALIZED_ASYNC_ID as f64,
     };
     Ok(c.number(id))
 }
@@ -205,7 +206,8 @@ pub(crate) fn get_provider(
 ) -> Result<RootId, RootedError> {
     let provider = match view(c, receiver)? {
         View::Active(resource) => resource.provider.code(),
-        _ => PROVIDER_TYPES
+        View::NotNative
+        | View::Detached => PROVIDER_TYPES
             .iter()
             .position(|name| *name == "NONE")
             .expect("NONE provider ABI"),

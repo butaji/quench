@@ -50,7 +50,55 @@ pub(super) fn chain_step(
 fn run_iteration_step(c: &mut Context<'_>, state: RootId, step: Member, value: RootId) -> Outcome {
     match step {
         Member::IteratorNextSteps => next_steps(c, state),
-        _ => return_steps(c, state, value),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => return_steps(c, state, value),
     }
 }
 

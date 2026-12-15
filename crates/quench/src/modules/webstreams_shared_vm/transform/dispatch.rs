@@ -59,7 +59,24 @@ fn class_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Memb
             crate::modules::util_shared_vm::require_new(c, Brand::TransformController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
-        _ => unreachable!("routed to the class members"),
+        Member::DesiredSize
+        | Member::Enqueue
+        | Member::Error
+        | Member::Terminate
+        | Member::ControllerInspect
+        | Member::SinkWrite
+        | Member::SinkClose
+        | Member::SinkAbort
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::BackpressureChanged
+        | Member::TransformFulfilled
+        | Member::TransformRejected
+        | Member::DefaultTransform
+        | Member::FinishFulfilled
+        | Member::FinishRejected
+        | Member::CancelFulfilled
+        | Member::CancelRejected => unreachable!("routed to the class members"),
     }
 }
 
@@ -97,7 +114,24 @@ fn controller_member(
             let data = literal(c, &["stream"], &[stream])?;
             custom_inspect(c, this, Brand::TransformController.name(), data, args)
         }
-        _ => unreachable!("routed to the controller members"),
+        Member::Construct
+        | Member::Readable
+        | Member::Writable
+        | Member::Inspect
+        | Member::ControllerConstruct
+        | Member::SinkWrite
+        | Member::SinkClose
+        | Member::SinkAbort
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::BackpressureChanged
+        | Member::TransformFulfilled
+        | Member::TransformRejected
+        | Member::DefaultTransform
+        | Member::FinishFulfilled
+        | Member::FinishRejected
+        | Member::CancelFulfilled
+        | Member::CancelRejected => unreachable!("routed to the controller members"),
     }
 }
 
@@ -131,7 +165,23 @@ fn sink_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome 
             let [stream, controller, chunk] = captured(c)?;
             backpressure_changed(c, stream, controller, chunk)
         }
-        _ => unreachable!("routed to the sink and source members"),
+        Member::Construct
+        | Member::Readable
+        | Member::Writable
+        | Member::Inspect
+        | Member::ControllerConstruct
+        | Member::DesiredSize
+        | Member::Enqueue
+        | Member::Error
+        | Member::Terminate
+        | Member::ControllerInspect
+        | Member::TransformFulfilled
+        | Member::TransformRejected
+        | Member::DefaultTransform
+        | Member::FinishFulfilled
+        | Member::FinishRejected
+        | Member::CancelFulfilled
+        | Member::CancelRejected => unreachable!("routed to the sink and source members"),
     }
 }
 
@@ -172,7 +222,26 @@ fn transform_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Out
             enqueue(c, controller, chunk)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the transform members"),
+        Member::Construct
+        | Member::Readable
+        | Member::Writable
+        | Member::Inspect
+        | Member::ControllerConstruct
+        | Member::DesiredSize
+        | Member::Enqueue
+        | Member::Error
+        | Member::Terminate
+        | Member::ControllerInspect
+        | Member::SinkWrite
+        | Member::SinkClose
+        | Member::SinkAbort
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::BackpressureChanged
+        | Member::FinishFulfilled
+        | Member::FinishRejected
+        | Member::CancelFulfilled
+        | Member::CancelRejected => unreachable!("routed to the transform members"),
     }
 }
 
@@ -207,7 +276,25 @@ fn finish_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcom
             fail(c, promise, failure)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the finish members"),
+        Member::Construct
+        | Member::Readable
+        | Member::Writable
+        | Member::Inspect
+        | Member::ControllerConstruct
+        | Member::DesiredSize
+        | Member::Enqueue
+        | Member::Error
+        | Member::Terminate
+        | Member::ControllerInspect
+        | Member::SinkWrite
+        | Member::SinkClose
+        | Member::SinkAbort
+        | Member::SourcePull
+        | Member::SourceCancel
+        | Member::BackpressureChanged
+        | Member::TransformFulfilled
+        | Member::TransformRejected
+        | Member::DefaultTransform => unreachable!("routed to the finish members"),
     }
 }
 

@@ -188,7 +188,27 @@ fn readable_get(c: &mut Context<'_>, accessor: Accessor, this: RootId) -> Outcom
         Accessor::ReadableHighWaterMark => get(c, r, "highWaterMark"),
         Accessor::ReadableBuffer => optional(c, r, "buffer"),
         Accessor::ReadableFlowing => get(c, r, "flowing"),
-        _ => get(c, r, "length"),
+        Accessor::ReadableLength
+        | Accessor::ReadableObjectMode
+        | Accessor::ReadableEncoding
+        | Accessor::ReadableErrored
+        | Accessor::ReadableClosed
+        | Accessor::ReadableDestroyed
+        | Accessor::ReadableEnded
+        | Accessor::WritableClosed
+        | Accessor::WritableDestroyed
+        | Accessor::Writable
+        | Accessor::WritableFinished
+        | Accessor::WritableObjectMode
+        | Accessor::WritableBuffer
+        | Accessor::WritableEnded
+        | Accessor::WritableNeedDrain
+        | Accessor::WritableHighWaterMark
+        | Accessor::WritableCorked
+        | Accessor::WritableLength
+        | Accessor::WritableErrored
+        | Accessor::WritableAborted
+        | Accessor::DuplexDestroyed => get(c, r, "length"),
     }
 }
 
@@ -201,7 +221,28 @@ fn readable_state_get(c: &mut Context<'_>, accessor: Accessor, this: RootId) -> 
         Accessor::ReadableErrored => state_member(c, r, "errored", Absent::Null),
         Accessor::ReadableClosed => state_member(c, r, "closed", Absent::False),
         Accessor::ReadableDestroyed => state_member(c, r, "destroyed", Absent::False),
-        _ => state_member(c, r, "endEmitted", Absent::False),
+        Accessor::Readable
+        | Accessor::ReadableDidRead
+        | Accessor::ReadableAborted
+        | Accessor::ReadableHighWaterMark
+        | Accessor::ReadableBuffer
+        | Accessor::ReadableFlowing
+        | Accessor::ReadableLength
+        | Accessor::ReadableEnded
+        | Accessor::WritableClosed
+        | Accessor::WritableDestroyed
+        | Accessor::Writable
+        | Accessor::WritableFinished
+        | Accessor::WritableObjectMode
+        | Accessor::WritableBuffer
+        | Accessor::WritableEnded
+        | Accessor::WritableNeedDrain
+        | Accessor::WritableHighWaterMark
+        | Accessor::WritableCorked
+        | Accessor::WritableLength
+        | Accessor::WritableErrored
+        | Accessor::WritableAborted
+        | Accessor::DuplexDestroyed => state_member(c, r, "endEmitted", Absent::False),
     }
 }
 
@@ -249,7 +290,27 @@ fn writable_flag_get(c: &mut Context<'_>, accessor: Accessor, this: RootId) -> O
         Accessor::WritableObjectMode => writable_bit(c, state, state::OBJECT_MODE),
         Accessor::WritableEnded => writable_bit(c, state, w::ENDING),
         Accessor::WritableNeedDrain => writable_need_drain(c, state),
-        _ => writable_writable(c, state),
+        Accessor::Readable
+        | Accessor::ReadableDidRead
+        | Accessor::ReadableAborted
+        | Accessor::ReadableHighWaterMark
+        | Accessor::ReadableBuffer
+        | Accessor::ReadableFlowing
+        | Accessor::ReadableLength
+        | Accessor::ReadableObjectMode
+        | Accessor::ReadableEncoding
+        | Accessor::ReadableErrored
+        | Accessor::ReadableClosed
+        | Accessor::ReadableDestroyed
+        | Accessor::ReadableEnded
+        | Accessor::Writable
+        | Accessor::WritableBuffer
+        | Accessor::WritableHighWaterMark
+        | Accessor::WritableCorked
+        | Accessor::WritableLength
+        | Accessor::WritableErrored
+        | Accessor::WritableAborted
+        | Accessor::DuplexDestroyed => writable_writable(c, state),
     }
 }
 
@@ -280,7 +341,28 @@ fn writable_member_get(c: &mut Context<'_>, accessor: Accessor, this: RootId) ->
         Accessor::WritableCorked => state_member(c, state, "corked", Absent::Zero),
         Accessor::WritableLength => optional(c, state, "length"),
         Accessor::WritableErrored => state_member(c, state, "errored", Absent::Null),
-        _ => writable_aborted(c, state),
+        Accessor::Readable
+        | Accessor::ReadableDidRead
+        | Accessor::ReadableAborted
+        | Accessor::ReadableHighWaterMark
+        | Accessor::ReadableBuffer
+        | Accessor::ReadableFlowing
+        | Accessor::ReadableLength
+        | Accessor::ReadableObjectMode
+        | Accessor::ReadableEncoding
+        | Accessor::ReadableErrored
+        | Accessor::ReadableClosed
+        | Accessor::ReadableDestroyed
+        | Accessor::ReadableEnded
+        | Accessor::WritableClosed
+        | Accessor::WritableDestroyed
+        | Accessor::Writable
+        | Accessor::WritableFinished
+        | Accessor::WritableObjectMode
+        | Accessor::WritableEnded
+        | Accessor::WritableNeedDrain
+        | Accessor::WritableAborted
+        | Accessor::DuplexDestroyed => writable_aborted(c, state),
     }
 }
 
@@ -359,7 +441,33 @@ pub(crate) fn accessor_set(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
             put(c, r, "destroyed", value)?;
             put(c, state, "destroyed", value)?;
         }
-        _ => {}
+        Accessor::Readable
+        | Accessor::ReadableDidRead
+        | Accessor::ReadableAborted
+        | Accessor::ReadableHighWaterMark
+        | Accessor::ReadableBuffer
+        | Accessor::ReadableFlowing
+        | Accessor::ReadableLength
+        | Accessor::ReadableObjectMode
+        | Accessor::ReadableEncoding
+        | Accessor::ReadableErrored
+        | Accessor::ReadableClosed
+        | Accessor::ReadableDestroyed
+        | Accessor::ReadableEnded
+        | Accessor::WritableClosed
+        | Accessor::WritableDestroyed
+        | Accessor::Writable
+        | Accessor::WritableFinished
+        | Accessor::WritableObjectMode
+        | Accessor::WritableBuffer
+        | Accessor::WritableEnded
+        | Accessor::WritableNeedDrain
+        | Accessor::WritableHighWaterMark
+        | Accessor::WritableCorked
+        | Accessor::WritableLength
+        | Accessor::WritableErrored
+        | Accessor::WritableAborted
+        | Accessor::DuplexDestroyed => {}
     }
     Ok(c.undefined())
 }

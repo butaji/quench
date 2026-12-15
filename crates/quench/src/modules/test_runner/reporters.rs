@@ -155,7 +155,14 @@ fn iterator_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[Ro
             let ([result], _) = leading::<1>(c, args);
             with_state(c, |c, state| settled(c, state, result))
         }
-        _ => unreachable!("not an async iterator member"),
+        Member::Tap
+        | Member::Dot
+        | Member::Junit
+        | Member::SpecConstruct
+        | Member::LcovConstruct
+        | Member::SpecTransform
+        | Member::SpecFlush
+        | Member::LcovTransform => unreachable!("not an async iterator member"),
     }
 }
 

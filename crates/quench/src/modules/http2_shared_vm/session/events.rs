@@ -32,7 +32,16 @@ pub(super) fn dispatch(
         }),
         Event::WriteDone { stream } => with_stream(c, session, stream, stream::write_done),
         Event::WantTrailers { stream } => with_stream(c, session, stream, stream::on_trailers),
-        _ => session_event(c, session, event),
+        Event::Headers { .. }
+        | Event::StreamClosed { .. }
+        | Event::RemoteSettings
+        | Event::SettingsAck { .. }
+        | Event::Ping { .. }
+        | Event::PingAck { .. }
+        | Event::Goaway { .. }
+        | Event::AltSvc { .. }
+        | Event::Origin { .. }
+        | Event::ConnectionError { .. } => session_event(c, session, event),
     }
 }
 
@@ -135,7 +144,8 @@ fn emit_response(
         Category::PushResponse => "push",
         _ if status.is_some_and(|status| status >= INFORMATIONAL.end) => "response",
         _ if end_of_stream => "trailers",
-        _ => "headers",
+        Category::Request
+        | Category::Headers => "headers",
     };
     emit_next_tick(c, stream, event, &[object, flags_value, raw])
 }
@@ -203,7 +213,13 @@ fn session_event(c: &mut Context<'_>, session: RootId, event: Event) -> Result<(
         } => on_altsvc(c, session, stream, origin, value),
         Event::Origin { origins } => on_origin(c, session, origins),
         Event::ConnectionError { code } => on_connection_error(c, session, code),
-        _ => unreachable!("stream events are delivered to their stream"),
+        Event::Headers { .. }
+        | Event::Data { .. }
+        | Event::StreamClosed { .. }
+        | Event::WriteDone { .. }
+        | Event::WantTrailers { .. }
+        | Event::Goaway { .. }
+        | Event::AltSvc { .. } => unreachable!("stream events are delivered to their stream"),
     }
 }
 
