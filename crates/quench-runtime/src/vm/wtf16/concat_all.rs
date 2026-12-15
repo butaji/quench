@@ -80,57 +80,73 @@ impl JsStringBuilder {
 
     /// The parts, all ASCII, joined into an ASCII string of `length` units.
     fn finish_ascii(&self, length: usize) -> JsString {
-        let bytes =
-            self.parts
-                .iter()
-                .map(|part| match part.units.view().slice(part.range.clone()) {
-                    Units::Ascii(bytes) => bytes,
-                    Units::Latin1(_) | Units::Wide(_) => unreachable!("every part is ASCII"),
-                });
-        JsString::from_ascii_parts(length, bytes)
+        JsString::from_flat(FlatUnits::ascii_with(length, |output| {
+            write_parts::<u8>(&self.parts, output);
+        }))
     }
 
     /// The parts, all narrow, joined one byte per unit.
     fn finish_narrow(&self, length: usize) -> JsString {
-        let mut bytes = Vec::with_capacity(length);
-        for part in &self.parts {
-            match part.units.view().slice(part.range.clone()) {
-                Units::Ascii(run) | Units::Latin1(run) => bytes.extend_from_slice(run),
-                Units::Wide(_) => unreachable!("every part is narrow"),
-            }
-        }
-        JsString::from_flat(latin1_units(&bytes))
+        JsString::from_flat(latin1_units(&join_units::<u8>(&self.parts, length)))
     }
 
     /// The parts joined as `length` UTF-16 units, stored narrow when every unit is Latin-1.
     fn finish_wide(&self, length: usize) -> JsString {
-        let mut storage = Rc::<[u16]>::new_uninit_slice(length);
-        let output = Rc::get_mut(&mut storage).expect("a new allocation is unshared");
-        let mut written = 0;
-        for part in &self.parts {
-            let units = part.units.view().slice(part.range.clone());
-            let target = &mut output[written..written + units.len()];
-            match units {
-                Units::Ascii(bytes) | Units::Latin1(bytes) => {
-                    for (unit, byte) in target.iter_mut().zip(bytes) {
-                        unit.write(u16::from(*byte));
-                    }
-                }
-                Units::Wide(units) => {
-                    target.write_copy_of_slice(units);
-                }
-            }
-            written += units.len();
-        }
-        assert_eq!(written, length, "the parts fill the string's length");
-        // SAFETY: the parts wrote every unit.
-        let storage = unsafe { storage.assume_init() };
+        let storage = join_units::<u16>(&self.parts, length);
         // Wide parts can contribute only narrow units; such text is stored narrow.
         if storage.iter().all(|unit| *unit <= LATIN1_MAX_UNIT) {
             return JsString::from_flat(flat_units(&storage));
         }
         JsString::from_flat(FlatUnits::Wide(storage))
     }
+}
+
+/// A unit type that parts join into: a Latin-1 byte, or a UTF-16 unit.
+trait JoinUnit: Copy {
+    /// Writes `units` onto `target`, which is exactly their length.
+    fn write_run(target: &mut [MaybeUninit<Self>], units: Units<'_>);
+}
+
+impl JoinUnit for u8 {
+    fn write_run(target: &mut [MaybeUninit<u8>], units: Units<'_>) {
+        match units {
+            Units::Ascii(run) | Units::Latin1(run) => target.write_copy_of_slice(run),
+            Units::Wide(_) => unreachable!("a narrow join takes no wide part"),
+        }
+    }
+}
+
+impl JoinUnit for u16 {
+    fn write_run(target: &mut [MaybeUninit<u16>], units: Units<'_>) {
+        match units {
+            Units::Ascii(bytes) | Units::Latin1(bytes) => {
+                for (unit, byte) in target.iter_mut().zip(bytes) {
+                    unit.write(u16::from(*byte));
+                }
+            }
+            Units::Wide(run) => target.write_copy_of_slice(run),
+        }
+    }
+}
+
+/// Writes `parts` in order into `output`, which holds exactly their total length.
+fn write_parts<U: JoinUnit>(parts: &[StringPart], output: &mut [MaybeUninit<U>]) {
+    let mut written = 0;
+    for part in parts {
+        let units = part.units.view().slice(part.range.clone());
+        U::write_run(&mut output[written..written + units.len()], units);
+        written += units.len();
+    }
+    assert_eq!(written, output.len(), "the parts fill the string's length");
+}
+
+/// `parts` joined as `length` units of `U` in one new shared allocation.
+fn join_units<U: JoinUnit>(parts: &[StringPart], length: usize) -> Rc<[U]> {
+    let mut storage = Rc::<[U]>::new_uninit_slice(length);
+    let output = Rc::get_mut(&mut storage).expect("a new allocation is unshared");
+    write_parts(parts, output);
+    // SAFETY: `write_parts` wrote every unit.
+    unsafe { storage.assume_init() }
 }
 
 impl JsString {
