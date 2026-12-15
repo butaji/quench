@@ -197,8 +197,7 @@ impl Gate {
             .into_iter()
             .filter(|&to| to > at && cap.allows(to))
             .filter(|&to| !(to == Depth::Stencil && self.skips_stencil(at, cap)))
-            .filter(|&to| runs >= self.step(at, to))
-            .last()
+            .rfind(|&to| runs >= self.step(at, to))
             .unwrap_or(at)
     }
 }

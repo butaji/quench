@@ -115,9 +115,10 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     /// Makes `entry` live under `key`. Only an `Entry<D, _>` (made by `lifecycle`) can be inserted, and the caller
     /// checks that `key` is absent: a memo holds one entry per key.
     pub fn insert(&mut self, key: K, entry: Entry<D, R>) -> &Entry<D, R> {
-        debug_assert!(!self.entries.contains_key(&key), "a key is inserted once, after a miss");
-        self.frames.insert(entry.frame(), key.clone());
-        &self.entries.entry(key).or_insert(Live::new(entry, &self.installed)).entry
+        &self.entries.entry(key).or_insert_with_key(|key| {
+            self.frames.insert(entry.frame(), key.clone());
+            Live::new(entry, &self.installed)
+        }).entry
     }
 
     /// Installs `plan` under `key` with its exit `certificate`, admitted by the cost model (`admitted`), through

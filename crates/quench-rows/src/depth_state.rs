@@ -86,6 +86,12 @@ admits!(Closed => Compile);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capped<C: CapLevel>(PhantomData<C>);
 
+impl<C: CapLevel> Default for Capped<C> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<C: CapLevel> Capped<C> {
     /// The cap `C`, as a value.
     pub const fn new() -> Self {

@@ -2,10 +2,8 @@
 //! the set of kinds it assumes as a type `S`, built from `Nil` by `Assumes::assume`. A guard of kind `K` is emitted with an
 //! `Unassumed<K>` token, which `Assumes::check` mints only where `S: Lacks<K>`: a guard over an assumed fact does not type.
 //!
-//! The set is a type-level list, not a `const` bitset: `assume` would have to return `Assumes<{ ASSUMED | K::BIT }>`, an
-//! arithmetic over a const parameter that stable Rust rejects without `generic_const_exprs` (the repo pins 1.99.0, which
-//! has it only as an incomplete feature). A list needs no feature: `Lacks<K>` holds for `Nil` and for `Cons<H, T>` where
-//! `H` is another kind and `T` lacks `K`, and the macro below writes those impls for the nine kinds.
+//! `Lacks<K>` holds for `Nil` and for `Cons<H, T>` when `H` differs from `K` and `T` lacks `K`.
+//! The guard list gives each marker a distinct tuple depth. Different depths prove distinct kinds.
 //!
 //! Types only: every marker is a zero-sized type and every token is zero-sized, so the check costs nothing at run time.
 
@@ -13,30 +11,20 @@ use std::marker::PhantomData;
 
 use quench_edge::{Proven, SiteFact};
 
-/// The kinds a residual may assume: the guard rows of the staged tier (`quench-runtime`'s `staged/guard.rs`), and `Int32`,
-/// the fact that a site's integer result is an int32 (`SiteFact::Range`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GuardKind {
-    Identity,
-    SameWord,
-    Live,
-    Realm,
-    Declared,
-    Prototype,
-    Shape,
-    Stores,
-    BackEdge,
-    Int32,
-    IntKind,
-    Operands,
-}
-
 mod sealed {
     pub trait Sealed {}
+
+    // Peel one layer from both indices until exactly one is empty.
+    // Equal indices reach ((), ()), for which there is no proof.
+    pub trait Different<Other> {}
+    impl<T> Different<(T,)> for () {}
+    impl<T> Different<()> for (T,) {}
+    impl<A: Different<B>, B> Different<(B,)> for (A,) {}
 }
 
 /// A guard kind as a type: the marker of one `GuardKind`.
 pub trait Guard: sealed::Sealed {
+    type Index;
     const KIND: GuardKind;
 }
 
@@ -62,44 +50,36 @@ pub trait Lacks<K: Guard>: FactSet {}
 
 impl<K: Guard> Lacks<K> for Nil {}
 
+impl<H: Guard, K: Guard, T: Lacks<K>> Lacks<K> for Cons<H, T>
+where
+    H::Index: sealed::Different<K::Index>,
+{}
+
 macro_rules! guard_kinds {
-    ($($name:ident),* $(,)?) => {
-        $(
-            #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-            pub struct $name;
+    ($($name:ident),+ $(,)?) => {
+        /// The kinds a residual may assume, including an int32 result proved by a range.
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum GuardKind { $($name),+ }
 
-            impl sealed::Sealed for $name {}
-
-            impl Guard for $name {
-                const KIND: GuardKind = GuardKind::$name;
-            }
-        )*
+        guard_kinds!(@markers (); $($name),+);
     };
+    (@markers $index:ty; $head:ident $(, $tail:ident)*) => {
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub struct $head;
+
+        impl sealed::Sealed for $head {}
+
+        impl Guard for $head {
+            type Index = $index;
+            const KIND: GuardKind = GuardKind::$head;
+        }
+
+        guard_kinds!(@markers ($index,); $($tail),*);
+    };
+    (@markers $index:ty;) => {};
 }
 
 guard_kinds!(Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
-
-/// `$k` lacks from every set whose head is one of the other kinds, and whose rest lacks it too.
-macro_rules! lacks_past {
-    ($k:ident: $($head:ident),*) => {
-        $(
-            impl<T: Lacks<$k>> Lacks<$k> for Cons<$head, T> {}
-        )*
-    };
-}
-
-lacks_past!(Identity: SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
-lacks_past!(SameWord: Identity, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
-lacks_past!(Live: Identity, SameWord, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
-lacks_past!(Realm: Identity, SameWord, Live, Declared, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
-lacks_past!(Declared: Identity, SameWord, Live, Realm, Prototype, Shape, Stores, BackEdge, Int32, IntKind, Operands);
-lacks_past!(Prototype: Identity, SameWord, Live, Realm, Declared, Shape, Stores, BackEdge, Int32, IntKind, Operands);
-lacks_past!(Shape: Identity, SameWord, Live, Realm, Declared, Prototype, Stores, BackEdge, Int32, IntKind, Operands);
-lacks_past!(Stores: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, BackEdge, Int32, IntKind, Operands);
-lacks_past!(BackEdge: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, Int32, IntKind, Operands);
-lacks_past!(Int32: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, IntKind, Operands);
-lacks_past!(Operands: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, IntKind, Int32);
-lacks_past!(IntKind: Identity, SameWord, Live, Realm, Declared, Prototype, Shape, Stores, BackEdge, Int32, Operands);
 
 /// A kind an edge's site fact establishes: the fact's shape decides it (`admits`), so only a proof of that fact yields
 /// the kind.
@@ -151,7 +131,19 @@ impl<K: Establishes, T: Discharge> Discharge for Cons<K, T> {
 }
 
 /// The facts a residual assumes, as a type: `S` is the set of guard kinds its code does not check.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+///
+/// ```compile_fail,E0277
+/// use quench_rows::guard::{Assumes, Cons, Nil, Shape};
+/// let _: Assumes<Cons<Shape, Nil>> = Default::default();
+/// ```
+///
+/// ```compile_fail,E0277
+/// use quench_rows::guard::{Assumes, Cons, Nil, Shape, Int32};
+/// fn redundant(proof: Assumes<Cons<Int32, Cons<Shape, Nil>>>) {
+///     proof.check::<Shape>();
+/// }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Assumes<S: FactSet>(PhantomData<S>);
 
 impl Assumes<Nil> {
