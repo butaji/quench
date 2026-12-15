@@ -246,7 +246,7 @@ impl Heap {
         let mut dead_wasm_gc_bytes = 0;
         let (wasm_gc_live, _) = self.wasm_gc_records.sweep(full, age, false, |record| {
             if let RecordSweep::Dead(_record_id, record) = record {
-                dead_wasm_gc_bytes += record.allocated_bytes();
+                dead_wasm_gc_bytes += record.fields().allocated_bytes();
             }
         });
         self.external_bytes = self.external_bytes.saturating_sub(dead_wasm_gc_bytes);

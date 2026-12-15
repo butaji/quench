@@ -144,8 +144,7 @@ pub(crate) fn worker_disconnect(
     let process = get(c, this, "process")?;
     let act = c.string_rooted("disconnect");
     send(c, process, &[("act", act)], None, None)?;
-    let id = get(c, this, "id")?;
-    let id = number(c, id).unwrap_or_default() as u32;
+    let id = worker_id(c, this)?;
     remove_handles(c, id)?;
     remove_worker(c, id)?;
     Ok(this)

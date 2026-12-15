@@ -1,7 +1,8 @@
 //! Native key errors as thrown JavaScript errors: a provider stack decorates the error, and
 //! the other key errors carry Node's error class and code.
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError {
     match error {
@@ -9,13 +10,18 @@ pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError 
         KeyError::UnsupportedPrivatePkcs1 => decoder_unsupported(c),
         KeyError::InvalidCurve(name) => {
             let message = format!("Invalid EC curve: {name}");
-            throw_plain_coded(c, Plain::TypeError, codes::CRYPTO_INVALID_CURVE, &message)
+            throw_plain_coded(
+                c,
+                ErrorClass::TypeError,
+                codes::CRYPTO_INVALID_CURVE,
+                &message,
+            )
         }
         KeyError::UnsupportedJwkCurve(curve) => {
             let message = format!("Unsupported JWK EC curve: {curve}.");
             throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 codes::CRYPTO_JWK_UNSUPPORTED_CURVE,
                 &message,
             )
@@ -25,22 +31,52 @@ pub(super) fn native_error(c: &mut Context<'_>, error: KeyError) -> RootedError 
         // lookup error intact through key serialization.
         KeyError::Unsupported("unknown cipher") => throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_UNKNOWN_CIPHER,
             "Unknown cipher",
         ),
         KeyError::Unsupported(text) => throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
             text,
         ),
-        KeyError::InvalidRawKey => throw_plain_coded(c, Plain::TypeError, codes::INVALID_ARG_VALUE, "Invalid key data"),
-        KeyError::MissingPassphrase => throw_plain_coded(c, Plain::TypeError, codes::MISSING_PASSPHRASE, "Passphrase required for encrypted key"),
-        KeyError::UnsupportedJwkKeyType => throw_plain_coded(c, Plain::Error, codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE, "Unsupported JWK Key Type."),
-        KeyError::UnsupportedJwkAlgorithm => throw_plain_coded(c, Plain::Error, codes::CRYPTO_INVALID_JWK, "Unsupported JWK AKP \"alg\""),
-        KeyError::MissingKeySeed => throw_plain_coded(c, Plain::Error, codes::CRYPTO_OPERATION_FAILED, "key does not have an available seed"),
-        KeyError::InvalidJwk => throw_plain_coded(c, Plain::TypeError, codes::CRYPTO_INVALID_JWK, "Invalid JWK key"),
+        KeyError::InvalidRawKey => throw_plain_coded(
+            c,
+            ErrorClass::TypeError,
+            codes::INVALID_ARG_VALUE,
+            "Invalid key data",
+        ),
+        KeyError::MissingPassphrase => throw_plain_coded(
+            c,
+            ErrorClass::TypeError,
+            codes::MISSING_PASSPHRASE,
+            "Passphrase required for encrypted key",
+        ),
+        KeyError::UnsupportedJwkKeyType => throw_plain_coded(
+            c,
+            ErrorClass::Error,
+            codes::CRYPTO_JWK_UNSUPPORTED_KEY_TYPE,
+            "Unsupported JWK Key Type.",
+        ),
+        KeyError::UnsupportedJwkAlgorithm => throw_plain_coded(
+            c,
+            ErrorClass::Error,
+            codes::CRYPTO_INVALID_JWK,
+            "Unsupported JWK AKP \"alg\"",
+        ),
+        KeyError::MissingKeySeed => throw_plain_coded(
+            c,
+            ErrorClass::Error,
+            codes::CRYPTO_OPERATION_FAILED,
+            "key does not have an available seed",
+        ),
+        KeyError::InvalidJwk => throw_plain_coded(
+            c,
+            ErrorClass::TypeError,
+            codes::CRYPTO_INVALID_JWK,
+            "Invalid JWK key",
+        ),
     }
 }
 

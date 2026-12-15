@@ -1,7 +1,8 @@
 //! `lookup` (`dns.lookup` and `dns/promises.lookup`): the options it reads, the outcomes it
 //! knows without a lookup, and the `getaddrinfo` request for the rest.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::delivery::{ip_family, number, Delivery};
 use super::errors::dns_exception;
 use super::intrinsics::{intrinsic, intrinsics};
@@ -376,15 +377,7 @@ fn getaddrinfo_request(
     put(c, request, "family", family)?;
     put(c, request, "hostname", hostname)?;
     let all = c.boolean(settings.all);
-    install_members(
-        c,
-        request,
-        &[
-            Member::Data(Key::Name("all"), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[all],
-    )?;
+    define_data(c, request, &[(Key::Name("all"), all)], Attrs::HIDDEN)?;
     let complete = c.host_function_named(
         crate::host::shared_vm::operation!("dnsOnLookup"),
         if settings.all {

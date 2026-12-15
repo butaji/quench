@@ -5,7 +5,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     openssl::init();
@@ -58,12 +58,6 @@ pub(crate) fn operation(
         "randomFillSync" => random_fill(c, args),
         "setFipsCrypto" => set_fips_crypto(c, args),
         "isKeyAlgorithmAvailable" => key_algorithm_available(c, args),
-        _ => query_fact(c, &op),
-    }
-}
-
-fn query_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
-    match op {
         "getHashes" => super::crypto_secret_job_shared_vm::digest_inventory(c, false),
         "getCachedAliases" => super::crypto_secret_job_shared_vm::digest_inventory(c, true),
         "secureHeapUsed" => Ok(c.bigint_rooted(native::secure_heap_used() as i128)),
@@ -71,20 +65,15 @@ fn query_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
         "getOpenSSLSecLevelCrypto" => openssl_security_level(c),
         "getCiphers" => algorithm_inventory(c, native::Kind::Cipher),
         "getMacs" => algorithm_inventory(c, native::Kind::Mac),
-        _ => flag_fact(c, op),
+        "getFipsCrypto" => Ok(flag_number(c, native::fips_enabled())),
+        "testFipsCrypto" => Ok(flag_number(c, native::test_fips_provider())),
+        _ => Err(RootedError::host("Unknown native crypto provider fact")),
     }
 }
 
-fn flag_fact(c: &mut Context<'_>, op: &str) -> Result<RootId, RootedError> {
-    match op {
-        "getFipsCrypto" => Ok(c.number(if native::fips_enabled() { 1.0 } else { 0.0 })),
-        "testFipsCrypto" => Ok(c.number(if native::test_fips_provider() {
-            1.0
-        } else {
-            0.0
-        })),
-        _ => Err(RootedError::host("Unknown native crypto provider fact")),
-    }
+/// A boolean fact as the JavaScript number the binding reports: `1` or `0`.
+fn flag_number(c: &mut Context<'_>, enabled: bool) -> RootId {
+    c.number(if enabled { 1.0 } else { 0.0 })
 }
 
 /// `timingSafeEqual(buf1, buf2)`: compares two byte views without an early exit.
@@ -96,7 +85,7 @@ fn timing_safe_equal(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, Roo
     if left.len() != right.len() {
         return Err(throw_plain_coded(
             c,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::CRYPTO_TIMING_SAFE_EQUAL_LENGTH,
             "Input buffers must have the same byte length",
         ));
@@ -117,7 +106,7 @@ fn view_argument_bytes(
     if !c.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)? {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             &format!(
                 "The \"{name}\" argument must be an instance of Buffer, TypedArray, or DataView"
@@ -133,7 +122,7 @@ fn secure_buffer(c: &mut Context<'_>, args: &[RootId]) -> Result<RootId, RootedE
     if native::secure_heap_initialized() {
         return Err(throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::OPERATION_FAILED,
             "Active OpenSSL secure heap requires native backing-store adoption",
         ));

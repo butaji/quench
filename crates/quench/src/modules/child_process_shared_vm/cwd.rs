@@ -1,6 +1,7 @@
 //! Working directory of a child: its validation as a path, and the launch boundary that
 //! resolves it against the logical process directory.
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Resolve the OS launch boundary against the logical process directory after
 /// guest argument/environment hooks finish. Keep kernel symlink resolution.
@@ -87,7 +88,7 @@ fn reject_cwd_null(
     let detail = context.to_string(detail)?;
     Err(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_VALUE,
         &format!(
             "The property 'options.cwd' must be a string, Uint8Array, or URL without null bytes. Received {detail}"

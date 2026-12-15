@@ -29,24 +29,6 @@ pub(super) fn unit_signature() -> quench_runtime::WasmSignature {
     }
 }
 
-pub(super) fn word_memarg() -> wasmparser::MemArg {
-    wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset: 0,
-        memory: 0,
-    }
-}
-
-fn vector_memarg() -> wasmparser::MemArg {
-    wasmparser::MemArg {
-        align: 0,
-        max_align: 4,
-        offset: 0,
-        memory: 0,
-    }
-}
-
 /// A single-page memory that may grow to `maximum` pages.
 pub(super) fn one_page_memory(maximum: u64) -> quench_runtime::WasmMemory {
     quench_runtime::WasmMemory {
@@ -100,7 +82,7 @@ fn assert_guarded_memory_refreshes_after_growth(indirect: bool) {
 
 /// The operators of the caller that loads, grows through a call and reloads.
 fn growth_caller_operators(indirect: bool) -> Vec<Operator<'static>> {
-    let vector = vector_memarg();
+    let vector = memarg(0, 4, 0);
     // The first vector bounds check reads the old length. The second must see
     // growth across the call, before any fill/helper can refresh or clobber it.
     let mut caller = vec![
@@ -132,7 +114,7 @@ fn growth_caller_operators(indirect: bool) -> Vec<Operator<'static>> {
         Operator::MemoryFill { mem: 0 },
         Operator::I32Const { value: 65_536 },
         Operator::I32Load {
-            memarg: word_memarg(),
+            memarg: memarg(2, 2, 0),
         },
         Operator::End,
     ]);
@@ -266,7 +248,7 @@ fn lower_foreign_memory_module() -> quench_runtime::WasmModule {
                 vec![
                     Operator::I32Const { value: 0 },
                     Operator::I32Load {
-                        memarg: word_memarg(),
+                        memarg: memarg(2, 2, 0),
                     },
                     Operator::End,
                 ],
@@ -360,7 +342,7 @@ fn unguarded_growth_bodies() -> [quench_runtime::WasmFunctionBody<OperatorStream
                 Operator::MemoryFill { mem: 0 },
                 Operator::I32Const { value: 65_536 },
                 Operator::I32Load {
-                    memarg: word_memarg(),
+                    memarg: memarg(2, 2, 0),
                 },
                 Operator::End,
             ],

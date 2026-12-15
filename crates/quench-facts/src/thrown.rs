@@ -36,27 +36,26 @@ pub enum Thrown {
 }
 
 impl Thrown {
+    /// The one row of each kind: the kind the throw edge is passed (`thrown_kind`), and the bits of the kinds
+    /// this kind stands for (a `Mixed` value may be any of them).
+    const fn row(self) -> (Option<i32>, u8) {
+        match self {
+            Self::Number => (Some(thrown_kind::NUMBER), NUMBER_BIT),
+            Self::Text => (Some(thrown_kind::TEXT), TEXT_BIT),
+            Self::ErrorRecord => (Some(thrown_kind::ERROR_RECORD), ERROR_RECORD_BIT),
+            Self::Other => (None, OTHER_BIT),
+            Self::Mixed => (None, ALL_BITS),
+        }
+    }
+
     /// The kind the throw edge is passed (`thrown_kind`); `None` for a value no edge prints.
-    pub fn kind(self) -> Option<i32> {
-        match self {
-            Self::Number => Some(thrown_kind::NUMBER),
-            Self::Text => Some(thrown_kind::TEXT),
-            Self::ErrorRecord => Some(thrown_kind::ERROR_RECORD),
-            Self::Other | Self::Mixed => None,
-        }
+    pub const fn kind(self) -> Option<i32> {
+        self.row().0
     }
 
-    /// The bits of the kinds this kind stands for: a `Mixed` value may be any of them.
     const fn bits(self) -> u8 {
-        match self {
-            Self::Number => NUMBER_BIT,
-            Self::Text => TEXT_BIT,
-            Self::ErrorRecord => ERROR_RECORD_BIT,
-            Self::Other => OTHER_BIT,
-            Self::Mixed => ALL_BITS,
-        }
+        self.row().1
     }
-
 }
 
 /// The kinds a handler binds, as a set: one bit per `Thrown` kind. Sealed: the constructors are `of`, `raised`, `join`

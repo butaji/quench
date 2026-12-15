@@ -26,7 +26,6 @@ use crate::bitset::BitSet;
 use crate::heap::PrivateBrand;
 use rustc_hash::FxHashMap;
 
-#[path = "private_site_home/site_homes.rs"]
 mod site_homes;
 pub use site_homes::{PrivateElement, PrivateSiteHomes};
 

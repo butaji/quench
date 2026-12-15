@@ -20,6 +20,7 @@
 
 use crate::bytecode::Atom;
 use super::call::admit_room;
+use super::concrete_projection::concrete_projection;
 use super::region::Region;
 use super::{Stage, word_offset};
 use crate::Value;
@@ -68,17 +69,14 @@ pub(crate) fn admit_resume<S: Stage>(
     Some(depth)
 }
 
-/// `admit_resume` on machine words, for the interpreter's own resume of a generator.
-#[inline(always)]
-pub fn concrete_admit_resume(depth: usize, limit: usize) -> Option<usize> {
-    admit_resume(
-        &mut super::Concrete::new(),
-        depth as u64,
-        limit as u64,
-        (),
-    )
-    .map(|depth| depth as usize)
-}
+concrete_projection!(
+    /// `admit_resume` on machine words, for the interpreter's own resume of a generator.
+    #[inline(always)]
+    pub fn concrete_admit_resume(
+        depth: usize as depth as u64,
+        limit: usize as limit as u64,
+    ) -> Option<usize> => admit_resume, with ((),), map |found| found.map(|depth| depth as usize)
+);
 
 /// Whether the reads after a step, whose operands are the atoms `done` and `value`, read the
 /// step's `done` and `value` (`atoms`): only then may the step skip its result object. A
@@ -95,16 +93,15 @@ pub(crate) fn reads_step<S: Stage>(
     stage.all(done, value)
 }
 
-/// `reads_step` on machine words: the reads' atom operands against the realm's atoms.
-#[inline(always)]
-pub fn concrete_reads_step(done: u32, value: u32, atoms: StepAtoms) -> bool {
-    reads_step(
-        &mut super::Concrete::new(),
-        u64::from(done),
-        u64::from(value),
-        atoms,
-    )
-}
+concrete_projection!(
+    /// `reads_step` on machine words: the reads' atom operands against the realm's atoms.
+    #[inline(always)]
+    pub fn concrete_reads_step(
+        done: u32 as u64::from(done),
+        value: u32 as u64::from(value),
+        atoms: StepAtoms as atoms,
+    ) -> bool => reads_step
+);
 
 /// Writes the done word `done` to the step's done register and, for a destructuring step, its
 /// flag, in the window at `registers` (`Region::Frame`).
@@ -151,26 +148,24 @@ pub(crate) fn step_finished<S: Stage>(
     done
 }
 
-/// `step_yielded` on the interpreter's window `registers` (register 0's address).
-#[inline(always)]
-pub fn concrete_step_yielded(registers: *mut Value, reads: StepReads, value: Value) {
-    step_yielded(
-        &mut super::Concrete::new(),
-        registers.expose_provenance() as u64,
-        reads,
-        value.to_bits(),
-    );
-}
+concrete_projection!(
+    /// `step_yielded` on the interpreter's window `registers` (register 0's address).
+    #[inline(always)]
+    pub fn concrete_step_yielded(
+        registers: *mut Value as registers.expose_provenance() as u64,
+        reads: StepReads,
+        value: Value as value.to_bits(),
+    ) => step_yielded
+);
 
-/// `step_finished` on the interpreter's window `registers` (register 0's address).
-#[inline(always)]
-pub fn concrete_step_finished(registers: *mut Value, reads: StepReads) {
-    step_finished(
-        &mut super::Concrete::new(),
-        registers.expose_provenance() as u64,
-        reads,
-    );
-}
+concrete_projection!(
+    /// `step_finished` on the interpreter's window `registers` (register 0's address).
+    #[inline(always)]
+    pub fn concrete_step_finished(
+        registers: *mut Value as registers.expose_provenance() as u64,
+        reads: StepReads,
+    ) => step_finished, map |_| ()
+);
 
 /// The outcome of an iterator's step made in place (`IterationFrame::step_in_place`): the value
 /// it yielded, or its end.

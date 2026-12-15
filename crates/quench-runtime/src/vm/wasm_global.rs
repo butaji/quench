@@ -33,15 +33,7 @@ crate::projection!(InstanceBindings<'_> => Concrete);
 impl MachineStage for InstanceBindings<'_> {
     type Exit = JsError;
 
-    crate::staged::wasm_concrete::scalar_operators! {}
-
-    fn trap_when(&mut self, flag: u64, trap: crate::WasmTrap) -> Result<(), JsError> {
-        if flag == 0 {
-            Ok(())
-        } else {
-            Err(JsError::wasm_trap_error(trap))
-        }
-    }
+    crate::staged::wasm_concrete::js_exit_operators! {}
 }
 
 impl WasmBindings for InstanceBindings<'_> {

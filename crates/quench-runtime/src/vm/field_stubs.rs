@@ -12,7 +12,7 @@
 //! on it; any other retirement, and a program reset, clears the whole table.
 
 use super::object::PolymorphicHit;
-use super::shape_memo::shape_key_index;
+use super::shape_memo::{ShapeKeyIndex, ShapeMemo};
 use super::*;
 use quench_rows::binding::spaces;
 use quench_rows::depth_state::Zero;
@@ -23,56 +23,22 @@ use quench_rows::residual::Certificate;
 use quench_edge::ShapeId;
 use quench_rows::{Dep, Dependencies, Stamp};
 
-/// Bits of an entry's index (`shape_key_index`).
+/// Bits of an entry's index (`ShapeKeyIndex`): 4096 entries, mapped on the first record.
 const FIELD_STUB_BITS: u32 = 12;
-/// Entries of the table once its first entry is recorded: 4096 of 20 bytes, 80 KiB for the VM,
-/// none before a read reaches it.
-const FIELD_STUB_ENTRIES: usize = 1 << FIELD_STUB_BITS;
 
-/// One entry: a read of `atom` answered by `entry`, a field cache entry of exact shapes.
-#[derive(Clone, Copy)]
-struct FieldStub {
-    atom: Atom,
-    entry: FieldCache,
-}
-
-impl FieldStub {
-    /// No object's exact shape is `NO_FIELD_RECEIVER` (`EMPTY_CACHE`), so no read matches it.
-    const EMPTY: Self = Self {
-        atom: Atom::from_raw(0),
-        entry: EMPTY_CACHE,
-    };
-}
-
-const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
-
-/// The residue of one recorded entry in `FieldStubs::residents`: its table slot, and the receiver
-/// shape its frame rests on.
-#[derive(Clone, Copy)]
-struct Resident {
-    slot: u32,
-    shape: ShapeId,
-}
-
-/// The table (`Specializations::stubs`): empty until its first entry, and `written` while any
-/// entry may be recorded, so a clear of an untouched table writes nothing. `residents` maps
-/// each recorded slot to the frame its entry rests on, enrolled on the receiver's shape.
+/// The table (`Specializations::stubs`) and `residents`, which maps each recorded slot to the receiver shape its frame
+/// rests on, enrolled on that shape.
 #[derive(Default)]
 pub(super) struct FieldStubs {
-    entries: Box<[FieldStub]>,
-    written: bool,
-    residents: Memo<u32, Zero, Resident>,
+    table: ShapeMemo<Atom, FieldCache, FIELD_STUB_BITS, ShapeKeyIndex>,
+    residents: Memo<u32, Zero, ShapeId>,
 }
 
 impl FieldStubs {
     /// The entry recorded for a read of `atom` from a receiver of exact shape `shape`, if any.
     #[inline(always)]
     pub(super) fn get(&self, shape: ShapeId, atom: Atom) -> Option<FieldCache> {
-        // An empty table has no entry at any index, so the probe needs no test of its own.
-        let stub = self
-            .entries
-            .get(shape_key_index(shape, atom.raw(), FIELD_STUB_BITS))?;
-        (stub.entry.receiver == shape.raw() && stub.atom == atom).then_some(stub.entry)
+        self.table.get(shape, atom)
     }
 
     /// Records `entry` for reads of `atom`, in place of the entry its index held, enrolled as a
@@ -80,22 +46,17 @@ impl FieldStubs {
     #[cold]
     #[inline(never)]
     pub(super) fn insert(&mut self, registry: &mut Dependencies, atom: Atom, entry: FieldCache) {
-        if self.entries.is_empty() {
-            self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
-        }
         // The entry's receiver word is its exact shape's raw id (`FieldCache::own`).
         let shape = ShapeId::from_raw(entry.receiver);
-        let slot = shape_key_index(shape, atom.raw(), FIELD_STUB_BITS) as u32;
-        self.evict(registry, slot);
         let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
-        let residue = Resident { slot, shape };
-        let Ok(resident) = lifecycle::publish(residue, Certificate::exact(), &[stamp], registry) else {
+        let Ok(resident) = lifecycle::publish(shape, Certificate::exact(), &[stamp], registry) else {
             return;
         };
-        if let Some(stub) = self.entries.get_mut(slot as usize) {
-            *stub = FieldStub { atom, entry };
-            self.written = true;
+        let slot = self.table.record(shape, atom, entry) as u32;
+        // The record replaced the slot's entry, so the frame that entry rested on is freed.
+        if let Some(old) = self.residents.remove(&slot) {
+            release_resting(registry, &old);
         }
         self.residents.insert(slot, resident);
     }
@@ -107,33 +68,16 @@ impl FieldStubs {
         if affected.dependency.space() != spaces::SHAPE {
             return self.flush(registry);
         }
-        for (_, resident) in self.residents.follow(affected) {
-            self.clear_slot(resident.slot);
+        for (slot, _) in self.residents.follow(affected) {
+            self.table.clear_at(slot as usize);
         }
     }
 
     /// Drops every entry, keeping the table's memory, and frees the frames they rest on.
     pub(super) fn flush(&mut self, registry: &mut Dependencies) {
-        if std::mem::take(&mut self.written) {
-            self.entries.fill(FieldStub::EMPTY);
-        }
+        self.table.clear();
         for resident in self.residents.drain() {
             release_resting(registry, &resident);
-        }
-    }
-
-    /// Empties `slot` and frees the frame its resident holds, if one does.
-    fn evict(&mut self, registry: &mut Dependencies, slot: u32) {
-        let Some(old) = self.residents.remove(&slot) else {
-            return;
-        };
-        self.clear_slot(slot);
-        release_resting(registry, &old);
-    }
-
-    fn clear_slot(&mut self, slot: u32) {
-        if let Some(stub) = self.entries.get_mut(slot as usize) {
-            *stub = FieldStub::EMPTY;
         }
     }
 }
@@ -141,9 +85,9 @@ impl FieldStubs {
 /// Frees the frame of `resident` if it still rests on its receiver shape. A frame the registry
 /// retired (a shape's departure, which evicts no entry of this table through it) is already
 /// free, and its number may name another frame now, so only a frame still resting is released.
-fn release_resting(registry: &mut Dependencies, resident: &Entry<Zero, Resident>) {
+fn release_resting(registry: &mut Dependencies, resident: &Entry<Zero, ShapeId>) {
     let frame = resident.frame();
-    if registry.resting_on(Dep::shape(resident.residual().shape)).any(|resting| resting == frame) {
+    if registry.resting_on(Dep::shape(*resident.residual())).any(|resting| resting == frame) {
         registry.release(frame);
     }
 }

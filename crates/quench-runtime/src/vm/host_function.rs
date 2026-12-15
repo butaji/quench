@@ -27,6 +27,13 @@ impl HostEnvironmentSlot {
     }
 }
 
+/// Whether a host callback is a plain function or an ordinary constructor.
+#[derive(Clone, Copy)]
+pub(crate) enum HostShape {
+    Function,
+    Constructor,
+}
+
 /// Constructors carry at most their one public API data value. Only a
 /// callable can own a tuple, whose second capture skips the constructor bit.
 #[derive(Clone, Copy)]
@@ -84,20 +91,27 @@ impl Vm {
             .0
     }
 
-    pub(crate) fn create_host_function(&mut self, id: HostFunctionId) -> Result<Value, JsError> {
-        self.bind_host_function(id, Binding::Function(&[]), None)
-    }
-
-    pub(crate) fn create_host_constructor(&mut self, id: HostFunctionId) -> Result<Value, JsError> {
-        self.bind_host_function(id, Binding::Constructor(Value::UNDEFINED), None)
-    }
-
-    pub(crate) fn create_host_constructor_with_data(
+    /// One host callback: a plain function or an ordinary constructor, with an optional
+    /// JavaScript name override and optional traced private data.
+    pub(crate) fn create_host_function(
         &mut self,
         id: HostFunctionId,
-        data: Value,
+        shape: HostShape,
+        name: Option<&str>,
+        data: Option<Value>,
     ) -> Result<Value, JsError> {
-        self.bind_host_function(id, Binding::Constructor(data), None)
+        match (shape, data) {
+            (HostShape::Function, None) => {
+                self.bind_host_function(id, Binding::Function(&[]), name)
+            }
+            (HostShape::Function, Some(data)) => {
+                self.bind_host_function(id, Binding::Function(&[data]), name)
+            }
+            (HostShape::Constructor, data) => {
+                let data = data.unwrap_or(Value::UNDEFINED);
+                self.bind_host_function(id, Binding::Constructor(data), name)
+            }
+        }
     }
 
     pub(crate) fn create_host_function_with_captures(
@@ -106,40 +120,6 @@ impl Vm {
         data: &[Value],
     ) -> Result<Value, JsError> {
         self.bind_host_function(id, Binding::Function(data), None)
-    }
-
-    pub(crate) fn create_named_host_constructor(
-        &mut self,
-        id: HostFunctionId,
-        name: &str,
-    ) -> Result<Value, JsError> {
-        self.bind_host_function(id, Binding::Constructor(Value::UNDEFINED), Some(name))
-    }
-
-    pub(crate) fn create_named_host_constructor_with_data(
-        &mut self,
-        id: HostFunctionId,
-        name: &str,
-        data: Value,
-    ) -> Result<Value, JsError> {
-        self.bind_host_function(id, Binding::Constructor(data), Some(name))
-    }
-
-    pub(crate) fn create_named_host_function(
-        &mut self,
-        id: HostFunctionId,
-        name: &str,
-    ) -> Result<Value, JsError> {
-        self.bind_host_function(id, Binding::Function(&[]), Some(name))
-    }
-
-    pub(crate) fn create_named_host_function_with_data(
-        &mut self,
-        id: HostFunctionId,
-        name: &str,
-        data: Value,
-    ) -> Result<Value, JsError> {
-        self.bind_host_function(id, Binding::Function(&[data]), Some(name))
     }
 
     fn bind_host_function(

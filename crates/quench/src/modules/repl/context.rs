@@ -1,9 +1,10 @@
 //! The REPL's context: `createContext()` (the global object, or a vm context holding the
 //! globals, a console, `require` and the built-in modules), the lazily required built-ins,
 //! and the `_` and `_error` accessors.
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -46,32 +47,14 @@ fn new_vm_context(
     let vm = crate::host::shared_vm::commonjs::vm_module(c)?;
     let context = call_method(c, vm, "createContext", &[])?;
     copy_globals(c, context, global)?;
-    install_members(
-        c,
-        context,
-        &[Member::Data(Key::Name("global"), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[context],
-    )?;
+    define_data(c, context, &[(Key::Name("global"), context)], Attrs::HIDDEN)?;
     let console = crate::host::shared_vm::commonjs::console_module(c)?;
     let console_class = get(c, console, "Console")?;
     let output = get(c, this, "output")?;
     let console = c.construct_rooted(console_class, console_class, &[output])?;
-    install_members(
-        c,
-        context,
-        &[Member::Data(Key::Name("console"), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[console],
-    )?;
+    define_data(c, context, &[(Key::Name("console"), console)], Attrs::HIDDEN)?;
     let require = repl_require(c)?;
-    install_members(
-        c,
-        context,
-        &[Member::Data(Key::Name("require"), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[require],
-    )?;
+    define_data(c, context, &[(Key::Name("require"), require)], Attrs::HIDDEN)?;
     Ok(context)
 }
 
@@ -179,13 +162,7 @@ fn replace_with_value(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
     let data = c.host_function_data()?;
     let context = get(c, data, "0")?;
     let key = get(c, data, "1")?;
-    install_members(
-        c,
-        context,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[value],
-    )?;
+    define_data(c, context, &[(Key::Rooted(key), value)], Attrs::HIDDEN)?;
     Ok(value)
 }
 

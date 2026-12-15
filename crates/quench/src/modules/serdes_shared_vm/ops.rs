@@ -2,6 +2,7 @@
 //! table, and the scripted delegates that call back into the JavaScript objects.
 
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `SerializerContext` as V8's delegate.
 struct ScriptedSerializer {

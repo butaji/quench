@@ -103,7 +103,7 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<(DateTime, DateTime, CalendarId), JsError> {
-        let constructor = self.temporal_plain_date_time_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         let other = self.temporal_plain_date_time_from(
             p,
             constructor,

@@ -29,8 +29,8 @@ fn unresolved_graphs_are_refused_before_execution_and_do_not_replace_output() {
         output: output.clone(),
         report: Some(report.clone()),
         sdk_report: None,
-        profile: "iteration".into(),
-        support: SourceSupport::Static,
+        profile: Profile::Iteration,
+        support: Some(NativeImageSupport::Static),
         target: NativeTarget::default(),
         engine_for_dynamic_code: false,
     });
@@ -60,8 +60,8 @@ fn report_and_output_aliases_cannot_replace_source_or_each_other() {
                 output: destination,
                 report,
                 sdk_report: None,
-                profile: "iteration".into(),
-                support: SourceSupport::Static,
+                profile: Profile::Iteration,
+                support: Some(NativeImageSupport::Static),
                 target: NativeTarget::default(),
                 engine_for_dynamic_code: false,
             })

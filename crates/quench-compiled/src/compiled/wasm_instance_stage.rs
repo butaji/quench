@@ -2,7 +2,7 @@
 //! instance primitives as Cranelift code, and the lowering and analysis of each `Instance` step.
 
 use super::{Analysis, AnalysisState, Emitter, Kind, Region, Slot};
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::bytecode::{Function, Register, WideInstruction};
 use quench_runtime::staged::machine::Machine;
 use quench_runtime::staged::wasm::Width;

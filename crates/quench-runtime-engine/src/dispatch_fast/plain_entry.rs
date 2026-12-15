@@ -169,19 +169,50 @@ impl<'a> ActivationCall<Concrete<Arenas>> for LanePlainActivation<'a> {
         Ok((argc.min(target.params), ()))
     }
 
-    fn room(&mut self, _stage: &mut Concrete<Arenas>, _argc: u16) -> [(u64, u64); 2] {
-        lane_room(
-            unsafe { vm(self.entry.cx) },
-            usize::from(self.entry.target.room),
-        )
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
+        self.room_in_lane(argc)
     }
 
-    fn no_room(&mut self, _argc: u16) -> Ip {
-        script_call_frame_in_lane(self.entry.ip, usize::from(self.entry.target.room))
+    fn no_room(&mut self, argc: u16) -> Ip {
+        self.no_room_in_lane(argc)
     }
 
     fn entry(&mut self) -> &mut Self::Entry {
         &mut self.entry
+    }
+}
+
+impl LaneActivation for LanePlainActivation<'_> {
+    fn cx(&self) -> *mut LaneContext {
+        self.entry.cx
+    }
+
+    fn call_ip(&self) -> Ip {
+        self.entry.ip
+    }
+
+    fn room_words(&self, _argc: u16) -> usize {
+        usize::from(self.entry.target.room)
+    }
+}
+
+/// An activation of the lane: its call record, and the value words its window needs for `argc` kept
+/// values. `room` and `no_room` of `ActivationCall` are these defaults, which every lane activation
+/// shares (`lane_room`, `script_call_frame_in_lane`).
+pub(super) trait LaneActivation {
+    /// The lane context the call runs in.
+    fn cx(&self) -> *mut LaneContext;
+    /// The call record the activation runs from.
+    fn call_ip(&self) -> Ip;
+    /// The value words the window needs for `argc` kept values.
+    fn room_words(&self, argc: u16) -> usize;
+    /// The admission words for `argc` kept values (`lane_room`).
+    fn room_in_lane(&self, argc: u16) -> [(u64, u64); 2] {
+        lane_room(unsafe { vm(self.cx()) }, self.room_words(argc))
+    }
+    /// The frame a call without room on the lane stack grows into (`script_call_frame_in_lane`).
+    fn no_room_in_lane(&self, argc: u16) -> Ip {
+        script_call_frame_in_lane(self.call_ip(), self.room_words(argc))
     }
 }
 

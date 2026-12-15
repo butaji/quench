@@ -5,8 +5,6 @@
 //!
 //! - Call targets: a call whose callee register holds a closure, or a binding written exactly
 //!   once with one (`census`), names that function (direct call, inlinable).
-//! - Number representations: registers that hold only Numbers at every read and write, as
-//!   `Int32` or `Float64` (`flow`), so lane bodies keep them unboxed.
 //!
 //! The analyses run over the bytecode (`flow`, `effects`) and reuse its dataflow driver
 //! (`dataflow.rs`), its successor table and its register uses. Owner: AOT facts.
@@ -29,10 +27,11 @@ pub use truncation::{may_read, truncated};
 
 use std::collections::BTreeMap;
 
+use quench_rows::spec::{Analysis, Learn, Staged, fix};
+
 use crate::dense_map::DenseMap;
 
 use crate::bytecode::ResidualProgram;
-use crate::typed_ir::Rep;
 use census::Census;
 use flow::FunctionFlow;
 pub use gate::World;
@@ -54,8 +53,6 @@ pub struct AotFacts {
     pub(crate) call_candidates: BTreeMap<(u32, u32), Box<[u32]>>,
     /// `(function, pc)` of a construction (`new`) → the function it always constructs.
     pub(crate) construct_targets: BTreeMap<(u32, u32), u32>,
-    /// Function id → register → the Number representation it always holds.
-    pub(crate) numbers: DenseMap<Box<[Option<Rep>]>>,
     /// Per function, the names its `prototype` is given, in code order (`prototype_fields`).
     pub(crate) prototype_fields: DenseMap<Vec<Atom>>,
     /// Per field name, the type of the values every store of it writes (`types`): what a slot of
@@ -83,7 +80,6 @@ impl AotFacts {
         self.call_targets.is_empty()
             && self.call_candidates.is_empty()
             && self.construct_targets.is_empty()
-            && self.numbers.is_empty()
     }
 
     /// The type of the values every store of field `atom` writes (`types`): a guess of what its
@@ -150,14 +146,6 @@ impl<'a> FunctionFacts<'a> {
             .get(&(self.function, pc))
             .copied()
     }
-
-    /// Per register, the Number representation it always holds.
-    pub fn numbers(&self) -> Option<&'a [Option<Rep>]> {
-        self.facts
-            .numbers
-            .get(&self.function)
-            .map(|numbers| &**numbers)
-    }
 }
 
 /// The facts of `program`, or none where the program can add code at run time.
@@ -186,11 +174,10 @@ pub fn analyze_as(program: &ResidualProgram, world: World) -> AotFacts {
     let flows = analyze_typed(program, &scope, &resolved, None);
     let census = census_of(&flows, world);
     let mut facts = structural_facts(&flows, &census);
-    let (found, settled) = solve_types(program, &scope, &resolved, &flows, &facts, &census);
     // A method read off a value whose class the solve found (`value::Class`, a field holding instances of one
     // class) resolves per class (`Origin::MemberOn`, a guess): the calls the passes above found no target for
     // take it from a flow over the settled types.
-    if settled {
+    if let Some(found) = solve_types(program, &scope, &resolved, &flows, &facts, &census) {
         let typed = analyze_typed(program, &scope, &resolved, Some(&found));
         resolve_class_reads(&mut facts, &typed, &found, &census);
         facts.field_types = found
@@ -212,22 +199,47 @@ fn solve_types(
     flows: &[FunctionFlow],
     facts: &AotFacts,
     census: &Census,
-) -> (types::Types, bool) {
-    let mut found = types::Types::of(flows, facts, census).bottom();
-    let mut settled = false;
-    for _ in 0..types::TYPE_PASSES {
-        let next = types::Types::of(
-            &analyze_typed(program, scope, resolved, Some(&found)),
-            facts,
-            census,
-        );
-        settled = next == found;
-        found = next;
-        if settled {
-            break;
+) -> Option<types::Types> {
+    let start = types::Types::of(flows, facts, census).bottom();
+    let mut pass = Analysis(TypePass {
+        program,
+        scope,
+        resolved,
+        facts,
+        census,
+        passes: 0,
+    });
+    fix(&mut pass, Staged::new((), start))
+        .ok()
+        .map(|settled| settled.facts)
+}
+
+/// One pass of the type solve as an arrow: the types the whole program's flows find under `found`, the types of
+/// the pass before. Its facts are replaced rather than raised; `fix` stops at the first pass that changes nothing.
+struct TypePass<'a> {
+    program: &'a ResidualProgram,
+    scope: &'a Scope,
+    resolved: &'a BTreeMap<value::Key, u32>,
+    facts: &'a AotFacts,
+    census: &'a Census,
+    passes: usize,
+}
+
+/// A type solve that does not settle within `TYPE_PASSES`.
+struct Unsettled;
+
+impl Learn<(), types::Types> for TypePass<'_> {
+    type Facts = types::Types;
+    type Refusal = Unsettled;
+
+    fn learn(&mut self, _code: &(), found: types::Types) -> Result<types::Types, Unsettled> {
+        self.passes += 1;
+        if self.passes > types::TYPE_PASSES {
+            return Err(Unsettled);
         }
+        let flows = analyze_typed(self.program, self.scope, self.resolved, Some(&found));
+        Ok(types::Types::of(&flows, self.facts, self.census))
     }
-    (found, settled)
 }
 
 /// The census of `flows`, opened to global code where the program is `World::Locals`: global code may
@@ -267,17 +279,14 @@ fn analyze_typed(
         .collect()
 }
 
-/// The facts the flows prove before any type is solved: the call and construction targets, the prototype
-/// fields and the Number registers of each function.
+/// The facts the flows prove before any type is solved: the call and construction targets and the prototype
+/// fields of each function.
 fn structural_facts(flows: &[FunctionFlow], census: &Census) -> AotFacts {
     let mut facts = AotFacts::default();
     for (id, flow) in flows.iter().enumerate() {
         let id = id as u32;
         record_calls(&mut facts, id, flow, census);
         record_prototype_fields(&mut facts, flow, census);
-        if flow.numbers.iter().any(Option::is_some) {
-            facts.numbers.insert(id, flow.numbers.clone());
-        }
     }
     facts
 }

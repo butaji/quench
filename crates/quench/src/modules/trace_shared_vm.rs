@@ -2,13 +2,14 @@
 //!
 //! A `Tracing` keeps its handle, categories and category snapshot in a private slot; the
 //! process retains each enabled one (`TraceState::enabled`).
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::trace_state::EnabledTracing;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{
     FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, call_method, get, is_undefined, node_state,
 };
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 #[path = "trace_shared_vm/bindings.rs"]
 mod bindings;
@@ -35,13 +36,7 @@ fn put(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )
+    define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)
     .map_err(|_| RootedError::host(format!("cannot define native state {name}")))
 }
 fn brand(
@@ -128,7 +123,7 @@ pub(crate) fn module(context: &mut NativeContext<'_>) -> Result<RootId, RootedEr
     if node_state(context).borrow().modules.messaging.is_worker() {
         return Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::TRACE_EVENTS_UNAVAILABLE,
             "Trace events are unavailable",
         ));
@@ -174,12 +169,11 @@ fn define_tracing_prototype(
     for (name, operation) in TRACING_METHODS {
         let function = context.host_function_named_with_data(operation.id(), name, api)?;
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             prototype,
-            &[Member::Data(Key::Rooted(install_key), DataValue::Capture(0))],
+            &[(Key::Rooted(install_key), function)],
             Attrs::HIDDEN,
-            &[function],
         )?;
     }
     for (name, operation) in TRACING_GETTERS {
@@ -217,13 +211,7 @@ fn define_inspect(
         "[nodejs.util.inspect.custom]",
         api,
     )?;
-    install_members(
-        context,
-        prototype,
-        &[Member::Data(Key::Rooted(inspect_symbol), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[inspect],
-    )?;
+    define_data(context, prototype, &[(Key::Rooted(inspect_symbol), inspect)], Attrs::HIDDEN)?;
     Ok(())
 }
 

@@ -273,17 +273,7 @@ impl ProgramId {
     }
 }
 
-impl quench_edge::DenseKey for ProgramId {
-    #[inline]
-    fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    #[inline]
-    fn from_index(index: usize) -> Self {
-        Self(index as u32)
-    }
-}
+quench_edge::dense_key!(ProgramId(u32));
 
 struct OwnedScript {
     owner: Weak<crate::api::CompiledScriptState>,

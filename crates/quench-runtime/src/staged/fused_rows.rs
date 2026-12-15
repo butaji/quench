@@ -65,6 +65,9 @@ macro_rules! with_fused_rows {
             // (`lane_value_jump`, the value's write kept: the dead-value variant is not kept).
             ($crate::bytecode::Op::Binary, $crate::bytecode::Op::JumpFalse),
             ($crate::bytecode::Op::Binary, $crate::bytecode::Op::JumpTrue),
+            // A Number operation then the comparison jump on its result (`JumpBinaryFalse`, which fuses a comparison
+            // and the jump that tests it): the `a + b < c` branch of the b-jit's list (`supernodes.txt`).
+            ($crate::bytecode::Op::Binary, $crate::bytecode::Op::JumpBinaryFalse),
             // Two arithmetic or bitwise operators, the second reading the first's result: `(a + b) * c`,
             // `(a + b) | 0`. Both rows run in full; the first's double result stays raw where the second
             // reads it and nothing after does (`FUSED_RAW`, the hand pair's raw result made general).
@@ -133,6 +136,10 @@ macro_rules! with_fused_rows {
             // (`specialize_operator_pairs`, `lane_operator_pair` and its constant form) into an element access.
             ($crate::bytecode::Op::Binary, $crate::bytecode::Op::GetIndex),
             ($crate::bytecode::Op::Binary, $crate::bytecode::Op::SetIndex),
+            // An element read then a Number operation on its value (`a + array[i]`), or the comparison jump on it
+            // (`array[i] < c`, `JumpBinaryFalse`).
+            ($crate::bytecode::Op::GetIndex, $crate::bytecode::Op::Binary),
+            ($crate::bytecode::Op::GetIndex, $crate::bytecode::Op::JumpBinaryFalse),
             // `a[i] = v; t = v` of a register copy of the stored value. Subsumes `specialize_store_moves`
             // (`lane_set_index_move`).
             ($crate::bytecode::Op::SetIndex, $crate::bytecode::Op::Move),

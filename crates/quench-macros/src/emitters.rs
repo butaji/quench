@@ -9,6 +9,8 @@ use syn::parse::{Parse, ParseStream};
 use syn::punctuated::Punctuated;
 use syn::{Token, bracketed, parenthesized};
 
+use crate::{screaming, snake};
+
 /// One opcode row as the constructors read it: its name, its three field roles and its
 /// immediate's meaning, when the row states one.
 struct Row {
@@ -37,27 +39,6 @@ impl Parse for Row {
             meaning,
         })
     }
-}
-
-/// `MakeObject2` → `make_object2`.
-fn snake(name: &Ident) -> String {
-    let mut snake = String::new();
-    for (index, character) in name.to_string().chars().enumerate() {
-        if character.is_ascii_uppercase() {
-            if index != 0 {
-                snake.push('_');
-            }
-            snake.push(character.to_ascii_lowercase());
-        } else {
-            snake.push(character);
-        }
-    }
-    snake
-}
-
-/// `MakeObject2` → `MAKE_OBJECT2`.
-fn screaming(name: &Ident) -> Ident {
-    format_ident!("{}", snake(name).to_ascii_uppercase())
 }
 
 /// The opcode index constant of a row: `pub const CALL: u16 = Op::Call as u16`, the row's number

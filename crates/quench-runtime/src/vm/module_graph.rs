@@ -8,7 +8,7 @@ use crate::{ModuleSource, module_identity::ModuleIdentity};
 use rustc_hash::FxHashSet;
 
 /// The module type of an import without a `type` attribute.
-const JAVASCRIPT_MODULE_TYPE: &str = "javascript";
+pub(super) const JAVASCRIPT_MODULE_TYPE: &str = "javascript";
 
 mod async_evaluation;
 mod deferred;
@@ -27,6 +27,11 @@ pub(super) fn module_cache_key(name: &str, module_type: &str) -> String {
         "{}:{module_type}",
         crate::module_identity::normalized_text(name)
     )
+}
+
+/// The cache key of the JavaScript module `name`.
+pub(super) fn javascript_cache_key(name: &str) -> String {
+    module_cache_key(name, JAVASCRIPT_MODULE_TYPE)
 }
 
 fn self_import_referrer(referrer: &str, resolved: &str) -> bool {

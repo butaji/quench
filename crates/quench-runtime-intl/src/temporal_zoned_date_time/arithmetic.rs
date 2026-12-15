@@ -69,7 +69,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let fields = zoned_date_time_fields(epoch_nanoseconds, time_zone)
             .ok_or_else(|| self.range_error(p, "Invalid epochNanoseconds".into()))?;
-        let date_time_constructor = self.temporal_plain_date_time_constructor(p)?;
+        let date_time_constructor = self.temporal_intrinsic(p, "PlainDateTime")?;
         let date_time_args = [
             Value::number(f64::from(fields[ZONED_FIELD_YEAR])),
             Value::number(f64::from(fields[ZONED_FIELD_MONTH])),

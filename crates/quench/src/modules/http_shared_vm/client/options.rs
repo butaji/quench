@@ -4,6 +4,7 @@
 use super::timers::timer_duration;
 use super::*;
 use crate::modules::host_members::leading;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// The arguments a request takes: `input`, `options` and `callback`.
 const REQUEST_ARGUMENTS: usize = 3;

@@ -2,7 +2,7 @@
 //! checks ranges. A successful edge gives the row a direction and proves
 //! that even the final increment fits in the counter.
 use super::*;
-use crate::staged::{ArithFrame, Int32, IntOf};
+use crate::staged::{Int32, IntOf};
 use crate::staged::steps::{Row, seq};
 
 struct Advance<W>(Int32<W>);
@@ -40,34 +40,6 @@ impl<S: NumericStage, const UP: bool> Row<S> for Within<S::Word, UP> {
     }
 }
 
-struct Counter<W> {
-    current: Int32<W>,
-    remaining: Option<Int32<W>>,
-}
-
-/// A resumable window also carries the count used by the general row.
-/// Acquire every operand before committing any writes.
-#[cfg_attr(stencil_build, inline(always))]
-#[cfg_attr(not(stencil_build), inline)]
-fn counter<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    window: LoopWindow,
-) -> Option<Counter<S::Word>> {
-    let current = frame.available_int(stage, Operand::register(window.counter()))?;
-    let remaining = if frame.tagged_number_fact().is_some() {
-        let mode = frame.available_int(stage, Operand::register(window.mode()))?;
-        let counted = stage.eq_imm(mode.word(), MODE_REM as u64);
-        if !stage.known(counted)? {
-            return None;
-        }
-        Some(frame.available_int(stage, Operand::register(window.remaining()))?)
-    } else {
-        None
-    };
-    Some(Counter { current, remaining })
-}
-
 #[cfg_attr(stencil_build, inline(always))]
 #[cfg_attr(not(stencil_build), inline)]
 pub(super) fn integer_window<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
@@ -76,15 +48,12 @@ pub(super) fn integer_window<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     phase: LoopPhase,
     window: LoopWindow,
 ) -> Option<Step<S::Word, F::Control>> {
-    let counter = counter(stage, frame, window)?;
+    let current = frame.available_int(stage, Operand::register(window.counter()))?;
     let limit = frame.available_int(stage, Operand::register(window.limit()))?;
     let stride = frame.available_int(stage, Operand::register(window.step()))?;
-    let (next, within) = bounded(stage, phase, counter.current, limit, stride)?;
+    let (next, within) = bounded(stage, phase, current, limit, stride)?;
     refine_counter::<S, F>(frame, phase, window);
     if let LoopPhase::Step { register } = phase {
-        if let Some(count) = counter.remaining {
-            decrement(stage, frame, window.remaining(), count);
-        }
         let value = frame.int_result(stage, next.word());
         frame.write(stage, window.counter(), value, frame.int_fact());
         frame.write(stage, register, value, frame.int_fact());
@@ -94,9 +63,6 @@ pub(super) fn integer_window<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     } else {
         within
     };
-    if counter.remaining.is_some() {
-        return Some(Step::Control(frame.branch(stage, taken)));
-    }
     Some(match stage.known(taken) {
         Some(false) => Step::Value(next.word()),
         Some(true) => Step::Control(frame.jump(stage)),
@@ -158,20 +124,6 @@ fn evaluate<S: NumericStage, const UP: bool>(
         LoopPhase::Prep { .. } => test.run(stage, current, &mut ()),
         LoopPhase::Step { .. } => seq(Advance(stride), test).run(stage, current, &mut ()),
     }
-}
-
-#[cfg_attr(stencil_build, inline(always))]
-#[cfg_attr(not(stencil_build), inline)]
-fn decrement<S: NumericStage, F: ArithFrame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    register: Register,
-    count: IntOf<S>,
-) {
-    let one = stage.i32_constant(1);
-    let left = stage.int_wrapping(NumberArithmetic::Subtract, count.word(), one);
-    let value = frame.int_result(stage, left);
-    frame.write(stage, register, value, frame.int_fact());
 }
 
 #[cfg(all(test, not(stencil_build)))]

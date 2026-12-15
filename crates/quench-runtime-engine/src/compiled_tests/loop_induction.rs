@@ -1,19 +1,16 @@
 //! Compiled-tier regressions: loop induction.
 use crate::compiled::CallContext;
+use crate::compiled::guard_setup::poll_address;
 use crate::engine_prelude::engine_types::{JIT_NATIVE_ENTRY_SAMPLE_INTERVAL, JsStepDispatch};
 use cranelift_codegen::ir::{self, UserFuncName};
 use quench_emit::Builder;
 use quench_emit::FunctionBuilderContext;
-use crate::compiled::guard_setup::poll_address;
 
 use crate::compiled_ext_traits::*;
 
+use super::*;
 use crate::compiled::object_slots::emit::Emit;
 use quench_runtime::staged::flow::FlowStage as _;
-use super::*;
-
-#[path = "loop_induction/rotated_countdown.rs"]
-mod rotated_countdown;
 
 fn assert_polls_stay_separate(native: &ir::Function, header: ir::Block, owners: &[ir::Value]) {
     let polls: Vec<_> = native

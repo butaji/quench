@@ -1,13 +1,13 @@
 //! `FileHandle` (`internal/fs/promises.js`): an `EventEmitter` owning one descriptor, whose
 //! methods are the promise API over it.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::api::{self, Flavor, PAIR_CAPTURES};
 use super::classes::{self, Root};
 use super::ops::Op;
-use crate::modules::js::{arg, call_method, get, put, Context, Outcome};
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_data;
+use crate::modules::js::{Context, Outcome, arg, call_method, get, put};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// The descriptor of a closed handle.
@@ -165,12 +165,10 @@ pub(crate) fn call(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
             .iter()
             .find_map(|member| match member {
                 Member::Promise(_, _, candidate, syscall) if *candidate == op => Some(*syscall),
-                Member::Promise(..)
-                | Member::Method(..)
-                | Member::Fd => None,
+                Member::Promise(..) | Member::Method(..) | Member::Fd => None,
             })
             .unwrap_or_default();
-        let error = plain_text_coded(c, Plain::Error, "EBADF", "file closed")?;
+        let error = plain_text_coded(c, ErrorClass::Error, "EBADF", "file closed")?;
         let syscall = c.string_rooted(syscall);
         put(c, error, "syscall", syscall)?;
         let promise = c.pending_promise_rooted()?;

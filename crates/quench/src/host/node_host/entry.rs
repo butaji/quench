@@ -23,6 +23,40 @@ impl InlineSource {
     }
 }
 
+/// What the entry's input is. The eval facts a host reads derive from it; a file entry is the default.
+#[derive(Clone, Copy, Default)]
+pub(crate) enum InputKind {
+    #[default]
+    File,
+    Stdin,
+    /// Eval source, with whether it is nonempty and whether it binds `crypto`.
+    Eval { nonempty: bool, crypto: bool },
+}
+
+impl InputKind {
+    /// The inline source a file or eval entry is named by: `[eval]` for everything but stdin.
+    pub(crate) fn inline_source(self) -> InlineSource {
+        match self {
+            Self::Stdin => InlineSource::Stdin,
+            Self::File | Self::Eval { .. } => InlineSource::Eval,
+        }
+    }
+
+    pub(crate) fn is_eval(self) -> bool {
+        matches!(self, Self::Eval { .. })
+    }
+
+    /// Node's default argument slice uses the normalized, nonempty eval source.
+    pub(crate) fn eval_source_nonempty(self) -> bool {
+        matches!(self, Self::Eval { nonempty: true, .. })
+    }
+
+    /// Whether CommonJS eval source binds `crypto` to `node:crypto` (`names_crypto`).
+    pub(crate) fn binds_crypto(self) -> bool {
+        matches!(self, Self::Eval { crypto: true, .. })
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct CommonJsEntry {
     pub(crate) path: std::path::PathBuf,

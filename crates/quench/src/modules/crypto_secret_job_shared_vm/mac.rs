@@ -8,12 +8,8 @@ pub(crate) fn create_hmac(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg, operation_arg]: [RootId; 2] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     let verify = operation_is_verify(c, operation_arg, "Invalid HMAC operation")?;
     let request = hmac_job(c, verify, args)?;
     register(
@@ -30,9 +26,8 @@ fn hmac_job(
     verify: bool,
     args: &[RootId],
 ) -> Result<HmacRequest, RootedError> {
-    let missing = c.undefined();
     let [_, _, digest_arg, key_arg, data_arg, signature_arg]: [RootId; 6] =
-        arguments(args, missing);
+        first_args(c, args);
     let name = c
         .string_text(digest_arg)?
         .ok_or_else(|| fail(c, "HMAC digest must be a string"))?;
@@ -55,12 +50,8 @@ pub(crate) fn create_kmac(
     job: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let missing = c.undefined();
-    let [mode_arg, operation_arg]: [RootId; 2] = arguments(args, missing);
-    let mode = uint(c, mode_arg)?;
-    if mode > WEBCRYPTO {
-        return Err(fail(c, "Invalid crypto job mode"));
-    }
+    let [mode_arg, operation_arg]: [RootId; 2] = first_args(c, args);
+    let mode = job_mode(c, mode_arg)?;
     let verify = operation_is_verify(c, operation_arg, "Invalid KMAC operation")?;
     let request = kmac_job(c, verify, args)?;
     register(
@@ -78,7 +69,6 @@ fn kmac_job(
     verify: bool,
     args: &[RootId],
 ) -> Result<super::kmac_request::Request, RootedError> {
-    let missing = c.undefined();
     let [
         _,
         _,
@@ -88,7 +78,7 @@ fn kmac_job(
         bits_arg,
         data_arg,
         signature_arg,
-    ]: [RootId; 8] = arguments(args, missing);
+    ]: [RootId; 8] = first_args(c, args);
     let key = super::super::crypto_key_shared_vm::secret_bytes(c, key_arg)?;
     let variant = kmac_variant(c, variant_arg)?;
     let customization = optional_bytes(

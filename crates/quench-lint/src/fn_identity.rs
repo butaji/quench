@@ -7,7 +7,7 @@
 use quote::ToTokens;
 use syn::visit::Visit;
 
-use crate::shape::Measures;
+use crate::shape::{Measures, record};
 
 /// Fields that hold a dispatch handler's address.
 const HANDLER_FIELDS: &[&str] = &["handler"];
@@ -15,9 +15,7 @@ const HANDLER_FIELDS: &[&str] = &["handler"];
 pub fn scan(file: &str, syntax: &syn::File, measures: &mut Measures) {
     let mut tests = Tests(0);
     tests.visit_file(syntax);
-    if tests.0 > 0 {
-        measures.insert(format!("fn-identity {file}"), tests.0);
-    }
+    record(measures, "fn-identity", file, tests.0);
 }
 
 struct Tests(usize);

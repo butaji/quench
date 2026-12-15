@@ -1,7 +1,8 @@
 //! Class installation: members, accessors, symbol-keyed methods and the class constructors.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 
 /// A class member: a method, or an accessor with an optional setter, by family member.
 pub(crate) enum ClassMember<M> {
@@ -21,12 +22,11 @@ pub(crate) fn install<M: Members>(
             ClassMember::Method(name, member, length) => {
                 let function = method_function(c, member, name, length)?;
                 let key = c.string_rooted(name);
-                install_members(
+                define_data(
                     c,
                     holder,
-                    &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                    &[(Key::Rooted(key), function)],
                     Attrs::ENUMERABLE,
-                    &[function],
                 )?;
             }
             ClassMember::Getter(name, member) => {
@@ -63,13 +63,7 @@ pub(crate) fn method_function<M: Members>(
 
 pub(crate) fn set_length(c: &mut Context<'_>, function: RootId, length: u32) -> Done {
     let value = c.number(f64::from(length));
-    install_members(
-        c,
-        function,
-        &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[value],
-    )
+    define_data(c, function, &[(Key::Name("length"), value)], Attrs::CONFIGURABLE)
 }
 
 /// A symbol-keyed non-enumerable method or getter on `holder`.
@@ -82,13 +76,7 @@ pub(crate) fn install_symbol_method<M: Members>(
 ) -> Done {
     let key = intrinsic(c, symbol)?;
     let function = method_function(c, member, name, 0)?;
-    install_members(
-        c,
-        holder,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[function],
-    )?;
+    define_data(c, holder, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -163,23 +151,11 @@ pub(crate) fn class_with<M: Members>(
     let constructor = host_members::constructor(c, member, brand.name())?;
     set_length(c, constructor, length)?;
     let prototype = get(c, constructor, "prototype")?;
-    install_members(
-        c,
-        constructor,
-        &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     if tagged {
         let tag = intrinsic(c, key::TO_STRING_TAG)?;
         let name = c.string_rooted(brand.name());
-        install_members(
-            c,
-            prototype,
-            &[Member::Data(Key::Rooted(tag), DataValue::Capture(0))],
-            Attrs::CONFIGURABLE,
-            &[name],
-        )?;
+        define_data(c, prototype, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
     }
     install_symbol_method(
         c,

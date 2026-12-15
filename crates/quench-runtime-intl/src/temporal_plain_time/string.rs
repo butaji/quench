@@ -1,6 +1,6 @@
 use super::*;
 use crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES;
-use crate::option_read::get_option;
+use crate::option_read::{get_option, read_fractional_second_digits};
 use quench_temporal::{OptionEnum, RoundingMode, StringUnit};
 
 /// The options `toString` reads, validated.
@@ -53,11 +53,8 @@ impl Vm {
             if !self.is_object_like(options) {
                 return Err(self.type_error(p, "Invalid string options".into()));
             }
-            let fractional_atom = self.intern_atom("fractionalSecondDigits");
-            let fractional_value = self.get_property(p, options, fractional_atom)?;
-            if !fractional_value.is_undefined() {
-                fractional_digits = self.read_fractional_second_digits(p, fractional_value)?;
-            }
+            fractional_digits =
+                read_fractional_second_digits(self, p, options, PLAIN_TIME_FRACTIONAL_SECOND_DIGITS)?;
             if let Some(mode) = get_option(self, p, options, "roundingMode")? {
                 rounding_mode = mode;
             }
@@ -72,26 +69,6 @@ impl Vm {
             smallest_unit,
             rounding_mode,
         })
-    }
-
-    /// `fractionalSecondDigits`: a digit count, or `None` for `"auto"`.
-    fn read_fractional_second_digits(
-        &mut self,
-        p: &ResidualProgram,
-        value: Value,
-    ) -> Result<Option<usize>, JsError> {
-        if value.as_number().is_some() {
-            let number = self.to_number(p, value)?.floor();
-            if !(0.0..=PLAIN_TIME_FRACTIONAL_SECOND_DIGITS as f64).contains(&number) {
-                return Err(self.range_error(p, "Invalid fractionalSecondDigits".into()));
-            }
-            return Ok(Some(number as usize));
-        }
-        let text = self.to_string(p, value)?;
-        if text != "auto" {
-            return Err(self.range_error(p, "Invalid fractionalSecondDigits".into()));
-        }
-        Ok(None)
     }
 
     /// `smallestUnit` for `toString`: one of the allowed units, without a plural `s`.

@@ -1,16 +1,11 @@
 use crate::units::HEXADECIMAL_RADIX;
 use quench_regexp::{RegExpError, RegExpFlags, UNICODE_ESCAPE_DIGITS};
 const MAX_UNICODE_CODEPOINT: u32 = char::MAX as u32;
-#[path = "regexp/classes.rs"]
 mod classes;
-#[path = "regexp/escapes.rs"]
 mod escapes;
 use escapes::*;
-#[path = "regexp/groups.rs"]
 mod groups;
-#[path = "regexp/quantifiers.rs"]
 mod quantifiers;
-#[path = "regexp/widths.rs"]
 mod widths;
 use classes::{is_character_class_escape, validate_unicode_class_ranges};
 use groups::{

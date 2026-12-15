@@ -6,15 +6,6 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 const HOSTS_FILE: &str = "/etc/hosts";
 const NSSWITCH_FILE: &str = "/etc/nsswitch.conf";
 
-/// The libuv error code for a named error (`UV_<name>`).
-pub(crate) fn uv_code(name: &str) -> i32 {
-    crate::modules::util_system_error_shared_vm::UV_ERRORS
-        .iter()
-        .find(|row| row.1 == name)
-        .map(|row| row.0)
-        .expect("libuv defines every translated error")
-}
-
 /// `uv_inet_pton`: dotted-quad IPv4, or IPv6 with any `%scope` suffix ignored.
 pub(crate) fn parse_ip(text: &str) -> Option<IpAddr> {
     if let Ok(address) = text.parse::<Ipv4Addr>() {

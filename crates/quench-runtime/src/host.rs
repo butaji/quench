@@ -303,7 +303,6 @@ impl Host for SystemHost {
     }
 }
 
-#[path = "host/interface.rs"]
 mod interface;
 #[path = "host_module_load.rs"]
 mod module_load;

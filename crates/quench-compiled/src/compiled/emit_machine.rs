@@ -4,7 +4,7 @@
 //! it; each operator is the builder's.
 
 use super::Emitter;
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::WasmTrap;
 use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;

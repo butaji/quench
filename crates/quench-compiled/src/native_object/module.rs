@@ -2,7 +2,7 @@
 //! entry table, and the already-compiled code (`NativeCode`) an image relocates by declaration.
 
 use super::{NativeData, NativeFunction, Temperature};
-use cranelift_codegen::{binemit::Reloc, ir};
+use quench_emit::codegen::{binemit::Reloc, ir};
 use cranelift_module::{FuncId, Module, ModuleReloc, ModuleRelocTarget};
 use cranelift_object::ObjectModule;
 use quench_runtime::bytecode::{ProgramKind, ResidualProgram};

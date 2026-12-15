@@ -1,13 +1,12 @@
 //! `StatementSync`: a prepared engine statement and its execution modes.
+use crate::modules::host_members::define_data;
 use super::database::not_open;
 use super::values;
 use super::{
     boolean_argument, define_accessors, define_methods, invalid_this, put_pair, tagged, throw,
     with_state, Failure, Kind, State,
 };
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member as TableMember,
-};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::{captured, constructor, current, function, leading, members};
 use crate::modules::js::{get, put, Context, Outcome};
 use crate::modules::keys::DONE;
@@ -359,13 +358,7 @@ fn iterate(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     }
     let key = super::iterator_symbol(c)?;
     let identity = function(c, Member::IterSelf, "[Symbol.iterator]", &[])?;
-    install_members(
-        c,
-        iterator,
-        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[identity],
-    )?;
+    define_data(c, iterator, &[(Key::Rooted(key), identity)], Attrs::HIDDEN)?;
     Ok(iterator)
 }
 

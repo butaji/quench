@@ -1,9 +1,10 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+
 use quench_runtime::{BuiltinData, NativeContext, RootId, RootedError};
 
 #[path = "async_hook_registry_shared_vm/hook_setup.rs"]
@@ -93,15 +94,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
         "asyncHookFatalError",
     )?;
     let fatal_error_key = context.string_rooted("fatalError");
-    install_members(
-        context,
-        api,
-        &[
-            Member::Data(Key::Rooted(fatal_error_key), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[fatal_error],
-    )?;
+    define_data(context, api, &[(Key::Rooted(fatal_error_key), fatal_error)], Attrs::HIDDEN)?;
     let operations = node_state(context)
         .borrow()
         .apis
@@ -109,15 +102,7 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
     let assign = get(context, operations, "assign")?;
     let assign_key = context.string_rooted("assign");
-    install_members(
-        context,
-        api,
-        &[
-            Member::Data(Key::Rooted(assign_key), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[assign],
-    )?;
+    define_data(context, api, &[(Key::Rooted(assign_key), assign)], Attrs::HIDDEN)?;
     let global = context.global_root()?;
     let constructor = get(context, global, "Set")?;
     let prototype = get(context, constructor, "prototype")?;
@@ -436,8 +421,8 @@ impl Registry {
         &self,
         writer: &mut quench_runtime::snapshot::Writer<'_>,
     ) -> quench_runtime::snapshot::SnapshotResult<()> {
-        use quench_runtime::snapshot::Snap;
         use crate::host::startup_snapshot::require_quiescent;
+        use quench_runtime::snapshot::Snap;
         let Self {
             api,
             counts,

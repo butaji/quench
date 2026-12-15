@@ -12,7 +12,7 @@ pub use module::{
     NativeCode, NativeJsModule, NativeReloc, lower_native_js_module, lower_native_js_module_for,
 };
 
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use cranelift_module::{DataDescription, Linkage, Module};
 use cranelift_object::{ObjectBuilder, ObjectModule};
 
@@ -118,8 +118,8 @@ pub fn emit_native_module_with_sites(
     module_name: &str,
     mut functions: Vec<NativeFunction>,
     mut data: Vec<NativeData>,
-    isa: cranelift_codegen::isa::OwnedTargetIsa,
-    quick: cranelift_codegen::isa::OwnedTargetIsa,
+    isa: quench_emit::codegen::isa::OwnedTargetIsa,
+    quick: quench_emit::codegen::isa::OwnedTargetIsa,
     sites: Option<usize>,
 ) -> Result<Vec<u8>, String> {
     let builder = ObjectBuilder::new(
@@ -345,7 +345,7 @@ fn check_call_target(
 /// must lie within the record and name declared symbols.
 fn define_native_data(
     module: &mut ObjectModule,
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     symbols: &[cranelift_module::FuncId],
     data_ids: &[cranelift_module::DataId],
     id: cranelift_module::DataId,

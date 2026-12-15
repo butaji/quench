@@ -16,7 +16,7 @@ use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, THIRD_ARGUMENT,
     functions, node_state, remove_dead,
 };
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 #[derive(Default)]
 pub(crate) struct State {
@@ -31,19 +31,19 @@ fn error(c: &mut Context<'_>, error: Error) -> RootedError {
     match error {
         Error::UnknownDigest => throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::CRYPTO_INVALID_DIGEST,
             "Invalid digest",
         ),
         Error::NotInitialized => throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_INVALID_STATE,
             "Not initialised",
         ),
         Error::UnsupportedOneShot => throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_UNSUPPORTED_OPERATION,
             "Unsupported crypto operation",
         ),
@@ -54,15 +54,14 @@ fn error(c: &mut Context<'_>, error: Error) -> RootedError {
         Error::Key(super::crypto_asymmetric::KeyError::Unsupported("Malformed signature")) => {
             throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::CRYPTO_OPERATION_FAILED,
                 "Malformed signature",
             )
         }
-        Error::Digest(..)
-        | Error::Key(..) => throw_plain_coded(
+        Error::Digest(..) | Error::Key(..) => throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,
             "Signature operation failed",
         ),
@@ -83,7 +82,7 @@ fn index(c: &mut Context<'_>, receiver: RootId) -> Result<usize, RootedError> {
     }
     Err(throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_THIS,
         "Invalid native signature receiver",
     ))
@@ -256,7 +255,12 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
             &[(Key::Name("prototype"), prototype)],
             Attrs::of(&[Attr::Writable]),
         )?;
-        define_data(c, binding, &[(Key::Name(name), constructor)], Attrs::ENUMERABLE)?;
+        define_data(
+            c,
+            binding,
+            &[(Key::Name(name), constructor)],
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(())
 }

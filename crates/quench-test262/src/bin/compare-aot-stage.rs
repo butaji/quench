@@ -1,5 +1,6 @@
 //! Matched declared-variant process measurements. Timing and sampled tree
 //! memory are separate experiments; neither rewrites guest/harness inputs.
+use quench_test262::reporting::write_pretty_json;
 use serde_json::{json, Value};
 use std::{
     env, fs,
@@ -68,11 +69,7 @@ fn run() -> Result<(), String> {
         && results.len() == records.len()
         && !results.is_empty();
     let report = comparison_report(&inputs, records, passed, results);
-    fs::write(
-        output.join("report.json"),
-        serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    write_pretty_json(&output.join("report.json"), &report)?;
     if passed {
         Ok(())
     } else {
@@ -182,11 +179,7 @@ fn measure_record(
         observe_engines(&engines, index, harness.inputs.rounds, &directory)?;
     let passed = variant_passed(&setup, &timing, &memory);
     let result = json!({"path":relative,"variant":variant,"passed":passed,"setup":setup,"timing":timing,"memory":memory});
-    fs::write(
-        directory.join("record.json"),
-        serde_json::to_vec_pretty(&result).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    write_pretty_json(&directory.join("record.json"), &result)?;
     println!(
         "variant={}/{} {} {} passed={}",
         index + 1,

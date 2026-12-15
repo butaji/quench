@@ -1,6 +1,7 @@
 //! The tokenizer: `parseArgs`'s walk over the arguments, one token per option or positional.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// The walk over the arguments: the operations, the token list being built, the arguments not
 /// yet read and the options the parse knows.
@@ -92,29 +93,11 @@ fn advance(index: &mut f64, grouped: &mut usize) -> f64 {
 fn push_terminator(c: &mut Context<'_>, walk: Walk, position: RootId) -> Result<(), RootedError> {
     let token = c.object_rooted()?;
     let kind = c.string_rooted("option-terminator");
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("kind"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[kind],
-    )?;
-    install_members(
-        c,
-        token,
-        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[position],
-    )?;
+    define_data(c, token, &[(Key::Name("kind"), kind)], Attrs::ENUMERABLE)?;
+    define_data(c, token, &[(Key::Name("index"), position)], Attrs::ENUMERABLE)?;
     walk.op.push(c, walk.tokens, token)?;
     let state = c.null_object_rooted()?;
-    install_members(
-        c,
-        state,
-        &[Member::Data(Key::Name("index"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[position],
-    )?;
+    define_data(c, state, &[(Key::Name("index"), position)], Attrs::ENUMERABLE)?;
     let callback = c.host_function_with_data(
         crate::host::shared_vm::operation!("utilParseArgsPositional"),
         state,

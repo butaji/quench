@@ -1,8 +1,9 @@
 //! The errors `http2` raises (lib/internal/errors.js's `ERR_HTTP2_*` and the generic ones
 //! its validators share), each as its code, class and message template.
 
-use crate::modules::http_shared_vm::{coded, ErrorClass};
 use crate::modules::js::{Context, Outcome};
+use crate::modules::node_errors_shared_vm::ErrorClass;
+use crate::modules::node_errors_shared_vm::build_coded;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use quench_runtime::RootedError;
 
@@ -77,7 +78,7 @@ impl Fault {
             message.push_str(values.next().copied().unwrap_or_default());
             message.push_str(part);
         }
-        coded(c, class, code, &message)
+        build_coded(c, class, code, &message)
     }
 
     pub(super) fn throw(self, c: &mut Context<'_>, values: &[&str]) -> RootedError {

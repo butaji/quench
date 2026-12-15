@@ -3,7 +3,7 @@
 use quench_rows::cost::{CALIBRATED, CostKind, Ir};
 
 /// What a speculated fact costs and saves, in Ir, from which a site's break-even rate derives
-/// (`site_posterior::break_even`) with the posterior's quantile (`tier-decision-rule-v1` section 4).
+/// (`SiteEvidence::speculates`, a `quench_rows` admission) with the posterior's quantile (`tier-decision-rule-v1` section 4).
 /// Per execution a speculating read pays `guard_read_ir` when the fact holds and `guard_exit_ir`
 /// (the leave, the interpreter's replay and the re-entry) when it does not; the in-place generic
 /// read (`field_probe`) pays `probe_read_ir` either way. Speculation wins when

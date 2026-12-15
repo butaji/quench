@@ -55,10 +55,12 @@ pub(crate) fn set_raw_mode(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     match set_raw(fd, flag) {
         Ok(()) => put_bool(c, this, "isRaw", flag)?,
         Err(error) => {
-            let error = crate::modules::util_system_error_shared_vm::UV_ERRORS
-                .iter()
-                .find(|(errno, ..)| Some(-*errno) == error.raw_os_error())
-                .map(|(_, code, description)| format!("setRawMode {code} ({description})"))
+            let error = error
+                .raw_os_error()
+                .and_then(|raw| {
+                    crate::modules::util_system_error_shared_vm::system_error_entry(f64::from(-raw))
+                })
+                .map(|(code, description)| format!("setRawMode {code} ({description})"))
                 .unwrap_or_else(|| format!("setRawMode {error}"));
             let error = c.error_rooted(&error)?;
             crate::modules::stream_shared_vm::emit(c, this, "error", &[error])?;

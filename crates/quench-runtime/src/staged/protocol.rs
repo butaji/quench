@@ -17,6 +17,7 @@
 //! construction through an initializer is `construct`.
 
 use super::call::admit_room;
+use super::concrete_projection::concrete_projection;
 use super::frame;
 #[cfg(stencil_build)]
 use super::layout_offsets::JS_STEP_RETURNED_PC;
@@ -33,7 +34,6 @@ pub use super::native_frame::{
     set_body_top, set_values,
 };
 
-#[path = "protocol/plain_frames.rs"]
 mod plain_frames;
 #[cfg(test)]
 pub(crate) use plain_frames::plain_packed;
@@ -217,17 +217,12 @@ pub(crate) fn bind_this_with<S: Stage, G: FnOnce(&mut S) -> S::Word>(
     Some(stage.select(object, receiver, global))
 }
 
-/// `bind_this` on machine words for the interpreter's own binding of a sloppy callee's `this`:
-/// the same row the native tiers emit.
-#[inline(always)]
-pub fn concrete_bind_this(receiver: u64, global: u64) -> Option<u64> {
-    bind_this(
-        &mut super::Concrete::new(),
-        receiver,
-        Some(global),
-        (),
-    )
-}
+concrete_projection!(
+    /// `bind_this` on machine words for the interpreter's own binding of a sloppy callee's `this`:
+    /// the same row the native tiers emit.
+    #[inline(always)]
+    pub fn concrete_bind_this(receiver: u64, global: u64 as Some(global)) -> Option<u64> => bind_this, with ((),)
+);
 
 /// The callee's window at `top`: parameter `k` lives in register `k` of a plain activation, so
 /// the `argc` arguments at `source` fill its first registers and the rest start undefined.

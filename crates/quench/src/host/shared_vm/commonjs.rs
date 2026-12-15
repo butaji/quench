@@ -31,8 +31,6 @@ mod source_kind;
 mod startup;
 
 pub(super) mod builders;
-mod builtin_specifiers;
-use builtin_specifiers::BUILTIN_SPECIFIERS;
 
 use builtin_modules::*;
 use builtins::*;

@@ -174,3 +174,35 @@ fn integral_doubles_do_not_prove_integer_storage() {
         }
     }
 }
+
+#[test]
+fn bound_comparison_fields_preserve_the_branch_of_the_decoded_row() {
+    use quench_runtime::bytecode::{Op, Operand, WideInstruction};
+    use quench_runtime::staged::abstract_frame::Effect;
+    use quench_runtime::staged::{Comparison, DecodeContext};
+    use quench_runtime::vm::operations::binary_operator as op;
+
+    let [left, right] = [R0, R1].map(Operand::register);
+    for n in [-1, 0, 1] {
+        let mut input = AbstractFrame::new(2, Slot::ANY);
+        input.slots[0] = Slot::of_ints(IntRange::singleton(n));
+        input.slots[1] = Slot::of_ints(IntRange::singleton(0));
+        for (code, expected) in [
+            (op::LessThan, n < 0),
+            (op::LessEqualThan, n <= 0),
+            (op::GreaterThan, n > 0),
+            (op::GreaterEqualThan, n >= 0),
+        ] {
+            let wide = WideInstruction::new(Op::JumpBinaryFalse, code as u16, left.0, right.0, 9);
+            let row = Row::decode(wide, DecodeContext::EMPTY).expect("comparison jump");
+            let bound = Comparison::of_operator(code).when_false(left, right);
+            let mut decoded_frame = input.clone();
+            let mut bound_frame = input.clone();
+            let _ = staged::step(&mut Abstract::default(), &mut decoded_frame, row);
+            let _ = bound.step(&mut Abstract::default(), &mut bound_frame);
+            for frame in [decoded_frame, bound_frame] {
+                assert!(matches!(frame.effect, Some(Effect::Branch(taken)) if taken != expected));
+            }
+        }
+    }
+}

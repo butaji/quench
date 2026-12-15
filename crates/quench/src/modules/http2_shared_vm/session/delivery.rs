@@ -42,7 +42,7 @@ pub(super) fn drive_object(c: &mut Context<'_>, session: RootId) -> Result<(), R
 /// delivery that submits more continues this loop rather than nesting its own.
 pub(in super::super) fn drive(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let started = with_state(c, |state| match state.sessions.get_mut(&key) {
-        Some(handle) => handle.driving.start(),
+        Some(handle) => handle.driving.arm(),
         None => false,
     });
     if !started {
@@ -51,7 +51,7 @@ pub(in super::super) fn drive(c: &mut Context<'_>, key: u64) -> Result<(), Roote
     let result = deliver(c, key);
     with_state(c, |state| {
         if let Some(handle) = state.sessions.get_mut(&key) {
-            handle.driving.finish();
+            handle.driving.clear();
         }
     });
     result?;
@@ -65,7 +65,7 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
         let handle = state.sessions.get_mut(&key)?;
         let arrived = handle.connection.as_mut()?.take_events();
         handle.deferred.extend(arrived);
-        if handle.continuation.is_scheduled() {
+        if handle.continuation.is_armed() {
             return None;
         }
         let event = handle.deferred.pop_front()?;
@@ -82,7 +82,7 @@ fn deliver(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
                 .connection
                 .as_ref()
                 .is_some_and(Connection::has_events);
-        (more && handle.continuation.schedule())
+        (more && handle.continuation.arm())
             .then_some(handle.object)
     });
     if let Some(session) = continuation {
@@ -98,7 +98,7 @@ fn schedule_writes(c: &mut Context<'_>, key: u64) -> Result<(), RootedError> {
     let session = with_state(c, |state| {
         let handle = state.sessions.get_mut(&key)?;
         let wants = handle.connection.as_ref()?.wants_write();
-        (wants && handle.write.schedule()).then_some(handle.object)
+        (wants && handle.write.arm()).then_some(handle.object)
     });
     let Some(session) = session else {
         return Ok(());

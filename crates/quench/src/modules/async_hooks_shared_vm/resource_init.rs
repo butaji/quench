@@ -1,8 +1,10 @@
 //! Initialization of async resources: `emit_init` and the resource constructors.
 
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::js::get;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// Records a timer's async-begin trace event while the `node.async_hooks` category is enabled.
 fn trace_timeout_init(state: &RefCell<crate::host::SharedNodeState>, async_id: u64, trigger: i64) {
@@ -210,7 +212,7 @@ fn checked_trigger(context: &mut NativeContext<'_>, trigger: RootId) -> Result<i
         let received = crate::modules::util_shared_vm::range_error_received(context, trigger)?;
         return Err(throw_plain_coded(
             context,
-            Plain::RangeError,
+            ErrorClass::RangeError,
             crate::modules::codes::INVALID_ASYNC_ID,
             &format!("Invalid triggerAsyncId value: {received}"),
         ));
@@ -227,30 +229,15 @@ fn define_resource_fields(
     manual_destroy: bool,
 ) -> Result<(), RootedError> {
     let manual_destroy = context.boolean(manual_destroy);
-    install_members(
+    define_data(
         context,
         receiver,
-        &[Member::Data(Key::Name(MANUAL_DESTROY), DataValue::Capture(0))],
+        &[(Key::Name(MANUAL_DESTROY), manual_destroy)],
         Attrs::HIDDEN,
-        &[manual_destroy],
     )?;
     let trigger_value = context.number(trigger as f64);
-    install_members(
-        context,
-        receiver,
-        &[Member::Data(Key::Name(TRIGGER_ID), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[trigger_value],
-    )?;
-    install_members(
-        context,
-        receiver,
-        &[
-            Member::Data(Key::Name(RESOURCE_TYPE), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[kind],
-    )?;
+    define_data(context, receiver, &[(Key::Name(TRIGGER_ID), trigger_value)], Attrs::HIDDEN)?;
+    define_data(context, receiver, &[(Key::Name(RESOURCE_TYPE), kind)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -267,7 +254,7 @@ fn check_resource_type(
     {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::ASYNC_TYPE,
             "Invalid name for async \"type\": ",
         ));

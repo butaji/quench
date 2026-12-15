@@ -163,35 +163,9 @@ fn branch_row(
     )
 }
 
-/// The rows of `operation`, or `None` for one without rows yet.
-/// The rows of `operation`, or `None` for one without rows yet.
-pub(super) fn numeric(
-    instruction: WideInstruction,
-    operation: WasmOperation,
-) -> Option<Vec<Planned>> {
-    Some(match operation {
-        WasmOperation::Binary {
-            operator,
-            width,
-            form,
-        } => binary_rows(instruction, operator, width, form),
-        WasmOperation::Unary { operator, width } => vec![unary_row(instruction, operator, width)],
-        WasmOperation::Test { nonzero } => test_rows(instruction, nonzero),
-        WasmOperation::AddBranch => add_branch_rows(instruction),
-        WasmOperation::BitField => bit_field_rows(instruction),
-        WasmOperation::FloatBinary { operator, float } => {
-            vec![float_binary_row(instruction, operator, float)]
-        }
-        WasmOperation::FloatUnary { operator, float } => {
-            vec![float_unary_row(instruction, operator, float)]
-        }
-        WasmOperation::Convert { operator } => vec![convert_row(instruction, operator)],
-    })
-}
-
 /// The rows of `a = b op c` on a scalar of `width`: a jump where the result is taken, else the
 /// result's row.
-fn binary_rows(
+pub(super) fn binary_rows(
     instruction: WideInstruction,
     operator: Binary,
     width: Width,
@@ -217,7 +191,7 @@ fn binary_rows(
 }
 
 /// The row of `a = op b` on a scalar of `width`.
-fn unary_row(instruction: WideInstruction, operator: Unary, width: Width) -> Planned {
+pub(super) fn unary_row(instruction: WideInstruction, operator: Unary, width: Width) -> Planned {
     row(
         (
             codes::UNARY,
@@ -231,7 +205,7 @@ fn unary_row(instruction: WideInstruction, operator: Unary, width: Width) -> Pla
 }
 
 /// The rows of a test: a jump where `a` is nonzero (or zero).
-fn test_rows(instruction: WideInstruction, nonzero: bool) -> Vec<Planned> {
+pub(super) fn test_rows(instruction: WideInstruction, nonzero: bool) -> Vec<Planned> {
     let operator = if nonzero {
         Binary::NotEqual
     } else {
@@ -247,7 +221,7 @@ fn test_rows(instruction: WideInstruction, nonzero: bool) -> Vec<Planned> {
 }
 
 /// The rows of `a = b + c` on i32, then a jump where the sum is nonzero.
-fn add_branch_rows(instruction: WideInstruction) -> Vec<Planned> {
+pub(super) fn add_branch_rows(instruction: WideInstruction) -> Vec<Planned> {
     vec![
         binary_row(
             Binary::Add,
@@ -267,7 +241,7 @@ fn add_branch_rows(instruction: WideInstruction) -> Vec<Planned> {
 }
 
 /// The rows of the bit-field extract `a = (b >> c) & imm` on i32.
-fn bit_field_rows(instruction: WideInstruction) -> Vec<Planned> {
+pub(super) fn bit_field_rows(instruction: WideInstruction) -> Vec<Planned> {
     vec![
         binary_row(
             Binary::ShiftRightUnsigned,
@@ -287,7 +261,7 @@ fn bit_field_rows(instruction: WideInstruction) -> Vec<Planned> {
 }
 
 /// The row of `a = b op c` on floats.
-fn float_binary_row(instruction: WideInstruction, operator: FloatBinary, float: Float) -> Planned {
+pub(super) fn float_binary_row(instruction: WideInstruction, operator: FloatBinary, float: Float) -> Planned {
     row(
         (
             codes::FLOAT_BINARY,
@@ -305,7 +279,7 @@ fn float_binary_row(instruction: WideInstruction, operator: FloatBinary, float: 
 }
 
 /// The row of `a = op b` on a float.
-fn float_unary_row(instruction: WideInstruction, operator: FloatUnary, float: Float) -> Planned {
+pub(super) fn float_unary_row(instruction: WideInstruction, operator: FloatUnary, float: Float) -> Planned {
     row(
         (
             codes::FLOAT_UNARY,
@@ -319,7 +293,7 @@ fn float_unary_row(instruction: WideInstruction, operator: FloatUnary, float: Fl
 }
 
 /// The row of `a = op b`, a conversion between scalar types.
-fn convert_row(instruction: WideInstruction, operator: ScalarConversionOperator) -> Planned {
+pub(super) fn convert_row(instruction: WideInstruction, operator: ScalarConversionOperator) -> Planned {
     row(
         (codes::CONVERT, operator as u32, codes::W64, codes::REGISTER),
         [slot(instruction.register_a()), slot(instruction.register_b()), 0],
@@ -342,15 +316,10 @@ pub(super) fn access_code(access: Access) -> Option<u32> {
         .map(|index| index as u32)
 }
 
-/// The rows of a load or store of the memory the frame runs over: `a = load[b][c + imm]`,
-/// `store[b][c + imm] = a`, `b` naming that memory (`plan` admits no other binding). An offset
-/// past 31 bits, which the row's 32-bit hole cannot hold, has none.
-pub(super) fn memory(instruction: WideInstruction, memory: Memory) -> Option<Vec<Planned>> {
-    let (kind, access) = match memory {
-        Memory::Load(access) => (codes::LOAD, access),
-        Memory::Store(access) => (codes::STORE, access),
-        _ => return None,
-    };
+/// The rows of a load (`kind` `LOAD`) or store (`STORE`) of the memory the frame runs over:
+/// `a = load[b][c + imm]`, `store[b][c + imm] = a`, `b` naming that memory (`plan` admits no other
+/// binding). An offset past 31 bits, which the row's 32-bit hole cannot hold, has none.
+pub(super) fn access_rows(instruction: WideInstruction, kind: u8, access: Access) -> Option<Vec<Planned>> {
     let offset = instruction.imm();
     (offset <= i32::MAX as u32).then_some(())?;
     let holes = [

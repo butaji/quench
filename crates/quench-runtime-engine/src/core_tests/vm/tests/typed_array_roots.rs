@@ -1,8 +1,8 @@
 //! VM regressions: typed array roots.
 
 use super::string_replace_split_roots::Compile;
-use crate::heap::BufferState;
 use super::*;
+use crate::heap::BufferState;
 use quench_runtime::ResidualProgram;
 
 #[test]
@@ -172,10 +172,8 @@ fn set_case(compile: Compile, constructor: &str, element: &str, fails: bool) {
     )
     .unwrap();
     vm.execute(&program).unwrap();
-    let source_atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-    let value_atom = vm.intern_atom("value");
-    let value = vm.own_property(vm.realm.globals, value_atom).unwrap();
+    let source = global_binding(vm, "source");
+    let value = global_binding(vm, "value");
     let roots = vm.heap.root_count_for_test();
     let result = vm.typed_array_set(&program, source, 0, value);
     assert_eq!(result.is_err(), fails);
@@ -227,10 +225,8 @@ fn sort_snapshot_case(
         format!("var source = new {constructor}({values}); var comparator = {comparator};");
     let program = compile(&source, "typed-sort-roots.js").unwrap();
     vm.execute(&program).unwrap();
-    let source_atom = vm.intern_atom("source");
-    let source = vm.own_property(vm.realm.globals, source_atom).unwrap();
-    let comparator_atom = vm.intern_atom("comparator");
-    let comparator = vm.own_property(vm.realm.globals, comparator_atom).unwrap();
+    let source = global_binding(vm, "source");
+    let comparator = global_binding(vm, "comparator");
     let roots_before = vm.heap.root_count_for_test();
     let outcome = vm.typed_array_native(&program, native, source, &[comparator]);
     assert_eq!(
@@ -328,7 +324,10 @@ fn host_byte_views_preserve_intrinsics_backing_and_gc_edges() {
                     assert_eq!(object.native.kind(), TypedArrayKind::Uint8);
                     assert!(matches!(
                         vm.heap.get(*buffer),
-                        Some(super::super::Cell::ArrayBuffer { state: BufferState::Fixed, .. })
+                        Some(super::super::Cell::ArrayBuffer {
+                            state: BufferState::Fixed,
+                            ..
+                        })
                     ));
                     object.proto()
                 }

@@ -24,7 +24,10 @@ mod temperature;
 #[path = "projection/tier.rs"]
 mod tier;
 
-use super::closed_world::FileSpec;
+use super::DependencyGraph;
+use quench_rows::lifecycle::{Decline, specialize};
+use quench_rows::spec::{Analysis, Refused, Staged, Then};
+use files::FileSpec;
 use quench_runtime::vm::tier_policy::JS_COMPILED_MAX_INSTRUCTIONS;
 use crate::host::shared_vm::commonjs::is_builtin_specifier;
 use std::path::Path;
@@ -79,13 +82,11 @@ fn program_object(
             return Err(rule.into());
         }
     }
-    let contract = tier::contract(&closed)?;
-    let mut aot = tier::Aot { target };
-    quench_rows::lifecycle::specialize::<quench_rows::depth_state::Closed, _, _>(&closed, &contract, &mut aot).map_err(|decline| match decline {
-        quench_rows::lifecycle::Decline::Refused(refusal) => refusal,
-        quench_rows::lifecycle::Decline::NothingToSpecialize => {
-            ProgramRefusal::Program(Rule::NoFactToSpecialize)
-        }
+    let mut image = Then(Analysis(tier::Contract), tier::Aot { target });
+    specialize::<quench_rows::depth_state::Closed, _, _, _>(Staged::new(&closed, ()), &mut image).map_err(|decline| match decline {
+        Decline::Refused(Refused::First(rule)) => ProgramRefusal::from(rule),
+        Decline::Refused(Refused::Second(refusal)) => refusal,
+        Decline::NothingToSpecialize => ProgramRefusal::Program(Rule::NoFactToSpecialize),
     })
 }
 

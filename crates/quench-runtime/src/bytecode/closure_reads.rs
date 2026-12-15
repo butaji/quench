@@ -14,7 +14,6 @@
 //! a function, reads its whole scope chain: direct `eval`, `with` and binding sites may name
 //! any binding there.
 
-#[path = "closure_reads/owner.rs"]
 mod owner;
 
 /// One function's inputs to `ClosureReads::derive`.

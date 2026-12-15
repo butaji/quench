@@ -17,16 +17,17 @@
 //!
 //! A child of `wasm_stitch` (`#[path]`), so it names `wasm_stitch`'s helpers through `super`.
 
-use super::{Planned, World, leak, slot};
+use super::{Planned, Rows, World, leak, slot};
 use crate::compiled::CONTEXT_MEMORY_LENGTH;
 use crate::compiled::wasm_gc_allocate::{allocating_reads, allocating_result, pack};
 use crate::compiled::wasm_gc_callout::GcCall;
 use crate::compiled::wasm_gc_stage::{field_registers, structure_access};
+use crate::compiled::wasm_gc_walk::GcSink;
 use crate::compiled::wasm_stitch::{HIGH_HALF_SHIFT, REQUEST_IMM_SHIFT};
 use quench_bjit::padded_holes;
 use quench_bjit::wasm as codes;
 use quench_runtime::bytecode::WideInstruction;
-use quench_runtime::staged::wasm_gc::{GcOp, GcStep};
+use quench_runtime::staged::wasm_gc::GcStep;
 use quench_runtime::wasm::gc::{GcField, GcFieldAccess, GcFieldValue};
 use quench_runtime::bytecode::Register;
 /// The largest operand count a gc allocation's descriptor takes: its count is a byte.
@@ -179,48 +180,31 @@ fn allocation_row(holes: [u64; 5]) -> Planned {
     }
 }
 
-/// The rows of the GC operation `op` of `instruction` at `pc`, or `None` where it has none (a
-/// binding or operand a 32-bit hole cannot hold, a vector field, or the callouts' memory gate).
-pub fn gc(
-    pc: usize,
-    instruction: WideInstruction,
-    op: GcOp,
-    world: &World<'_>,
-) -> Option<Vec<Planned>> {
-    // The callouts run no Wasm code, but a row that calls a VM callout shares the memory gate of
-    // the others: the memory base must not move during one.
-    if !world.memory_stable {
-        return None;
-    }
-    match (op, GcStep::of(instruction.op())) {
-        (GcOp::Field, _) => field(instruction, world),
-        (GcOp::Allocating, _) => allocating(pc, instruction, world),
-        (GcOp::ArrayLength | GcOp::Null, step) => null_callout(instruction, op, step, world),
-        (op, step) => reference_callout(instruction, op, step, world),
+/// The callout row of an array's length (`array.len`), its result wrapped to an i32.
+fn array_length_callout(instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>> {
+    let (a, b) = (instruction.register_a(), instruction.register_b());
+    match GcStep::of(instruction.op()) {
+        Some(GcStep::ArrayLen) => callout(
+            GcCall::ArrayLength,
+            codes::CALLOUT_RESULT | codes::CALLOUT_WRAP,
+            a,
+            [Some(b), None, None],
+            instruction.imm(),
+            world,
+        ),
+        _ => None,
     }
 }
 
-/// The callout rows of an array's length and of a null test, of `op` under `step`.
-fn null_callout(
-    instruction: WideInstruction,
-    op: GcOp,
-    step: Option<GcStep>,
-    world: &World<'_>,
-) -> Option<Vec<Planned>> {
+/// The callout rows of a null test (`ref.is_null`, a flag) and of a non-null check
+/// (`ref.as_non_null`, the reference or its trap).
+fn null_callout(instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>> {
     let (a, b) = (instruction.register_a(), instruction.register_b());
     let imm = instruction.imm();
     // A reference result is written whole (no wrap); an i32 result is wrapped by the row.
     let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
-    match (op, step) {
-        (GcOp::ArrayLength, Some(GcStep::ArrayLen)) => callout(
-            GcCall::ArrayLength,
-            wrapped,
-            a,
-            [Some(b), None, None],
-            imm,
-            world,
-        ),
-        (GcOp::Null, Some(GcStep::IsNull)) => callout(
+    match GcStep::of(instruction.op()) {
+        Some(GcStep::IsNull) => callout(
             GcCall::IsNull,
             wrapped,
             a,
@@ -228,7 +212,7 @@ fn null_callout(
             imm,
             world,
         ),
-        (GcOp::Null, Some(GcStep::AsNonNull)) => callout(
+        Some(GcStep::AsNonNull) => callout(
             GcCall::AsNonNull,
             codes::CALLOUT_RESULT,
             a,
@@ -276,27 +260,52 @@ fn test_callout(
     }
 }
 
-/// The callout rows of a reference equality and of a reference test or cast, of `op` under
-/// `step`.
-fn reference_callout(
-    instruction: WideInstruction,
-    op: GcOp,
-    step: Option<GcStep>,
-    world: &World<'_>,
-) -> Option<Vec<Planned>> {
-    let (a, b, c) = (instruction.register_a(), instruction.register_b(), instruction.register_c());
-    let imm = instruction.imm();
-    let wrapped = codes::CALLOUT_RESULT | codes::CALLOUT_WRAP;
-    match (op, step) {
-        (GcOp::Equal, Some(GcStep::Equal)) => callout(
+/// The callout row of a reference equality (`ref.eq`), its result wrapped to an i32.
+fn reference_eq_callout(instruction: WideInstruction, world: &World<'_>) -> Option<Vec<Planned>> {
+    let (a, b, c) = (
+        instruction.register_a(),
+        instruction.register_b(),
+        instruction.register_c(),
+    );
+    match GcStep::of(instruction.op()) {
+        Some(GcStep::Equal) => callout(
             GcCall::RefEq,
-            wrapped,
+            codes::CALLOUT_RESULT | codes::CALLOUT_WRAP,
             a,
             [Some(b), Some(c), None],
-            imm,
+            instruction.imm(),
             world,
         ),
-        (GcOp::Test, step) => test_callout(instruction, step, world),
         _ => None,
+    }
+}
+
+/// The b-jit's GC rows: each operation's callout row, or `None` where it has none (a binding or
+/// operand a 32-bit hole cannot hold, or a vector field), the walk `wasm_gc_walk` makes.
+impl GcSink for Rows<'_, '_> {
+    type Out = Option<Vec<Planned>>;
+
+    fn field(&mut self, instruction: WideInstruction) -> Self::Out {
+        field(instruction, self.world)
+    }
+
+    fn array_length(&mut self, instruction: WideInstruction) -> Self::Out {
+        array_length_callout(instruction, self.world)
+    }
+
+    fn null(&mut self, instruction: WideInstruction) -> Self::Out {
+        null_callout(instruction, self.world)
+    }
+
+    fn reference_eq(&mut self, instruction: WideInstruction) -> Self::Out {
+        reference_eq_callout(instruction, self.world)
+    }
+
+    fn reference_test(&mut self, instruction: WideInstruction) -> Self::Out {
+        test_callout(instruction, GcStep::of(instruction.op()), self.world)
+    }
+
+    fn allocating(&mut self, pc: usize, instruction: WideInstruction) -> Self::Out {
+        allocating(pc, instruction, self.world)
     }
 }

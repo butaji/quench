@@ -336,7 +336,6 @@ fn image_spec<'a>(
         stores: false,
         reads: None,
         adds: None,
-        names: None,
         constants,
         typeof_names: &[],
         instanceofs: None,

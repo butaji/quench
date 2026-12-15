@@ -1,12 +1,13 @@
 //! `net.BlockList`: an ordered list of address, range and subnet rules, each stored as a
 //! byte record under the list's private slot, newest first.
 
+use crate::modules::host_members::define_data;
 use super::socket_address::{
     convert, instantiate, socket_address_from_options, socket_record, text_address_options,
 };
 use super::*;
 use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::methods;
 use crate::modules::{node_errors_shared_vm, stream_shared_vm, util_shared_vm};
 
@@ -114,13 +115,7 @@ pub(super) fn build_class(
         marked_operation!("netBlockListInspect"),
     )?;
     methods(c, block_list, BLOCK_LIST_STATICS)?;
-    install_members(
-        c,
-        holder,
-        &[Member::Data(Key::Name("BlockList"), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[block_list],
-    )?;
+    define_data(c, holder, &[(Key::Name("BlockList"), block_list)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -162,13 +157,7 @@ fn insert(c: &mut Context<'_>, this: RootId, rule: Rule) -> Result<(), RootedErr
     c.with_view_bytes_rooted(root, |existing| bytes.extend_from_slice(existing));
     let slot = intrinsics(c)?.rules_slot;
     let table = c.uint8_array_from_rooted(bytes)?;
-    install_members(
-        c,
-        this,
-        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[table],
-    )?;
+    define_data(c, this, &[(Key::Rooted(slot), table)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -176,13 +165,7 @@ pub(crate) fn block_list_construct(c: &mut Context<'_>, this: RootId, _: &[RootI
     crate::modules::util_shared_vm::require_new(c, "BlockList", None)?;
     let slot = intrinsics(c)?.rules_slot;
     let table = c.uint8_array_rooted(&[])?;
-    install_members(
-        c,
-        this,
-        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[table],
-    )?;
+    define_data(c, this, &[(Key::Rooted(slot), table)], Attrs::HIDDEN)?;
     Ok(this)
 }
 

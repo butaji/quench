@@ -7,10 +7,7 @@ use super::frame::ClosedFrame;
 use super::*;
 use crate::compiled::base_region::call_plan::{CallSource, Choice, Declined, choose_direct};
 use quench_facts::host_edges::HostEdge;
-use quench_runtime::staged::lifetime::{Passable, Ticket};
-use quench_runtime::staged::edge_checks::{EdgeCheck, EdgeTest};
-use quench_runtime::staged::error_class::CLASS_WORD;
-use quench_runtime::staged::sealed::{Held, Place};
+use quench_runtime::staged::edge_checks::{EdgeCheck, EdgeTest, edge_cond};
 
 /// The solve's call target of a closed call, as the fact source of its row class. A direct call declines nothing: a
 /// closed function has no entry cell to check, and takes any number of arguments.
@@ -166,14 +163,10 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     fn guard_word(&mut self, stage: &mut Emit<'_, '_>, register: Register, test: &EdgeTest) -> Option<()> {
         let (value, from) = self.operand(stage, Operand::register(register))?;
         let word = convert(stage.builder, value, from, Rep::Word).ok()?;
-        let builder = &mut *stage.builder;
-        let (pass, fail) = (builder.create_block(), closed_code::cold_block(builder));
-        match test {
-            EdgeTest::WordIn(words) => word_in(builder, word, words, (pass, fail)),
-            EdgeTest::ClassIn { nullish, classes } => class_in(builder, word, nullish, classes, (pass, fail)),
-            EdgeTest::Holds | EdgeTest::Never | EdgeTest::Untested => return None,
-        }
-        builder.switch_to_block(fail);
+        let passes = edge_cond(stage, test, word)?;
+        let (pass, fail) = (stage.builder.create_block(), closed_code::cold_block(stage.builder));
+        closed_code::branch(stage.builder, passes, pass, fail);
+        stage.builder.switch_to_block(fail);
         self.raise_type_error(stage)?;
         stage.builder.switch_to_block(pass);
         Some(())
@@ -187,41 +180,3 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     }
 }
 
-/// Branches to `pass` where `word` is one of `words` (a chain of compares, the last one to `fail`), else to `fail`.
-fn word_in(builder: &mut Builder<'_>, word: ir::Value, words: &[i64], (pass, fail): (ir::Block, ir::Block)) {
-    let Some((last, rest)) = words.split_last() else {
-        closed_code::jump(builder, fail, &[]);
-        return;
-    };
-    for &bits in rest {
-        let is = closed_code::word_is(builder, word, bits);
-        let next = builder.create_block();
-        closed_code::branch(builder, is, pass, next);
-        builder.switch_to_block(next);
-    }
-    let is = closed_code::word_is(builder, word, *last);
-    closed_code::branch(builder, is, pass, fail);
-}
-
-/// Branches to `pass` where `word` is one of `nullish`, or a record whose class word is one of `classes`, else to `fail`.
-/// A record is read only past the null test, so its class word is in memory.
-fn class_in(
-    builder: &mut Builder<'_>,
-    word: ir::Value,
-    nullish: &[i64],
-    classes: &[i64],
-    (pass, fail): (ir::Block, ir::Block),
-) {
-    let (records, absent) = (builder.create_block(), builder.create_block());
-    closed_code::branch_on_nullish(builder, word, records, absent);
-    builder.switch_to_block(absent);
-    word_in(builder, word, nullish, (pass, fail));
-    builder.switch_to_block(records);
-    let class_word = closed_code::field_read(builder, word, Place::word(CLASS_WORD, Held::Word));
-    let arms: Vec<(u32, ir::Block)> = classes.iter().map(|&class| (class as u32, builder.create_block())).collect();
-    closed_code::dispatch(builder, class_word, &arms, fail);
-    for (_, arm) in arms {
-        builder.switch_to_block(arm);
-        closed_code::jump(builder, pass, &[]);
-    }
-}

@@ -1,8 +1,9 @@
 //! Socket ownership and the option, ALPN and native-owner lookups a TLS socket shares with its
 //! physical transport.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u64, RootedError> {
     if let Some(id) = physical_owner(context, socket)? {
@@ -76,13 +77,7 @@ pub(super) fn copy_options(
     }
     for key in context.enumerable_own_keys_rooted(source, true, true)? {
         let value = context.get_property_rooted(source, key)?;
-        install_members(
-            context,
-            target,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, target, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -106,13 +101,7 @@ pub(super) fn allow_unauthorized(
     if allowed && !context.truthy_rooted(warned)? {
         let yes = context.boolean(true);
         let key = context.string_rooted(ALLOW_UNAUTHORIZED_WARNED);
-        install_members(
-            context,
-            api,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::HIDDEN,
-            &[yes],
-        )?;
+        define_data(context, api, &[(Key::Rooted(key), yes)], Attrs::HIDDEN)?;
         let warning = context.string_rooted(
             "Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS \
              connections and HTTPS requests insecure by disabling certificate verification.",

@@ -16,7 +16,7 @@ mod short_ascii;
 pub(crate) use parts::{MAX_PARTS, MIN_PARTS, Part, Parts};
 mod search;
 pub(super) use concat_all::JsStringBuilder;
-pub(crate) use search::scans;
+pub(crate) use search::{find_ascii, scans};
 mod conversions;
 mod host_text;
 pub(crate) mod split;
@@ -25,16 +25,13 @@ use append_buffer::{APPEND_BUFFER_MIN_UNITS, AppendBuffer};
 use host_text::utf16_lossy;
 pub(crate) use text_hash::{TextHash, str_text_hash, table_hash};
 
-#[path = "wtf16/flat_units.rs"]
 mod flat_units;
 mod host_string_interop;
 mod rope_flattening;
 mod string_concat;
 mod string_constructors;
-#[path = "wtf16/string_inner.rs"]
 mod string_inner;
 mod unit_access;
-#[path = "wtf16/units.rs"]
 mod units;
 pub use units::{Units, UnitsIter};
 

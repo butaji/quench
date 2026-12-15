@@ -4,6 +4,7 @@
 //! the host pushes the activation record. What the tier owns stays behind `ActivationCall`.
 
 use super::call::admit_room;
+use super::concrete_projection::concrete_projection;
 use super::{Passed, Stage};
 
 /// A window's layout over the callee's registers: the row that writes it.
@@ -86,26 +87,20 @@ pub type Activated<S, A> = Result<
 #[inline(always)]
 pub(crate) fn admit_activation<S: Stage>(
     stage: &mut S,
-    (activations, limit): (S::Word, S::Word),
-    (free, needed): (S::Word, S::Word),
+    room: [(S::Word, S::Word); 2],
     miss: S::Miss,
 ) -> Option<()> {
+    let [(activations, limit), (free, needed)] = room;
     let next = stage.add_imm(activations, 1u64);
     admit_room(stage, limit, next, miss)?;
     admit_room(stage, free, needed, miss)
 }
 
-/// `admit_activation` on machine words, for the interpreter's own admission.
-#[inline(always)]
-pub fn concrete_admits_activation([records, values]: [(u64, u64); 2]) -> bool {
-    admit_activation(
-        &mut super::Concrete::new(),
-        records,
-        values,
-        (),
-    )
-    .is_some()
-}
+concrete_projection!(
+    /// `admit_activation` on machine words, for the interpreter's own admission.
+    #[inline(always)]
+    pub fn concrete_admits_activation(room: [(u64, u64); 2]) -> bool => admit_activation, admitted
+);
 
 /// An admitted window's entry: the window is laid out (`EntersWindow`), then the host pushes the
 /// activation.
@@ -133,8 +128,8 @@ pub fn step_activation_of<S: Stage, A: ActivationCall<S>>(
         Ok(bound) => bound,
         Err(out) => return out,
     };
-    let [records, values] = call.room(stage, argc);
-    if admit_activation(stage, records, values, miss).is_none() {
+    let room = call.room(stage, argc);
+    if admit_activation(stage, room, miss).is_none() {
         return Err(call.no_room(argc));
     }
     Ok(step_entry_of(stage, call.entry(), (argc, bound)))

@@ -71,11 +71,4 @@ impl Vm {
         }
         Ok(())
     }
-
-    pub(super) fn typed_array_buffer(&self, view: Value) -> Option<Value> {
-        match self.heap.get(view) {
-            Some(Cell::TypedArray { buffer, .. }) => Some(*buffer),
-            _ => None,
-        }
-    }
 }

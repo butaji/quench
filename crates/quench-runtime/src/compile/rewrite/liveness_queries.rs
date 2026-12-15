@@ -18,13 +18,3 @@ pub(in crate::compile) fn live_count(code: &[Instr]) -> usize {
         .count()
 }
 
-/// `protected_positions` of `function` as it stands.
-pub(super) fn function_protected_positions(function: &BcFunction) -> crate::bitset::BitSet {
-    protected_positions(
-        &function.code,
-        &function.wide,
-        &function.handlers,
-        function.parameter_end_pc,
-        &function.binding_sites,
-    )
-}

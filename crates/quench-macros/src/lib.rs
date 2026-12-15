@@ -2,8 +2,11 @@
 
 use proc_macro::TokenStream;
 use quote::{format_ident, quote};
+use proc_macro2::Ident;
 use syn::{Arm, Expr, ExprMatch, FnArg, ImplItemFn, Pat, Signature, Stmt, parse_macro_input};
 
+#[path = "../../quench-runtime/src/fnv.rs"]
+mod fnv;
 #[path = "emitters.rs"]
 mod emitters;
 #[path = "native_exports.rs"]
@@ -22,6 +25,27 @@ pub fn native_operation_exports(attribute: TokenStream, input: TokenStream) -> T
     derive_native_exports(layout, operations)
         .unwrap_or_else(syn::Error::into_compile_error)
         .into()
+}
+
+/// `MakeObject2` → `make_object2`.
+fn snake(name: &Ident) -> String {
+    let mut snake = String::new();
+    for (index, character) in name.to_string().chars().enumerate() {
+        if character.is_ascii_uppercase() {
+            if index != 0 {
+                snake.push('_');
+            }
+            snake.push(character.to_ascii_lowercase());
+        } else {
+            snake.push(character);
+        }
+    }
+    snake
+}
+
+/// `MakeObject2` → `MAKE_OBJECT2`.
+fn screaming(name: &Ident) -> Ident {
+    format_ident!("{}", snake(name).to_ascii_uppercase())
 }
 
 /// The `Emit` trait of the opcode rows: one typed constructor per row (`emitters.rs`).

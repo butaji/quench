@@ -2,58 +2,40 @@
 
 use super::*;
 use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
-
-pub(super) fn coded_module_error(
-    context: &mut NativeContext<'_>,
-    type_error: bool,
-    code: Code,
-    message: &str,
-) -> Result<RootedError, RootedError> {
-    Ok(throw_plain_coded(
-        context,
-        if type_error {
-            Plain::TypeError
-        } else {
-            Plain::Error
-        },
-        code,
-        message,
-    ))
-}
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(super) fn invalid_url(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
-    coded_module_error(
+    Ok(throw_plain_coded(
         context,
-        true,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_URL,
         "Invalid URL",
-    )
+    ))
 }
 
 pub(super) fn invalid_url_scheme(
     context: &mut NativeContext<'_>,
 ) -> Result<RootedError, RootedError> {
-    coded_module_error(
+    Ok(throw_plain_coded(
         context,
-        true,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_URL_SCHEME,
         "The URL must be of scheme file",
-    )
+    ))
 }
 
 pub(super) fn unsupported_resolve_request(
     context: &mut NativeContext<'_>,
     specifier: &str,
 ) -> Result<RootedError, RootedError> {
-    coded_module_error(
+    Ok(throw_plain_coded(
         context,
-        true,
+        ErrorClass::TypeError,
         crate::modules::codes::UNSUPPORTED_RESOLVE_REQUEST,
         &format!(
             "Failed to resolve module specifier \"{specifier}\" from \"data:\": Invalid relative URL or base scheme is not hierarchical."
         ),
-    )
+    ))
 }
 
 pub(super) fn module_not_found(
@@ -64,15 +46,15 @@ pub(super) fn module_not_found(
     let from = base
         .map(|base| base.to_string_lossy().into_owned())
         .unwrap_or_else(|| "data:".to_owned());
-    coded_module_error(
+    Ok(throw_plain_coded(
         context,
-        false,
+        ErrorClass::Error,
         crate::modules::codes::MODULE_NOT_FOUND,
         &format!(
             "Cannot find module '{}' imported from {from}",
             path.display()
         ),
-    )
+    ))
 }
 
 pub(super) fn package_not_found(
@@ -80,13 +62,13 @@ pub(super) fn package_not_found(
     specifier: &str,
     base: &Path,
 ) -> Result<RootedError, RootedError> {
-    coded_module_error(
+    Ok(throw_plain_coded(
         context,
-        false,
+        ErrorClass::Error,
         crate::modules::codes::MODULE_NOT_FOUND,
         &format!(
             "Cannot find package '{specifier}' imported from {}",
             base.display()
         ),
-    )
+    ))
 }

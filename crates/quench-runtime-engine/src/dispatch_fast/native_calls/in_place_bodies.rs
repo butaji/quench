@@ -40,7 +40,9 @@ fn collection_row_value(
     let first = args.first().copied().unwrap_or(Value::UNDEFINED);
     match native {
         Native::ArraySlice => {
-            let sliced = vm.plain_array_slice(receiver, args);
+            let sliced = vm
+                .prove_dense(receiver)
+                .and_then(|proof| vm.plain_array_slice(proof, args));
             vm.fast_declined(native, sliced)
         }
         Native::ArrayConcat => {
@@ -51,8 +53,12 @@ fn collection_row_value(
             let found = vm.dense_search_resume(native, receiver, args);
             vm.fast_search_declined(native, found)
         }
-        Native::ArrayJoin => vm.plain_array_join(receiver, args),
-        Native::ArrayAt => vm.plain_array_at(receiver, args),
+        Native::ArrayJoin => vm
+            .prove_dense(receiver)
+            .and_then(|proof| vm.plain_array_join(proof, args)),
+        Native::ArrayAt => vm
+            .prove_dense(receiver)
+            .and_then(|proof| vm.plain_array_at(proof, args)),
         Native::ArrayFill => vm.plain_array_fill(receiver, args),
         Native::ObjectKeys => {
             let listed = vm.plain_enumerable_own_properties(

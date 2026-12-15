@@ -8,6 +8,7 @@ const DIGITS_PER_GROUP: usize = 3;
 const MIN2_GROUPING_DIGITS: usize = 5;
 /// The exponent step of engineering notation.
 const ENGINEERING_EXPONENT_STEP: i32 = 3;
+use quench_layout::decimal_digits::increment_decimal_ascii;
 use quench_runtime::units::HALF_DIGIT;
 use quench_temporal::RoundingMode;
 /// The divisor that tells an even digit from an odd one.
@@ -140,20 +141,6 @@ fn significant_round_up(mode: RoundingMode, digits: &[char], maximum: usize, neg
     digit_round_up(mode, negative, &discard)
 }
 
-/// Adds one to a run of decimal digits, carrying through the nines.
-fn increment_digit_run_chars(digits: &mut Vec<char>) {
-    for digit in digits.iter_mut().rev() {
-        if *digit != '9' {
-            *digit = ((*digit as u8) + 1) as char;
-            break;
-        }
-        *digit = '0';
-    }
-    if digits.iter().all(|digit| *digit == '0') {
-        digits.insert(0, '1');
-    }
-}
-
 pub(crate) fn format_significant_integer(
     value: f64,
     maximum: usize,
@@ -165,7 +152,11 @@ pub(crate) fn format_significant_integer(
         let round_up = significant_round_up(mode, &digits, maximum, negative);
         digits.truncate(maximum);
         if round_up {
-            increment_digit_run_chars(&mut digits);
+            let mut bytes: Vec<u8> = digits.iter().map(|digit| *digit as u8).collect();
+            if increment_decimal_ascii(&mut bytes) {
+                bytes.insert(0, b'1');
+            }
+            digits = bytes.into_iter().map(char::from).collect();
         }
     }
     let target_length = (decimal_position.max(0) as usize).max(digits.len());
@@ -283,7 +274,9 @@ fn round_decimal_fraction(
         return Some((integer, fraction));
     }
     let mut digits = format!("{integer}{fraction}").into_bytes();
-    increment_decimal_digits(&mut digits);
+    if increment_decimal_ascii(&mut digits) {
+        digits.insert(0, b'1');
+    }
     let digits = String::from_utf8(digits).ok()?;
     let split = digits.len().saturating_sub(maximum);
     Some((digits[..split].to_owned(), digits[split..].to_owned()))
@@ -360,17 +353,6 @@ fn decimal_text(
         format!("{sign}{integer}{decimal}{fraction}")
     };
     quench_intl::localize_digits(text, numbering_system)
-}
-
-pub(crate) fn increment_decimal_digits(digits: &mut Vec<u8>) {
-    for digit in digits.iter_mut().rev() {
-        if *digit < b'9' {
-            *digit += 1;
-            return;
-        }
-        *digit = b'0';
-    }
-    digits.insert(0, b'1');
 }
 
 /// Whether a locale writes its decimal separator as a comma, unless a Unicode extension in the

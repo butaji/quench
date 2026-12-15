@@ -8,9 +8,7 @@ use super::{
 use crate::modules::js::{
     Context, EIGHTH_ARGUMENT, NINTH_ARGUMENT, SEVENTH_ARGUMENT, SIXTH_ARGUMENT, TENTH_ARGUMENT,
 };
-use crate::host::shared_vm::marked_operation;
-use crate::modules::event_target_shared_vm::{Attrs, Member, MethodData, install_members};
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 
 const INPUT_ARG: usize = SIXTH_ARGUMENT;
@@ -24,7 +22,7 @@ fn digest(c: &mut Context<'_>, arg: RootId) -> Result<Option<Digest>, RootedErro
         Digest::from_sdk_name(&name).map_err(|_| {
             throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::OSSL_EVP_INVALID_DIGEST,
                 "Invalid digest used",
             )
@@ -108,7 +106,7 @@ fn rsa_failure(c: &mut Context<'_>, error: super::crypto_asymmetric::KeyError) -
         | super::crypto_asymmetric::KeyError::InvalidJwk
         | super::crypto_asymmetric::KeyError::MissingPassphrase => throw_plain_coded(
             c,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,
             "RSA operation failed",
         ),

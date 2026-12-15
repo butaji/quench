@@ -1,5 +1,6 @@
 //! Cipher, protocol version, Diffie-Hellman, session and ticket-key settings of a `SecureContext`.
 use super::*;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// `SSL_CTRL_GET_TLSEXT_TICKET_KEYS` from OpenSSL's `ssl.h`.
 const SSL_CTRL_GET_TLSEXT_TICKET_KEYS: i32 = 58;
@@ -47,7 +48,7 @@ pub(super) fn set_cipher_policy(
             return Err(if op.action == "setECDHCurve" {
                 throw_plain_coded(
                     context,
-                    Plain::Error,
+                    ErrorClass::Error,
                     crate::modules::codes::CRYPTO_OPERATION_FAILED,
                     "Failed to set ECDH curve",
                 )
@@ -162,7 +163,7 @@ fn explicit_dh(context: &mut NativeContext<'_>, op: &Operation<'_>) -> Result<Ro
     result.map_err(|_| {
         throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::CRYPTO_OPERATION_FAILED,
             message,
         )

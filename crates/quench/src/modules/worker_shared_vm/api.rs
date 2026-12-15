@@ -7,13 +7,13 @@
 //! `EventEmitter` whose private slot holds its record: thread id, parent-side port and
 //! stdio streams.
 
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData, Attr};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::state;
-use crate::host::shared_vm::{marked_operation, MarkedOperation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm as events;
-use crate::modules::js::{arg, call_method, get, node_state, put, Context};
-use crate::modules::node_errors_shared_vm::codes::Code;
+use crate::modules::js::{Context, arg, call_method, get, node_state, put};
 use crate::modules::util_shared_vm::{argument_type_error, argument_type_error_with_expected};
 use quench_runtime::{RootId, RootedError, ValueType};
 
@@ -137,26 +137,6 @@ fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
     kind(c, value).is_nullish()
 }
 
-fn coded(c: &mut Context<'_>, type_error: bool, code: Code, message: &str) -> RootedError {
-    let error = if type_error {
-        c.type_error_rooted(message)
-    } else {
-        c.error_rooted(message)
-    };
-    let error = error.and_then(|error| {
-        if type_error {
-            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?;
-        } else {
-            crate::modules::node_errors_shared_vm::decorate_error(c, error, code)?;
-        }
-        Ok(error)
-    });
-    match error {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
-
 /// Methods and accessors on `prototype`: `(name, operation, data)` methods are enumerable
 /// as V8 templates make them; accessors as `defineEventHandler` does.
 fn methods(
@@ -173,13 +153,7 @@ fn methods(
         } else {
             Attrs::HIDDEN
         };
-        install_members(
-            c,
-            prototype,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            attrs,
-            &[function],
-        )?;
+        define_data(c, prototype, &[(Key::Rooted(key), function)], attrs)?;
     }
     Ok(())
 }
@@ -215,13 +189,7 @@ fn extend(c: &mut Context<'_>, class: RootId, base: RootId) -> Result<RootId, Ro
     let prototype = get(c, class, "prototype")?;
     let base_prototype = get(c, base, "prototype")?;
     c.set_prototype_rooted(prototype, base_prototype)?;
-    install_members(
-        c,
-        class,
-        &[Member::Data(Key::Name("prototype"), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, class, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     Ok(prototype)
 }
 
@@ -249,13 +217,7 @@ fn slot(c: &mut Context<'_>, object: RootId) -> Result<Option<RootId>, RootedErr
 
 fn set_slot(c: &mut Context<'_>, object: RootId, value: RootId) -> Result<(), RootedError> {
     let key = member(c, member::SLOT)?;
-    install_members(
-        c,
-        object,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[value],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[]))?;
     Ok(())
 }
 

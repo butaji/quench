@@ -424,28 +424,21 @@ macro_rules! snap_struct {
 }
 pub(crate) use snap_struct;
 
-#[path = "snapshot/typed_reads.rs"]
 mod typed_reads;
 
-#[path = "snapshot/containers.rs"]
 mod containers;
 
-#[path = "snapshot/window.rs"]
 mod window;
 pub(crate) use window::Window;
 
-#[path = "snapshot/mapped.rs"]
 mod mapped;
 pub use mapped::MappedImage;
 
-#[path = "snapshot/arena_sections.rs"]
 mod arena_sections;
 pub(crate) use arena_sections::ArenaSection;
 
-#[path = "snapshot/host.rs"]
 mod host;
 
-#[path = "snapshot/aot_image.rs"]
 mod aot_image;
 
 #[cfg(test)]

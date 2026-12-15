@@ -5,7 +5,8 @@
 //! A histogram's private slot holds its record (`HISTOGRAM_FIELDS`): the HdrHistogram's
 //! buffer, the `Map` its `percentiles` refills, whether it records, and for an event loop
 //! delay histogram its enabled state, timer and resolution.
-use crate::modules::event_target_shared_vm::{DataValue, Key};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::Key;
 use super::hdr_histogram::{buffer_len, Histogram, FIGURES};
 use super::node_errors_shared_vm::{throw_coded, ErrorClass};
 use super::perf_hooks::{
@@ -156,13 +157,7 @@ pub(super) fn build(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError
     )?;
     for function in [create, monitor] {
         let zero = c.number(0.0);
-        install_members(
-            c,
-            function,
-            &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
-            Attrs::CONFIGURABLE,
-            &[zero],
-        )?;
+        define_data(c, function, &[(Key::Name("length"), zero)], Attrs::CONFIGURABLE)?;
     }
     Ok((create, monitor))
 }

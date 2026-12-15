@@ -17,6 +17,7 @@ mod registers;
 mod record;
 mod writer;
 
+use quench_layout::leb128;
 use super::rest_alias::{REST_ALIAS_BIT, UNALIASED_ARGUMENTS_BIT};
 use super::{
     Atom, AtomTable, BindingSite, Constant, DeferredRecord, DispatchClass, EvalBinding,
@@ -94,13 +95,9 @@ const LITERAL_STEP_OBJECT: u8 = 2;
 const LITERAL_STEP_INT: u8 = 3;
 const LITERAL_STEP_JSON: u8 = 4;
 
-/// A packed (LEB128) integer's payload bits per byte, its continuation bit, and its payload mask.
-const PACKED_PAYLOAD_BITS: usize = 7;
-const PACKED_CONTINUATION: u8 = 0x80;
-const PACKED_PAYLOAD_MASK: u8 = 0x7f;
-/// The bits a packed `u32` may span: as many whole payloads of `PACKED_PAYLOAD_BITS` as cover it.
-const PACKED_MAX_BITS: usize =
-    PACKED_PAYLOAD_BITS * (u32::BITS as usize).div_ceil(PACKED_PAYLOAD_BITS);
+/// The bits a packed `u32` may span: as many whole LEB128 payloads as cover it.
+const PACKED_MAX_BITS: usize = leb128::PAYLOAD_BITS as usize
+    * (u32::BITS as usize).div_ceil(leb128::PAYLOAD_BITS as usize);
 /// An unlowered record's buffer reserve, before its estimate per instruction.
 const PACKED_RESERVE_BYTES: usize = 64;
 const PACKED_BYTES_PER_RECORD: usize = 6;

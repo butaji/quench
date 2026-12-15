@@ -67,7 +67,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for UjitTier<'_, '_, '_> {
         instruction: WideInstruction,
         op: quench_runtime::staged::wasm_table_ops::TableOp,
     ) -> bool {
-        self.emitter.table_op(pc, instruction, op);
+        self.emitter.table(pc, instruction, op);
         true
     }
 
@@ -114,7 +114,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for UjitTier<'_, '_, '_> {
 /// when Cranelift refuses it or its code needs a relocation other than such a call. It reads
 /// only the function and the target, so any thread may run it.
 fn compile_built(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     func: ir::Function,
 ) -> Option<(Vec<u8>, Vec<Call>)> {
     quench_emit::jit_backend::compile_function(func, isa, None, |compiled, function| {
@@ -125,7 +125,7 @@ fn compile_built(
             .relocs()
             .iter()
             .map(|relocation| {
-                let cranelift_codegen::RelocTarget::ExternalName(ir::ExternalName::User(name)) =
+                let quench_emit::codegen::RelocTarget::ExternalName(ir::ExternalName::User(name)) =
                     &relocation.target
                 else {
                     return None;
@@ -159,7 +159,7 @@ type CompiledBuilt = (usize, usize, Option<CompiledBody>);
 
 /// A built function's body and entry, compiled (`compile_built`, `code_heap::closed_code`).
 fn compile_body_and_entry(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     func: ir::Function,
     entry: ir::Function,
 ) -> Option<CompiledBody> {
@@ -180,7 +180,7 @@ fn worker_count(count: usize) -> usize {
 /// available CPU, holding at most `policy`'s `WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT`. `None`
 /// when any function fails to build or compile, as the sequential artifact fails.
 pub(super) fn compile_built_functions(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     count: usize,
     policy: quench_runtime::MemoryPolicy,
     build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
@@ -216,7 +216,7 @@ pub(super) fn compile_built_functions(
 
 /// The sequential compile of `compile_built_functions`: each built function, in order, into `bodies`.
 fn compile_in_order(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     build: impl Iterator<Item = Option<(usize, ir::Function, ir::Function)>>,
     bodies: &mut [Option<CompiledBody>],
 ) -> Option<()> {
@@ -230,7 +230,7 @@ fn compile_in_order(
 /// One worker of `compile_built_functions`: compiles the functions it takes from `queue` until it
 /// closes, sending each result back, and compiles none once a function has failed.
 fn compile_worker(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     queue: &std::sync::Mutex<std::sync::mpsc::Receiver<(usize, ir::Function, ir::Function)>>,
     done: std::sync::mpsc::Sender<CompiledBuilt>,
     failed: &std::sync::atomic::AtomicBool,
@@ -319,7 +319,7 @@ pub(super) fn function_name(index: usize) -> ir::UserExternalName {
 pub(super) struct Call {
     /// The relocated field, from the start of the body.
     offset: usize,
-    kind: cranelift_codegen::binemit::Reloc,
+    kind: quench_emit::codegen::binemit::Reloc,
     addend: i64,
     pub(super) callee: usize,
 }
@@ -327,7 +327,7 @@ pub(super) struct Call {
 /// Point `call` in the body at `body` to the callee placed at `callee`; all
 /// are offsets in one buffer, so the relative displacement is final.
 pub(super) fn link(bytes: &mut [u8], body: usize, call: &Call, callee: usize) -> Option<()> {
-    use cranelift_codegen::binemit::Reloc;
+    use quench_emit::codegen::binemit::Reloc;
     let site = body + call.offset;
     let displacement = callee as i64 - site as i64 + call.addend;
     match call.kind {

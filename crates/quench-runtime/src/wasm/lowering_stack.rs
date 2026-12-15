@@ -1,5 +1,6 @@
 //! The lowering's operand stack: registers, aliases of constants and locals, and fused producers.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::lowering_operator::numeric_operator;
 use super::*;
 
@@ -32,7 +33,7 @@ impl Lowering<'_> {
             Some(instruction) => instruction,
             None => {
                 let marker = Instr::wide(self.wide.len())
-                    .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm residual too large"))?;
+                    .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::ResidualTooLarge))?;
                 self.wide.push(row);
                 marker
             }
@@ -46,13 +47,13 @@ impl Lowering<'_> {
         if position > crate::bytecode::REGISTER_MASK {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm operand stack exceeds register layout",
+                WasmUnsupported::OperandStackRegisterOverflow,
             ));
         }
         self.depth = self
             .depth
             .checked_add(1)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm operand stack too large"))?;
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::OperandStackTooLarge))?;
         self.registers = self.registers.max(self.depth);
         let register = Register::from_raw(position);
         if let Some(alias) = self.aliases.get_mut(register.index()) {
@@ -117,13 +118,13 @@ impl Lowering<'_> {
         if self.depth <= self.control_base().raw() {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm operand stack underflow",
+                WasmUnsupported::OperandStackUnderflow,
             ));
         }
         self.depth = self
             .depth
             .checked_sub(1)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm operand stack underflow"))?;
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::OperandStackUnderflow))?;
         Ok(Register::from_raw(self.depth))
     }
 
@@ -344,7 +345,7 @@ impl Lowering<'_> {
             ty => WasmType::from_wasm(ty)
                 .and_then(|ty| ty.default_value())
                 .and_then(|value| value.constant())
-                .ok_or_else(|| Diagnostic::unsupported(self.name, "non-defaultable Wasm local"))?,
+                .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::NonDefaultableLocal))?,
         };
         self.append_constant(constant)
     }

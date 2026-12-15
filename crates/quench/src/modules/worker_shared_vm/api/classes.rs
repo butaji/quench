@@ -1,9 +1,10 @@
 //! The API object and its classes: `MessagePort`, `MessageChannel`, `MessageEvent`,
 //! `BroadcastChannel` and `Worker`, with their prototypes, accessors and inspection hooks.
 
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData};
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::modules::keys::INSPECT_CUSTOM;
 
 /// Build this VM's messaging classes.
@@ -75,13 +76,7 @@ pub(super) fn install_port_methods(
         ],
         true,
     )?;
-    install_members(
-        c,
-        prototype,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[port],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(key), port)], Attrs::HIDDEN)?;
     methods(
         c,
         prototype,
@@ -196,16 +191,7 @@ pub(super) fn install_inspect_hook(
         crate::host::shared_vm::operation!("messagingBroadcastInspect"),
         &format!("[{INSPECT_CUSTOM}]"),
     )?;
-    install_members(
-        c,
-        prototype,
-        &[Member::Data(
-            Key::Rooted(inspect_key),
-            DataValue::Capture(0),
-        )],
-        Attrs::HIDDEN,
-        &[inspect],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(inspect_key), inspect)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -238,13 +224,7 @@ pub(super) fn install_worker(c: &mut Context<'_>, api: RootId) -> Result<(), Roo
         let function =
             c.host_function_named(crate::host::shared_vm::operation!("workerNotRunning"), name)?;
         let key = c.string_rooted(name);
-        install_members(
-            c,
-            prototype,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::HIDDEN,
-            &[function],
-        )?;
+        define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::HIDDEN)?;
     }
     put(c, api, member::WORKER, worker_class)
 }

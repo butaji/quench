@@ -3,13 +3,16 @@
 //! for is proven, one disjoint from it narrows nothing, and one that overlaps it is met with it and recorded as an
 //! `EdgeCheck`. The check is the one test of the argument a lowering may emit, and only the solve makes one.
 
+use super::Stage;
 use super::abstract_frame::Slot;
 use super::abstract_program::Calls;
 use super::abstract_stage::Abstract;
 use super::declared_checks::{ARRAY, BOOLEAN, FUNCTION, NULL, NUMBER, OBJECT, OBJECT_PLAIN, STRING, UNDEFINED};
-use super::error_class::{ErrorClass, ErrorClasses};
+use super::error_class::{CLASS_WORD, ErrorClass, ErrorClasses};
+use super::optic::Lens;
 use super::program_set::ProgramSet;
 use super::proofs::ClosedRep;
+use super::sealed::{Held, Place};
 use super::value_encoding::ValueLayout;
 use crate::typed_ir::{ANY_LANGUAGES, Type};
 
@@ -53,6 +56,48 @@ pub enum EdgeTest {
     ClassIn { nullish: Vec<i64>, classes: Vec<i64> },
     /// A test the closed word encoding does not make: a static value, or a record whose class is not known.
     Untested,
+}
+
+/// The condition that `word` meets `test`, computed through the stage's own operations so every tier lowers the test the
+/// same way. `WordIn` holds where the word is one of its constants; `ClassIn` holds where it is one of `nullish`, or a
+/// record whose class word is one of `classes`. `None` for the tests that name no word condition (`Holds`, `Never`,
+/// `Untested`), which the caller decides without a word.
+pub fn edge_cond<S: Stage>(stage: &mut S, test: &EdgeTest, word: S::Word) -> Option<S::Cond> {
+    match test {
+        EdgeTest::WordIn(words) => Some(word_in(stage, word, words)),
+        EdgeTest::ClassIn { nullish, classes } => Some(class_in(stage, word, nullish, classes)),
+        EdgeTest::Holds | EdgeTest::Never | EdgeTest::Untested => None,
+    }
+}
+
+/// Whether `word` is one of `words`, a chain of equal compares; never where there are none.
+fn word_in<S: Stage>(stage: &mut S, word: S::Word, words: &[i64]) -> S::Cond {
+    words.iter().fold(never(stage), |found, &bits| {
+        let constant = stage.constant(bits as u64);
+        let is = stage.eq(word, constant);
+        stage.any(found, is)
+    })
+}
+
+/// Whether `word` is one of `nullish`, or a record whose class word is one of `classes`. A record is only read past
+/// its own test: `choose` loads the class word on the record arm alone, so a `null` or `undefined` word is never read.
+fn class_in<S: Stage>(stage: &mut S, word: S::Word, nullish: &[i64], classes: &[i64]) -> S::Cond {
+    let undefined = stage.constant(ValueLayout::UNDEFINED_WORD as u64);
+    let record = stage.ult(undefined, word);
+    let class_word = stage.choose(
+        record,
+        |stage| Place::word(CLASS_WORD, Held::Word).field_lens().get(stage, word),
+        |stage| stage.constant(0),
+    );
+    let by_class = word_in(stage, class_word, classes);
+    let by_nullish = word_in(stage, word, nullish);
+    stage.pick(record, by_class, by_nullish)
+}
+
+/// A condition that never holds: `0` is not `1`.
+fn never<S: Stage>(stage: &mut S) -> S::Cond {
+    let (zero, one) = (stage.constant(0), stage.constant(1));
+    stage.eq(zero, one)
 }
 
 impl EdgeCheck {

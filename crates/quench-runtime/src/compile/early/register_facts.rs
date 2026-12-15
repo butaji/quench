@@ -405,7 +405,7 @@ impl<'a> Visit<'a> for Facts<'a> {
             let reaches_binding = match expression.argument.without_parentheses() {
                 Expression::Identifier(_) => true,
                 expression => expression.as_member_expression().is_none_or(|member| {
-                    matches!(member.object().without_parentheses(), Expression::Identifier(object) if object.name == "arguments")
+                    matches!(member.object().without_parentheses(), Expression::Identifier(object) if object.name == ARGUMENTS)
                 }),
             };
             if reaches_binding {

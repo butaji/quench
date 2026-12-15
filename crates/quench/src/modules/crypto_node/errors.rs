@@ -3,6 +3,7 @@
 use crate::modules::codes;
 use crate::modules::js::{Context, Outcome};
 use crate::modules::node_errors_shared_vm as node_errors;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 use quench_runtime::{RootId, RootedError};
 
 /// A crypto error, by its Node code. `Plain` errors carry no code (the native layer's).
@@ -72,13 +73,6 @@ pub(crate) enum CryptoError<'a> {
     Plain(&'a str),
     /// A codeless `TypeError`.
     PlainType(&'a str),
-}
-
-#[derive(Clone, Copy)]
-enum ErrorClass {
-    Error,
-    TypeError,
-    RangeError,
 }
 
 impl CryptoError<'_> {
@@ -385,19 +379,10 @@ impl CryptoError<'_> {
 pub(crate) fn create(c: &mut Context<'_>, error: CryptoError<'_>) -> Outcome {
     let message = error.message();
     let class = error.class();
-    let value = match class {
-        ErrorClass::Error => c.error_rooted(&message)?,
-        ErrorClass::TypeError => c.type_error_rooted(&message)?,
-        ErrorClass::RangeError => c.range_error_rooted(&message)?,
-    };
-    if let Some(code) = error.code() {
-        match class {
-            ErrorClass::Error => node_errors::decorate_error(c, value, code)?,
-            ErrorClass::TypeError => node_errors::decorate_type_error(c, value, code)?,
-            ErrorClass::RangeError => node_errors::decorate_range_error(c, value, code)?,
-        }
+    match error.code() {
+        Some(code) => node_errors::build_coded(c, class, code, &message),
+        None => class.create(c, &message),
     }
-    Ok(value)
 }
 
 pub(crate) fn throw(c: &mut Context<'_>, error: CryptoError<'_>) -> RootedError {
@@ -409,10 +394,20 @@ pub(crate) fn throw(c: &mut Context<'_>, error: CryptoError<'_>) -> RootedError 
 
 pub(crate) use crate::modules::util_shared_vm::{invalid_type, invalid_value};
 
-
 /// The OpenSSL error queue as Node decorates it (`library`, `reason`, `code`).
 pub(crate) fn openssl(c: &mut Context<'_>, stack: openssl::error::ErrorStack) -> RootedError {
     crate::modules::crypto_error_shared_vm::decorated(c, stack)
+}
+
+/// An OpenSSL call's failure, thrown as the realm's error (`openssl`).
+pub(crate) trait OpenSslResult<T> {
+    fn ossl(self, c: &mut Context<'_>) -> Result<T, RootedError>;
+}
+
+impl<T> OpenSslResult<T> for Result<T, openssl::error::ErrorStack> {
+    fn ossl(self, c: &mut Context<'_>) -> Result<T, RootedError> {
+        self.map_err(|stack| openssl(c, stack))
+    }
 }
 
 /// The value a thrown error carries, for a callback or a rejection.

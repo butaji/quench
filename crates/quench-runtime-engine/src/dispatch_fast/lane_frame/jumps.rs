@@ -165,99 +165,39 @@ macro_rules! row_jump_body {
             let Some(holds) = unsafe { vm(cx) }.record_instanceof(r.get(Register::from_raw(i.b & payload)), r.get(Register::from_raw(i.c & payload))) else {
                 sibling!(plain_compare_jump::<BACKWARD>(slot_operator(INSTANCEOF_SLOT)).dispatch(), r, ip, view)
             };
-            let negate = Operation::<u64, ()>::decode_generic(quench_runtime::staged::Fields::wide(LaneFields::<OP>(i))).is_some_and(|row| row.jumps_when_false());
+            let negate = comparison_fields::<FLAG>(i).negate;
             if holds != negate {
                 resume!(cx, crate::dispatch_fast::take_jump(cx, r, ip, BACKWARD, view, JumpEffect::ControlOnly))
             }
             next!(cx, r, following(ip), view)
         }
-        // SAFETY: `compare_jump_row` chose a formed instance from the record's own operand kinds.
-        if let Some(constant) = const { compare_operands(FLAG) } {
-            unsafe {
-                std::hint::assert_unchecked(Operand(i.b).kind() == Some(quench_runtime::bytecode::OperandKind::Register));
-                std::hint::assert_unchecked(Operand(i.c).kind() == Some(if constant { quench_runtime::bytecode::OperandKind::Constant } else { quench_runtime::bytecode::OperandKind::Register }));
-            }
-        }
-        let fields = LaneFields::<OP>(i);
-        // A loop's exit decodes by its names row (`ForInNext`), any other jump by the flow decoder.
-        let decoded = if let Some((strict, negated, null)) = const { nullish_flag(FLAG) } {
-            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-            let expected = if null { quench_runtime::ValueType::Null } else { quench_runtime::ValueType::Undefined };
-            quench_runtime::staged::meaning_fast::compare_jump_with(
-                Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)),
-                |_, left, right| (
-                    quench_runtime::staged::Comparison::Nullish { expected, strict, negated },
-                    quench_runtime::bytecode::Operand(left.0 & payload),
-                    right,
-                ),
-            )
-        } else if let Some((expected, negated)) = const { boolean_flag(FLAG) } {
-            let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-            quench_runtime::staged::meaning_fast::compare_jump_with(
-                Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)),
-                |_, left, right| (
-                    quench_runtime::staged::Comparison::Boolean { expected, negated },
-                    quench_runtime::bytecode::Operand(left.0 & payload),
-                    right,
-                ),
-            )
-        } else if const { compare_flag(FLAG).is_some() } {
-            quench_runtime::staged::meaning_fast::compare_jump_with(
-                Operation::decode_generic(quench_runtime::staged::Fields::wide(fields)),
-                |_, left, right| {
-                    // The instance's operand form: the tags it fixes, so the operand reads test none.
-                    const CONSTANT_TAG: u16 = (quench_runtime::bytecode::OperandKind::Constant as u16) << 14;
-                    let payload = quench_runtime::bytecode::Operand::PAYLOAD_MASK;
-                    let (left, right) = match const { compare_operands(FLAG) } {
-                        Some(false) => (quench_runtime::bytecode::Operand(left.0 & payload), quench_runtime::bytecode::Operand(right.0 & payload)),
-                        Some(true) => (quench_runtime::bytecode::Operand(left.0 & payload), quench_runtime::bytecode::Operand((right.0 & payload) | CONSTANT_TAG)),
-                        None => (left, right),
-                    };
-                    (quench_runtime::staged::Comparison::of_operator(const { match compare_flag(FLAG) { Some(operator) => operator, None => 0 } }), left, right)
-                },
-            )
+        let result = if const { quench_runtime::staged::compare_jump(LaneFields::<OP>::OPCODE) } {
+            project_jump::<OP>(cx, r, ip, BACKWARD, view, || {
+                let notes = const { $notes && notes_compare_operands(OP, FLAG) };
+                let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, notes);
+                if const { matches!(compare_operands(FLAG), Some(true)) } {
+                    operator.reads = operator.reads.with_immediate(Value::from_bits(i.mode));
+                }
+                operator.operands_int = const { proven_compare_flag(FLAG) };
+                let step = comparison_fields::<FLAG>(i).step(&mut read_stage(cx), &mut operator);
+                // The staged row consumes its feedback slot only on a widened pair. Once
+                // settled, the twin skips observation entirely, including the tag reads.
+                if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
+                    && unsafe { proof::derivation::compare_settled(cx, ip) }
+                {
+                    requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::INSTALL);
+                }
+                step
+            })
         } else {
-            fields.decode()
-        };
-        let Some(operation) = decoded else {
-            sibling!(general_step_in_lane, r, ip, view)
-        };
-        let mut stage = read_stage(cx);
-        // A comparison jump steps over its operator frame (`operator_frame_row`), any other jump over the lane frame.
-        macro_rules! compare_form { ($frame:ident) => {
-            // A register-constant form reads its constant from the record (`mode`, set where the record took
-            // this instance), not from the program's constants behind a bounds test.
-            if const { matches!(compare_operands(FLAG), Some(true)) } {
-                $frame.reads = $frame.reads.with_immediate(Value::from_bits(i.mode));
-            }
-            // A proven instance's operands are int32s the view's kinds prove (`proven_compare_jump`), which the
-            // staged comparison reads untagged, as `operator_row`'s proven forms do.
-            if const { proven_compare_flag(FLAG) } { $frame.operands_int = true; }
-        } }
-        let result = project_jump::<OP>(cx, r, ip, BACKWARD, view, || if const { operator_frame_row(LaneFields::<OP>::OPCODE) } {
-            let notes = const { $notes && notes_compare_operands(OP, FLAG) };
-            let mut operator = operator_frame::<OP, ACC_NONE>(cx, r, ip, view, notes);
-            compare_form!(operator);
-            // A comparison instance's operation is a `CompareJump` by its decode (`compare_jump_with`): its
-            // step is that kind's alone, not every operator's.
-            let step = if const { compares_alone(FLAG) } {
-                operator.step_of::<OP, quench_runtime::staged::op_kind::kind_types::CompareJump_>(operation)
-            } else {
-                operator.step::<OP>(operation)
+            let Some(operation) = LaneFields::<OP>(i).decode() else {
+                sibling!(general_step_in_lane, r, ip, view)
             };
-            // The staged row consumes its feedback slot only on a widened pair. Once
-            // settled, the twin skips observation entirely, including the tag reads.
-            if notes && operator.feedback.is_none() && !matches!(step, Step::Unresolved)
-                && unsafe { proof::derivation::compare_settled(cx, ip) }
-            {
-                requicken(cx, ip, lane_row!(row_jump_noted; OP, BACKWARD, FLAG), Why::INSTALL);
-            }
-            step
-        } else {
-            let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
-            compare_form!(frame);
-            step_row::<OP, _>(&mut stage, &mut frame, operation)
-        });
+            project_jump::<OP>(cx, r, ip, BACKWARD, view, || {
+                let mut frame = row_frame::<OP, ACC_NONE, FLAG_UNREAD>(cx, r, ip, i, view);
+                step_row::<OP, _>(&mut read_stage(cx), &mut frame, operation)
+            })
+        };
         let Some(resumed) = result else {
             sibling!(const { jump_row_miss::<BACKWARD>(LaneFields::<OP>::OPCODE) }, r, ip, view)
         };
@@ -284,8 +224,34 @@ sharded_handler! { view_handler, row_jump_noted_shards, row_jump_noted_handler, 
     }
 }
 
-/// Whether a comparison-jump instance with flag `flag` decodes only a `CompareJump` (a nullish, Boolean or
-/// relational flag), so it steps that kind alone.
-const fn compares_alone(flag: u8) -> bool {
-    nullish_flag(flag).is_some() || boolean_flag(flag).is_some() || compare_flag(flag).is_some()
+/// The installed instance fixes the comparison and any known operand tags.
+/// Only the initial, unformed record reads the operator from its instruction.
+#[inline(always)]
+fn comparison_fields<const FLAG: u8>(
+    i: &LaneInstruction,
+) -> quench_runtime::staged::op_kind::kind_types::CompareJumpFields {
+    use quench_runtime::bytecode::OperandKind::{Constant, Register};
+    use quench_runtime::staged::Comparison;
+    let left = Operand(i.b);
+    let right = Operand(i.c);
+    let register = || Operand::new(Register, left.payload());
+    if let Some((strict, negated, null)) = const { nullish_flag(FLAG) } {
+        use quench_runtime::ValueType::{Null, Undefined};
+        let expected = if null { Null } else { Undefined };
+        return Comparison::Nullish { expected, strict, negated }.when_false(register(), right);
+    }
+    if let Some((expected, negated)) = const { boolean_flag(FLAG) } {
+        return Comparison::Boolean { expected, negated }.when_false(register(), right);
+    }
+    let comparison = match const { compare_flag(FLAG) } {
+        Some(code) => Comparison::of_operator(code),
+        None => Comparison::of_operator(u32::from(i.a)),
+    };
+    match const { compare_operands(FLAG) } {
+        Some(constant) => {
+            let kind = if constant { Constant } else { Register };
+            comparison.when_false(register(), Operand::new(kind, right.payload()))
+        }
+        None => comparison.when_false(left, right),
+    }
 }

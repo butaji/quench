@@ -227,14 +227,12 @@ fn assert_finally_restores_roots(
 ) {
     let mut vm = Vm::new(TestHost::default().with_test262());
     vm.execute(program).unwrap();
-    let atom = vm.intern_atom("create");
-    let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+    let factory = global_binding(vm, "create");
     let receiver = vm
         .call_value(program, factory, Value::UNDEFINED, &[])
         .unwrap();
     let handler = if callable {
-        let atom = vm.intern_atom("createHandler");
-        let factory = vm.own_property(vm.realm.globals, atom).unwrap();
+        let factory = global_binding(vm, "createHandler");
         vm.call_value(program, factory, Value::UNDEFINED, &[])
             .unwrap()
     } else {

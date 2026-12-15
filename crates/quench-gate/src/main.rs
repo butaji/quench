@@ -34,84 +34,34 @@ use std::process::ExitCode;
 
 use config::Config;
 use ratchet::COMMENT;
-use step::{Outcome, Step};
+use step::{Lane, Outcome, Step, Verdict};
 
 /// The exit status of a run that was asked for something it cannot do.
 const USAGE_ERROR: u8 = 2;
 
-const STEPS: [Step; 12] = [
-    Step {
-        name: "build",
-        quick: false,
-        blocking: true,
-        run: build::run,
-    },
-    Step {
-        name: "link-order",
-        quick: true,
-        blocking: false,
-        run: link_order::run,
-    },
-    Step {
-        name: "lint",
-        quick: true,
-        blocking: false,
-        run: lint::run,
-    },
-    Step {
-        name: "known-lists",
-        quick: true,
-        blocking: false,
-        run: known_lists::run,
-    },
-    Step {
-        name: "library",
-        quick: false,
-        blocking: false,
-        run: oracle::run,
-    },
-    Step {
-        name: "debug",
-        quick: false,
-        blocking: false,
-        run: debug::run,
-    },
-    Step {
-        name: "js3-budgets",
-        quick: false,
-        blocking: false,
-        run: suite_budgets::run_js3,
-    },
-    Step {
-        name: "ds-budgets",
-        quick: false,
-        blocking: false,
-        run: suite_budgets::run_ds,
-    },
-    Step {
-        name: "conformance",
-        quick: false,
-        blocking: false,
-        run: conformance::run,
-    },
-    Step {
-        name: "differential",
-        quick: false,
-        blocking: false,
-        run: differential::run,
-    },
-    Step {
-        name: "aot",
-        quick: false,
-        blocking: false,
-        run: aot::run,
-    },
-    Step {
-        name: "startup",
-        quick: false,
-        blocking: false,
-        run: startup::run,
-    },
+/// A step of the gate: its name, the lane that decides whether `--quick` runs it, and its run.
+const fn step(name: &'static str, lane: Lane, run: fn(&Config) -> Verdict) -> Step {
+    Step { name, lane, run }
+}
+
+const STEPS: [Step; 17] = [
+    step("build", Lane::Blocking, build::run),
+    step("link-order", Lane::Quick, link_order::run),
+    step("lint", Lane::Quick, lint::run),
+    step("known-lists", Lane::Quick, known_lists::run),
+    step("library", Lane::Full, oracle::run),
+    step("debug", Lane::Full, debug::run),
+    step("c-parity", Lane::Quick, cparity::run),
+    step("tier-order", Lane::Full, tier_order::run),
+    step("no-jit-ir", Lane::Full, no_jit_ir::run),
+    step("ir-budget", Lane::Quick, ir_budget::run),
+    step("ir-predict", Lane::Full, ir_predict::run),
+    step("js3-budgets", Lane::Full, suite_budgets::run_js3),
+    step("ds-budgets", Lane::Full, suite_budgets::run_ds),
+    step("conformance", Lane::Full, conformance::run),
+    step("differential", Lane::Full, differential::run),
+    step("aot", Lane::Full, aot::run),
+    step("startup", Lane::Full, startup::run),
 ];
 
 /// Runs the selected steps in order, stopping after a blocking step fails.
@@ -119,11 +69,11 @@ fn run(config: &Config) -> Vec<Outcome> {
     let mut outcomes = Vec::new();
     let selected = |step: &&Step| match &config.only {
         Some(only) => step.name == only,
-        None => step.quick || !config.quick,
+        None => step.is_quick() || !config.quick,
     };
     for step in STEPS.iter().filter(selected) {
         let outcome = step.execute(config);
-        let stop = step.blocking && !outcome.passed;
+        let stop = step.is_blocking() && !outcome.passed;
         outcomes.push(outcome);
         if stop {
             break;

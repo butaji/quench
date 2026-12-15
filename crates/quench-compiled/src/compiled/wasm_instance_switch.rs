@@ -8,7 +8,7 @@
 use super::instance_context::{InstanceContext, NativeRoots, SWITCHED};
 use super::{CONTEXT_NATIVE_ROOTS, CallContext, Emitter, Vm, invariant, refresh_memory_length};
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, MemFlagsData, types};
+use quench_emit::codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::staged::machine::MachineStage;
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_instance_rules::{self as rules, SwitchLayout};

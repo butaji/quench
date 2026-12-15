@@ -38,7 +38,7 @@ pub(super) struct Reach<'n> {
 }
 impl<'a> Visit<'a> for Reach<'_> {
     fn visit_identifier_reference(&mut self, identifier: &oxc_ast::ast::IdentifierReference<'a>) {
-        self.reaches |= identifier.name == "arguments"
+        self.reaches |= identifier.name == ARGUMENTS
             || self
                 .bound
                 .iter()

@@ -54,7 +54,7 @@ impl Vm {
         self.install_instant_statics(p, constructor)?;
         self.install_instant_accessors(prototype)?;
         self.install_instant_methods(p, prototype)?;
-        self.install_instant_to_string_tag(prototype)?;
+        self.install_temporal_to_string_tag(prototype, "Instant")?;
         self.set_builtin_value_named(temporal, "Instant", constructor)
     }
 
@@ -167,7 +167,7 @@ impl Vm {
         value: Value,
     ) -> Result<Value, JsError> {
         let epoch = self.temporal_instant_input(p, value)?;
-        let constructor = self.temporal_instant_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "Instant")?;
         self.make_temporal_instant(p, epoch, constructor)
     }
 
@@ -180,7 +180,7 @@ impl Vm {
         let epoch = i128::try_from(self.to_bigint(p, value)?).map_err(|_| {
             self.range_error(p, "epochNanoseconds outside supported range".into())
         })?;
-        let constructor = self.temporal_instant_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "Instant")?;
         self.make_temporal_instant(p, epoch, constructor)
     }
 
@@ -197,7 +197,7 @@ impl Vm {
             return Err(self.range_error(p, "Invalid epochMilliseconds".into()));
         }
         let epoch = (milliseconds as i128) * NANOSECONDS_PER_MILLISECOND;
-        let constructor = self.temporal_instant_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "Instant")?;
         self.make_temporal_instant(p, epoch, constructor)
     }
 
@@ -322,7 +322,7 @@ impl Vm {
         let epoch = epoch
             .checked_add(delta)
             .ok_or_else(|| self.range_error(p, "Instant is outside supported range".into()))?;
-        let constructor = self.temporal_instant_constructor(p)?;
+        let constructor = self.temporal_intrinsic(p, "Instant")?;
         self.make_temporal_instant(p, epoch, constructor)
     }
 
@@ -356,16 +356,6 @@ impl Vm {
                 "Temporal.Instant method called on incompatible receiver".into(),
             )),
         }
-    }
-
-    pub(super) fn temporal_instant_constructor(
-        &mut self,
-        p: &ResidualProgram,
-    ) -> Result<Value, JsError> {
-        let temporal_atom = self.intern_atom("Temporal");
-        let temporal = self.get_property(p, self.realm.globals, temporal_atom)?;
-        let instant_atom = self.intern_atom("Instant");
-        self.get_property(p, temporal, instant_atom)
     }
 
     pub(super) fn temporal_instant_input(

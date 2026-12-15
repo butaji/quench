@@ -1,7 +1,7 @@
 //! `url.fileURLToPath` (lib/url.js): a file URL's path in the POSIX or Windows convention, as
 //! text or as bytes.
 use super::*;
-use crate::modules::url_whatwg_shared_vm::coded_type_error;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 
 /// `ERR_INVALID_FILE_URL_PATH` (lib/internal/errors.js): its `input` is the URL, the one
 /// `given` or the one its text parsed to.
@@ -69,11 +69,12 @@ fn file_url_path(c: &mut Context<'_>, args: &[RootId]) -> Result<String, RootedE
     let windows = windows_option(c, options)?;
     let url = file_url_argument(c, input)?;
     if url.scheme() != "file" {
-        return Err(coded_type_error(
+        return Err(throw_coded(
             c,
-            "The URL must be of scheme file",
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_URL_SCHEME,
-        )?);
+            "The URL must be of scheme file",
+        ));
     }
     let hostname = url::quirks::hostname(&url).to_owned();
     let pathname = url::quirks::pathname(&url).to_owned();
@@ -121,11 +122,12 @@ fn posix_file_path(
 ) -> Result<String, RootedError> {
     if !hostname.is_empty() {
         let platform = crate::modules::process_state::platform();
-        return Err(coded_type_error(
+        return Err(throw_coded(
             c,
-            &format!("File URL host must be \"localhost\" or empty on {platform}"),
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_FILE_URL_HOST,
-        )?);
+            &format!("File URL host must be \"localhost\" or empty on {platform}"),
+        ));
     }
     if has_encoded_separator(pathname, false) {
         return Err(invalid_file_url_path(

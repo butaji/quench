@@ -24,7 +24,6 @@ pub(super) enum TypedArrayIndexKey {
     Index(usize),
 }
 
-#[path = "object_descriptors/record.rs"]
 mod record;
 
 mod descriptor_conversion;

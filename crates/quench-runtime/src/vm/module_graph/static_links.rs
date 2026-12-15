@@ -202,7 +202,7 @@ impl Vm {
         {
             return None;
         }
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         let namespace = self
             .realm
             .promise

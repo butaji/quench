@@ -15,7 +15,7 @@ fn server_key(c: &mut Context<'_>, message: RootId) -> Result<String, RootedErro
     }
     let mut key = parts.join(":");
     let port = get(c, message, "port")?;
-    if number(c, port) == Some(0.0) {
+    if number_option(c, port) == Some(0.0) {
         let index = get(c, message, "index")?;
         key.push(':');
         key.push_str(&c.to_string(index)?);
@@ -140,7 +140,7 @@ fn listen_options(c: &mut Context<'_>, message: RootId) -> Result<RootId, Rooted
     set(c, listen, "backlog", backlog)?;
     let flags = get(c, message, "flags")?;
     let ipv6_only =
-        number(c, flags).is_some_and(|flags| (flags as u32) & (TCP_IPV6_ONLY as u32) != 0);
+        number_option(c, flags).is_some_and(|flags| (flags as u32) & (TCP_IPV6_ONLY as u32) != 0);
     let ipv6_only = c.boolean(ipv6_only);
     set(c, listen, "ipv6Only", ipv6_only)?;
     Ok(listen)
@@ -167,7 +167,7 @@ fn shared_handle(c: &mut Context<'_>, message: RootId) -> Result<RootId, RootedE
     } else {
         call_method(c, handle, "bind", &[host, port])?
     };
-    if number(c, status).is_some_and(|status| status < 0.0) && !c.truthy_rooted(address)? {
+    if number_option(c, status).is_some_and(|status| status < 0.0) && !c.truthy_rooted(address)? {
         let any = c.string_rooted("0.0.0.0");
         call_method(c, handle, "bind", &[any, port])?;
     }

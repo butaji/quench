@@ -21,3 +21,36 @@ fn feedback_twins_have_distinct_images_and_one_guard() {
         assert_eq!(plain.quickened(), settled.quickened());
     }
 }
+
+#[test]
+fn const_comparisons_preserve_the_operator_family() {
+    use quench_runtime::staged::Comparison;
+    use quench_runtime::vm::operations::{
+        BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL, NumberRelation, binary_operator as op,
+    };
+    const OPERATORS: [u32; 10] = [
+        op::Equality, op::Inequality, op::StrictEquality, op::StrictInequality,
+        BINARY_OP_VALUE_EQUAL, BINARY_OP_VALUE_NOT_EQUAL,
+        op::LessThan, op::LessEqualThan, op::GreaterThan, op::GreaterEqualThan,
+    ];
+    const COMPARISONS: [Comparison; OPERATORS.len()] = {
+        let mut rows = [Comparison::Operator(0); OPERATORS.len()];
+        let mut i = 0;
+        while i < OPERATORS.len() {
+            rows[i] = Comparison::of_operator(OPERATORS[i]);
+            i += 1;
+        }
+        rows
+    };
+    for (code, row) in OPERATORS.into_iter().zip(COMPARISONS) {
+        match row {
+            Comparison::Relation { relation, .. } => {
+                assert_eq!(Some(relation), NumberRelation::from_operator(code));
+            }
+            Comparison::Equality { .. } | Comparison::ValueEquality { .. } => {
+                assert_eq!(row.operator(), Some(code));
+            }
+            _ => panic!("unclassified comparison {code}"),
+        }
+    }
+}

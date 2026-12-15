@@ -104,14 +104,6 @@ pub enum Operation<W, P> {
         form: Form,
         value: W,
     },
-    /// A function's inferred name `name` written to the empty name slot of function word `function`, through a site's
-    /// naming edge (`naming::site_name`, the `(edge, empty)` pair). Leaves at the miss edge where the naming declines.
-    NamingSite {
-        function: W,
-        naming: (add::Edge<W>, W),
-        form: Form,
-        name: W,
-    },
     /// `value instanceof constructor` into `destination`, decided by the frame's words of both operands (`Frame::instance_of`,
     /// the walk `object::instanceof_by_words`); the frame's default leaves it to the VM's `Binary` callout.
     InstanceOf {

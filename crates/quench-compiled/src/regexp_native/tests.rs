@@ -1,13 +1,13 @@
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::CodeMemory;
 use crate::compiled::admission::CompiledUnit;
 
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::MemFlagsData;
-use cranelift_codegen::isa::TargetIsa;
+use quench_emit::codegen::ir::MemFlagsData;
+use quench_emit::codegen::isa::TargetIsa;
 use quench_regexp::backtrack::native::{
     NativeBuild, NativeCode, NativeCompiler, NativeFn, NativePlan,
 };

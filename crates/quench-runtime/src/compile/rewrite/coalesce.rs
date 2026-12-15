@@ -83,7 +83,7 @@ fn coalesce_moves(
     superinstructions: &[Superinstruction],
     analysis: &mut CodeLiveness,
 ) -> (Vec<usize>, bool) {
-    let protected = super::once::protected_of(function);
+    let protected = function.protected_positions();
     let storage = parameter_storage(function);
     let mut changed = Vec::new();
     let mut live_exact = true;

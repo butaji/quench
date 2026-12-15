@@ -1,7 +1,7 @@
 //! One normalized stdio specification for OS descriptors and guest projections.
 use crate::{
     modules::js::{is_nullish, node_state},
-    modules::node_errors_shared_vm::{Plain, throw_plain_coded},
+    modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded},
 };
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::process::Stdio;
@@ -99,16 +99,13 @@ fn normalize_for(
         return Ok(default_channels());
     }
     if let Some(name) = context.string_text(value)? {
-        let specification = match name.as_str() {
-            "pipe" | "overlapped" => Specification::Pipe,
-            "ignore" => Specification::Ignore,
-            "inherit" => Specification::Inherit,
-            _ => return Err(invalid(context, value, false)?),
+        let Some(specification) = standard_named(&name) else {
+            return Err(invalid(context, value, Rejection::StdioArgument)?);
         };
         return Ok(vec![specification; STANDARD_CHANNELS]);
     }
     if !context.is_array_rooted(value)? {
-        return Err(invalid(context, value, false)?);
+        return Err(invalid(context, value, Rejection::StdioArgument)?);
     }
     array_specifications(context, value, synchronous)
 }
@@ -173,7 +170,7 @@ fn check_ipc(
     if synchronous {
         return Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::IPC_SYNC_FORK,
             "IPC cannot be used with synchronous forks",
         ));
@@ -181,7 +178,7 @@ fn check_ipc(
     if *ipc {
         return Err(throw_plain_coded(
             context,
-            Plain::Error,
+            ErrorClass::Error,
             crate::modules::codes::IPC_ONE_PIPE,
             "Child process can have only one IPC pipe",
         ));
@@ -219,7 +216,22 @@ fn channel(context: &mut NativeContext<'_>, value: RootId) -> Result<Specificati
     }
     let bytes =
         context.has_builtin_brand_rooted(value, quench_runtime::BuiltinBrand::ArrayBufferView)?;
-    Err(invalid(context, value, bytes)?)
+    let rejection = if bytes {
+        Rejection::ForkInput
+    } else {
+        Rejection::StdioArgument
+    };
+    Err(invalid(context, value, rejection)?)
+}
+
+/// The channel a standard stdio name selects. Only array elements may also name `ipc`.
+fn standard_named(name: &str) -> Option<Specification> {
+    match name {
+        "pipe" | "overlapped" => Some(Specification::Pipe),
+        "ignore" => Some(Specification::Ignore),
+        "inherit" => Some(Specification::Inherit),
+        _ => None,
+    }
 }
 
 fn named_channel(
@@ -227,12 +239,12 @@ fn named_channel(
     value: RootId,
     name: &str,
 ) -> Result<Specification, RootedError> {
-    match name {
-        "pipe" | "overlapped" => Ok(Specification::Pipe),
-        "ignore" => Ok(Specification::Ignore),
-        "inherit" => Ok(Specification::Inherit),
-        "ipc" => Ok(Specification::Ipc),
-        _ => Err(invalid(context, value, true)?),
+    if name == "ipc" {
+        return Ok(Specification::Ipc);
+    }
+    match standard_named(name) {
+        Some(specification) => Ok(specification),
+        None => Err(invalid(context, value, Rejection::ForkInput)?),
     }
 }
 
@@ -386,10 +398,18 @@ fn numeric_descriptor(
     Ok(Specification::Descriptor(fd))
 }
 
+/// Which rejection an invalid `stdio` value gets: a buffer or string given to a fork, or any
+/// other bad `stdio` argument.
+#[derive(Clone, Copy)]
+enum Rejection {
+    ForkInput,
+    StdioArgument,
+}
+
 fn invalid(
     context: &mut NativeContext<'_>,
     value: RootId,
-    input: bool,
+    rejection: Rejection,
 ) -> Result<RootedError, RootedError> {
     let util = crate::host::shared_vm::commonjs::util_module(context)?;
     let key = context.string_rooted("inspect");
@@ -397,20 +417,24 @@ fn invalid(
     let undefined = context.undefined();
     let text = context.call_rooted(inspect, undefined, &[value])?;
     let text = context.to_string(text)?;
-    let (code, message) = if input {
-        (
+    let (code, message) = match rejection {
+        Rejection::ForkInput => (
             crate::modules::codes::INVALID_SYNC_FORK_INPUT,
             format!(
                 "Asynchronous forks do not support Buffer, TypedArray, DataView or string input: {text}"
             ),
-        )
-    } else {
-        (
+        ),
+        Rejection::StdioArgument => (
             crate::modules::codes::INVALID_ARG_VALUE,
             format!("The argument 'stdio' is invalid. Received {text}"),
-        )
+        ),
     };
-    Ok(throw_plain_coded(context, Plain::TypeError, code, &message))
+    Ok(throw_plain_coded(
+        context,
+        ErrorClass::TypeError,
+        code,
+        &message,
+    ))
 }
 
 #[path = "child_process_stdio_shared_vm/descriptors.rs"]

@@ -1,5 +1,6 @@
 //! Lowering one defined function of a module, from its streamed source into a function record.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 impl ModuleBindings<'_> {
@@ -29,12 +30,12 @@ impl ModuleBindings<'_> {
         // The body is streamed, inlined, from its source.
         let form = plan.lowered(position)?;
         let index = u32::try_from(position)
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm functions"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyFunctions))?;
         let signature = signatures.defined_signature(index).unwrap().clone();
         let params = u16::try_from(signature.params.len())
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm parameters"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyParameters))?;
         let results = u16::try_from(signature.results.len())
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm function results"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyFunctionResults))?;
         let frame = frame_of(self.name, &form, params, results)?;
         let mut lowering = self.lowering(frame, signatures, constants, settled);
         initialize_frame(&mut lowering, &form, params)?;
@@ -42,7 +43,7 @@ impl ModuleBindings<'_> {
             if lowering.controls.is_empty() {
                 return Err(Diagnostic::unsupported(
                     self.name,
-                    "operators after Wasm function end",
+                    WasmUnsupported::OperatorsAfterFunctionEnd,
                 ));
             }
             lowering.operator(operator)
@@ -115,7 +116,7 @@ fn frame_of(
     let locals = usize::from(params)
         .checked_add(form.locals.len())
         .and_then(|count| u16::try_from(count).ok())
-        .ok_or_else(|| Diagnostic::unsupported(name, "too many Wasm locals"))?;
+        .ok_or_else(|| Diagnostic::unsupported(name, WasmUnsupported::TooManyLocals))?;
     let (memory_registers, global_registers, mut reserved) = reserve_bindings(form);
     let local_base =
         (reserved.index() + usize::from(locals) <= MAX_REGISTER_LOCALS).then_some(reserved);
@@ -219,7 +220,7 @@ fn finish_function(
     if !lowering.controls.is_empty() {
         return Err(Diagnostic::unsupported(
             lowering.name,
-            "missing Wasm function end",
+            WasmUnsupported::MissingFunctionEnd,
         ));
     }
     let (mut function, lowering_constants) = wasm_function(lowering, params);

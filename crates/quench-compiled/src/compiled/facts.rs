@@ -125,10 +125,6 @@ pub mod lengths;
 pub mod ranges;
 #[path = "facts/run.rs"]
 pub mod run;
-#[path = "facts/widen.rs"]
-pub mod widen;
-#[path = "facts/written.rs"]
-pub mod written;
 pub use immediates::{constant_number, constant_type, immediate};
 pub use run::{Point, Seeds, Text, analyze_text};
 

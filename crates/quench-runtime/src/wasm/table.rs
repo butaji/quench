@@ -1,5 +1,6 @@
 //! Table operators use ordinary VM references and captured instance bindings.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::{Lowering, Reachability, WasmImportName, WasmReferenceInitializer};
 use crate::{Diagnostic, bytecode::Register, staged::wasm_emit};
 use wasmparser::{Operator, RefType, TableType};
@@ -69,7 +70,7 @@ impl Lowering<'_> {
         self.tables
             .get(index as usize)
             .map(|table| table.ty.element_type)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm table index out of bounds"))
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::TableIndexOutOfBounds))
     }
 
     pub(super) fn table_operator(&mut self, operator: &Operator<'_>) -> Result<bool, Diagnostic> {
@@ -109,10 +110,10 @@ impl Lowering<'_> {
             .intern(self.name, super::WasmCallableType::Declared(type_index))?;
         let shape = self.signatures.type_signature(signature).unwrap();
         let params = u16::try_from(shape.params.len()).map_err(|_| {
-            Diagnostic::unsupported(self.name, "too many reference-call parameters")
+            Diagnostic::unsupported(self.name, WasmUnsupported::TooManyReferenceCallParameters)
         })?;
         let results = u16::try_from(shape.results.len())
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many reference-call results"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyReferenceCallResults))?;
         if self.path == Reachability::Live {
             let target = self.pop()?;
             self.emit_call_target(table, target, signature)?;
@@ -152,7 +153,7 @@ impl Lowering<'_> {
         }) {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "unsupported indirect-call table type",
+                WasmUnsupported::UnsupportedIndirectCallTable,
             ));
         }
         Ok(Some(table_index))
@@ -195,7 +196,7 @@ impl Lowering<'_> {
         self.signatures
             .get(function_index as usize)
             .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "Wasm function reference out of bounds")
+                Diagnostic::unsupported(self.name, WasmUnsupported::FunctionReferenceOutOfBounds)
             })?;
         if self.path == Reachability::Live {
             let result = self.push()?;
@@ -323,7 +324,7 @@ impl Lowering<'_> {
         ) {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "incompatible Wasm table copy types",
+                WasmUnsupported::IncompatibleTableCopyTypes,
             ));
         }
         Ok(Some(src_table))

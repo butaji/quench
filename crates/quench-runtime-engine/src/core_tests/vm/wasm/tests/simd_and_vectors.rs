@@ -3,26 +3,6 @@
 use super::*;
 use crate::compiled::CompiledProgramOps1 as _;
 
-/// A `v128` access at `offset`.
-fn vector_memarg(offset: u64) -> wasmparser::MemArg {
-    wasmparser::MemArg {
-        align: 0,
-        max_align: 4,
-        offset,
-        memory: 0,
-    }
-}
-
-/// A 32-bit access at `offset`.
-fn word_memarg(offset: u64) -> wasmparser::MemArg {
-    wasmparser::MemArg {
-        align: 2,
-        max_align: 2,
-        offset,
-        memory: 0,
-    }
-}
-
 /// The signature of `params` i32 parameters, with one i32 result when `result` is set.
 fn i32_signature(params: usize, result: bool) -> quench_runtime::WasmSignature {
     quench_runtime::WasmSignature {
@@ -87,7 +67,7 @@ fn word_store_operators() -> Vec<Operator<'static>> {
         Operator::LocalGet { local_index: 0 },
         Operator::LocalGet { local_index: 1 },
         Operator::I32Store {
-            memarg: word_memarg(0),
+            memarg: memarg(2, 2, 0),
         },
         Operator::End,
     ]
@@ -98,7 +78,7 @@ fn word_load_operators() -> Vec<Operator<'static>> {
     vec![
         Operator::LocalGet { local_index: 0 },
         Operator::I32Load {
-            memarg: word_memarg(0),
+            memarg: memarg(2, 2, 0),
         },
         Operator::End,
     ]
@@ -126,22 +106,22 @@ fn simd_lane_operators() -> Vec<Operator<'static>> {
         Operator::LocalGet { local_index: 1 },
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(0),
+            memarg: memarg(0, 4, 0),
         },
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(16),
+            memarg: memarg(0, 4, 16),
         },
         Operator::I64x2Add,
         Operator::LocalGet { local_index: 2 },
         Operator::I64x2Shl,
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(0),
+            memarg: memarg(0, 4, 0),
         },
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(16),
+            memarg: memarg(0, 4, 16),
         },
         Operator::I8x16Shuffle {
             lanes: simd_shuffle_lanes(),
@@ -156,26 +136,26 @@ fn simd_kernel_operators() -> Vec<Operator<'static>> {
     vec![
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(0),
+            memarg: memarg(0, 4, 0),
         },
         Operator::I64x2ExtMulLowI32x4U,
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(16),
+            memarg: memarg(0, 4, 16),
         },
         Operator::I32x4Mul,
         Operator::I8x16Popcnt,
         Operator::V128Store {
-            memarg: vector_memarg(0),
+            memarg: memarg(0, 4, 0),
         },
         Operator::LocalGet { local_index: 1 },
         Operator::LocalGet { local_index: 1 },
         Operator::V128Load {
-            memarg: vector_memarg(0),
+            memarg: memarg(0, 4, 0),
         },
         Operator::I32x4ExtractLane { lane: 2 },
         Operator::I32Store {
-            memarg: word_memarg(16),
+            memarg: memarg(2, 2, 16),
         },
         Operator::End,
     ]
@@ -293,15 +273,15 @@ fn vector_binding_double() -> Vec<Operator<'static>> {
         Operator::LocalGet { local_index: 0 },
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(0),
+            memarg: memarg(0, 4, 0),
         },
         Operator::LocalGet { local_index: 0 },
         Operator::V128Load {
-            memarg: vector_memarg(0),
+            memarg: memarg(0, 4, 0),
         },
         Operator::I64x2Add,
         Operator::V128Store {
-            memarg: vector_memarg(16),
+            memarg: memarg(0, 4, 16),
         },
         Operator::End,
     ]

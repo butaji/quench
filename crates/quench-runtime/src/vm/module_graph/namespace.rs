@@ -43,7 +43,7 @@ impl Vm {
                 .realm
                 .promise
                 .modules
-                .get_mut(&module_cache_key(&linked_module.name, "javascript"))
+                .get_mut(&javascript_cache_key(&linked_module.name))
             {
                 record.retain_instantiation();
             }
@@ -77,7 +77,7 @@ impl Vm {
         module: &ModuleSource,
     ) -> Result<crate::SynchronousModule<Value>, JsError> {
         use crate::SynchronousModule;
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         let linked = match self.instantiate_static_module_graph(p, module, None) {
             Ok(linked) => linked,
             Err(error) => {
@@ -239,7 +239,7 @@ impl Vm {
         name: String,
         exports: Vec<(String, StaticModuleValue)>,
     ) -> Result<Value, JsError> {
-        let key = module_cache_key(&name, "javascript");
+        let key = javascript_cache_key(&name);
         if let Some(ModuleOutcome::Evaluated(namespace)) = self
             .realm
             .promise

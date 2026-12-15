@@ -31,7 +31,7 @@ impl Emitter<'_, '_> {
             builder.create_block(),
             builder.create_block(),
         );
-        wasm_table_rules::branch(self.machine(), same_signature, (resolve, &[]), (slow, &[]));
+        wasm_table_rules::branch_if(self.machine(), same_signature, (resolve, &[]), (slow, &[]));
         self.enter(resolve);
         let body = self.present_body(address, TableTarget::BODY, slow);
         self.native_instance_call(
@@ -130,7 +130,7 @@ impl Emitter<'_, '_> {
             let length = self.passed_length();
             let (status, bits) =
                 self.call_body_values(body, signature, &arguments, (self.base, length));
-            wasm_table_rules::jump(self.machine(), done, &[status, bits]);
+            wasm_table_rules::goto(self.machine(), done, &[status, bits]);
         }
     }
 
@@ -160,6 +160,6 @@ impl Emitter<'_, '_> {
         self.enter(switched);
         let status = self.body.core.builder.block_params(switched)[0];
         let bits = self.result_bits(signature, buffers.1);
-        wasm_table_rules::jump(self.machine(), done, &[status, bits]);
+        wasm_table_rules::goto(self.machine(), done, &[status, bits]);
     }
 }

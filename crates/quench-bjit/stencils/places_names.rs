@@ -1,13 +1,11 @@
-//! The `Places` methods the key, iteration and naming rows reach through the staged steps: the
+//! The `Places` methods the key and iteration rows reach through the staged steps: the
 //! for-in fast arm the frame answers `Frame::for_in_next` with, the `typeof` result table at hole 2,
-//! and the record and empty-string words the site rows read from the payload.
+//! and the record words the site rows read from the payload.
 //!
 //! `Frame<Concrete> for Places` is one impl in `places.rs`, so that impl forwards to these methods:
 //! `for_in_next` to `listed_next_key`, `typeof_string` to `typeof_entry` (the lead adds the forwarders).
 
-use crate::layout::{
-    JS_STEP_EMPTY_STRING, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE,
-};
+use crate::layout::JS_STEP_OBJECT_RECORD_BASE;
 use crate::places::{Places, View};
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
@@ -19,18 +17,6 @@ impl<V: View> Places<V> {
     #[inline(always)]
     pub(crate) fn object_records(&self) -> u64 {
         word_at(payload(&self.s), JS_STEP_OBJECT_RECORD_BASE)
-    }
-
-    /// The function record table the naming site reads (`JS_STEP_FUNCTION_RECORD_BASE`).
-    #[inline(always)]
-    pub(crate) fn function_records(&self) -> u64 {
-        word_at(payload(&self.s), JS_STEP_FUNCTION_RECORD_BASE)
-    }
-
-    /// The empty string the naming site writes where a function has no name (`JS_STEP_EMPTY_STRING`).
-    #[inline(always)]
-    pub(crate) fn empty_string(&self) -> u64 {
-        word_at(payload(&self.s), JS_STEP_EMPTY_STRING)
     }
 
     /// The fast arm of `ForInNext`: the state's next key where its memo proves the snapshot current

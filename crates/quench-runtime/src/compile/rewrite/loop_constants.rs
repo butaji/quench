@@ -169,7 +169,7 @@ impl Hoister {
             base: Register::from_raw(function.registers),
             usable,
             analysis,
-            protected: function_protected_positions(function),
+            protected: function.protected_positions(),
             handled,
             parameters,
             touched: BitSet::new(len),

@@ -1,8 +1,8 @@
 //! `perf_hooks`' shared helpers: the group's shared data, private-slot and receiver checks,
 //! the errors, the class, method and getter definers, and the monotonic clock.
-use crate::modules::event_target_shared_vm::{
-    Attrs, DataValue, Key as TableKey, Member as TableMember, install_members,
-};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key as TableKey, Member};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use super::*;
 use crate::host::shared_vm::MarkedOperation;
 
@@ -47,13 +47,7 @@ pub(in crate::modules) fn attach_slot(
     value: RootId,
 ) -> Result<(), RootedError> {
     let key = api_member(c, slot)?;
-    install_members(
-        c,
-        object,
-        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[value],
-    )?;
+    define_data(c, object, &[(TableKey::Rooted(key), value)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -86,7 +80,6 @@ pub(in crate::modules) fn illegal_constructor(c: &mut Context<'_>) -> RootedErro
     )
 }
 
-
 pub(in crate::modules) fn type_error_arg(
     c: &mut Context<'_>,
     value: RootId,
@@ -97,7 +90,6 @@ pub(in crate::modules) fn type_error_arg(
         Ok(error) | Err(error) => error,
     }
 }
-
 
 /// `${value}`, a symbol throwing.
 pub(in crate::modules) fn to_text(
@@ -145,13 +137,7 @@ pub(in crate::modules) fn define_inspect(
 ) -> Result<(), RootedError> {
     let key = api_member(c, api::INSPECT)?;
     let function = c.host_function_named(op.id(), "[nodejs.util.inspect.custom]")?;
-    install_members(
-        c,
-        holder,
-        &[TableMember::Data(TableKey::Rooted(key), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[function],
-    )?;
+    define_data(c, holder, &[(TableKey::Rooted(key), function)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -166,21 +152,9 @@ pub(in crate::modules) fn class(
 ) -> Outcome {
     let class = c.host_constructor_named(constructor.id(), name)?;
     let length = c.number(length);
-    install_members(
-        c,
-        class,
-        &[TableMember::Data(TableKey::Name("length"), DataValue::Capture(0))],
-        Attrs::CONFIGURABLE,
-        &[length],
-    )?;
+    define_data(c, class, &[(TableKey::Name("length"), length)], Attrs::CONFIGURABLE)?;
     let prototype = get(c, class, "prototype")?;
-    install_members(
-        c,
-        class,
-        &[TableMember::Data(TableKey::Name("prototype"), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, class, &[(TableKey::Name("prototype"), prototype)], Attrs::of(&[]))?;
     if let Some(parent) = parent {
         c.set_prototype_rooted(class, parent)?;
         let parent_prototype = get(c, parent, "prototype")?;

@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{
-    throw_plain_coded, throw_plain_text_coded, throw_with_code, Plain,
+    ErrorClass, throw_plain_coded, throw_plain_text_coded, throw_with_code,
 };
 
 /// `process.getuid()`, `geteuid()`, `getgid()` and `getegid()`: the libc call of the same
@@ -97,6 +97,12 @@ pub(super) fn throw_os_process_error(
     Ok(context.throw(error))
 }
 
+/// The libuv name of a (positive) errno, `UNKNOWN` when the uv table does not name it.
+fn errno_code(errno: i32) -> &'static str {
+    crate::modules::util_system_error_shared_vm::system_error_entry(-f64::from(errno))
+        .map_or("UNKNOWN", |(code, _)| code)
+}
+
 /// Node's C++ `ErrnoException`: `"<code>, <strerror>"`, then ` '<path>'` when a path is
 /// given, with `errno` (positive), `code`, `path` and `syscall` set in that order.
 pub(crate) fn errno_exception(
@@ -105,8 +111,7 @@ pub(crate) fn errno_exception(
     syscall: &str,
     path: Option<&str>,
 ) -> Result<RootId, RootedError> {
-    let code = super::super::util_system_error_shared_vm::system_error_code(-f64::from(errno))
-        .unwrap_or("UNKNOWN");
+    let code = errno_code(errno);
     // libc's message is copied before any other host operation can overwrite it.
     let description = unsafe {
         std::ffi::CStr::from_ptr(libc::strerror(errno))
@@ -203,7 +208,7 @@ fn apply_credential(
     if errno == 0 {
         return Ok(context.undefined());
     }
-    let code = errno_name(errno);
+    let code = errno_code(errno);
     let message = unsafe {
         std::ffi::CStr::from_ptr(libc::strerror(errno))
             .to_string_lossy()
@@ -211,7 +216,7 @@ fn apply_credential(
     };
     Err(throw_plain_text_coded(
         context,
-        Plain::Error,
+        ErrorClass::Error,
         code,
         &format!("{code}, {message}"),
     ))
@@ -290,35 +295,11 @@ pub(super) fn throw_process_error(
     Ok(throw_plain_coded(
         context,
         if type_error {
-            Plain::TypeError
+            ErrorClass::TypeError
         } else {
-            Plain::Error
+            ErrorClass::Error
         },
         code,
         message,
     ))
-}
-
-const ERRNO_NAMES: &[(i32, &str)] = &[
-    (libc::EPERM, "EPERM"),
-    (libc::EACCES, "EACCES"),
-    (libc::ENOENT, "ENOENT"),
-    (libc::EIO, "EIO"),
-    (libc::EBADF, "EBADF"),
-    (libc::EAGAIN, "EAGAIN"),
-    (libc::ENOMEM, "ENOMEM"),
-    (libc::EFAULT, "EFAULT"),
-    (libc::ENOTDIR, "ENOTDIR"),
-    (libc::ELOOP, "ELOOP"),
-    (libc::ETXTBSY, "ETXTBSY"),
-    (libc::E2BIG, "E2BIG"),
-    (libc::EINVAL, "EINVAL"),
-    (libc::ENOSYS, "ENOSYS"),
-];
-
-fn errno_name(errno: i32) -> &'static str {
-    ERRNO_NAMES
-        .iter()
-        .find(|&&(code, _)| code == errno)
-        .map_or("UNKNOWN", |&(_, name)| name)
 }

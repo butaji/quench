@@ -45,15 +45,7 @@ impl Vm {
                 Native::TemporalInstantEpochMillisecondsGetter,
             ),
         ] {
-            let getter = self.native_value(native);
-            self.set_builtin_function_name(getter, &format!("get {name}"))?;
-            let key = self.intern_atom(name);
-            self.set_property_with_attributes(
-                prototype,
-                key,
-                Value::UNDEFINED,
-                PropertyAttributes::builtin_accessor(Some(getter), None),
-            )?;
+            self.install_getter(prototype, name, native)?;
         }
         Ok(())
     }
@@ -84,17 +76,4 @@ impl Vm {
         Ok(())
     }
 
-    fn install_instant_to_string_tag(&mut self, prototype: Value) -> Result<(), JsError> {
-        let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::ToStringTag) else {
-            return Ok(());
-        };
-        let tag = self.allocate_string("Temporal.Instant".into());
-        self.set_symbol_property(prototype, symbol, tag)?;
-        self.set_property_attributes(
-            prototype,
-            PropertyKey::symbol(symbol),
-            PropertyAttributes::READ_ONLY,
-        );
-        Ok(())
-    }
 }

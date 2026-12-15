@@ -8,34 +8,26 @@ use super::{Edge, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
 use crate::typed_ir::Type;
 
-#[path = "register_frame/row.rs"]
 mod row;
 pub(crate) use row::Row;
 
-#[path = "register_frame/operands.rs"]
 mod operands;
 pub(crate) use operands::{bound_this, wasm_operand, wasm_result};
 pub use operands::{
     jump_if, load_this, logical_not, read_arguments_binding, read_initialized_local, read_local,
     write_initialized_local, write_local,
 };
-#[path = "register_frame/values.rs"]
 mod values;
 pub use values::{Constant, Step, WasmRep};
-#[path = "register_frame/wasm_frame.rs"]
 mod wasm_frame;
 pub use wasm_frame::WasmFrame;
-#[path = "register_frame/environment_frame.rs"]
 mod environment_frame;
 pub use environment_frame::EnvironmentFrame;
-#[path = "register_frame/allocation_frame.rs"]
 mod allocation_frame;
 pub use allocation_frame::AllocationFrame;
-#[path = "register_frame/host_step_frame.rs"]
 mod host_step_frame;
 pub use host_step_frame::HostStepFrame;
 #[cfg(not(stencil_build))]
-#[path = "register_frame/slots.rs"]
 mod slots;
 #[cfg(not(stencil_build))]
 pub use slots::{Slots, slot_define_this, slot_read, slot_write};

@@ -336,20 +336,7 @@ impl Miss {
 }
 
 /// Reads and writes of the head's fields go through the head (`JsStepDispatch::head`).
-impl Deref for JsStepDispatch {
-    type Target = JsStepHead<Value>;
-    #[inline]
-    fn deref(&self) -> &JsStepHead<Value> {
-        &self.head
-    }
-}
-
-impl DerefMut for JsStepDispatch {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut JsStepHead<Value> {
-        &mut self.head
-    }
-}
+crate::delegate_deref!(mut JsStepDispatch => JsStepHead<Value>, head);
 
 impl ExitKind {
     #[inline]

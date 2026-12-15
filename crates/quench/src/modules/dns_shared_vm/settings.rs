@@ -2,7 +2,7 @@
 //! id.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// The address family a `setServers` entry names.
 const FAMILY_IPV4: i32 = 4;
@@ -144,7 +144,7 @@ fn secondary_address(
 fn invalid_argument(c: &mut Context<'_>, message: &str) -> RootedError {
     throw_plain_coded(
         c,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_VALUE,
         message,
     )

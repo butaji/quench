@@ -114,7 +114,9 @@ impl Vm {
                 store_option_value(self, p, value, key, &mut options.trailing_zero_display)
             }
             "roundingMode" => self.read_rounding_mode_option(p, value, draft),
-            "currency" | "numberingSystem" | "unit" => self.read_code_option(p, key, value, draft),
+            "currency" => self.read_currency_option(p, value, draft),
+            "numberingSystem" => self.read_numbering_system_option(p, value, draft),
+            "unit" => self.read_unit_option(p, value, draft),
             "useGrouping" => self.read_grouping_option(p, value, draft),
             _ => self.read_digit_option(p, key, value, draft),
         }
@@ -128,21 +130,6 @@ impl Vm {
     ) -> Result<(), JsError> {
         draft.options.rounding_mode = parse_option_value(self, p, value, "roundingMode")?;
         Ok(())
-    }
-
-    fn read_code_option(
-        &mut self,
-        p: &ResidualProgram,
-        key: &str,
-        value: Value,
-        draft: &mut NumberOptionsDraft,
-    ) -> Result<(), JsError> {
-        match key {
-            "currency" => self.read_currency_option(p, value, draft),
-            "numberingSystem" => self.read_numbering_system_option(p, value, draft),
-            "unit" => self.read_unit_option(p, value, draft),
-            _ => Ok(()),
-        }
     }
 
     fn read_currency_option(

@@ -1,6 +1,7 @@
 //! execFile's output: stdout and stderr chunks counted against maxBuffer, the kill that a
 //! limit or timeout triggers, and the collected output a completion reports.
 use super::*;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 
 /// A stdout or stderr chunk. Past maxBuffer only the part that fits is kept, and the child is
 /// killed.
@@ -79,7 +80,7 @@ fn exceed_max_buffer(
 ) -> Result<(), RootedError> {
     let error = plain_coded(
         context,
-        Plain::RangeError,
+        ErrorClass::RangeError,
         crate::modules::codes::CHILD_PROCESS_STDIO_MAXBUFFER,
         &format!("{kind} maxBuffer length exceeded"),
     )?;

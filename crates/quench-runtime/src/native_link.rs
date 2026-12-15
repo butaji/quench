@@ -2,12 +2,16 @@
 
 mod exports;
 mod footprint;
+#[cfg(feature = "native-execution")]
+mod image_host;
 mod link;
 mod payload;
 pub use exports::{DynamicInterface, ExportPolicy};
 pub use footprint::NativeImageFootprint;
 pub use link::{NativeLinkAudit, NativeSupport, checked_output};
 pub use payload::{PayloadReduction, remove_offline_symbols};
+#[cfg(feature = "native-execution")]
+pub use image_host::{CoreImage, ImageExit, ImageHost, run_image};
 
 /// The little-endian 32-bit word of each symbol of `executable` whose name holds `marker`:
 /// statics the linker kept because the code it kept refers to them.

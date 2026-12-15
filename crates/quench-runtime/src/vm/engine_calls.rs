@@ -10,7 +10,6 @@ use super::engine_types::CallContext;
 use super::engine_types::*;
 use super::*;
 
-#[path = "engine_calls/contract.rs"]
 mod contract;
 use contract::define_engine_contract;
 

@@ -1,6 +1,7 @@
 //! The `readline` and `readline/promises` module objects.
 
-use crate::modules::event_target_shared_vm::{DataValue, Key};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::Key;
 use super::install::base_interface;
 use super::legacy::legacy_interface;
 use super::{MODULE_CACHE, PROMISES_CACHE, text};
@@ -102,23 +103,11 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let interface = legacy_interface(c, base)?;
     let module = c.object_rooted()?;
     let key = text(c, "Interface");
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[interface],
-    )?;
+    define_data(c, module, &[(Key::Rooted(key), interface)], Attrs::ENUMERABLE)?;
     install_members(c, module, &MODULE_FUNCTIONS, Attrs::ENUMERABLE, &[interface])?;
     let promises = promises_module(c)?;
     let key = text(c, "promises");
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[promises],
-    )?;
+    define_data(c, module, &[(Key::Rooted(key), promises)], Attrs::ENUMERABLE)?;
     let retained = c.retain(module)?;
     shared
         .borrow_mut()
@@ -173,21 +162,9 @@ pub(crate) fn promises_module(c: &mut Context<'_>) -> Outcome {
     let readline = promises_readline_class(c)?;
     let module = c.object_rooted()?;
     let key = text(c, "Interface");
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[interface],
-    )?;
+    define_data(c, module, &[(Key::Rooted(key), interface)], Attrs::ENUMERABLE)?;
     let key = text(c, "Readline");
-    install_members(
-        c,
-        module,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[readline],
-    )?;
+    define_data(c, module, &[(Key::Rooted(key), readline)], Attrs::ENUMERABLE)?;
     let create = [Member::Method(Method::named(
         "createInterface",
         crate::host::shared_vm::marked_operation!("readlineCreateInterface"),

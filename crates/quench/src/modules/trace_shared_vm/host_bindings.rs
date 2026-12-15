@@ -1,8 +1,9 @@
 //! The bindings that are not builders of the operation table: `constants`, the `tty_wrap`
 //! handle and the module protocol binding.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// The `constants` binding.
 pub(crate) fn binding_constants(
@@ -67,23 +68,18 @@ pub(super) fn tty_binding(context: &mut NativeContext<'_>) -> Result<RootId, Roo
     for (name, operation, length) in TTY_METHODS {
         let function = context.host_function_named(operation.id(), name)?;
         let length = context.number(length);
-        install_members(
+        define_data(
             context,
             function,
-            &[Member::Data(Key::Name("length"), DataValue::Capture(0))],
+            &[(Key::Name("length"), length)],
             Attrs::CONFIGURABLE,
-            &[length],
         )?;
         let install_key = context.string_rooted(name);
-        install_members(
+        define_data(
             context,
             prototype,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Rooted(install_key), function)],
             Attrs::HIDDEN,
-            &[function],
         )?;
     }
     put(context, binding, "TTY", class)?;

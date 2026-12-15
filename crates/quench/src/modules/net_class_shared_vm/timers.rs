@@ -1,7 +1,8 @@
 //! The Socket's inactivity timeout: the timer it arms, its duration and `setTimeout`.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::is_nullish;
 
 pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedError> {
@@ -11,16 +12,7 @@ pub(crate) fn clear_timeout_timer(c: &mut Context<'_>, socket: RootId) -> Result
         call_method(c, global, "clearTimeout", &[timer])?;
     }
     let null = c.null();
-    install_members(
-        c,
-        socket,
-        &[Member::Data(
-            Key::Name(TIMEOUT_TIMER),
-            DataValue::Capture(0),
-        )],
-        Attrs::HIDDEN,
-        &[null],
-    )
+    define_data(c, socket, &[(Key::Name(TIMEOUT_TIMER), null)], Attrs::HIDDEN)
 }
 
 /// Restart the inactivity timer of a connected socket with a timeout.
@@ -40,16 +32,7 @@ pub(crate) fn socket_reset_timeout(c: &mut Context<'_>, this: RootId, _: &[RootI
         let global = c.global_root()?;
         let timer = call_method(c, global, "setTimeout", &[fire, timeout])?;
         invoke(c, "unrefTimeout", &[timer])?;
-        install_members(
-            c,
-            this,
-            &[Member::Data(
-                Key::Name(TIMEOUT_TIMER),
-                DataValue::Capture(0),
-            )],
-            Attrs::HIDDEN,
-            &[timer],
-        )?;
+        define_data(c, this, &[(Key::Name(TIMEOUT_TIMER), timer)], Attrs::HIDDEN)?;
     }
     Ok(c.undefined())
 }
@@ -95,13 +78,7 @@ pub(crate) fn socket_set_timeout(c: &mut Context<'_>, this: RootId, args: &[Root
         call_method(c, this, method, &[event, callback])?;
     }
     set(c, this, "timeout", timeout)?;
-    install_members(
-        c,
-        this,
-        &[Member::Data(Key::Name(TIMEOUT), DataValue::Capture(0))],
-        Attrs::HIDDEN,
-        &[timeout],
-    )?;
+    define_data(c, this, &[(Key::Name(TIMEOUT), timeout)], Attrs::HIDDEN)?;
     socket_reset_timeout(c, this, &[])?;
     Ok(this)
 }

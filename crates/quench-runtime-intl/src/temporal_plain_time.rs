@@ -59,20 +59,13 @@ impl Vm {
         self.set_builtin_function_name(constructor, "PlainTime")?;
         let prototype = self.object();
         self.proto.temporal_plain_time = prototype;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
+        self.link_constructor(constructor, prototype)?;
         self.set_builtin_named(p, constructor, "compare", Native::TemporalPlainTimeCompare)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
         self.set_builtin_named(p, constructor, "from", Native::TemporalPlainTimeFrom)?;
         self.install_plain_time_methods(p, prototype)?;
         self.install_plain_time_getters(prototype)?;
         self.set_builtin_named(p, prototype, "valueOf", Native::TemporalPlainTimeValueOf)?;
-        self.install_plain_time_to_string_tag(prototype)?;
+        self.install_temporal_to_string_tag(prototype, "PlainTime")?;
         self.set_builtin_value_named(temporal, "PlainTime", constructor)
     }
 

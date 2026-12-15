@@ -264,9 +264,6 @@ impl<S: Stage> Stage for Guided<S> {
     fn guard(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()> {
         self.guard_of(cond, miss)
     }
-    fn guard_status(&mut self, cond: Self::Cond, miss: Self::Miss) -> Option<()> {
-        self.guard_of(cond, miss)
-    }
     fn known(&self, cond: Self::Cond) -> Option<bool> {
         cond.1.known().or_else(|| self.inner_ref().known(cond.0))
     }
@@ -287,30 +284,18 @@ impl<S: Stage> Stage for Guided<S> {
             (top.1, undefined.1, prefix, passed_abstract, registers)
         );
     }
-    fn find_span(
+    fn search_span(
         &mut self,
+        direction: crate::staged::spans::Direction,
         text: UnitSpan<Self::Word>,
         needle: UnitSpan<Self::Word>,
         from: Self::Word,
     ) -> (Self::Cond, Self::Word) {
         let (text_inner, text_abstract) = split_span(text);
         let (needle_inner, needle_abstract) = split_span(needle);
-        let (cond, word) = self.inner().find_span(text_inner, needle_inner, from.0);
+        let (cond, word) = self.inner().search_span(direction, text_inner, needle_inner, from.0);
         let (cond_abstract, word_abstract) =
-            self.abstract_op(|f| f.find_span(text_abstract, needle_abstract, from.1));
-        ((cond, cond_abstract), (word, word_abstract))
-    }
-    fn rfind_span(
-        &mut self,
-        text: UnitSpan<Self::Word>,
-        needle: UnitSpan<Self::Word>,
-        from: Self::Word,
-    ) -> (Self::Cond, Self::Word) {
-        let (text_inner, text_abstract) = split_span(text);
-        let (needle_inner, needle_abstract) = split_span(needle);
-        let (cond, word) = self.inner().rfind_span(text_inner, needle_inner, from.0);
-        let (cond_abstract, word_abstract) =
-            self.abstract_op(|f| f.rfind_span(text_abstract, needle_abstract, from.1));
+            self.abstract_op(|f| f.search_span(direction, text_abstract, needle_abstract, from.1));
         ((cond, cond_abstract), (word, word_abstract))
     }
     fn span_equal_at(

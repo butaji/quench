@@ -5,8 +5,8 @@ use crate::compiled_ext_traits::*;
 use crate::compiled::CodeMemory;
 use crate::compiled::admission::CompiledUnit;
 
-use cranelift_codegen::ir::{self, MemFlagsData, types};
-use cranelift_codegen::isa::TargetIsa;
+use quench_emit::codegen::ir::{self, MemFlagsData, types};
+use quench_emit::codegen::isa::TargetIsa;
 use quench_regexp::backtrack::native::{
     NativeBuild, NativeCode, NativeCompiler, NativeFn, NativePlan,
 };

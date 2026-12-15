@@ -12,8 +12,8 @@ impl Vm {
         module: ModuleSource,
         active: &mut ModuleEvaluationStack,
     ) -> Result<(), JsError> {
-        match request.module_type.as_deref().unwrap_or("javascript") {
-            "javascript" => self.evaluate_static_module_source(p, module, active),
+        match request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) {
+            JAVASCRIPT_MODULE_TYPE => self.evaluate_static_module_source(p, module, active),
             module_type @ ("json" | "text" | "bytes") => {
                 self.evaluate_static_synthetic_module(p, &module, module_type)?;
                 Ok(())
@@ -32,7 +32,7 @@ impl Vm {
             .realm
             .promise
             .modules
-            .get(&module_cache_key(name, "javascript"))
+            .get(&javascript_cache_key(name))
             .and_then(|record| record.program)
             .and_then(|id| self.programs.get(id))
             .filter(|program| {
@@ -69,7 +69,7 @@ impl Vm {
         precompiled: Option<ProgramId>,
         graph: &mut Vec<(ModuleSource, ProgramId)>,
     ) -> Result<(), JsError> {
-        let key = module_cache_key(&module.name, "javascript");
+        let key = javascript_cache_key(&module.name);
         let existing = self.realm.promise.modules.get(&key);
         if existing.is_some_and(|record| {
             matches!(
@@ -163,7 +163,7 @@ impl Vm {
         self.realm
             .promise
             .modules
-            .get_mut(&module_cache_key(&module.name, "javascript"))
+            .get_mut(&javascript_cache_key(&module.name))
             .expect("module program registered before resolution")
             .resolved_requests = dependencies
             .iter()
@@ -171,7 +171,7 @@ impl Vm {
             .collect();
         for (request, dependency) in residual.module_requests.iter().zip(dependencies) {
             if request.phase == crate::bytecode::ModuleRequestPhase::Evaluation
-                && request.module_type.as_deref().unwrap_or("javascript") == "javascript"
+                && request.module_type.as_deref().unwrap_or(JAVASCRIPT_MODULE_TYPE) == JAVASCRIPT_MODULE_TYPE
             {
                 self.collect_static_module_programs(p, &dependency, None, graph)?;
             }
@@ -189,7 +189,7 @@ impl Vm {
         if active.contains(&identity) {
             return Ok(());
         }
-        let cache_key = module_cache_key(&module.name, "javascript");
+        let cache_key = javascript_cache_key(&module.name);
         if !self.load_static_module_for_evaluation(p, &module, &cache_key)? {
             return Ok(());
         }
@@ -397,7 +397,7 @@ impl Vm {
                 self.realm.promise.waiting_static_modules.push(module);
                 continue;
             }
-            let cache_key = module_cache_key(&module.name, "javascript");
+            let cache_key = javascript_cache_key(&module.name);
             let Some(record) = self.realm.promise.modules.get(&cache_key) else {
                 continue;
             };

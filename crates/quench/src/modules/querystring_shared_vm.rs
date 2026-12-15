@@ -1,8 +1,9 @@
 //! `node:querystring` in Rust (lib/querystring.js and internal/querystring.js), over
 //! UTF-16 code units as the JavaScript implementation reads them.
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, Context};
-use quench_runtime::units::HEXADECIMAL_RADIX;
+use quench_runtime::units::{HEXADECIMAL_RADIX, hex_value};
 use quench_runtime::{RootId, RootedError, ValueType};
 
 pub(crate) const PERCENT: u16 = b'%' as u16;
@@ -91,13 +92,6 @@ fn unreserved(unit: u16) -> bool {
         .is_ok_and(|byte| byte.is_ascii_alphanumeric() || b"!'()*-._~".contains(&byte))
 }
 
-fn hex_value(unit: u16) -> Option<u8> {
-    u8::try_from(unit)
-        .ok()
-        .and_then(|byte| (byte as char).to_digit(HEXADECIMAL_RADIX))
-        .map(|digit| digit as u8)
-}
-
 /// `node:querystring`. Its functions share data (`Codecs`): the module and its own codecs.
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = c.object_rooted()?;
@@ -114,25 +108,18 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
                 let function = c.host_function_named_with_data(operation_name, name, data)?;
                 let key = c.string_rooted("length");
                 let length = c.number(length);
-                install_members(
+                define_data(
                     c,
                     function,
-                    &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
+                    &[(Key::Rooted(key), length)],
                     Attrs::CONFIGURABLE,
-                    &[length],
                 )?;
                 created.push((operation_name, function));
                 function
             }
         };
         let key = c.string_rooted(export);
-        install_members(
-            c,
-            module,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[function],
-        )?;
+        define_data(c, module, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
     }
     for (slot, export) in [(DATA_ESCAPE, "escape"), (DATA_UNESCAPE, "unescape")] {
         let function = c.get_named_property_rooted(module, export)?;

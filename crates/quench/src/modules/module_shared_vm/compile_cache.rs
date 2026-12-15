@@ -2,7 +2,7 @@
 //! its status, and flushing or locating the cache is a no-op.
 
 use super::*;
-use crate::modules::node_errors_shared_vm::{Plain, throw_plain_coded};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 /// `module.constants.compileCacheStatus`.
 pub(super) const COMPILE_CACHE_STATUS: &[(&str, f64)] = &[
@@ -83,7 +83,7 @@ fn validate_cache_options(
 fn invalid_directory(context: &mut NativeContext<'_>) -> RootedError {
     throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         "The \"directory\" argument must be of type string.",
     )

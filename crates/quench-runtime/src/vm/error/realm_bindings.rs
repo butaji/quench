@@ -1,7 +1,6 @@
 //! error objects: realm bindings.
 
 use super::*;
-#[path = "realm_bindings/function_prototype.rs"]
 mod function_prototype;
 
 /// The globals a realm shares with the realm it is created from: the intrinsic constructors,
@@ -61,14 +60,7 @@ impl Vm {
             .intrinsics
             .function_constructors
             .insert((self.realm.globals, Native::Function), function);
-        self.set_builtin_value_named(function, "prototype", self.proto.function)?;
-        let prototype = self.prototype_atom();
-        self.set_property_attributes(
-            function,
-            PropertyKey::string(prototype),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(self.proto.function, "constructor", function)?;
+        self.link_frozen_constructor(function, self.proto.function)?;
         self.set_builtin_value_named(
             self.proto.function,
             "length",

@@ -472,5 +472,4 @@ impl Drop for LaneProofScope {
 }
 
 #[cfg(test)]
-#[path = "array_proofs/tests.rs"]
 mod tests;

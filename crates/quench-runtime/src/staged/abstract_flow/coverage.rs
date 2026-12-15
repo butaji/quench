@@ -227,7 +227,7 @@ mod tests {
             I::new(Op::LoadConst, 1, 0, 0, 0),
             I::new(Op::LoadConst, 2, 0, 0, 1),
             I::new(Op::LoadConst, 3, 0, 0, 0),
-            I::new(Op::CountedLoopPrep, 1, 0, 1, 9),
+            I::new(Op::CountedLoopPrep, 1, 0, 0, 9),
             I::new(Op::Move, 6, 1, 0, 0),
             I::new(Op::LoadConst, 7, 0, 0, 0),
             I::new(Op::SetIndex, 7, 0, 6, 0),

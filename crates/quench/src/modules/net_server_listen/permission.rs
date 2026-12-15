@@ -1,6 +1,7 @@
 //! The `--permission` gate on net listens: process.permission.has('net') or an audit flag.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 /// Throws `ERR_ACCESS_DENIED` unless the permission model allows a net listen.
 pub(super) fn check_net_permission(
@@ -76,23 +77,11 @@ fn throw_permission_denied(
     )?;
     let key = context.string_rooted("permission");
     let value = context.string_rooted("Net");
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
+    define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     if let Some(resource) = resource {
         let key = context.string_rooted("resource");
         let value = context.string_rooted(resource);
-        install_members(
-            context,
-            error,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(context, error, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     Err(context.throw(error))
 }

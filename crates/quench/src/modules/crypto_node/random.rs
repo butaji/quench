@@ -5,6 +5,7 @@ mod primes;
 
 pub(crate) use primes::{check_prime, check_prime_sync, generate_prime, generate_prime_sync};
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use crate::modules::util_shared_vm::{out_of_range, Decoration};
 use super::errors::{self, CryptoError};
 use super::{callback_argument, complete};
@@ -21,21 +22,20 @@ const RANDOM_INT_BITS: u32 = 48;
 const RANDOM_INT_BYTES: usize = (RANDOM_INT_BITS / u8::BITS) as usize;
 /// The largest view `getRandomValues` fills.
 const RANDOM_VALUES_MAX_BYTES: usize = 65_536;
-use crate::modules::blob_shared_vm::UUID_VERSION_4;
-use quench_runtime::units::HEX_DIGITS_PER_BYTE;
-const UUID_VERSION_MASK: u8 = 0x0f;
-use crate::modules::blob_shared_vm::UUID_VARIANT_RFC4122;
-const UUID_VARIANT_MASK: u8 = 0x3f;
-use crate::modules::blob_shared_vm::UUID_BYTES;
-use crate::modules::blob_shared_vm::UUID_GROUP_ENDS;
-use crate::modules::blob_shared_vm::UUID_VARIANT_BYTE;
-use crate::modules::blob_shared_vm::UUID_VERSION_BYTE;
+use crate::modules::blob_shared_vm::{UUID_BYTES, uuid_v4_text};
 
 pub(crate) fn fill(bytes: &mut [u8]) -> Result<(), openssl::error::ErrorStack> {
     openssl::rand::rand_bytes(bytes)
 }
 
 /// `validateNumber(value, name)` then Node's range check against `[0, maximum]`.
+/// `length` random bytes, drawn from OpenSSL.
+pub(crate) fn secret_bytes(c: &mut Context<'_>, length: usize) -> Result<Vec<u8>, RootedError> {
+    let mut bytes = vec![0; length];
+    fill(&mut bytes).ossl(c)?;
+    Ok(bytes)
+}
+
 fn number_in_range(
     c: &mut Context<'_>,
     value: RootId,
@@ -120,7 +120,7 @@ pub(crate) fn random_bytes(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> O
     let size = number_in_range(c, size, "size", MAX_LENGTH)? as usize;
     let callback = optional_callback(c, callback)?;
     let mut bytes = vec![0; size];
-    let filled = fill(&mut bytes).map_err(|stack| errors::openssl(c, stack));
+    let filled = fill(&mut bytes).ossl(c);
     match callback {
         None => {
             filled?;
@@ -262,7 +262,7 @@ pub(crate) fn random_int(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Out
     let (low, range) = sample_span(c, min, max, min_unspecified)?;
     let value = uniform(range as u64)
         .map(|offset| low + offset as f64)
-        .map_err(|stack| errors::openssl(c, stack));
+        .ossl(c);
     match callback {
         None => Ok(c.number(value?)),
         Some(callback) => {
@@ -314,18 +314,8 @@ pub(crate) fn random_uuid(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
         }
     }
     let mut bytes = [0u8; UUID_BYTES];
-    fill(&mut bytes).map_err(|stack| errors::openssl(c, stack))?;
-    bytes[UUID_VERSION_BYTE] = (bytes[UUID_VERSION_BYTE] & UUID_VERSION_MASK) | UUID_VERSION_4;
-    bytes[UUID_VARIANT_BYTE] =
-        (bytes[UUID_VARIANT_BYTE] & UUID_VARIANT_MASK) | UUID_VARIANT_RFC4122;
-    let mut text = String::with_capacity(UUID_BYTES * HEX_DIGITS_PER_BYTE + UUID_GROUP_ENDS.len());
-    for (index, byte) in bytes.iter().enumerate() {
-        if UUID_GROUP_ENDS.contains(&index) {
-            text.push('-');
-        }
-        text.push_str(&format!("{byte:02x}"));
-    }
-    Ok(c.string_rooted(&text))
+    fill(&mut bytes).ossl(c)?;
+    Ok(c.string_rooted(&uuid_v4_text(bytes)))
 }
 
 /// The integer-element typed arrays `getRandomValues` accepts.

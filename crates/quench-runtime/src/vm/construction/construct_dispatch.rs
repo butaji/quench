@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "construct_dispatch/native_constructors.rs"]
 mod native_constructors;
 
 /// Whether `args` starts with a value `Object` boxes rather than returning: one that is not nullish.

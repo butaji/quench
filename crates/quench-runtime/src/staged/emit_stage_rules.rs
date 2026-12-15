@@ -2,18 +2,14 @@
 //! traits, so only staged rules call machine primitives (`machine::Staged`).
 
 use super::machine::{
-    Binary, CallTarget, Extend, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Staged, Unary,
+    Binary, CallTarget, Extend, Lane, MachineAccess, MachineScalar, Relation, Staged, Unary,
 };
+pub use super::emitted_words::{branch_if, constant, goto, leave, load};
 use super::region::Mutability;
 
 /// The lane `value` holds.
 pub fn lane<M: MachineScalar>(m: &mut M, value: M::Word) -> Lane {
     m.raw_lane(Staged::WITNESS, value)
-}
-
-/// The `lane` constant whose bits are `bits`.
-pub fn constant<M: MachineScalar>(m: &mut M, lane: Lane, bits: i64) -> M::Word {
-    m.raw_const(Staged::WITNESS, lane, bits)
 }
 
 /// `operation` on `a` and `b`.
@@ -44,17 +40,6 @@ pub fn compare_imm<M: MachineScalar>(m: &mut M, relation: Relation, a: M::Word, 
 /// `then` where `cond` is nonzero, else `otherwise`.
 pub fn select<M: MachineScalar>(m: &mut M, cond: M::Word, then: M::Word, otherwise: M::Word) -> M::Word {
     m.raw_select(Staged::WITNESS, cond, then, otherwise)
-}
-
-/// The `lane` word `offset` bytes from `base` under `flags`.
-pub fn load<M: MachineAccess>(
-    m: &mut M,
-    lane: Lane,
-    flags: M::Flags,
-    base: M::Word,
-    offset: i32,
-) -> M::Word {
-    m.raw_load(Staged::WITNESS, lane, flags, base, offset)
 }
 
 /// The `from` cell `offset` bytes from `base` under `flags`, extended into the lane `to`.
@@ -149,26 +134,6 @@ pub fn clamp_u8<M: MachineScalar>(m: &mut M, a: M::Word) -> M::Word {
     let rounded = unary(m, Unary::Nearest, clamped);
     let number = select(m, unordered, zero, rounded);
     unary(m, Unary::ToUnsignedSaturating(Lane::I32), number)
-}
-
-/// Continues at `block` with `arguments` as its parameters.
-pub fn goto<M: MachineFlow>(m: &mut M, block: M::Block, arguments: &[M::Word]) {
-    m.goto(Staged::WITNESS, block, arguments);
-}
-
-/// Continues where `flag` is 0 and at `then` where it is nonzero, each with its arguments.
-pub fn branch_if<M: MachineFlow>(
-    m: &mut M,
-    flag: M::Word,
-    then: (M::Block, &[M::Word]),
-    otherwise: (M::Block, &[M::Word]),
-) {
-    m.branch_if(Staged::WITNESS, flag, then, otherwise);
-}
-
-/// Leaves the function with `values`.
-pub fn leave<M: MachineFlow>(m: &mut M, values: &[M::Word]) {
-    m.leave(Staged::WITNESS, values);
 }
 
 /// A call of `entry` under `signature` on `arguments`: its first two results.

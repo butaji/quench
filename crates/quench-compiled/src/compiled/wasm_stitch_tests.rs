@@ -2,7 +2,7 @@
 
 use crate::compiled_ext_traits::*;
 use quench_runtime::bytecode::Register;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::CONTEXT_MEMORY_LENGTH;
@@ -23,7 +23,6 @@ use crate::compiled::wasm_stitch::plan::*;
 use quench_runtime::vm::engine_types::World;
 use quench_runtime::vm::engine_types::IndirectSite;
 use crate::compiled::wasm_stitch::assembly::{stitch, stitch_naming};
-use crate::compiled::wasm_stitch::wasm_stitch_memory::bulk;
 use crate::compiled::wasm_stitch::wasm_stitch_instance::instance_op;
 
 use crate::compiled::wasm_stitch::*;

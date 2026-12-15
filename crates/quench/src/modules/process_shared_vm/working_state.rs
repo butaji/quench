@@ -3,7 +3,7 @@
 use super::*;
 use crate::modules::js::node_state;
 use crate::modules::node_errors_shared_vm::{
-    plain_text_coded, throw_plain_coded, throw_with_code, Plain,
+    ErrorClass, plain_text_coded, throw_plain_coded, throw_with_code,
 };
 
 pub(crate) fn cwd(
@@ -16,18 +16,15 @@ pub(crate) fn cwd(
     match cwd.query_path() {
         Ok(path) => Ok(context.string_rooted(&path.to_string_lossy())),
         Err(error) => {
-            let (code, errno) = super::super::fs_error_codes::code_for(&error);
-            let message = if code == "ENOENT" {
+            let failure = super::super::fs_error_codes::IoFailure::from_io(&error);
+            let message = if failure.code == "ENOENT" {
                 "ENOENT: process.cwd failed with error no such file or directory, the current working directory was likely removed without changing the working directory, uv_cwd".to_owned()
             } else {
-                format!(
-                    "{code}: {}, uv_cwd",
-                    super::super::fs_error_codes::strerror(code)
-                )
+                failure.message("uv_cwd")
             };
-            let error = plain_text_coded(context, Plain::Error, code, &message)?;
+            let error = plain_text_coded(context, ErrorClass::Error, failure.code, &message)?;
             set_text(context, error, "syscall", "uv_cwd")?;
-            let errno = context.number(errno as f64);
+            let errno = context.number(failure.errno as f64);
             install(context, error, "errno", errno)?;
             Err(context.throw(error))
         }
@@ -156,7 +153,8 @@ pub(crate) fn chdir(
     match process_state::change_directory_cwd(&cwd, &directory) {
         Ok(()) => Ok(context.undefined()),
         Err(error) => {
-            let exception = plain_text_coded(context, Plain::Error, error.code, &error.message)?;
+            let exception =
+                plain_text_coded(context, ErrorClass::Error, error.code, &error.message)?;
             set_text(context, exception, "syscall", "chdir")?;
             set_text(context, exception, "path", &error.path)?;
             set_text(context, exception, "dest", &error.destination)?;
@@ -170,7 +168,7 @@ pub(crate) fn chdir(
 fn chdir_type_error(context: &mut NativeContext<'_>) -> Result<RootedError, RootedError> {
     Ok(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::INVALID_ARG_TYPE,
         "The \"directory\" argument must be of type string",
     ))
@@ -202,7 +200,7 @@ pub(crate) fn umask(
     let Some(parsed) = parse_umask_mask(context, mask)? else {
         return Err(throw_plain_coded(
             context,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "The \"mask\" argument must be of type number or string",
         ));

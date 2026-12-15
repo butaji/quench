@@ -5,6 +5,7 @@ use quench_runtime::staged::demand::WrapProof;
 use quench_runtime::staged::lifetime::{Passable, ProofTable, Ticket};
 use quench_runtime::staged::proofs::MessageSource;
 use quench_facts::held::{StoredProof, StoredValue};
+use crate::compiled::plan_facts::PlanFacts;
 
 /// A store proof a plan names by ticket (`ClosedProofs`), minted fresh by each query.
 pub type StoredTicket = Ticket<StoredProof>;
@@ -364,6 +365,63 @@ impl staged::property::PlanSource for ClosedPlans {
             StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.mint(ticket)),
             StoreAt::Folded => None,
         }
+    }
+}
+
+impl PlanFacts for ClosedPlans {
+    fn this(&self) -> bool {
+        self.this
+    }
+    fn slot(&self) -> bool {
+        self.slot.is_some()
+    }
+    fn host(&self) -> bool {
+        self.host.is_some()
+    }
+    fn text(&self) -> bool {
+        self.text.is_some()
+    }
+    fn generic(&self) -> bool {
+        self.generic
+    }
+    fn allocated(&self) -> bool {
+        self.allocated.is_some()
+    }
+    fn element_write(&self) -> bool {
+        self.element_write.is_some()
+    }
+    fn local_element(&self) -> bool {
+        self.local_element.is_some()
+    }
+    fn element_read(&self) -> bool {
+        self.element_read.is_some()
+    }
+    fn element_store(&self) -> bool {
+        self.element_store.is_some()
+    }
+    fn named(&self) -> bool {
+        self.named.is_some()
+    }
+    fn environment(&self) -> bool {
+        self.environment
+    }
+    fn store(&self) -> bool {
+        self.store.is_some()
+    }
+    fn cleanup(&self) -> bool {
+        self.cleanup
+    }
+    fn field(&self) -> bool {
+        self.field.is_some()
+    }
+    fn call(&self) -> bool {
+        self.call
+    }
+    fn unbound(&self) -> bool {
+        self.unbound.is_some()
+    }
+    fn table(&self) -> bool {
+        self.table
     }
 }
 

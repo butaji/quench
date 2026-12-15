@@ -6,6 +6,8 @@
 //! context and pins) is `stencils/rows.rs`'s, assigned by LLVM, and `PINNED` and `PINNED_F`
 //! count the pins while their indexes stay abstract (`stencils/codes.rs`).
 
+#[path = "../stencils/heap_row_list.rs"]
+mod heap_row_list;
 #[macro_use]
 #[path = "../stencils/row_catalog.rs"]
 mod row_catalog;

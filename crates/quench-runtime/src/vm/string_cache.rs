@@ -1,6 +1,5 @@
 use super::*;
 
-#[path = "string_cache/narrow_concat.rs"]
 mod narrow_concat;
 
 /// The parts a `StringConcat` converts without a heap list: a template of up to four

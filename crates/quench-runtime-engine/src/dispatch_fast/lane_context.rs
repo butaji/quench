@@ -160,69 +160,32 @@ pub(crate) unsafe fn numeric_local_slot(cx: *mut LaneContext, local: u16) -> Opt
 
 
 
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-#[inline(always)]
-pub(super) fn tls_lane_context() -> *mut () {
-    let value: *mut ();
-    // SAFETY: the executable's own TLS block; local-exec offset fixed at link time.
-    unsafe {
-        std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_CONTEXT, options(pure, nostack, readonly, preserves_flags))
+/// One thread-local lane slot read: a `fs:`-relative load of the executable's own TLS block on
+/// x86_64 Linux (local-exec offset fixed at link time), the `thread_local!` read elsewhere.
+macro_rules! tls_slot {
+    ($name:ident, $slot:ident, $ty:ty) => {
+        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+        #[inline(always)]
+        pub(super) fn $name() -> $ty {
+            let value: $ty;
+            // SAFETY: the executable's own TLS block; local-exec offset fixed at link time.
+            unsafe {
+                std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym $slot, options(pure, nostack, readonly, preserves_flags))
+            };
+            value
+        }
+
+        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+        #[inline(always)]
+        pub(super) fn $name() -> $ty {
+            $slot.with(std::cell::Cell::get)
+        }
     };
-    value
 }
 
-#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-#[inline(always)]
-pub(super) fn tls_lane_context() -> *mut () {
-    LANE_CONTEXT.with(std::cell::Cell::get)
-}
-
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-#[inline(always)]
-pub(super) fn tls_lane_fuel() -> *mut u32 {
-    let value: *mut u32;
-    // SAFETY: as `tls_lane_context`.
-    unsafe {
-        std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_FUEL, options(pure, nostack, readonly, preserves_flags))
-    };
-    value
-}
-
-#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-#[inline(always)]
-pub(super) fn tls_lane_fuel() -> *mut u32 {
-    LANE_FUEL.with(std::cell::Cell::get)
-}
-
-/// Spend one unit of the running lane's fuel; true when it was out, so the backward jump
-/// takes `safepoint_at`. One decrement of a context field and one branch: the safepoint
-/// test of every backward jump, in place of the stack-floor compare.
-#[inline(always)]
-pub(super) fn script_fuel_out(cx: *mut LaneContext) -> bool {
-    // SAFETY: the run's context, which only this thread touches.
-    unsafe {
-        let (left, out) = (*cx).fuel.overflowing_sub(1);
-        (*cx).fuel = left;
-        out
-    }
-}
-
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-#[inline(always)]
-pub(super) fn tls_lane_floor() -> *const std::sync::atomic::AtomicUsize {
-    let value: *const std::sync::atomic::AtomicUsize;
-    // SAFETY: as `tls_lane_context`.
-    unsafe {
-        std::arch::asm!("mov {}, qword ptr fs:[{}@TPOFF]", out(reg) value, sym LANE_FLOOR, options(pure, nostack, readonly, preserves_flags))
-    };
-    value
-}
-
-#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-#[inline(always)]
-pub(super) fn tls_lane_floor() -> *const std::sync::atomic::AtomicUsize {
-    LANE_FLOOR.with(std::cell::Cell::get)
-}
+tls_slot!(tls_lane_context, LANE_CONTEXT, *mut ());
+tls_slot!(tls_lane_fuel, LANE_FUEL, *mut u32);
+tls_slot!(tls_lane_floor, LANE_FLOOR, *const std::sync::atomic::AtomicUsize);
 
 /// The running lane's floor.
 #[inline(always)]

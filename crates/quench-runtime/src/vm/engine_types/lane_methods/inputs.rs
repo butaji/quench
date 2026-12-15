@@ -6,7 +6,19 @@ use crate::code_dependencies;
 use crate::tier_surface as heap;
 use crate::vm::program_store::ProgramId;
 use crate::vm::tier_queries::FactWatch;
-use quench_rows::Stamps;
+use quench_rows::{Dep, Stamps};
+
+/// Records the shapes whose departure retires code (`Dep::shape`), shared by lane bodies and OSR regions; whether all
+/// of them hold.
+pub(in crate::vm::engine_types) fn record_departures(
+    departures: &[Dep],
+    facts: &FactWatch<'_>,
+    stamps: &mut Stamps,
+) -> bool {
+    departures.iter().all(|shape| {
+        stamps.admit(facts.record_shape(quench_edge::ShapeId::from_raw(shape.index())))
+    })
+}
 
 impl StableFacts {
     /// Records the prototype chains the body walks. A walk can mark a new prototype and advance the generation of a
@@ -82,15 +94,14 @@ impl LaneDependencies {
             && self.visit_stable(stable, &mut |body| body.record_rest(facts, stamps))
     }
 
+    /// Records the body's own field caches and departures, which `Dep`s name, and its slot observations, which
+    /// resolve their owner when recorded (`FactWatch::record_slot_observation`).
     fn record_own(&self, facts: &FactWatch<'_>, stamps: &mut Stamps) -> bool {
         self.field_caches
             .iter()
-            .for_each(|site| stamps.push(code_dependencies::field_cache_stamp(*site)));
+            .for_each(|cache| stamps.push(code_dependencies::current_stamp(*cache)));
         self.slots.iter().all(|slot| stamps.admit(facts.record_slot_observation(*slot)))
-            && self
-                .departure_shapes
-                .iter()
-                .all(|shape| stamps.admit(facts.record_shape(*shape)))
+            && record_departures(&self.departure_shapes, facts, stamps)
     }
 
     /// Programs whose root constants were folded, in first-use order.

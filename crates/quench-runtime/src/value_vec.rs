@@ -11,7 +11,6 @@ mod plan_values;
 mod subscribe;
 pub use buffer::NATIVE_PROPERTY_BUFFER_LAYOUT;
 use buffer::PropertyBuffer;
-#[path = "value_vec/slot_words.rs"]
 mod slot_words;
 use slot_words::{NARROW_VALUES_PER_WORD, narrow_slot, narrow_words};
 

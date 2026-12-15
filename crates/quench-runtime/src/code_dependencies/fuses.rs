@@ -16,6 +16,8 @@ pub(crate) enum FuseKey {
     SpeciesSymbol,
     /// `@@toPrimitive`.
     ToPrimitiveSymbol,
+    /// `@@toStringTag`.
+    ToStringTagSymbol,
     /// `@@hasInstance`.
     HasInstanceSymbol,
 }
@@ -97,7 +99,17 @@ intact_fuses! {
     ObjectToPrimitiveAbsent => (FuseKey::ToPrimitiveSymbol, Expect::Absent),
     /// `Function.prototype[@@hasInstance]` is the realm's intrinsic.
     FunctionHasInstance => (FuseKey::HasInstanceSymbol, Expect::Native(Native::FunctionPrototypeHasInstance)),
+    /// `Object.prototype.toString` is the realm's intrinsic: an ordinary object's ToPrimitive
+    /// answers its builtin tag without a read of either method (`Vm::plain_object_to_primitive_intact`).
+    ObjectToString => (FuseKey::Method, Expect::Native(Native::ObjectPrototypeToString)),
+    /// `Object.prototype.valueOf` is the realm's intrinsic, which answers the object itself.
+    ObjectValueOf => (FuseKey::Method, Expect::Native(Native::ObjectPrototypeValueOf)),
+    /// `Object.prototype` keeps no `@@toStringTag`, so an ordinary object's builtin tag is its own.
+    ObjectToStringTagAbsent => (FuseKey::ToStringTagSymbol, Expect::Absent),
 }
+
+// The retirement masks (`Fuses::note_slot_write` and its kin) hold one bit per fuse.
+const _: () = assert!(IntactFuse::COUNT <= u32::BITS as usize);
 
 /// One fuse's proof; the state is the variant. A proof names `holder`, the object whose key the
 /// fuse is about, and `subject`, the watched prototype whose writes and layout changes it hears.
@@ -222,8 +234,8 @@ impl Fuses {
     /// A write to `slot` of watched prototype `subject`: each fuse it held there pops. Gives the mask of the fuses
     /// that popped, whose subscribers retire (`retire_fuses`) once the table is free.
     #[inline(always)]
-    pub(crate) fn note_slot_write(&mut self, subject: u32, slot: usize) -> u16 {
-        let mut popped: u16 = 0;
+    pub(crate) fn note_slot_write(&mut self, subject: u32, slot: usize) -> u32 {
+        let mut popped: u32 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if let Proof::Intact {
                 holder,
@@ -248,8 +260,8 @@ impl Fuses {
     /// holding fuses it broke, whose subscribers retire (`retire_fuses`): their caches named the old
     /// slots, or the absence.
     #[inline]
-    pub(crate) fn note_layout_change(&mut self, subject: u32) -> u16 {
-        let mut broken: u16 = 0;
+    pub(crate) fn note_layout_change(&mut self, subject: u32) -> u32 {
+        let mut broken: u32 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if record.holds() && record.names(subject) {
                 *record = Proof::Unproved;
@@ -261,8 +273,8 @@ impl Fuses {
 
     /// Watched prototype `subject` died: no proof names it. Gives the mask of the holding fuses it
     /// dropped, whose subscribers retire (`retire_fuses`).
-    pub(crate) fn forget(&mut self, subject: u32) -> u16 {
-        let mut dropped: u16 = 0;
+    pub(crate) fn forget(&mut self, subject: u32) -> u32 {
+        let mut dropped: u32 = 0;
         for (fuse, record) in self.records.iter_mut().enumerate() {
             if record.names(subject) {
                 if record.holds() {
@@ -277,8 +289,8 @@ impl Fuses {
     /// Every proof is made again: no subject names the change (a restored heap). Gives the mask of
     /// the holding fuses it dropped, whose subscribers retire (`retire_fuses`).
     #[inline]
-    pub(crate) fn forget_all(&mut self) -> u16 {
-        let mut dropped: u16 = 0;
+    pub(crate) fn forget_all(&mut self) -> u32 {
+        let mut dropped: u32 = 0;
         for (fuse, record) in self.records.iter().enumerate() {
             if record.holds() {
                 dropped |= 1 << fuse;

@@ -1,5 +1,6 @@
 //! Node's error codes for OpenSSL verification results, and the verify error they build.
 use super::*;
+use crate::modules::node_errors_shared_vm::ErrorClass;
 
 /// OpenSSL's X509 verify results with the code names Node reports for them.
 const VERIFY_CODES: &[(i32, &str)] = &[
@@ -123,6 +124,6 @@ pub(super) fn verify_error(
     } else {
         reason.to_owned()
     };
-    let error = plain_text_coded(context, Plain::Error, code, &reason)?;
+    let error = plain_text_coded(context, ErrorClass::Error, code, &reason)?;
     Ok(error)
 }

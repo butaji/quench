@@ -1,3 +1,4 @@
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 impl super::super::Lowering<'_> {
@@ -14,7 +15,7 @@ impl super::super::Lowering<'_> {
             return Ok(false);
         };
         self.memories.get(destination as usize).ok_or_else(|| {
-            crate::Diagnostic::unsupported(self.name, "Wasm memory out of bounds")
+            crate::Diagnostic::unsupported(self.name, WasmUnsupported::MemoryOutOfBounds)
         })?;
         if self.path == super::super::Reachability::Dead {
             return Ok(true);
@@ -52,7 +53,7 @@ impl super::super::Lowering<'_> {
             }
             wasmparser::Operator::MemoryCopy { dst_mem, src_mem } => {
                 self.memories.get(src_mem as usize).ok_or_else(|| {
-                    crate::Diagnostic::unsupported(self.name, "Wasm memory out of bounds")
+                    crate::Diagnostic::unsupported(self.name, WasmUnsupported::MemoryOutOfBounds)
                 })?;
                 Some((BulkOperator::Transfer, dst_mem, Some(src_mem)))
             }

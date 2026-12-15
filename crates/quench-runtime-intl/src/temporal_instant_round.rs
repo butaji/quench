@@ -51,7 +51,7 @@ pub(super) fn round(
     let rounded = quench_temporal::round_temporal_nanoseconds(epoch, scale * increment, mode)
         * scale
         * increment;
-    let constructor = vm.temporal_instant_constructor(p)?;
+    let constructor = vm.temporal_intrinsic(p, "Instant")?;
     vm.make_temporal_instant(p, rounded, constructor)
 }
 

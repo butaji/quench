@@ -127,12 +127,7 @@ fn serialized_multi_result_bundles_trace_raw_scalars_and_guard_scalar_entry_effe
 fn memory_owner_bodies() -> [quench_runtime::WasmFunctionBody<
     std::vec::IntoIter<Result<Operator<'static>, wasmparser::BinaryReaderError>>,
 >; 2] {
-    let memarg = wasmparser::MemArg {
-        align: 0,
-        max_align: 3,
-        offset: 0,
-        memory: 0,
-    };
+    let memarg = memarg(0, 3, 0);
     let i64_unary = || quench_runtime::WasmSignature {
         params: vec![quench_runtime::WasmType::I64],
         results: vec![quench_runtime::WasmType::I64],

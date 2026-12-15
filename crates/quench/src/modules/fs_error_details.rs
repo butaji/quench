@@ -1,6 +1,6 @@
 //! Runtime-neutral Node filesystem error data shared by both VM adapters.
 
-use crate::modules::fs_error_codes::{code_for, strerror};
+use crate::modules::fs_error_codes::IoFailure;
 
 pub(crate) struct FsErrorDetails {
     pub code: &'static str,
@@ -15,14 +15,14 @@ pub(crate) fn error_details(
     path: Option<&str>,
     error: &std::io::Error,
 ) -> FsErrorDetails {
-    let (code, errno) = code_for(error);
+    let failure = IoFailure::from_io(error);
     let message = match path {
-        Some(path) => format!("{code}: {}, {syscall} '{path}'", strerror(code)),
-        None => format!("{code}: {}, {syscall}", strerror(code)),
+        Some(path) => failure.message(&format!("{syscall} '{path}'")),
+        None => failure.message(syscall),
     };
     FsErrorDetails {
-        code,
-        errno,
+        code: failure.code,
+        errno: failure.errno,
         syscall: syscall.to_owned(),
         path: path.map(str::to_owned),
         message,

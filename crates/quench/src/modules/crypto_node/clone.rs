@@ -12,6 +12,7 @@ use crate::modules::crypto_asymmetric::{Encoding, Format, KeyKind, OwnedKey};
 use crate::modules::crypto_secret_material::Material;
 use crate::modules::js::{Context, get, put};
 use quench_runtime::{RootId, RootedError};
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 /// The member that marks a transport record, and what it carries.
@@ -132,6 +133,23 @@ fn revive(c: &mut Context<'_>, value: RootId) -> Result<Option<RootId>, RootedEr
     }
 }
 
+/// Visits each enumerable own property of `value` in order, reading each value just before its
+/// visit, so getters and nested walks interleave as they always have. The first `Break` stops
+/// the walk and is returned.
+fn for_each_child<B>(
+    c: &mut Context<'_>,
+    value: RootId,
+    mut visit: impl FnMut(&mut Context<'_>, RootId, RootId) -> Result<ControlFlow<B>, RootedError>,
+) -> Result<ControlFlow<B>, RootedError> {
+    for key in c.enumerable_own_keys_rooted(value, false, true)? {
+        let child = c.get_property_rooted(value, key)?;
+        if let ControlFlow::Break(stop) = visit(c, key, child)? {
+            return Ok(ControlFlow::Break(stop));
+        }
+    }
+    Ok(ControlFlow::Continue(()))
+}
+
 /// Whether `value` is a container a payload walk descends into.
 fn is_container(c: &mut Context<'_>, value: RootId) -> Result<bool, RootedError> {
     Ok(c.is_object_rooted(value)?
@@ -176,12 +194,12 @@ fn replace_keys(
     seen.push((value, copy, false));
     let mut found = false;
     let mut entries = Vec::new();
-    for key in c.enumerable_own_keys_rooted(value, false, true)? {
-        let child = c.get_property_rooted(value, key)?;
+    for_each_child::<()>(c, value, |c, key, child| {
         let (child, child_found) = replace_keys(c, child, seen)?;
         found |= child_found;
         entries.push((PropertyKey::Rooted(key), child));
-    }
+        Ok(ControlFlow::Continue(()))
+    })?;
     define_data(c, copy, &entries, Attrs::ENUMERABLE)?;
     seen[index].2 = found;
     Ok((copy, found))
@@ -209,13 +227,13 @@ pub(crate) fn restore(c: &mut Context<'_>, value: RootId) -> Result<RootId, Root
             }
         }
         seen.push(value);
-        for key in c.enumerable_own_keys_rooted(value, false, true)? {
-            let child = c.get_property_rooted(value, key)?;
+        for_each_child::<()>(c, value, |c, key, child| {
             let revived = walk(c, child, seen)?;
             if !c.strict_equal_rooted(child, revived)? {
                 define_data(c, value, &[(PropertyKey::Rooted(key), revived)], Attrs::ENUMERABLE)?;
             }
-        }
+            Ok(ControlFlow::Continue(()))
+        })?;
         Ok(value)
     }
     walk(c, value, &mut Vec::new())
@@ -237,13 +255,15 @@ pub(crate) fn contains_nested_key(c: &mut Context<'_>, value: RootId) -> Result<
             }
         }
         seen.push(value);
-        for key in c.enumerable_own_keys_rooted(value, false, true)? {
-            let child = c.get_property_rooted(value, key)?;
-            if is_key(c, child)? || walk(c, child, seen)? {
-                return Ok(true);
-            }
-        }
-        Ok(false)
+        let nested = for_each_child(c, value, |c, _, child| {
+            let found = is_key(c, child)? || walk(c, child, seen)?;
+            Ok(if found {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            })
+        })?;
+        Ok(nested.is_break())
     }
     if is_key(c, value)? {
         return Ok(false);

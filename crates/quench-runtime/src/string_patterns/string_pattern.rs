@@ -2,6 +2,7 @@
 
 use super::helpers::{ARG_2, ARG_3, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, raise_msg, to_lua_integer};
 use super::string_pattern_engine::{CAP_POSITION, CAP_UNFINISHED, MatchState};
+use crate::vm::wtf16::find_ascii;
 use crate::{HostFunctionId, NativeContext, RootId, RootedError, ValueType};
 
 const ARG_IDX_INIT: usize = 2;
@@ -40,7 +41,7 @@ fn finish_plain_find(
     init: usize,
     is_find: bool,
 ) -> Result<RootId, RootedError> {
-    let Some(found) = find_plain(&s[init..], p) else {
+    let Some(found) = find_ascii(&s[init..], p) else {
         return Ok(cx.undefined());
     };
     if !is_find {
@@ -344,11 +345,4 @@ fn pos_relative(pos: i64, len: usize) -> usize {
         let p = len as i64 + pos;
         p.max(0) as usize
     }
-}
-
-fn find_plain(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    haystack.windows(needle.len()).position(|w| w == needle)
 }

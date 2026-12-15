@@ -5,7 +5,7 @@ use super::*;
 
 /// Node's `module.builtinModules`: the one list of public builtins. A bare name is also
 /// reachable as `node:` plus the name; an entry written with `node:` exists only in that form.
-/// `require`'s specifier table (`commonjs::BUILTIN_SPECIFIERS`) derives `node:` forms from it.
+/// `require`'s specifier table (`commonjs::builtins`'s `BUILTIN_SPECIFIERS`) derives `node:` forms from it.
 pub(crate) const BUILTIN_MODULES: &[&str] = &[
     "_http_agent",
     "_http_client",

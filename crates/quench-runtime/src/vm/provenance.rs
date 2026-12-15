@@ -5,7 +5,6 @@ use super::shape_memo::shape_key_index;
 use super::*;
 use quench_edge::{LayoutId, ShapeId};
 
-#[path = "provenance/constructed_names.rs"]
 mod constructed_names;
 
 // V8 JSFunction::kNameDescriptorIndex: length precedes the native name accessor.
@@ -199,15 +198,6 @@ impl Vm {
         let (empty, word) = (self.empty_string_word().to_bits(), self.atom_string(name));
         // SAFETY: a direct function value names a live function record, whose shape the row proves.
         unsafe { concrete_set_function_name(&mut self.heap, record_id, transition, empty, word) }
-    }
-
-    /// The naming cache `site` recorded for `name` that compiled code may run (`staged::naming`): its edge
-    /// and the word of the name's string, which the interpreter's own run found (`atom_string`). `None`
-    /// where the site recorded none.
-    pub fn native_function_name(&self, site: u16, name: Atom) -> Option<(Transition, u64)> {
-        let word = self.heap.atom_string(name, true)?;
-        let edge = self.native_field_add(site, name, false)?;
-        Some((edge.transition, word.to_bits()))
     }
 
     /// Records the naming of `function` to `name` as the edge of cache `site` from `before` (its shape

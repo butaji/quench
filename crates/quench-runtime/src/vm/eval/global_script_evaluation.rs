@@ -3,7 +3,6 @@
 use super::*;
 use crate::api::DescriptorFields;
 
-#[path = "global_script_evaluation/eval_program.rs"]
 mod eval_program;
 
 impl Vm {

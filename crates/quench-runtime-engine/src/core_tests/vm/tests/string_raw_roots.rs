@@ -138,15 +138,3 @@ fn assert_raw_result(vm: &mut Vm, program: &quench_runtime::ResidualProgram, val
     assert_eq!(vm.to_string(program, value).unwrap(), "aXbYc");
     vm.heap.release_root(owner);
 }
-
-/// After a collection, the weak handles of the released inputs are dead.
-fn assert_collected(
-    vm: &mut Vm,
-    program: &quench_runtime::ResidualProgram,
-    handles: Vec<quench_runtime::heap::WeakHandle>,
-) {
-    vm.collect_now(program);
-    for handle in handles {
-        assert!(vm.heap.weak_value(handle).is_none());
-    }
-}

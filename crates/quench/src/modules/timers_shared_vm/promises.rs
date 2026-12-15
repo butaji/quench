@@ -1,14 +1,16 @@
 //! `timers/promises`: the promise-returning timers, abort wiring and the Scheduler API.
 
+use crate::modules::host_members::define_data;
 use super::options::{require_timeout_delay, retain_promise_options};
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member, Method, MethodData,
+    Attrs, DataValue, Key, Member, Method, MethodData, install_members,
 };
 use crate::modules::js::{arg, is_undefined};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::plain_coded;
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 
 pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
@@ -31,13 +33,7 @@ pub(crate) fn promises_module(context: &mut NativeContext<'_>) -> Result<RootId,
     ];
     install_members(context, module, &functions, Attrs::ENUMERABLE, &[])?;
     let scheduler = scheduler_object(context)?;
-    install_members(
-        context,
-        module,
-        &[Member::Data(Key::Name("scheduler"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[scheduler],
-    )?;
+    define_data(context, module, &[(Key::Name("scheduler"), scheduler)], Attrs::ENUMERABLE)?;
     Ok(module)
 }
 
@@ -71,30 +67,24 @@ fn scheduler_object(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
     let illegal_constructor = context.host_function(crate::host::shared_vm::operation!(
         "timersPromiseSchedulerConstructor",
     ))?;
-    install_members(
+    define_data(
         context,
         handler,
-        &[Member::Data(Key::Name("apply"), DataValue::Capture(0))],
+        &[(Key::Name("apply"), illegal_constructor)],
         Attrs::ENUMERABLE,
-        &[illegal_constructor],
     )?;
-    install_members(
+    define_data(
         context,
         handler,
-        &[Member::Data(Key::Name("construct"), DataValue::Capture(0))],
+        &[(Key::Name("construct"), illegal_constructor)],
         Attrs::ENUMERABLE,
-        &[illegal_constructor],
     )?;
     let constructor = context.construct_rooted(proxy, proxy, &[object, handler])?;
-    install_members(
+    define_data(
         context,
         scheduler,
-        &[Member::Data(
-            Key::Name("constructor"),
-            DataValue::Capture(0),
-        )],
+        &[(Key::Name("constructor"), constructor)],
         Attrs::ENUMERABLE,
-        &[constructor],
     )?;
     Ok(scheduler)
 }
@@ -152,7 +142,7 @@ pub(crate) fn scheduler_constructor(
 ) -> Result<RootId, RootedError> {
     Err(throw_plain_coded(
         context,
-        Plain::TypeError,
+        ErrorClass::TypeError,
         crate::modules::codes::ILLEGAL_CONSTRUCTOR,
         "Illegal constructor",
     ))
@@ -176,16 +166,7 @@ pub(super) fn promise_timer(
 ) -> Result<RootId, RootedError> {
     let operation = context.object_rooted()?;
     let state = context.string_rooted(PROMISE_PENDING);
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_STATE),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[state],
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_STATE), state)], Attrs::ENUMERABLE)?;
     let (kind, delay, value, options) = match spec {
         PromiseTimerSpec::Timeout {
             delay,
@@ -198,43 +179,10 @@ pub(super) fn promise_timer(
         }
     };
     let kind_value = context.string_rooted(kind);
-    install_members(
-        context,
-        operation,
-        &[Member::Data(Key::Name(PROMISE_KIND), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[kind_value],
-    )?;
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_DELAY),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[delay],
-    )?;
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_VALUE),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[value],
-    )?;
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_OPTIONS),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[options],
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_KIND), kind_value)], Attrs::ENUMERABLE)?;
+    define_data(context, operation, &[(Key::Name(PROMISE_DELAY), delay)], Attrs::ENUMERABLE)?;
+    define_data(context, operation, &[(Key::Name(PROMISE_VALUE), value)], Attrs::ENUMERABLE)?;
+    define_data(context, operation, &[(Key::Name(PROMISE_OPTIONS), options)], Attrs::ENUMERABLE)?;
     let executor = context.host_function_with_data(
         crate::host::shared_vm::operation!("timersPromiseSchedule"),
         operation,
@@ -278,26 +226,8 @@ fn promise_executor_operation(
         .copied()
         .ok_or_else(|| RootedError::host("timers/promises Promise executor omitted reject"))?;
     let operation = context.host_function_data()?;
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_RESOLVE),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[resolve],
-    )?;
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_REJECT),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[reject],
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_RESOLVE), resolve)], Attrs::ENUMERABLE)?;
+    define_data(context, operation, &[(Key::Name(PROMISE_REJECT), reject)], Attrs::ENUMERABLE)?;
     Ok(operation)
 }
 
@@ -335,26 +265,16 @@ fn attach_abort_listener(
         crate::host::shared_vm::operation!("timersPromiseAbort"),
         operation,
     )?;
-    install_members(
+    define_data(
         context,
         operation,
-        &[Member::Data(
-            Key::Name(PROMISE_LISTENER),
-            DataValue::Capture(0),
-        )],
+        &[(Key::Name(PROMISE_LISTENER), listener)],
         Attrs::ENUMERABLE,
-        &[listener],
     )?;
     let event_name = context.string_rooted("abort");
     let listener_options = context.object_rooted()?;
     let once = context.boolean(true);
-    install_members(
-        context,
-        listener_options,
-        &[Member::Data(Key::Name("once"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[once],
-    )?;
+    define_data(context, listener_options, &[(Key::Name("once"), once)], Attrs::ENUMERABLE)?;
     context.call_rooted(
         add_listener,
         signal,
@@ -381,16 +301,7 @@ fn schedule_promise_operation(
         let referenced = context.truthy_rooted(referenced)?;
         schedule_timer(context, &[callback, delay], false, referenced)?
     };
-    install_members(
-        context,
-        operation,
-        &[Member::Data(
-            Key::Name(PROMISE_HANDLE),
-            DataValue::Capture(0),
-        )],
-        Attrs::ENUMERABLE,
-        &[handle],
-    )?;
+    define_data(context, operation, &[(Key::Name(PROMISE_HANDLE), handle)], Attrs::ENUMERABLE)?;
     let referenced = get(context, operation, PROMISE_REFED)?;
     if !context.truthy_rooted(referenced)? {
         if kind == PROMISE_IMMEDIATE {
@@ -440,15 +351,11 @@ fn settle_operation(context: &mut NativeContext<'_>) -> Result<RootId, RootedErr
         let listener = get(context, operation, PROMISE_LISTENER)?;
         remove_abort_listener(context, signal, listener)?;
         let state = context.string_rooted(PROMISE_FULFILLED);
-        install_members(
+        define_data(
             context,
             operation,
-            &[Member::Data(
-                Key::Name(PROMISE_STATE),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Name(PROMISE_STATE), state)],
             Attrs::ENUMERABLE,
-            &[state],
         )?;
         let resolve = get(context, operation, PROMISE_RESOLVE)?;
         let value = get(context, operation, PROMISE_VALUE)?;
@@ -468,15 +375,11 @@ fn reject_operation(
         let listener = get(context, operation, PROMISE_LISTENER)?;
         remove_abort_listener(context, signal, listener)?;
         let state = context.string_rooted(PROMISE_REJECTED);
-        install_members(
+        define_data(
             context,
             operation,
-            &[Member::Data(
-                Key::Name(PROMISE_STATE),
-                DataValue::Capture(0),
-            )],
+            &[(Key::Name(PROMISE_STATE), state)],
             Attrs::ENUMERABLE,
-            &[state],
         )?;
         let reject = get(context, operation, PROMISE_REJECT)?;
         let receiver = context.undefined();
@@ -507,30 +410,12 @@ pub(crate) fn abort_error(
 ) -> Result<RootId, RootedError> {
     let error = context.error_rooted("The operation was aborted")?;
     let name = context.string_rooted("AbortError");
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Name("name"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[name],
-    )?;
+    define_data(context, error, &[(Key::Name("name"), name)], Attrs::ENUMERABLE)?;
     let code = context.string_rooted("ABORT_ERR");
-    install_members(
-        context,
-        error,
-        &[Member::Data(Key::Name("code"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[code],
-    )?;
+    define_data(context, error, &[(Key::Name("code"), code)], Attrs::ENUMERABLE)?;
     let cause = get(context, signal, "reason")?;
     if !is_undefined(context, cause) {
-        install_members(
-            context,
-            error,
-            &[Member::Data(Key::Name("cause"), DataValue::Capture(0))],
-            Attrs::ENUMERABLE,
-            &[cause],
-        )?;
+        define_data(context, error, &[(Key::Name("cause"), cause)], Attrs::ENUMERABLE)?;
     }
     Ok(error)
 }
@@ -540,7 +425,7 @@ fn type_error(
     message: &str,
     code: Code,
 ) -> Result<RootId, RootedError> {
-    let error = plain_coded(context, Plain::TypeError, code, message)?;
+    let error = plain_coded(context, ErrorClass::TypeError, code, message)?;
     Ok(error)
 }
 

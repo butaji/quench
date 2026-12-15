@@ -8,6 +8,7 @@
 use super::machine::{
     MachineAccess, MachineFlow, MachineStage, MachineTail, MachineVector, SlowPath, Staged,
 };
+pub use super::emitted_words::{branch_if, call_leaf, enter, goto, leave, load_word, store_word};
 use super::wasm::Width;
 use crate::wasm::integer::I64BinaryOperator as Binary;
 
@@ -25,21 +26,6 @@ pub struct SwitchLayout {
     pub root_slots: i32,
 }
 
-/// The `width` word `offset` bytes from `base` under `flags`.
-pub fn load_word<M: MachineAccess>(m: &mut M, width: Width, flags: M::Flags, base: M::Word, offset: i32) -> M::Word {
-    m.load_word(Staged::WITNESS, width, flags, base, offset)
-}
-
-/// Stores `value` `offset` bytes from `base` under `flags`.
-pub fn store_word<M: MachineAccess>(m: &mut M, flags: M::Flags, value: M::Word, base: M::Word, offset: i32) {
-    m.store_word(Staged::WITNESS, flags, value, base, offset)
-}
-
-/// A call of the slow path `leaf` on `arguments`: its word.
-pub fn call_leaf<M: MachineAccess>(m: &mut M, leaf: impl SlowPath, arguments: &[M::Word]) -> M::Word {
-    m.call_leaf(Staged::WITNESS, leaf, arguments)
-}
-
 /// A call of the linked `target` on `arguments`: all of its results.
 pub fn call_function<M: MachineAccess>(m: &mut M, target: M::Function, arguments: &[M::Word]) -> Vec<M::Word> {
     m.call_function(Staged::WITNESS, target, arguments)
@@ -50,34 +36,9 @@ pub fn vector_constant<M: MachineVector>(m: &mut M, bits: u128) -> M::Word {
     m.vector_immediate(Staged::WITNESS, bits)
 }
 
-/// Continues building at `block`, whose every predecessor has been built.
-pub fn enter<M: MachineFlow>(m: &mut M, block: M::Block) {
-    m.enter(Staged::WITNESS, block)
-}
-
-/// Continues at `block` with `arguments` as its parameters.
-pub fn goto<M: MachineFlow>(m: &mut M, block: M::Block, arguments: &[M::Word]) {
-    m.goto(Staged::WITNESS, block, arguments)
-}
-
-/// Continues at `then` where `flag` is nonzero, else at `otherwise`, each with its arguments.
-pub fn branch_if<M: MachineFlow>(
-    m: &mut M,
-    flag: M::Word,
-    then: (M::Block, &[M::Word]),
-    otherwise: (M::Block, &[M::Word]),
-) {
-    m.branch_if(Staged::WITNESS, flag, then, otherwise)
-}
-
 /// Continues at the target of `table` that `selector` indexes.
 pub fn dispatch<M: MachineFlow>(m: &mut M, selector: M::Word, table: M::Table) {
     m.dispatch(Staged::WITNESS, selector, table)
-}
-
-/// Leaves the function with `values`.
-pub fn leave<M: MachineFlow>(m: &mut M, values: &[M::Word]) {
-    m.leave(Staged::WITNESS, values)
 }
 
 /// A tail call of `target` on `arguments`: the caller's activation is replaced.

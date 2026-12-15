@@ -493,10 +493,8 @@ fn encode(instruction: WideInstruction, packed: Instr, wide: &mut Vec<WideInstru
     })
 }
 
-#[path = "frame_registers/instructions.rs"]
 mod instructions;
 use instructions::{Rewritten, rewrite_promoted};
 
 #[cfg(test)]
-#[path = "frame_registers/role_tests.rs"]
 mod role_tests;

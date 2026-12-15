@@ -39,13 +39,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::{config::Config, ledger::LedgerMode, step::Verdict, suite_order};
+use crate::{
+    config::Config,
+    ledger::{LedgerMode, header},
+    step::Verdict,
+    suite_order,
+};
 
 use bench::judge_bench;
 use judge::*;
-use parse::{
-    finished, header, parse_comparators, parse_debt, parse_sweep_scores, render_debt,
-};
+use parse::{finished, parse_comparators, parse_debt, parse_ir, parse_sweep_scores, render_debt};
 pub use report::run_js3;
 use report::*;
 

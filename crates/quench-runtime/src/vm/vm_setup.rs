@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "vm_setup/global_declarations.rs"]
 mod global_declarations;
 
 impl Vm {
@@ -188,7 +187,8 @@ impl Vm {
         self.programs.reset(program.clone());
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.instanceof_inheriting_holders = std::array::from_fn(|_| None);
-        self.proof.instanceof = std::array::from_fn(|_| None);
+        self.proof.instanceof_own_holders = std::array::from_fn(|_| None);
+        self.proof.instanceof =std::array::from_fn(|_| None);
         *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
         self.shape.closure = Default::default();
         self.shape.function_name.clear();

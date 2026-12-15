@@ -7,7 +7,7 @@ use quench_runtime::bitset::BitSet;
 /// length or local count, arguments or registers, result word) -> status.
 pub fn native_entry_signature(
     pointer: ir::Type,
-    call_conv: cranelift_codegen::isa::CallConv,
+    call_conv: quench_emit::codegen::isa::CallConv,
 ) -> Signature {
     quench_emit::call_signature::typed_signature(
         call_conv,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::option_read::first_defined_option;
 use quench_temporal::Overflow;
 
 #[quench_macros::ext(TemporalPlainTimeWithVm)]
@@ -47,11 +48,8 @@ impl Vm {
         {
             return Err(self.type_error(p, "Invalid time-like object".into()));
         }
-        for name in ["calendar", "timeZone"] {
-            let key = self.intern_atom(name);
-            if !self.get_property(p, fields, key)?.is_undefined() {
-                return Err(self.type_error(p, format!("Invalid {name}")));
-            }
+        if let Some(name) = first_defined_option(self, p, fields, &["calendar", "timeZone"])? {
+            return Err(self.type_error(p, format!("Invalid {name}")));
         }
         Ok(())
     }

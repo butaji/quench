@@ -4,7 +4,8 @@
 //! The Wasm GC, exception and native-root emission: the slow-path callouts, the field and root
 //! accesses, and the operand block a callout reads its operands from.
 
-use super::machine::{Extend, Lane, MachineAccess, MachineFlow, MachineStage, SlowPath, Staged};
+pub use super::emitted_words::{branch_if, call_leaf, enter, goto, load_word, slot_address, store_word};
+use super::machine::{Extend, Lane, MachineAccess, MachineStage, Staged};
 use super::wasm::Width;
 use crate::Value;
 use crate::wasm::integer::I64BinaryOperator as Binary;
@@ -17,42 +18,6 @@ pub const BITS_SECTION: usize = 2;
 pub const WORD: usize = size_of::<u64>();
 /// The bytes of one native root.
 const ROOT: usize = size_of::<Value>();
-
-/// A call of the slow path `leaf` on `arguments`: its word.
-pub fn call_leaf<M: MachineAccess>(
-    m: &mut M,
-    leaf: impl SlowPath,
-    arguments: &[M::Word],
-) -> M::Word {
-    m.call_leaf(Staged::WITNESS, leaf, arguments)
-}
-
-/// The `width` word `offset` bytes from `base` under `flags`.
-pub fn load_word<M: MachineAccess>(
-    m: &mut M,
-    width: Width,
-    flags: M::Flags,
-    base: M::Word,
-    offset: i32,
-) -> M::Word {
-    m.load_word(Staged::WITNESS, width, flags, base, offset)
-}
-
-/// Stores `value`, a word of its own lane, `offset` bytes from `base` under `flags`.
-pub fn store_word<M: MachineAccess>(
-    m: &mut M,
-    flags: M::Flags,
-    value: M::Word,
-    base: M::Word,
-    offset: i32,
-) {
-    m.store_word(Staged::WITNESS, flags, value, base, offset);
-}
-
-/// The address `offset` bytes into `slot`.
-pub fn slot_address<M: MachineAccess>(m: &mut M, slot: M::Slot, offset: i32) -> M::Word {
-    m.slot_address(Staged::WITNESS, slot, offset)
-}
 
 /// The word of a field stored in the `cell` lane at `slot`, zero-extended to the word: an `I64` field is loaded
 /// whole, any narrower cell extended.
@@ -85,26 +50,6 @@ pub fn write_field<M: MachineAccess>(
     slot: M::Word,
 ) {
     m.raw_store(Staged::WITNESS, lane, flags, (value, false), slot, 0);
-}
-
-/// Continues where `flag` is 0 and at `then` where it is nonzero, each with its arguments.
-pub fn branch_if<M: MachineFlow>(
-    m: &mut M,
-    flag: M::Word,
-    then: (M::Block, &[M::Word]),
-    otherwise: (M::Block, &[M::Word]),
-) {
-    m.branch_if(Staged::WITNESS, flag, then, otherwise);
-}
-
-/// Continues building at `block`, whose every predecessor has been built.
-pub fn enter<M: MachineFlow>(m: &mut M, block: M::Block) {
-    m.enter(Staged::WITNESS, block);
-}
-
-/// Continues at `block` with `arguments` as its parameters.
-pub fn goto<M: MachineFlow>(m: &mut M, block: M::Block, arguments: &[M::Word]) {
-    m.goto(Staged::WITNESS, block, arguments);
 }
 
 /// The shared tail of GC allocation and exception construction calls.

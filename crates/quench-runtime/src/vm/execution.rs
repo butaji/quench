@@ -189,6 +189,12 @@ impl Vm {
         self.report_execution();
     }
 
+    /// The execution-end reports: the bytecode and the lane plan.
+    pub(super) fn report_execution(&mut self) {
+        self.report_bytecode();
+        self.report_lane_plan();
+    }
+
     /// The host as its own type (the VM holds it erased).
     #[cfg(any(test, feature = "test-support"))]
     #[quench_macros::test_visible]

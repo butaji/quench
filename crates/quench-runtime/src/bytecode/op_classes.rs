@@ -142,11 +142,6 @@ impl Op {
         matches!(self.staged(), Some(Decoder::Proved))
     }
 
-    /// `typeof`'s load by name: an unresolvable binding reads as `undefined` (ECMA-262 13.5.3.1 step 2).
-    pub const fn loads_name_for_typeof(self) -> bool {
-        self.loads_name() && !self.is_throwing_name_load()
-    }
-
     /// An instruction that names a frame or environment local slot.
     pub(crate) const fn addresses_local_slot(self) -> bool {
         self.loads_frame_local() || self.addresses_env_local()

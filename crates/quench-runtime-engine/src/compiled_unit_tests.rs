@@ -166,9 +166,6 @@ pub(crate) mod compiled_base_region_declared_tests;
 #[path = "../../quench-compiled/src/compiled/base_region/resume_tests.rs"]
 pub(crate) mod compiled_base_region_resume_tests;
 
-#[path = "../../quench-compiled/src/compiled/base_region/names_tests.rs"]
-pub(crate) mod compiled_base_region_names_tests;
-
 /// The stencils' layout numbers (`quench-bjit/stencils/layout.rs`), mounted once for the layout tests
 /// (`base_rows` and `base_region::call_plan`): the file mounts `staged/value_encoding.rs`, whose
 /// `#[no_mangle]` static may be defined only once in a crate.

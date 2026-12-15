@@ -109,7 +109,7 @@ impl Vm {
         target: Value,
         key: &crate::vm::wtf16::JsString,
     ) -> Option<Option<(Value, PropertyAttributes)>> {
-        if !matches!(self.heap.get(target), Some(Cell::TypedArray { .. })) {
+        if !self.heap.get(target).is_some_and(Cell::is_typed_array) {
             return None;
         }
         match Self::typed_array_index_key(key.host_string()) {

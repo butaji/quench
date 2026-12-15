@@ -118,6 +118,37 @@ impl staged::Frame<staged::Concrete<Arenas>> for RegionFrame<'_> {
     }
 }
 
+/// A Wasm scalar read straight from the register file: the one body both the region and the lane
+/// frame run (`WasmFrame::wasm_read`).
+#[inline(always)]
+pub(crate) fn wasm_read_in(registers: &Registers, register: Register, rep: staged::WasmRep) -> Option<u64> {
+    let value = registers.get(register);
+    Some(match rep {
+        staged::WasmRep::Int32 => u64::from(value.as_int()? as u32),
+        staged::WasmRep::Bits64 => value.bits64()?,
+        staged::WasmRep::RawBits64 | staged::WasmRep::Tagged => value.to_bits(),
+    })
+}
+
+/// Define `register` with a Wasm scalar `word` in `rep`'s representation: the one body both the
+/// region and the lane frame run (`WasmFrame::wasm_write`).
+#[inline(always)]
+pub(crate) fn wasm_write_in(
+    registers: &mut Registers,
+    integers: &quench_runtime::value::IntegerEncoding,
+    register: Register,
+    word: u64,
+    rep: staged::WasmRep,
+) -> Option<u64> {
+    let value = match rep {
+        staged::WasmRep::Int32 => integers.encode(word as u32 as i32),
+        staged::WasmRep::Bits64 => Value::from_bits64(word)?,
+        staged::WasmRep::RawBits64 | staged::WasmRep::Tagged => Value::from_bits(word),
+    };
+    registers.set(register, value);
+    Some(value.to_bits())
+}
+
 impl staged::WasmFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
     fn wasm_read(
         &mut self,
@@ -125,12 +156,7 @@ impl staged::WasmFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         register: Register,
         rep: staged::WasmRep,
     ) -> Option<u64> {
-        let value = self.registers.get(register);
-        Some(match rep {
-            staged::WasmRep::Int32 => u64::from(value.as_int()? as u32),
-            staged::WasmRep::Bits64 => value.bits64()?,
-            staged::WasmRep::RawBits64 | staged::WasmRep::Tagged => value.to_bits(),
-        })
+        wasm_read_in(&self.registers, register, rep)
     }
 
     fn wasm_write(
@@ -140,13 +166,7 @@ impl staged::WasmFrame<staged::Concrete<Arenas>> for RegionFrame<'_> {
         word: u64,
         rep: staged::WasmRep,
     ) -> Option<u64> {
-        let value = match rep {
-            staged::WasmRep::Int32 => self.integers.encode(word as u32 as i32),
-            staged::WasmRep::Bits64 => Value::from_bits64(word)?,
-            staged::WasmRep::RawBits64 | staged::WasmRep::Tagged => Value::from_bits(word),
-        };
-        self.registers.set(register, value);
-        Some(value.to_bits())
+        wasm_write_in(&mut self.registers, &self.integers, register, word, rep)
     }
 
     /// The 16 bytes of the vector `register` holds in the bank, which the builder entered before

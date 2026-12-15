@@ -1,23 +1,20 @@
-//! The add and naming rows: a property added along a shape edge to a record, and a function
-//! named through its shape. Each row's operation is built by the family `stencil_rows/environment.rs`
-//! (`step_add_site_of`, `step_naming_site_of`) from the words its hole and payload give, and runs on
-//! `StencilStage` over the row's places. The payload reads of the records and the empty string are
-//! `Places` methods (`places_names.rs`).
+//! The add rows: a property added along a shape edge to a record. Each row's operation is built by the family
+//! `stencil_rows/environment.rs` (`step_add_site_of`) from the words its hole and payload give, and runs on
+//! `StencilStage` over the row's places. The payload reads of the records are `Places` methods (`places_names.rs`).
 
 use crate::codes::{
     ADD_ARENA_ROW, ADD_EITHER_ROW, ADD_LINK_AT, ADD_LINK_BITS, ADD_OBJECT_AT, ADD_PACKED_ROW, MEM,
-    NAME_EITHER_ROW, NAME_FUNCTION_AT, THIS_ADD_ARENA_ROW, THIS_ADD_EITHER_ROW,
-    THIS_ADD_PACKED_ROW, site_edge,
+    THIS_ADD_ARENA_ROW, THIS_ADD_PACKED_ROW, site_edge,
 };
 use crate::layout::CONTEXT_THIS;
 use crate::places::{LEFT, Places, finish_fast};
 use crate::stage::StencilStage;
 use crate::staged::object::Form;
-use crate::staged::stencil_rows::{step_add_site_of, step_naming_site_of};
+use crate::staged::stencil_rows::step_add_site_of;
 use crate::staged::{Frame, add, op_kind};
-use crate::words::{HOLE_A, HOLE_B, Out, S, context_word, hole64, word_at};
+use crate::words::{HOLE_B, Out, S, context_word, hole64, word_at};
 
-/// The add row of `form`: the value operand (hole 1) is added to `object` by the transition hole 0
+/// The add row of `form` to `object`: the value operand (hole 1) is added to `object` by the transition hole 0
 /// (before-shape below `ADD_AFTER_AT`, after-shape above) and hole 2 (slot, and with `CHAINED` the
 /// prototype link the receiver must have) name (`AddSite`, `add::site_add`); a hit continues at TAKEN.
 #[inline(always)]
@@ -59,30 +56,8 @@ fn this_add_row<const A: u8, const CHAINED: bool>(s: S, payload: usize, form: Fo
     add_row::<A, CHAINED>(s, payload, form, |_| receiver)
 }
 
-/// The naming row of `form`: the function in the frame slot hole 2 names takes the name word hole 1 holds
-/// in the slot hole 2 carries, along the shapes hole 0 carries (`NamingSite`, `naming::site_name`);
-/// a hit continues at TAKEN.
-#[inline(always)]
-fn name_row(s: S, payload: usize, form: Form) -> Out {
-    let mut stage = StencilStage::with_payload(HOLE_B, payload as u64);
-    let mut frame = Places::new::<MEM, MEM, MEM>(s);
-    let (shapes, site) = (hole64::<0>(), hole64::<HOLE_B>());
-    let [before, after, slot] = site_edge(shapes, site);
-    let edge = add::Edge {
-        before,
-        after,
-        slot,
-    };
-    let function = word_at(frame.s.frame, (site >> NAME_FUNCTION_AT) as usize);
-    let naming = (edge, frame.empty_string());
-    let name = hole64::<HOLE_A>();
-    let done = step_naming_site_of::<op_kind::kind_types::NamingSite_, _, _>(
-        &mut stage, &mut frame, function, naming, form, name,
-    );
-    finish_fast(frame, done)
-}
-
-/// The add or naming row of kind `KIND`: `ENTRY` is `CHAINED` for an add.
+/// The add row of kind `KIND`: `ENTRY` is `CHAINED` for an add. The family (`heap_rows::family`) admits only add kinds
+/// here, so the last arm is the receiver's either-form row.
 #[inline(always)]
 pub(crate) fn run<const KIND: u8, const ENTRY: bool, const A: u8>(s: S, payload: usize) -> Out {
     match KIND {
@@ -91,8 +66,6 @@ pub(crate) fn run<const KIND: u8, const ENTRY: bool, const A: u8>(s: S, payload:
         ADD_EITHER_ROW => register_add_row::<A, ENTRY>(s, payload, Form::Either),
         THIS_ADD_PACKED_ROW => this_add_row::<A, ENTRY>(s, payload, Form::Packed),
         THIS_ADD_ARENA_ROW => this_add_row::<A, ENTRY>(s, payload, Form::Arena),
-        THIS_ADD_EITHER_ROW => this_add_row::<A, ENTRY>(s, payload, Form::Either),
-        NAME_EITHER_ROW => name_row(s, payload, Form::Either),
-        _ => name_row(s, payload, Form::Arena),
+        _ => this_add_row::<A, ENTRY>(s, payload, Form::Either),
     }
 }

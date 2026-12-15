@@ -1,6 +1,7 @@
 //! `crypto.checkPrime` and `crypto.generatePrime`: the candidate and option arguments, and the
 //! primality tests and generation behind them.
 
+use crate::modules::crypto_node::errors::OpenSslResult;
 use super::MAX_LENGTH;
 use crate::modules::crypto_node::errors::{self, CryptoError};
 use crate::modules::crypto_node::{
@@ -15,10 +16,10 @@ use quench_runtime::{RootId, RootedError, ValueType};
 fn candidate(c: &mut Context<'_>, value: RootId) -> Result<BigNum, RootedError> {
     if c.value_type_rooted(value) == Some(ValueType::BigInt) {
         let text = c.to_string(value)?;
-        return BigNum::from_dec_str(&text).map_err(|stack| errors::openssl(c, stack));
+        return BigNum::from_dec_str(&text).ossl(c);
     }
     match buffer_bytes(c, value) {
-        Some(bytes) => BigNum::from_slice(&bytes).map_err(|stack| errors::openssl(c, stack)),
+        Some(bytes) => BigNum::from_slice(&bytes).ossl(c),
         None => Err(errors::invalid_type(
             c,
             value,
@@ -39,10 +40,10 @@ fn check_prime_value(c: &mut Context<'_>, args: &[RootId]) -> Result<bool, Roote
             checks = integer_argument(c, count, "options.checks", 0.0, i32::MAX as f64)? as i32;
         }
     }
-    let mut context = BigNumContext::new().map_err(|stack| errors::openssl(c, stack))?;
+    let mut context = BigNumContext::new().ossl(c)?;
     number
         .is_prime(checks, &mut context)
-        .map_err(|stack| errors::openssl(c, stack))
+        .ossl(c)
 }
 
 /// `crypto.checkPrimeSync(candidate[, options])`.
@@ -87,12 +88,12 @@ fn prime_option(
         let text = c.to_string(value)?;
         return BigNum::from_dec_str(&text)
             .map(Some)
-            .map_err(|stack| errors::openssl(c, stack));
+            .ossl(c);
     }
     match buffer_bytes(c, value) {
         Some(bytes) => BigNum::from_slice(&bytes)
             .map(Some)
-            .map_err(|stack| errors::openssl(c, stack)),
+            .ossl(c),
         None => Err(errors::invalid_type(
             c,
             value,
@@ -131,9 +132,9 @@ fn generate_prime_value(c: &mut Context<'_>, args: &[RootId]) -> Outcome {
     if rem.is_some() && add.is_none() {
         return Err(errors::throw(c, CryptoError::Plain("invalid options.rem")));
     }
-    let mut prime = BigNum::new().map_err(|stack| errors::openssl(c, stack))?;
+    let mut prime = BigNum::new().ossl(c)?;
     let generated = prime.generate_prime(bits, safe, add.as_deref(), rem.as_deref());
-    generated.map_err(|stack| errors::openssl(c, stack))?;
+    generated.ossl(c)?;
     let bytes = prime.to_vec();
     if !bigint {
         return array_buffer(c, bytes);

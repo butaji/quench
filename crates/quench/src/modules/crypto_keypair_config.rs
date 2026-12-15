@@ -7,8 +7,8 @@ use super::{
     },
     crypto_secret_material::Material,
 };
-use crate::modules::js::{is_nullish, Context};
-use crate::modules::node_errors_shared_vm::{throw_plain_coded, Plain};
+use crate::modules::js::{Context, is_nullish};
+use crate::modules::node_errors_shared_vm::{ErrorClass, throw_plain_coded};
 use quench_runtime::{RootId, RootedError};
 use std::sync::Arc;
 
@@ -61,7 +61,7 @@ fn string(c: &mut Context<'_>, value: RootId) -> Result<String, RootedError> {
     c.string_text(value)?.ok_or_else(|| {
         throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::INVALID_ARG_TYPE,
             "Expected native key generation string",
         )
@@ -83,7 +83,7 @@ fn digest(
         .map_err(|_| {
             throw_plain_coded(
                 c,
-                Plain::TypeError,
+                ErrorClass::TypeError,
                 crate::modules::codes::CRYPTO_INVALID_DIGEST,
                 &format!(
                     "Invalid {}digest: {}",
@@ -112,7 +112,7 @@ fn enc(
         _ => {
             return Err(throw_plain_coded(
                 c,
-                Plain::TypeError,
+                ErrorClass::TypeError,
                 crate::modules::codes::INVALID_ARG_VALUE,
                 "Unsupported native output format",
             ));
@@ -122,7 +122,7 @@ fn enc(
         .ok_or_else(|| {
             throw_plain_coded(
                 c,
-                Plain::TypeError,
+                ErrorClass::TypeError,
                 crate::modules::codes::INVALID_ARG_VALUE,
                 "Unsupported native output encoding",
             )
@@ -138,7 +138,7 @@ fn raw_public_encoding(c: &mut Context<'_>, kind: RootId) -> Result<OutputEncodi
         _ => {
             return Err(throw_plain_coded(
                 c,
-                Plain::TypeError,
+                ErrorClass::TypeError,
                 crate::modules::codes::INVALID_ARG_VALUE,
                 "Unsupported raw public point conversion",
             ));
@@ -225,7 +225,7 @@ fn ec_parameters(
     if !super::crypto_asymmetric_generate::curve_available(&curve) {
         return Err(throw_plain_coded(
             c,
-            Plain::TypeError,
+            ErrorClass::TypeError,
             crate::modules::codes::CRYPTO_INVALID_CURVE,
             "Invalid EC curve name",
         ));
@@ -254,7 +254,7 @@ fn dh_parameters(
         if super::crypto_asymmetric_generate::standard_group(&group).is_err() {
             return Err(throw_plain_coded(
                 c,
-                Plain::Error,
+                ErrorClass::Error,
                 crate::modules::codes::CRYPTO_UNKNOWN_DH_GROUP,
                 "Unknown DH group",
             ));
@@ -286,7 +286,7 @@ fn named_parameters(
             .ok_or_else(|| {
                 throw_plain_coded(
                     c,
-                    Plain::TypeError,
+                    ErrorClass::TypeError,
                     crate::modules::codes::INVALID_ARG_VALUE,
                     &format!(
                         "The argument 'type' must be a supported key type. Received '{}'",

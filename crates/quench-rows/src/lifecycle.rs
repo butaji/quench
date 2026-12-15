@@ -1,7 +1,7 @@
 //! The specialization lifecycle, as types:
 //!
-//! - `specialize(program, snapshot, target)` projects the program on the target tier and mints a `Plan<D, _>`, where
-//!   `D` is the depth (`depth_state`) the caller installs at;
+//! - `specialize(staged, arrow)` runs a specializer arrow over code and facts and mints a `Plan<D, _>` from its residual
+//!   and the snapshot facts it ends with, where `D` is the depth (`depth_state`) the caller installs at;
 //! - `install(plan, certificate, admitted, registry)` checks every generation the plan rests on and mints an `Entry<D, _>`, or `Stale`;
 //! - `publish(residual, certificate, stamps, registry)` does the same for code a compiler published with its stamps, and no plan;
 //! - `invalidate(change, registry)` bumps a dependency and reports the frames that rested on it.
@@ -16,12 +16,10 @@ use crate::abstraction::Abstraction;
 use crate::admission::Admitted;
 use crate::binding::{Dep, Evidence, Generation, Stamp};
 use crate::depth_state::{AnyDepth, DepthLevel};
-use crate::projection::Projection;
-use crate::combinator::Combinator;
-use crate::region::{Program, Region};
 use crate::registry::{FrameId, Registry};
 use crate::residual::{Certificate, Exits, Residual};
 use crate::snapshot::Snapshot;
+use crate::spec::{Spec, Staged};
 
 /// The state of an entry the registry holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -175,42 +173,17 @@ pub fn abstraction_plan<D: DepthLevel, A: Abstraction>(abstraction: &A, snapshot
     Plan { residual: abstraction.abstract_(snapshot), stamps: snapshot.stamps(), _depth: PhantomData }
 }
 
-/// What a projection specializes: one row composition (a site's guard, a quickened form), a region, or a whole
-/// program. Each names the `Projection` method that projects it, so `specialize` is one function for all three.
-pub trait Subject<P: Projection> {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal>;
-}
-
-impl<P: Projection> Subject<P> for Combinator {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project(self, snapshot)
-    }
-}
-
-impl<P: Projection> Subject<P> for Region {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project_region(self, snapshot)
-    }
-}
-
-impl<P: Projection<Program = Program>> Subject<P> for Program {
-    fn project_on(&self, target: &mut P, snapshot: &Snapshot) -> Result<P::Residual, P::Refusal> {
-        target.project_program(self, snapshot)
-    }
-}
-
-/// Projects `subject` (a combinator, region or program) on `target` under `snapshot`'s facts, and records the
-/// generations the snapshot's folds rest on.
-pub fn specialize<D: DepthLevel, S: Subject<P> + ?Sized, P: Projection>(
-    subject: &S,
-    snapshot: &Snapshot,
-    target: &mut P,
-) -> Result<Plan<D, P::Residual>, Decline<P::Refusal>> {
-    if !snapshot.has_foldable() {
+/// Specializes the staged `input` by `arrow`, which must end in snapshot facts, and keeps the residual with the
+/// generations those facts rest on. Declines where the facts have nothing to fold.
+pub fn specialize<D: DepthLevel, C, F, S: Spec<C, F, Facts = Snapshot>>(
+    input: Staged<C, F>,
+    arrow: &mut S,
+) -> Result<Plan<D, S::Code>, Decline<S::Refusal>> {
+    let out = arrow.spec(input).map_err(Decline::Refused)?;
+    if !out.facts.has_foldable() {
         return Err(Decline::NothingToSpecialize);
     }
-    let residual = subject.project_on(target, snapshot).map_err(Decline::Refused)?;
-    Ok(Plan { residual, stamps: snapshot.stamps(), _depth: PhantomData })
+    Ok(Plan { stamps: out.facts.stamps(), residual: out.code, _depth: PhantomData })
 }
 
 /// Installs `plan` if every generation it rests on still holds; otherwise reports the ones that changed.
@@ -295,9 +268,8 @@ mod tests {
 
     #[test]
     fn a_plan_built_for_generation_one_goes_stale_after_a_bump() {
-        let snapshot = observed(DEP, Generation::INITIAL);
         let mut registry = Dependencies::new();
-        let plan = specialize::<Full, _, _>(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
+        let plan = specialize::<Full, _, _, _>(Staged::new(&program(leaf(1)), observed(DEP, Generation::INITIAL)), &mut Relabel).expect("specializes");
         let affected = invalidate(Change { dependency: DEP }, &mut registry);
         assert_eq!(affected.generation, Generation(2));
         let stale = install(plan, Certificate::exact(), crate::testing::admitted(), &mut registry).expect_err("the plan is stale");
@@ -309,9 +281,8 @@ mod tests {
 
     #[test]
     fn an_installed_entry_is_affected_by_a_change_to_its_dependency() {
-        let snapshot = observed(DEP, Generation::INITIAL);
         let mut registry = Dependencies::new();
-        let plan = specialize::<Full, _, _>(&program(leaf(1)), &snapshot, &mut Relabel).expect("specializes");
+        let plan = specialize::<Full, _, _, _>(Staged::new(&program(leaf(1)), observed(DEP, Generation::INITIAL)), &mut Relabel).expect("specializes");
         let entry = install(plan, Certificate::exact(), crate::testing::admitted(), &mut registry).expect("generation one still holds");
         assert_eq!(entry.stamps(), &[Stamp { dependency: DEP, generation: Generation::INITIAL }]);
         let affected = invalidate(Change { dependency: DEP }, &mut registry);
@@ -347,7 +318,7 @@ mod tests {
     #[test]
     fn specialize_declines_a_snapshot_with_nothing_to_fold() {
         let empty = Snapshot::new(Vec::new(), Vec::new(), vec![Dyn::new(1)], Vec::new());
-        let declined = specialize::<Full, _, _>(&program(Combinator::id()), &empty, &mut Relabel);
+        let declined = specialize::<Full, _, _, _>(Staged::new(&program(Combinator::id()), empty), &mut Relabel);
         assert_eq!(declined.err(), Some(Decline::NothingToSpecialize));
     }
 

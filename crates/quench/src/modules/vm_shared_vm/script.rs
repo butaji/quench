@@ -1,12 +1,13 @@
 //! The `Script` class of `node:vm` over the binding's `ContextifyScript`: its constructor and
 //! the `runInThisContext`, `runInContext` and `runInNewContext` methods.
+use crate::modules::host_members::define_data;
 use super::args::{
     is_undefined, kind, option, option_or, options_object, validate_buffer_source,
     validate_import_callback,
 };
 use super::context::new_context;
 use crate::modules::contextify_shared_vm as contextify;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{arg, get, methods, Context};
 use crate::modules::util_shared_vm::{validate_boolean, validate_int32, validate_string};
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -26,13 +27,7 @@ pub(super) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         c.set_prototype_rooted(prototype, base_prototype)?;
         // A class's prototype binding is fixed.
         let key = c.string_rooted("prototype");
-        install_members(
-            c,
-            class,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            Attrs::of(&[]),
-            &[prototype],
-        )?;
+        define_data(c, class, &[(Key::Rooted(key), prototype)], Attrs::of(&[]))?;
         methods(
             c,
             prototype,

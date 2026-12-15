@@ -9,9 +9,6 @@ use super::*;
 
 #[quench_macros::ext(DispatchFastVm2)]
 impl Vm {
-    /// Make the lane's activations VM frames, innermost last, each with the
-    /// pending call its push would have recorded; the lane continues in the
-    /// innermost one. The bottom caller is the lane run's VM frame.
     /// Whether a lane may call `native` (the function `callee`) beside its activations
     /// (`Native::runs_beside_activations`, `Host::host_function_runs_beside_activations`).
     fn runs_beside_activations(&self, native: Native, callee: Value) -> bool {

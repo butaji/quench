@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "resumption_steps/creation.rs"]
 mod creation;
 
 impl Vm {

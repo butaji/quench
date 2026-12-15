@@ -1,10 +1,9 @@
 //! The stream: its state and locking, its queued requests, `cancel`, `close` and `error`, and
 //! its constructor, `getReader` and inspection.
 
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, DataValue, Key, Member as TableMember,
-};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 
 pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, RootedError> {
     Ok(State::from(num(c, stream, STATE)?))
@@ -23,25 +22,13 @@ pub(super) fn initialize_stream(c: &mut Context<'_>, object: RootId) -> Outcome 
     // `stream[kIsClosedPromise]`, which the stream utilities' `finished` reads.
     let holder = literal(c, &[PROMISE], &[closed])?;
     let key = intrinsic(c, key::IS_CLOSED)?;
-    install_members(
-        c,
-        object,
-        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[holder],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), holder)], Attrs::ENUMERABLE)?;
     Ok(state)
 }
 
 pub(super) fn set_error_function(c: &mut Context<'_>, object: RootId, function: RootId) -> Done {
     let key = intrinsic(c, key::ERROR_FUNCTION)?;
-    install_members(
-        c,
-        object,
-        &[TableMember::Data(Key::Rooted(key), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[function],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
     Ok(())
 }
 

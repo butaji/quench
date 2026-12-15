@@ -27,10 +27,8 @@ use crate::staged::CallKind;
 use crate::bytecode::{Operand, Register};
 use crate::typed_ir::Type;
 
-#[path = "element_rows/host_steps.rs"]
 mod host_steps;
 use host_steps::read_host;
-#[path = "element_rows/write_steps.rs"]
 mod write_steps;
 use write_steps::write;
 pub use write_steps::write_typed;
@@ -111,8 +109,8 @@ pub(super) fn span_access<S: Stage>(
 
 /// `base[key]` of a frame that keeps no views: the element of any backing in place, else the
 /// host read.
-#[cfg_attr(not(stencil_build), inline)]
-#[cfg_attr(stencil_build, inline(always))]
+// Keep the frame and arena projection visible to scalar replacement.
+#[inline(always)]
 fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,

@@ -15,7 +15,7 @@ mod shape;
 mod tables;
 mod text;
 
-use crate::modules::js::{get, Context};
+use crate::modules::js::{Context, get, number_option};
 use crate::modules::util_shared_vm::type_of_value as type_of;
 use inspector::{Extras, Formatter, Inspector};
 use quench_runtime::{RootId, RootedError, ValueType};
@@ -34,10 +34,6 @@ pub(crate) use text::{js_length, quote_units};
 use bases::{function_base, iterator_braces, prefix, typed_array_name};
 use entries::array_length;
 use primitives::primitive_text;
-
-fn number_of(c: &Context<'_>, value: RootId) -> Option<f64> {
-    c.rooted_value(value).and_then(|value| value.as_number())
-}
 
 fn is_nullish(c: &Context<'_>, value: RootId) -> bool {
     type_of(c, value).is_nullish()

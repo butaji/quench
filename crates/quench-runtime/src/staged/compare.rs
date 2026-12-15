@@ -4,13 +4,9 @@
 //! jump on one definition. A pair the words do not decide is the VM's (`NumericFrame::general_decision`).
 
 use crate::staged::op_kind::{KindGroup, admitted, kind_types::{CompareJumpFields, CompareJump_}};
-#[path = "compare/equality.rs"]
 mod equality;
-#[path = "compare/instanceof.rs"]
 mod instanceof;
-#[path = "compare/nullish.rs"]
 mod nullish;
-#[path = "compare/absent.rs"]
 mod absent;
 #[path = "compare/pair.rs"]
 mod pair;
@@ -115,20 +111,23 @@ impl Comparison {
     /// relation, an equality, a bitwise test, `instanceof`, else the operator itself. A tier with
     /// more facts than the operator narrows it (the observed Numbers, the proved domain).
     #[inline(always)]
-    pub fn of_operator(operator: u32) -> Self {
-        equality_operator(operator)
-            .map(|(strict, negated)| Self::Equality { strict, negated })
-            .or_else(|| (operator == BINARY_OP_VALUE_EQUAL).then_some(Self::ValueEquality { negated: false }))
-            .or_else(|| (operator == BINARY_OP_VALUE_NOT_EQUAL).then_some(Self::ValueEquality { negated: true }))
-            .or_else(|| {
-                NumberRelation::from_operator(operator).map(|relation| Self::Relation {
-                    relation,
-                    domain: Domain::Float64,
-                })
-            })
-            .or_else(|| NumberBitwise::from_operator(operator).map(Self::Bitwise))
-            .or_else(|| (operator == INSTANCEOF_OPERATOR).then_some(Self::Instanceof))
-            .unwrap_or(Self::Operator(operator))
+    pub const fn of_operator(operator: u32) -> Self {
+        if let Some((strict, negated)) = equality_operator(operator) {
+            return Self::Equality { strict, negated };
+        }
+        if matches!(operator, BINARY_OP_VALUE_EQUAL | BINARY_OP_VALUE_NOT_EQUAL) {
+            return Self::ValueEquality { negated: operator == BINARY_OP_VALUE_NOT_EQUAL };
+        }
+        if let Some(relation) = NumberRelation::from_operator(operator) {
+            return Self::Relation { relation, domain: Domain::Float64 };
+        }
+        if let Some(operation) = NumberBitwise::from_operator(operator) {
+            return Self::Bitwise(operation);
+        }
+        match operator {
+            INSTANCEOF_OPERATOR => Self::Instanceof,
+            _ => Self::Operator(operator),
+        }
     }
 
     /// The comparison where the VM's residual decides what no word does: `in`, which the decode
@@ -164,12 +163,19 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub(super) fn decode_compare(instruction: WideInstruction) -> Self {
         let comparison = Comparison::of_operator(instruction.binary_operator_field());
-        Self::CompareJump {
-            comparison,
-            left: instruction.operand_b(),
-            right: instruction.operand_c(),
-            negate: true,
-        }
+        let CompareJumpFields { comparison, left, right, negate } =
+            comparison.when_false(instruction.operand_b(), instruction.operand_c());
+        Self::CompareJump { comparison, left, right, negate }
+    }
+}
+
+#[cfg(not(stencil_build))]
+impl Comparison {
+    /// A decoded JumpBinaryFalse, including its polarity. A specialized
+    /// projection supplies the comparison and operand kinds at binding time.
+    #[inline(always)]
+    pub fn when_false(self, left: Operand, right: Operand) -> CompareJumpFields {
+        CompareJumpFields { comparison: self, left, right, negate: true }
     }
 }
 
@@ -181,35 +187,42 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: ArithFra
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    let Some(CompareJumpFields {
-        comparison,
-        left,
-        right,
-        negate,
-    }) = admitted::<KIND, CompareJump_, _, _>(operation)
-    else {
-        return Step::Unresolved;
-    };
-    let holds = match outcome(stage, frame, comparison, [left, right], negate) {
-        // A numeric relation already observed its binary64 path. Its int32 path
-        // established both tags, so the branch has nothing more to record.
-        Some(holds) if matches!(comparison, Comparison::Relation { .. }) => holds,
-        answer => {
-            // Keep the miss in the row. A closure here spills the interpreter
-            // frame on every int32 hit to pass it to the cold arm.
-            let holds = match answer {
-                Some(holds) => holds,
-                None => match by_vm(stage, frame, comparison, [left, right]) {
+    match admitted::<KIND, CompareJump_, _, _>(operation) {
+        Some(fields) => fields.step(stage, frame),
+        None => Step::Unresolved,
+    }
+}
+
+impl CompareJumpFields {
+    /// Execute the same typed fields whether the decoder or the row instance supplied them.
+    #[inline(always)]
+    pub fn step<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
+        self,
+        stage: &mut S,
+        frame: &mut F,
+    ) -> Step<S::Word, F::Control> {
+        let Self { comparison, left, right, negate } = self;
+        let holds = match outcome(stage, frame, comparison, [left, right], negate) {
+            // A numeric relation already observed its binary64 path. Its int32 path
+            // established both tags, so the branch has nothing more to record.
+            Some(holds) if matches!(comparison, Comparison::Relation { .. }) => holds,
+            answer => {
+                // Keep the miss in the row. A closure here spills the interpreter
+                // frame on every int32 hit to pass it to the cold arm.
+                let holds = match answer {
                     Some(holds) => holds,
-                    None => return Step::Unresolved,
-                },
-            };
-            frame.observe_operands(stage, [left, right], OperandObservation::GeneralComparison);
-            holds
-        }
-    };
-    let taken = if negate { stage.not(holds) } else { holds };
-    Step::Control(frame.branch(stage, taken))
+                    None => match by_vm(stage, frame, comparison, [left, right]) {
+                        Some(holds) => holds,
+                        None => return Step::Unresolved,
+                    },
+                };
+                frame.observe_operands(stage, [left, right], OperandObservation::GeneralComparison);
+                holds
+            }
+        };
+        let taken = if negate { stage.not(holds) } else { holds };
+        Step::Control(frame.branch(stage, taken))
+    }
 }
 
 /// Whether `comparison` of `operands` holds, for a jump that `negate`s it; `None` where only the

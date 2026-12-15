@@ -101,12 +101,9 @@ impl<I: From<u64>> From<u64> for GuidedImm<I> {
     }
 }
 
-impl<I: From<u32>> From<u32> for GuidedImm<I> {
+impl<I: From<u64>> From<u32> for GuidedImm<I> {
     fn from(bits: u32) -> Self {
-        Self {
-            inner: I::from(bits),
-            bits: u64::from(bits),
-        }
+        Self::from(u64::from(bits))
     }
 }
 
@@ -128,16 +125,10 @@ macro_rules! paired {
     };
 }
 
-#[path = "guided/control.rs"]
 mod control;
-#[path = "guided/frame.rs"]
 mod frame;
 pub use frame::GuidedFrame;
-#[path = "guided/flow.rs"]
 mod flow;
-#[path = "guided/numeric.rs"]
 mod numeric;
-#[path = "guided/spans.rs"]
 mod spans;
-#[path = "guided/stage.rs"]
 mod stage;

@@ -20,58 +20,19 @@ pub(crate) use crate::modules::host_members::{
     accessors, captured, constructor, current, function, members, methods,
 };
 pub(crate) use exports::{build_module, internal_module};
-pub(crate) use slots::{class, set_class, slot, Class, Intrinsics, Slot};
+pub(crate) use slots::{Class, Intrinsics, Slot, class, set_class, slot};
 pub(crate) use state::State;
 
 use crate::modules::js::{
-    arg, call_method, get, is_nullish, is_undefined, node_state, Context, Outcome,
+    Context, Outcome, arg, call_method, first_args, get, is_nullish, is_undefined, node_state,
 };
-use crate::modules::node_errors_shared_vm::codes::Code;
-use crate::modules::node_errors_shared_vm::{plain_text_coded, Plain};
+use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use quench_runtime::{RootId, RootedError};
 
 /// `Number.MAX_SAFE_INTEGER`, the bound of Node's integer option validation.
 pub(crate) use quench_runtime::units::MAX_SAFE_INTEGER;
 
 pub(crate) use crate::modules::js::{get_slot, put_slot};
-
-#[derive(Clone, Copy)]
-pub(crate) enum ErrorClass {
-    Error,
-    TypeError,
-    RangeError,
-}
-
-/// A Node error of `class` with `code` and `message`, not thrown.
-pub(crate) fn coded(c: &mut Context<'_>, class: ErrorClass, code: Code, message: &str) -> Outcome {
-    let error = match class {
-        ErrorClass::Error => c.error_rooted(message)?,
-        ErrorClass::TypeError => c.type_error_rooted(message)?,
-        ErrorClass::RangeError => c.range_error_rooted(message)?,
-    };
-    match class {
-        ErrorClass::Error => crate::modules::node_errors_shared_vm::decorate_error(c, error, code)?,
-        ErrorClass::TypeError => {
-            crate::modules::node_errors_shared_vm::decorate_type_error(c, error, code)?
-        }
-        ErrorClass::RangeError => {
-            crate::modules::node_errors_shared_vm::decorate_range_error(c, error, code)?
-        }
-    }
-    Ok(error)
-}
-
-pub(crate) fn throw_coded(
-    c: &mut Context<'_>,
-    class: ErrorClass,
-    code: Code,
-    message: &str,
-) -> RootedError {
-    match coded(c, class, code, message) {
-        Ok(error) => c.throw(error),
-        Err(error) => error,
-    }
-}
 
 /// `util.format(template, ...values)`, as Node's error messages format their arguments.
 pub(crate) fn format(
@@ -89,7 +50,7 @@ pub(crate) fn format(
 
 /// Node's `ConnResetException(message)`: an `Error` with code `ECONNRESET`.
 pub(crate) fn connection_reset(c: &mut Context<'_>, message: &str) -> Outcome {
-    let error = plain_text_coded(c, Plain::Error, "ECONNRESET", message)?;
+    let error = plain_text_coded(c, ErrorClass::Error, "ECONNRESET", message)?;
     Ok(error)
 }
 
@@ -142,7 +103,12 @@ pub(crate) fn module_member(c: &mut Context<'_>, this: RootId, args: &[RootId]) 
 }
 
 /// The module functions that serve connections, requests and the socket reads.
-fn entry_member(c: &mut Context<'_>, member: EntryMember, this: RootId, args: &[RootId]) -> Outcome {
+fn entry_member(
+    c: &mut Context<'_>,
+    member: EntryMember,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     match member {
         EntryMember::ConnectionListener => server::connection_listener(c, this, args),
         EntryMember::CreateServer => server::create_server(c, this, args),
@@ -172,22 +138,22 @@ fn entry_member(c: &mut Context<'_>, member: EntryMember, this: RootId, args: &[
 fn header_member(c: &mut Context<'_>, member: HeaderMember, args: &[RootId]) -> Outcome {
     match member {
         HeaderMember::ValidateHeaderName => {
-            let [name, label] = arguments(c, args);
+            let [name, label] = first_args(c, args);
             outgoing::validate_header_name(c, name, label)?;
             Ok(c.undefined())
         }
         HeaderMember::ValidateHeaderValue => {
-            let [name, value] = arguments(c, args);
+            let [name, value] = first_args(c, args);
             outgoing::validate_header_value(c, name, value)?;
             Ok(c.undefined())
         }
         HeaderMember::CheckInvalidHeaderChar => {
-            let [name] = arguments(c, args);
+            let [name] = first_args(c, args);
             let invalid = outgoing::has_invalid_header_char(c, name)?;
             Ok(c.boolean(invalid))
         }
         HeaderMember::CheckIsHttpToken => {
-            let [name] = arguments(c, args);
+            let [name] = first_args(c, args);
             let token = outgoing::is_token(c, name)?;
             Ok(c.boolean(token))
         }
@@ -198,7 +164,7 @@ fn header_member(c: &mut Context<'_>, member: HeaderMember, args: &[RootId]) -> 
 fn parser_member(c: &mut Context<'_>, member: ParserMember, args: &[RootId]) -> Outcome {
     match member {
         ParserMember::FreeParser => {
-            let [parser, request, socket] = arguments(c, args);
+            let [parser, request, socket] = first_args(c, args);
             let request = if is_nullish(c, request) {
                 None
             } else {
@@ -216,17 +182,11 @@ fn parser_member(c: &mut Context<'_>, member: ParserMember, args: &[RootId]) -> 
             Ok(c.boolean(lenient))
         }
         ParserMember::PrepareError => {
-            let [error, _, raw] = arguments(c, args);
+            let [error, _, raw] = first_args(c, args);
             c.assign_named_property_rooted(error, "rawPacket", raw)?;
             Ok(c.undefined())
         }
     }
-}
-
-/// The first `N` arguments of a call, `undefined` where the call gave fewer.
-fn arguments<const N: usize>(c: &mut Context<'_>, args: &[RootId]) -> [RootId; N] {
-    let undefined = c.undefined();
-    std::array::from_fn(|index| args.get(index).copied().unwrap_or(undefined))
 }
 
 /// The module's settings: the parser cap, the header size and the global agent.

@@ -105,14 +105,7 @@ impl Vm {
             prototype,
         );
         self.set_builtin_function_name(constructor, "DisplayNames")?;
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)?;
+        self.link_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DisplayNames")?;
         self.install_display_names_methods(global, prototype, constructor)?;
         self.set_builtin_value_named(intl, "DisplayNames", constructor)?;
@@ -150,27 +143,24 @@ impl Vm {
         args: &[Value],
         new_target: Value,
     ) -> Result<Value, JsError> {
-        self.with_call_roots(args.iter().copied().chain([new_target]), |vm| {
-            let prototype = vm.intl_instance_prototype(p, new_target, Native::IntlDisplayNames)?;
-            vm.with_call_roots([prototype], |vm| {
-                let locales = vm.canonical_locale_list(p, args.first().copied())?;
-                let locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
-                let options = vm.display_names_options(p, args.get(1).copied())?;
-                let instance = vm.allocate_object(Self::empty_object(prototype));
-                for (slot, value) in [
-                    (DISPLAY_NAMES_LOCALE_SLOT, locale.as_str()),
-                    (DISPLAY_NAMES_TYPE_SLOT, options.display_type.name()),
-                    (DISPLAY_NAMES_STYLE_SLOT, options.style.name()),
-                    (DISPLAY_NAMES_FALLBACK_SLOT, options.fallback.name()),
-                    (
-                        DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
-                        options.language_display.name(),
-                    ),
-                ] {
-                    vm.set_hidden_string(instance, slot, value)?;
-                }
-                Ok(instance)
-            })
+        self.construct_intl_instance(p, args, new_target, Native::IntlDisplayNames, |vm, prototype| {
+            let locales = vm.canonical_locale_list(p, args.first().copied())?;
+            let locale = locales.first().cloned().unwrap_or_else(|| "en-US".into());
+            let options = vm.display_names_options(p, args.get(1).copied())?;
+            let instance = vm.allocate_object(Self::empty_object(prototype));
+            for (slot, value) in [
+                (DISPLAY_NAMES_LOCALE_SLOT, locale.as_str()),
+                (DISPLAY_NAMES_TYPE_SLOT, options.display_type.name()),
+                (DISPLAY_NAMES_STYLE_SLOT, options.style.name()),
+                (DISPLAY_NAMES_FALLBACK_SLOT, options.fallback.name()),
+                (
+                    DISPLAY_NAMES_LANGUAGE_DISPLAY_SLOT,
+                    options.language_display.name(),
+                ),
+            ] {
+                vm.set_hidden_string(instance, slot, value)?;
+            }
+            Ok(instance)
         })
     }
 

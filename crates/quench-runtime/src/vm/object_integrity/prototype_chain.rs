@@ -97,7 +97,7 @@ impl Vm {
                     .heap
                     .array(target)
                     .is_some_and(|array| array.is_one_based(self.heap.extras_arena(), self.heap.element_arena()))
-                || matches!(self.heap.get(target), Some(Cell::TypedArray { .. })))
+                || self.heap.get(target).is_some_and(Cell::is_typed_array))
     }
 
     /// Whether the chain from `start` reaches `target`, which a new prototype of `target` may not do.
