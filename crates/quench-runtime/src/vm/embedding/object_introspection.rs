@@ -1,7 +1,6 @@
 //! embedding API: object introspection.
 
 use super::*;
-use crate::heap::BufferState;
 
 /// The entries a Map iterator yields.
 #[derive(Clone, Copy)]

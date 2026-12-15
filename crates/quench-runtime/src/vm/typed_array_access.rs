@@ -1,5 +1,4 @@
 use super::*;
-use crate::heap::BufferState;
 use crate::staged::typed_elements::{
     NATIVE_LITTLE_ENDIAN, NativeKind, element_integer, element_number, find_number_element,
     native_word, store_double_element, store_element_number, store_number_element,

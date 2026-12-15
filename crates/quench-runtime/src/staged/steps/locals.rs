@@ -4,8 +4,10 @@ use crate::staged::op_kind::{KindGroup, kind_group};
 use super::*;
 use crate::staged::LocalStep;
 
-/// The kinds of the local-slot operations (`local_step_of`).
-kind_group!(LocalKinds_ = super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_);
+kind_group!(
+    /// The kinds of the local-slot operations (`local_step_of`).
+    LocalKinds_ = super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_
+);
 
 /// The operations that read or write a local through the frame.
 #[inline(always)]
@@ -115,7 +117,7 @@ fn local_initialize_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: Nu
         Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
         Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => excluded_arm!(KIND, LOCAL_KINDS, Step::Unresolved),
+        Operation::BodyEntry { .. } => excluded_arm!(KIND, LocalKinds_, Step::Unresolved),
     }
 }
 

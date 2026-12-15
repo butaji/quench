@@ -1,7 +1,6 @@
 //! TypedArray element access: element set.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl Vm {
     pub(in crate::vm) fn set_through_typed_array_prototype(

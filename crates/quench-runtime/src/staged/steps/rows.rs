@@ -7,14 +7,20 @@ use super::registers::register_step_of;
 use super::values::{load_callee, require_object_coercible};
 use super::*;
 
-/// The kinds of a flow row's register operations (`step_flow_of`).
-kind_group!(FlowRegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::Nop_);
+kind_group!(
+    /// The kinds of a flow row's register operations (`step_flow_of`).
+    FlowRegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::Nop_
+);
 
-/// The kinds a value row runs itself: any other kind is unresolved on its row (`step_value_of`).
-kind_group!(ValueRowKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::RequireIteratorResult_);
+kind_group!(
+    /// The kinds a value row runs itself: any other kind is unresolved on its row (`step_value_of`).
+    ValueRowKinds_ = super::op_kind::kind_types::RequireObjectCoercible_, super::op_kind::kind_types::LoadThis_, super::op_kind::kind_types::LoadCallee_, super::op_kind::kind_types::RequireIteratorResult_
+);
 
-/// The kinds a flow row leaves to the general step (`step_flow_of`'s catch-all).
-kind_group!(FlowOutsideKinds_ = super::op_kind::kind_types::Jump_, super::op_kind::kind_types::JumpIf_, super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::Nop_, super::op_kind::kind_types::Throw_, super::op_kind::kind_types::Return_);
+kind_group!(
+    /// The kinds a flow row leaves to the general step (`step_flow_of`'s catch-all).
+    FlowOutsideKinds_ = super::op_kind::kind_types::Jump_, super::op_kind::kind_types::JumpIf_, super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::Nop_, super::op_kind::kind_types::Throw_, super::op_kind::kind_types::Return_
+);
 
 /// `step` of a flow row (`RowStep::Flow`); any other operation is unresolved.
 #[inline(always)]
@@ -106,7 +112,7 @@ fn step_flow_exit_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFr
         Operation::WasmFloat { .. } | Operation::WasmInt { .. } | Operation::WasmJump { .. } |
         Operation::BranchTable { .. } | Operation::WasmState { .. } |
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => excluded_arm!(KIND, FLOW_OUTSIDE_KINDS, Step::Unresolved),
+        Operation::BodyEntry { .. } => excluded_arm!(KIND, FlowOutsideKinds_, Step::Unresolved),
     }
 }
 
@@ -188,7 +194,7 @@ fn step_value_rest_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
         Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
         Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => excluded_arm!(KIND, VALUE_ROW_KINDS, Step::Unresolved),
+        Operation::BodyEntry { .. } => excluded_arm!(KIND, ValueRowKinds_, Step::Unresolved),
     }
 }
 
@@ -254,7 +260,7 @@ pub fn step_number_of<KIND: KindGroup, S: NumericStage, F: ArithFrame<S>>(
         Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
         Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => excluded_arm!(KIND, &[super::op_kind::NUMBER], Step::Unresolved),
+        Operation::BodyEntry { .. } => excluded_arm!(KIND, super::op_kind::kind_types::Number_, Step::Unresolved),
     }
 }
 

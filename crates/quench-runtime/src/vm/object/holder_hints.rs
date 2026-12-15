@@ -1,5 +1,6 @@
 //! Holder, string and number hints: operands, hit tests and the steps that hold them.
 
+use crate::vm::cache_dependents::{HeldCache, hold_values};
 use super::*;
 use super::super::holder_hints::HintCell;
 use crate::code_dependencies::DependentCode;

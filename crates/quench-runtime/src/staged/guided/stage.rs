@@ -2,6 +2,7 @@
 //! the abstract stage's, and each operation runs on both halves. Control, spans and call windows
 //! go to their own files; this file is the impl's one table of operations.
 
+use quench_edge::ShapeId;
 use crate::staged::ArenaStage;
 use crate::staged::LoadCell;
 use crate::staged::Resolve;

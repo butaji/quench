@@ -1,4 +1,3 @@
-use quench_rows::SlotIndex;
 
 use super::property_key::PropertyKey;
 use super::*;

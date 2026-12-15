@@ -191,5 +191,7 @@ fn index_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     frame.index_get_host(stage, base, key, miss)
 }
 
-/// The kinds of the named property operations (`property_step_of`).
-kind_group!(PropertyKinds_ = op_kind::kind_types::GetField_, op_kind::kind_types::SetField_, op_kind::kind_types::StoreField_, op_kind::kind_types::FieldGetHost_, op_kind::kind_types::FieldAdd_, op_kind::kind_types::IndexGetHost_);
+kind_group!(
+    /// The kinds of the named property operations (`property_step_of`).
+    PropertyKinds_ = op_kind::kind_types::GetField_, op_kind::kind_types::SetField_, op_kind::kind_types::StoreField_, op_kind::kind_types::FieldGetHost_, op_kind::kind_types::FieldAdd_, op_kind::kind_types::IndexGetHost_
+);

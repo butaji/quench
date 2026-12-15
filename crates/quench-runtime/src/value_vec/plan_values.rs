@@ -1,3 +1,4 @@
+use quench_edge::class_of;
 use super::*;
 use quench_rows::Lattice;
 use super::shape_tracking::referent_at;

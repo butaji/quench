@@ -1,7 +1,6 @@
 //! TypedArray element access: fill and copy.
 
 use super::*;
-use crate::heap::BufferState;
 
 /// One side of an element copy: a typed array's element kind, backing buffer and byte offset.
 #[derive(Clone, Copy)]

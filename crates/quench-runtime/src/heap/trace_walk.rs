@@ -2,6 +2,8 @@
 //! `MarkVisitor` (what a visit writes to) and a `TraceSpace` (the record marks and readers a
 //! visit uses), and `trace_kind` holds the walk of each kind once.
 
+use crate::heap::box_slab::BoxSlab;
+use crate::vm::activation::GeneratorRecord;
 use super::collection_entries::CollectionReader;
 use super::element_arena::ElementRead;
 use super::extras_arena::ExtrasRead;

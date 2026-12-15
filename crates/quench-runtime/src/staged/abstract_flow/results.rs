@@ -1,5 +1,6 @@
 //! The result count is a separate channel from the primary return word.
 //! Track it through tail calls so an applied argument array can disappear.
+use quench_facts::ids::TextId;
 use crate::bytecode::Atom;
 mod rows;
 use rows::{blocking_rows, plain_effects};

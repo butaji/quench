@@ -5,6 +5,9 @@
 //! Every add proof and site step shares one dependent (`SymbolWriteProofs::dependent`), held on the
 //! layouts of the chains the adds were proved over: a change to one clears both tables at the write.
 
+use crate::vm::cache_dependents::ClearOnRetire;
+use std::cell::RefCell;
+use std::rc::Rc;
 use super::Value;
 use quench_edge::ShapeId;
 

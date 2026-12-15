@@ -1,4 +1,5 @@
 //! Compact types of slot contents, joined by every store before it lands (`ValueArena::owner_types`).
+use crate::typed_ir::LayoutSet;
 use super::{Type, TypeKind};
 use crate::{Value, ValueType};
 use quench_edge::ShapeId;

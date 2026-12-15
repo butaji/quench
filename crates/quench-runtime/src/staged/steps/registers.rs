@@ -4,8 +4,10 @@ use crate::staged::op_kind::{KindGroup, kind_group};
 use super::locals::{LocalKinds_, local_step_of};
 use super::*;
 
-/// The kinds of the register operations `register_step_of` and `step_of` route here.
-kind_group!(RegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_, super::op_kind::kind_types::LogicalNot_, super::op_kind::kind_types::Safepoint_, super::op_kind::kind_types::Nop_);
+kind_group!(
+    /// The kinds of the register operations `register_step_of` and `step_of` route here.
+    RegisterKinds_ = super::op_kind::kind_types::Move_, super::op_kind::kind_types::LoadConst_, super::op_kind::kind_types::LoadLocalPlain_, super::op_kind::kind_types::StoreLocalPlain_, super::op_kind::kind_types::LoadLocalChecked_, super::op_kind::kind_types::StoreLocalChecked_, super::op_kind::kind_types::InitializeLocal_, super::op_kind::kind_types::LogicalNot_, super::op_kind::kind_types::Safepoint_, super::op_kind::kind_types::Nop_
+);
 
 /// The operations that only move values between registers, locals and the stage.
 #[inline(always)]
@@ -136,6 +138,6 @@ fn register_safepoint_step_of<KIND: KindGroup, S: NumericStage + crate::staged::
         Operation::CompareJump { .. } | Operation::WasmFloat { .. } | Operation::WasmInt { .. } |
         Operation::WasmJump { .. } | Operation::BranchTable { .. } | Operation::WasmState { .. } |
         Operation::WasmAccess { .. } | Operation::WasmVector { .. } | Operation::Prologue { .. } |
-        Operation::BodyEntry { .. } => excluded_arm!(KIND, REGISTER_KINDS, Step::Unresolved),
+        Operation::BodyEntry { .. } => excluded_arm!(KIND, RegisterKinds_, Step::Unresolved),
     }
 }

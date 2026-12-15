@@ -1,5 +1,6 @@
 //! Promise reactions: `then` and resolution in lanes, and `catch`, `try` and `finally`.
 
+use crate::vm::cache_dependents::hold_values;
 use super::*;
 use quench_edge::LayoutId;
 

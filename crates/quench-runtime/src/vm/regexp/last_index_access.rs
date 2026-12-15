@@ -1,5 +1,6 @@
 //! RegExp builtins: last index access.
 
+use crate::staged::Strict;
 use quench_rows::SlotIndex;
 
 use super::*;

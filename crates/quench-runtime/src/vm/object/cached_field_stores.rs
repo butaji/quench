@@ -1,5 +1,6 @@
 //! Cached field stores: hits on recorded store entries and their writable-slot proofs.
 
+use crate::staged::Strictness;
 use quench_rows::SlotIndex;
 
 use super::*;

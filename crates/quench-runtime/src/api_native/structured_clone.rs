@@ -1,7 +1,6 @@
 //! Native context API: structured clone.
 
 use super::*;
-use crate::heap::BufferState;
 
 impl<'a> NativeContext<'a> {
     /// Structured-clone a rooted value using the active realm's object graph.

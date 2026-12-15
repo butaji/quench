@@ -1,5 +1,6 @@
 //! Object symbol-keyed property: property copy.
 
+use crate::staged::Strict;
 use quench_rows::SlotIndex;
 
 use super::*;

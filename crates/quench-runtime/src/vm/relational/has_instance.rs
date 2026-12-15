@@ -1,5 +1,6 @@
 //! `instanceof` against a constructor's `Symbol.hasInstance`: the holder cache, the native `@@hasInstance` check, and the ordinary `OrdinaryHasInstance` walk.
 
+use crate::vm::cache_dependents::{ClearOnRetire, HeldCache};
 use quench_rows::SlotIndex;
 
 use super::*;
