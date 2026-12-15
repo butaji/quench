@@ -1,6 +1,8 @@
 //! The proved plain calls of a lane: a call of a plain callee whose record and entry the lane
 //! makes without an activation value (`enter_plain_window`).
+use crate::dispatch_fast::lane_stack_storage::LaneStackOps1 as _;
 use super::*;
+use crate::ext_traits::*;
 
 /// Counts a proved call's entry, which only the tier's diagnostics make (`enter_plain_window`).
 #[cold]
@@ -79,7 +81,7 @@ fn plain_header_below_window(
         target.callee.to_bits(),
     );
     push_plain_at(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         stack.plain_frames_word() as u64,
         callee_registers.0.expose_provenance() as u64,
         header,
@@ -110,7 +112,7 @@ fn enter_plain_context(
         note_lane_this(vm, this, || unsafe { (*target.view).this_rows });
     }
     quench_runtime::staged::call_keeping::enter_context(
-        &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+        &mut read_stage(cx),
         callee_registers.0.expose_provenance() as u64,
         this.to_bits(),
         target.env.to_bits(),

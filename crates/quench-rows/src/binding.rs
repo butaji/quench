@@ -1,8 +1,8 @@
 //! Binding times as types. A value known when the code is built is `Static`; one known while a dependency holds is
 //! `Stable`; anything else is `Dyn`. Lifting goes down freely (`Static` to `Stable` to `Dyn`). Promotion goes up only
-//! through a `Proven` fact, which only an edge makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
+//! through a `Proven` fact, which only an edge's prover (`quench_edge::prove_*`) makes: there is no `From<Dyn<T>>` for `Static<T>` or `Stable<T, D>`.
 
-use core::marker::PhantomData;
+pub use quench_edge::{Fact, Proven};
 
 /// A value fixed when the code is built: a specializer folds it into the residual.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +181,15 @@ impl<T, D: Dependency> Stable<T, D> {
     pub fn generation(&self) -> Generation {
         self.generation
     }
+    /// A value fixed while `dependency` holds, taken from a proof: its value is the subject the edge checked, so a
+    /// `Dyn` becomes `Stable` only with the proof that it holds.
+    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> (Self, Proven<F>)
+    where
+        T: Clone,
+    {
+        let value = proof.subject().clone();
+        (Self { value, dependency, generation }, proof)
+    }
 }
 
 /// A value known only when the code runs: a residual computes it.
@@ -200,81 +209,18 @@ impl<T> Dyn<T> {
     }
 }
 
-/// A fact about a subject: a type, a shape, a range. Checking it is the edge's job, once.
-pub trait Fact: Copy {
-    type Subject;
-    /// Whether `subject` has this fact; run only by `Edge::check`.
-    fn holds(self, subject: &Self::Subject) -> bool;
-}
-
-/// The point where a fact is checked: an entry, a mutation, a call boundary. Facts proven here travel with values.
-pub struct Edge<'edge> {
-    _scope: PhantomData<&'edge mut ()>,
-}
-
-impl<'edge> Edge<'edge> {
-    /// Runs `body` with an edge: the proofs it makes cannot leave it (`'edge`).
-    pub fn scope<R>(body: impl for<'e> FnOnce(&Edge<'e>) -> R) -> R {
-        body(&Edge { _scope: PhantomData })
-    }
-    /// Promote exactly the subject checked at this edge. The proof can also
-    /// enter a snapshot, but cannot be reused to promote a different value.
-    pub fn promote<F: Fact, D: Dependency>(
-        &self,
-        fact: F,
-        value: Dyn<F::Subject>,
-        dependency: D,
-        generation: Generation,
-    ) -> Result<(Stable<F::Subject, D>, Proven<'edge, F>), Dyn<F::Subject>> {
-        let Some(proof) = self.check(fact, value.get()) else {
-            return Err(value);
-        };
-        Ok((Stable { value: value.0, dependency, generation }, proof))
-    }
-
-    /// Checks `fact` of `subject` here, once: the proof is the only way to promote the subject's binding time.
-    pub fn check<F: Fact>(&self, fact: F, subject: &F::Subject) -> Option<Proven<'edge, F>> {
-        fact.holds(subject).then_some(Proven { fact, _edge: PhantomData })
-    }
-}
-
-/// A fact an edge proved. It has no public constructor: holding one is the proof.
-#[derive(Clone, Copy)]
-pub struct Proven<'edge, F: Fact> {
-    fact: F,
-    _edge: PhantomData<&'edge ()>,
-}
-
-impl<F: Fact> Proven<'_, F> {
-    pub fn fact(&self) -> F {
-        self.fact
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[derive(Clone, Copy)]
-    struct Int32;
-    impl Fact for Int32 {
-        type Subject = f64;
-        fn holds(self, subject: &f64) -> bool {
-            f64::from(*subject as i32) == *subject
-        }
-    }
+    use quench_edge::{Observed, SiteFact, prove_site};
 
     #[test]
-    fn promotion_needs_an_edge_proof() {
-        Edge::scope(|edge| {
-            let value = Dyn::new(3.0);
-            let (stable, _) = edge.promote(Int32, value, Dep::owner(Space(9), 7), Generation::INITIAL)
-                .expect("3 is an int32");
-            assert_eq!(*stable.get(), 3.0);
-            assert_eq!(stable.dependency(), Dep::owner(Space(9), 7));
-            assert_eq!(stable.generation(), Generation::INITIAL);
-            let rejected = edge.promote(Int32, Dyn::new(0.5), Dep::owner(Space(9), 7), Generation::INITIAL);
-            assert_eq!(*rejected.err().expect("fraction").get(), 0.5);
-        });
+    fn a_stable_value_is_the_subject_its_proof_holds_of() {
+        let dep = Dep::owner(Space(9), 7);
+        let proof = prove_site(SiteFact::Target(7), Observed::Target(7)).expect("target 7 is 7");
+        let (stable, kept) = Stable::proved(proof, dep, Generation::INITIAL);
+        assert_eq!(*stable.get(), Observed::Target(7));
+        assert_eq!(*kept.subject(), Observed::Target(7));
+        assert!(prove_site(SiteFact::Target(7), Observed::Target(8)).is_none());
     }
 }

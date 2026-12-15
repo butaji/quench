@@ -1,5 +1,7 @@
 //! dispatch_fast: frame calls of the lane, entered directly or pushed as the general loop pushes them.
 use super::*;
+use quench_runtime::vm::call_arguments::INLINE_ARGUMENTS;
+use crate::dispatch_fast::proof::{self, Why};
 
 /// One frame call of the lane: `callee`, resolved to the in-loop `target`, with receiver `this`
 /// and the arguments `passed` (the call window's, or a forwarded call's list).
@@ -23,8 +25,9 @@ impl FrameCall<'_> {
 
 /// `frame_call_in_lane`'s call of `callee`, resolved to the in-loop `target`, with receiver
 /// `this` and the call window's values past its first `skip` (a forwarded call's own
-/// arguments, `Vm::forwarded_call`): entered directly when the JavaScript tier promoted it,
-/// else pushed as the general loop's in-loop call pushes it.
+/// arguments, `Vm::forwarded_call`): entered directly when the JavaScript tier promoted it, else
+/// activated in the lane where the lane has a frameless target, else pushed as the general loop's
+/// in-loop call pushes it.
 #[allow(clippy::too_many_arguments)]
 #[inline(never)]
 pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
@@ -54,7 +57,31 @@ pub(in crate::dispatch_fast) fn push_frame_call_in_lane(
     if let Some(resumed) = enter_promoted_call_in_lane(&call, vm) {
         return resumed;
     }
+    if let Some(resumed) = activate_frame_call_in_lane(&call) {
+        return resumed;
+    }
     loop_frame_in_lane(&call, vm)
+}
+
+/// Activates the callee as a lane activation, as the script call miss does, where the lane has a frameless
+/// target for it (`passed_target_in_lane`): the arguments are copied out of the call window first, since the
+/// activation may grow the lane's stacks. `None` leaves the callee to a frame.
+fn activate_frame_call_in_lane(call: &FrameCall) -> Option<Resumed> {
+    // SAFETY: the running lane's context outlives the call.
+    let vm = unsafe { vm(call.cx) };
+    let args = smallvec::SmallVec::<[Value; INLINE_ARGUMENTS]>::from_slice(direct_call_arguments(
+        call.r,
+        call.i,
+        call.passed,
+    ));
+    let target = passed_target_in_lane(call.cx, call.callee)?;
+    let this = call_this_in_lane(vm, &target, call.this)?;
+    Some(
+        match activate_passed_in_lane(call.cx, call.r, call.ip, &target, &args, this) {
+            Ok((registers, base)) => Resumed::At(registers, base, Carried::script(call.cx)),
+            Err(next) => Resumed::Exit(next),
+        },
+    )
 }
 
 /// The activation of a frame call row (`CallForm::frame`, `CallActivation`): the callee the general loop
@@ -106,7 +133,7 @@ fn started_call_in_lane(
     super::start_async_call_in_lane(cx, r, ip, i, callee)
         .or_else(|| generator_windows::start_called_generator(cx, r, ip, i, callee))
         .unwrap_or_else(|| {
-            requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
+            requicken(cx, ip, script_call_handler(i.imm()), Why::WIDEN);
             Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))
         })
 }
@@ -117,8 +144,8 @@ pub(in crate::dispatch_fast) fn frame_call_form(
     ip: Ip,
     i: &LaneInstruction,
 ) -> Option<LaneRow> {
-    let row = frame_call_row(cx, i)?;
-    requicken(cx, ip, row, rewrite::Rule::Quicken);
+    let (row, proof) = proof::calls::frame_call(cx, i)?;
+    requicken(cx, ip, row, Why::quicken(proof));
     Some(row)
 }
 
@@ -156,8 +183,8 @@ fn frame_target_admitted(
 }
 
 /// Enters a callee the JavaScript tier promoted directly, as the general loop's in-loop call enters
-/// it (`Vm::js_jit_compiled_call`). `None` leaves the call to push its frame: a guard miss, or a
-/// call that returns its callee's completion.
+/// it (`Vm::js_jit_compiled_call`). `None` leaves the call to the lane activation or the frame: a guard
+/// miss, or a call that returns its callee's completion.
 fn enter_promoted_call_in_lane(call: &FrameCall, vm: &mut Vm) -> Option<Resumed> {
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*call.cx).code };
@@ -174,7 +201,7 @@ fn enter_promoted_call_in_lane(call: &FrameCall, vm: &mut Vm) -> Option<Resumed>
 
 /// The values a promoted callee is entered with directly: the call window's values past its first
 /// `skip` (a forwarded call's own arguments), or the applied list.
-fn direct_call_arguments<'a>(
+pub(in crate::dispatch_fast) fn direct_call_arguments<'a>(
     r: Registers,
     i: &LaneInstruction,
     passed: FrameCallArguments<'a>,

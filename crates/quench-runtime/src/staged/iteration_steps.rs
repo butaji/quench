@@ -10,6 +10,7 @@ use super::{Concrete, Stage, elements};
 use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 use crate::heap::NATIVE_ITERATOR_LAYOUT as ITERATOR;
 use crate::value::ValueLayout;
+use crate::staged::ArenaStage;
 
 /// The record of the direct iterator `iterator` among the iterator records at `iterators`, which
 /// must be present: else leave at `miss`.
@@ -56,7 +57,7 @@ fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> O
 /// arguments map, sparse or encoded elements) and a present element at its position. Anything else leaves at `miss` before any
 /// write: the general step decides it.
 #[inline(always)]
-pub(crate) fn array_values_next<S: Stage>(
+pub(crate) fn array_values_next<S: ArenaStage>(
     stage: &mut S,
     (iterators, arrays): (S::Word, S::Word),
     (iterator, method, next): (S::Word, S::Word, S::Word),
@@ -88,9 +89,10 @@ pub(crate) fn array_values_next<S: Stage>(
 }
 
 /// The interpreter's reading of `array_values_next` over the iterator records at `iterators` and
-/// the array records at `arrays`; `None` leaves the step to the general one.
+/// the array records at `arrays` of `heap`; `None` leaves the step to the general one.
 #[inline(always)]
 pub fn concrete_array_values_next(
+    heap: &crate::heap::Heap,
     (iterators, arrays): (
         *const crate::heap::IteratorRecord,
         *const crate::heap::ArrayObject,
@@ -98,7 +100,7 @@ pub fn concrete_array_values_next(
     (iterator, method, next): (crate::Value, crate::Value, crate::Value),
 ) -> Option<crate::Value> {
     array_values_next(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::reading(heap),
         (iterators as u64, arrays as u64),
         (iterator.to_bits(), method.to_bits(), next.to_bits()),
         (),

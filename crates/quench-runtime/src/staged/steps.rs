@@ -91,7 +91,7 @@ const SHARD_TWO: u8 = 2;
 /// share one codegen unit, and four lane frame instances of ~110 KB each in one unit were one thread for 74 s at
 /// the end of a hot numeric edit.
 #[inline(always)]
-pub fn step_out_of_line<S: NumericStage, F: NumericFrame<S>>(
+pub fn step_out_of_line<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -112,7 +112,7 @@ mod out_of_line {
     macro_rules! shards { ($($shard:ident)*) => { $(pub(super) mod $shard {
         use super::*;
         #[inline(never)]
-        pub(in super::super) fn step<S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
+        pub(in super::super) fn step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
             super::super::step(stage, frame, operation)
         }
     })* }; }

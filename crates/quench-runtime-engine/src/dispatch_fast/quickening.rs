@@ -9,10 +9,12 @@ use quench_rows::lifecycle::{Subject, specialize};
 use quench_rows::snapshot::Snapshot;
 use quench_rows::projection::Facts;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
-use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Tier};
+use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Space, Tier};
+use quench_runtime::code_dependencies::{DependentCode, subscribe_prototype_hint};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
 use quench_runtime::vm::specializations::Specializations;
 use std::cell::RefCell;
+use std::rc::Rc;
 
 pub(super) use quench_runtime::staged::region_facts::{OPERAND_KINDS, PROGRAM_TEXT};
 /// What a storage form a site saw in a receiver's layout rests on: the layouts' forms.
@@ -119,6 +121,12 @@ pub(super) struct FieldSite {
 }
 
 impl FieldSite {
+    /// Whether the site's program keys its tables by value (`KeyRule::TypedValue`), read from the running context.
+    pub(super) fn typed(self) -> bool {
+        // SAFETY: the running context's program is live for the run.
+        unsafe { (*(*self.cx).code).key_rule == quench_runtime::bytecode::KeyRule::TypedValue }
+    }
+
     /// A leaf runs without pushing a frame. Its caller still tops the stack, and a nested
     /// activation can itself run while the leaf is set. Only publish a hint if retirement can reach
     /// the record through its owning function. Extra inlined views have no such address.
@@ -150,10 +158,28 @@ impl FieldSite {
     }
 
     /// Publishes the site's target fact (`SiteFact::Target`) naming hint entry `index`, for a hint whose encoding is
-    /// no shape (`INHERITED_HINT`, `HOLDER_HINT`, ...). It rests on the program text, so only the meta assumptions
-    /// (`META_ASSUMPTIONS`) retire it.
-    pub(super) fn publish_target(self, index: u32) -> bool {
-        self.publish(PROGRAM_TEXT, SiteFact::Target(index), Observed::Target(index))
+    /// no shape (`INHERITED_HINT`, `HOLDER_HINT`, ...). It rests on `dependency`: the prototype shape the hint read
+    /// through (`Dep::prototype`), or the program text for a hint that reads none.
+    pub(super) fn publish_target(self, index: u32, dependency: Dep) -> bool {
+        self.publish(dependency, SiteFact::Target(index), Observed::Target(index))
+    }
+
+    /// Makes the record's hint a dependent of the prototype `dependency` names (`Dep::prototype`): a write to it
+    /// resets this record to a generic hint (`RecordHint`), at the write. A hint that reads no prototype needs none.
+    pub(super) fn subscribe_hint(self, dependency: Dep) -> bool {
+        if dependency.space() != Space::PROTOTYPE {
+            return true;
+        }
+        let Some(function) = self.hint_owner() else {
+            return false;
+        };
+        // SAFETY: the running context keeps the program's views live for the lane run.
+        let views = unsafe { &*(*self.cx).views };
+        let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
+            return false;
+        };
+        let hint: Rc<dyn DependentCode> = view.record_hint(self.pc as u32);
+        subscribe_prototype_hint(dependency.index(), &hint)
     }
 
     fn publish(self, dependency: Dep, fact: SiteFact, seen: Observed) -> bool {

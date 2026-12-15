@@ -25,8 +25,8 @@ const TIER_ROWS: [TierRows; 7] = [
     // Getter
     TierRows {
         single: Some((
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_REGISTER),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_THIS, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, GETTER_REGISTER, false),
         )),
         cell_general: false,
         returning: Some(RETURNING_FIELD_GETTER),
@@ -34,8 +34,8 @@ const TIER_ROWS: [TierRows; 7] = [
     // Polymorphic
     TierRows {
         single: Some((
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, POLYMORPHIC_SITE, false),
         )),
         cell_general: false,
         returning: Some(RETURNING_FIELD_POLYMORPHIC),
@@ -43,8 +43,8 @@ const TIER_ROWS: [TierRows; 7] = [
     // Holder
     TierRows {
         single: Some((
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER, false),
         )),
         cell_general: true,
         returning: Some(RETURNING_FIELD_HOLDER),
@@ -52,8 +52,8 @@ const TIER_ROWS: [TierRows; 7] = [
     // Inherited
     TierRows {
         single: Some((
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_THIS),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_REGISTER),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_THIS, false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_REGISTER, false),
         )),
         cell_general: true,
         returning: Some(RETURNING_FIELD_INHERITED),

@@ -147,7 +147,10 @@ fn scoped_name_read(
 ) -> Option<(Value, Value)> {
     let vm = unsafe { vm(cx) };
     if vm.atom_class(atom).contains(AtomClass::INTERNAL) {
-        return None;
+        return (atom == vm.atom.runtime.new_target)
+            .then(|| innermost_new_target(cx))
+            .flatten()
+            .map(|value| (value, Value::UNDEFINED));
     }
     let scope = window_scope(cx, r, ip, true)?;
     if let Some((object, value)) = vm.window_with_binding(&scope, atom)? {
@@ -160,6 +163,36 @@ fn scoped_name_read(
     let code = unsafe { &*(*cx).code };
     vm.read_past_scopes(code, &scope, atom, site)
         .map(|value| (value, Value::UNDEFINED))
+}
+
+/// `new.target` of the innermost lane activation (`activation_new_target`); `None` with no lane
+/// activation, or where it does not answer, leaving the read to the frame.
+fn innermost_new_target(cx: *mut LaneContext) -> Option<Value> {
+    let vm = unsafe { vm(cx) };
+    let activation = vm.lane_stack.top_frame()?;
+    // SAFETY: the context's program outlives the lane run.
+    activation_new_target(unsafe { &*(*cx).code }, &activation)
+}
+
+/// The value `new.target` has in the activation `activation` runs, as the frame it would be
+/// answers it (`initialize_activation_bindings`): for a `new F` (`Completion::Constructs`,
+/// `CrossConstructs`) it is the callee `F`; for a plain call (`Plain`, `Cross`) it is `undefined`.
+/// `None` where the completion does not carry it (a forwarded construction runs the method, not
+/// the constructor; the windowed kinds keep it in their record), and for an arrow or the program's
+/// root, whose `new.target` is the enclosing one's.
+fn activation_new_target(code: &ResidualProgram, activation: &ActivationView) -> Option<Value> {
+    let script = activation.script()?;
+    let function = activation.function();
+    if function == quench_runtime::vm::ROOT_FUNCTION_ID
+        || code.function_get(function as usize)?.is_arrow
+    {
+        return None;
+    }
+    match script.completion {
+        Completion::Constructs | Completion::CrossConstructs => Some(script.callee),
+        Completion::Plain | Completion::Cross => Some(Value::UNDEFINED),
+        _ => None,
+    }
 }
 
 /// How a store by name of a window activation went among its `with` objects.

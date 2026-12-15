@@ -298,5 +298,5 @@ impl ArithFrame<Concrete> for Probe {
 impl NumericFrame<Concrete> for Probe {}
 
 fn run(frame: &mut Probe, operation: Row<u64, ()>) -> Step<u64, Edge> {
-    step(&mut Concrete::new(std::ptr::null()), frame, operation)
+    step(&mut Concrete::new(), frame, operation)
 }

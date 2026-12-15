@@ -115,6 +115,11 @@ impl Vm {
     }
 
     pub(in crate::vm) fn delete_shape_property(&mut self, object: Value, key: PropertyKey) {
+        self.delete_shape_key(object, key);
+    }
+
+    /// The delete `delete_shape_property` makes, which settles the prototype changes it queues.
+    fn delete_shape_key(&mut self, object: Value, key: PropertyKey) {
         let Some(shape) = self.object_data(object).map(Object::shape) else {
             return;
         };

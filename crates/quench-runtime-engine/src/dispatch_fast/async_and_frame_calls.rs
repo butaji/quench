@@ -3,17 +3,15 @@
 use super::*;
 
 #[path = "async_and_frame_calls/frame_calls.rs"]
-mod frame_calls;
-#[path = "async_and_frame_calls/frame_construct.rs"]
-mod frame_construct;
+pub(crate) mod frame_calls;
 pub(super) use frame_calls::{
-    frame_call_activation, frame_call_form, frame_call_row, push_frame_call_in_lane,
+    direct_call_arguments, frame_call_activation, frame_call_form, frame_call_row,
+    push_frame_call_in_lane,
 };
-pub(super) use frame_construct::frame_construct_in_lane;
 
 /// `frame_call_in_lane` of an async function the general loop would push as a settling call
 /// (`Vm::in_loop_settling_target`): the callee starts as a job (`Vm::start_async_call`) beside
-/// the caller's activations, as a native that runs beside them does (`call_native_out_in_lane`),
+/// the caller's activations, as a native that runs beside them does (`call_native_admitted_in_lane`),
 /// so its first `await` suspends its window in place and the caller continues in the lane with
 /// the promise. `None` leaves the call to the general path: a call that completes its caller,
 /// or a callee of another program or not yet derived.

@@ -2,8 +2,8 @@
 
 use super::native_calls::{MathLane, in_place_site};
 use super::*;
+use crate::dispatch_fast::proof::Why;
 use super::row_outcome::resolve_script_construct_miss;
-use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_activation_of;
 use quench_runtime::staged::call_construct::step_planned_construct_of;
 use quench_runtime::staged::call_native::step_in_place_call_of;
@@ -102,19 +102,19 @@ fn array_callback_native(vm: &Vm, callee: Value) -> Option<Native> {
 /// its call out of the lane, whose callbacks run in this lane.
 fn array_callback_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, native: Native, callee: Value) -> Resumed {
     // SAFETY: the call's window is registers of the running function, which the native call copies
-    // before anything can move them, or reads in place where nothing does (`call_native_out_in_lane`).
+    // before anything can move them, or reads in place where nothing does (`call_native_admitted_in_lane`).
     let args = unsafe { call_window_in_lane(r, i) };
     if let Some(resumed) = begin_array_iteration_in_lane(cx, ip, native, r.get(i.c), args) {
         return resumed;
     }
-    let value = call_native_out_in_lane(cx, ip, native, callee, r.get(i.c), args);
+    let value = call_native_admitted_in_lane(cx, ip, native, callee, r.get(i.c), args);
     native_complete_in_lane(cx, ip, i, value)
 }
 
 miss_projection! {
     /// A `Call` site whose callee was an array's callback method (`native_call_handler`,
     /// `Native::is_array_callback`), which no in-place shortcut of `native_value_in_lane` makes:
-    /// the native's call out of the lane (`call_native_out_in_lane`), whose callback calls run in
+    /// the native's call out of the lane (`call_native_admitted_in_lane`), whose callback calls run in
     /// this lane (`Vm::native_callback_in_lane`). Any other callee takes `native_call_miss`.
     #[inline(never)]
     pub(super) fn call_array_callback_miss<>(cx, r, ip, i, view) chain [
@@ -132,7 +132,7 @@ miss_projection! {
         let callee = r.get(i.b);
         let registers = r.0.expose_provenance() as u64;
         => MathLane::of(unsafe { vm(cx) }, callee, i).is_some_and(|mut body| {
-            step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), in_place_site(i), ()).is_some()
+            step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), in_place_site(i), ()).is_some()
         })
         , else sibling!(native_call_miss)
 }
@@ -156,7 +156,7 @@ miss_projection! {
     /// moves the record back to `script_construct_miss`.
     pub(super) fn planned_construct_miss<>(cx, r, ip, i, view) chain [
         let call = &mut LanePlannedConstruct::<false> { cx, r, i };
-        let outcome = step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ());
+        let outcome = step_planned_construct_of(&mut read_stage(cx), call, ());
         when matches!(outcome, Err(Some(()))) => sibling!(planned_construct_full_in_lane);
         when matches!(outcome, Err(None)) => exit;
         resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
@@ -169,8 +169,8 @@ miss_projection! {
     #[inline(never)]
     pub(super) fn planned_construct_full_in_lane<>(cx, r, ip, i, view) chain [
         let call = &mut LanePlannedConstruct::<true> { cx, r, i };
-        when step_planned_construct_of(&mut Concrete::new(std::ptr::null()), call, ()).is_err()
-            => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen then sibling!(script_construct_miss);
+        when step_planned_construct_of(&mut read_stage(cx), call, ()).is_err()
+            => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), (Why::WIDEN) then sibling!(script_construct_miss);
         resume Resumed::At(r, following(ip), Carried::script_in(cx, view))
     ]
 }
@@ -182,8 +182,8 @@ miss_projection! {
     /// `finishes_construction_in_lane` admits it. Any other construction moves the record back
     /// to `script_construct_miss`.
     pub(super) fn planned_construct_returned_miss<>(cx, r, ip, i, view) chain [
-        let outcome = step_planned_construct_of(&mut Concrete::new(std::ptr::null()), &mut LaneReturnedConstruct { cx, r, ip }, ());
-        when matches!(outcome, Err(Some(()))) => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen then sibling!(script_construct_miss);
+        let outcome = step_planned_construct_of(&mut read_stage(cx), &mut LaneReturnedConstruct { cx, r, ip }, ());
+        when matches!(outcome, Err(Some(()))) => requicken protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), (Why::WIDEN) then sibling!(script_construct_miss);
         let Ok(resumed) = outcome, else exit;
         resume resumed
     ]
@@ -210,11 +210,11 @@ fn keeping_call_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInst
         // A site this form serves since `script_call_prove_miss` saw a keeping target calls
         // the full form once its callee keeps nothing.
         Err(None) => {
-            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), rewrite::Rule::Widen);
+            requicken(cx, ip, call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::FULL as u16 }>(), Why::WIDEN);
             return None;
         }
     };
-    let stage = &mut Concrete::new(std::ptr::null());
+    let stage = &mut read_stage(cx);
     let activated = match call {
         ForwardingCall::Window(mut call) => step_activation_of(stage, &mut call, ()),
         ForwardingCall::Keeping(mut call) => step_activation_of(stage, &mut call, ()),
@@ -249,13 +249,13 @@ fn keeping_construct_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, i: &Lan
     };
     let this = match finished {
         Ok(KeepingConstruction::Activate(mut call)) => {
-            let activated = step_activation_of(&mut Concrete::new(std::ptr::null()), &mut call, ());
+            let activated = step_activation_of(&mut read_stage(cx), &mut call, ());
             return Some(Resumed::of_activation(activated, Carried::script_in(cx, view)));
         }
         Ok(KeepingConstruction::Finished(this)) => this,
         Err(Some(next)) => return Some(Resumed::Exit(next)),
         Err(None) => {
-            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), rewrite::Rule::Widen);
+            requicken(cx, ip, protocol_handler::<{ quench_runtime::bytecode::CONSTRUCT_ROW as u16 }, ACC_NONE, { protocol_family::CONSTRUCT | protocol_misses::construct::SCRIPT_CONSTRUCT as u16 }>(), Why::WIDEN);
             return None;
         }
     };

@@ -6,6 +6,7 @@
 //! helper step that is its slow arm.
 
 use super::region::Region;
+use crate::staged::ArenaStage;
 use super::{Frame, Stage, Step, elements, entry, value};
 use crate::bytecode::Register;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
@@ -22,8 +23,8 @@ pub(crate) fn require_iterator_result<S: Stage, F: Frame<S>>(
     _miss: S::Miss,
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, register);
-    let object = value::is_direct_object(stage, word);
-    let array = value::is_direct_array(stage, word);
+    let object = value::is_kind(stage, word, value::Kind::DirectObject);
+    let array = value::is_kind(stage, word, value::Kind::DirectArray);
     let record = stage.any(object, array);
     match stage.choose_leaving(
         record,
@@ -72,7 +73,7 @@ fn state_word<S: Stage>(stage: &mut S, values: S::Word, index: usize) -> S::Word
 /// those words, always a direct array no script reaches, so only the record's encoding is
 /// still a question (`elements::array_backing` without its value test).
 #[inline(always)]
-fn private_backing<S: Stage>(
+fn private_backing<S: ArenaStage>(
     stage: &mut S,
     arrays: S::Word,
     word: S::Word,
@@ -91,7 +92,7 @@ fn private_backing<S: Stage>(
 /// writes the cursor (`WRITE`) also proves the state's backing its own (`writable_backing`); a
 /// read of the state needs no such proof.
 #[inline(always)]
-fn current_state<S: Stage, const WRITE: bool>(
+fn current_state<S: ArenaStage, const WRITE: bool>(
     stage: &mut S,
     (arrays, objects): (S::Word, S::Word),
     state: S::Word,
@@ -133,7 +134,7 @@ fn current_state<S: Stage, const WRITE: bool>(
 /// before any write) otherwise, where the full step decides: any other object, a deleted or
 /// non-enumerable key, and an exhausted snapshot, which jumps.
 #[inline(always)]
-pub(crate) fn for_in_next<S: Stage>(
+pub(crate) fn for_in_next<S: ArenaStage>(
     stage: &mut S,
     (arrays, objects): (S::Word, S::Word),
     state: S::Word,
@@ -167,7 +168,7 @@ pub(crate) fn for_in_next<S: Stage>(
 /// `miss`, where the general element read decides.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn for_in_keyed_get<S: Stage>(
+pub(crate) fn for_in_keyed_get<S: ArenaStage>(
     stage: &mut S,
     (arrays, objects): (S::Word, S::Word),
     state: S::Word,
@@ -199,7 +200,7 @@ fn listed_index<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Opti
 /// The narrow slot of the listed key `key` at `index`: the key table (`FOR_IN_KEYS`) must list `key` there, and
 /// the slot table (`FOR_IN_SLOTS`) gives its run-time slot, which a narrow run leaves at `miss` past its range.
 #[inline(always)]
-fn listed_slot<S: Stage>(
+fn listed_slot<S: ArenaStage>(
     stage: &mut S,
     arrays: S::Word,
     values: S::Word,
@@ -223,7 +224,7 @@ fn listed_slot<S: Stage>(
 
 /// The value at the narrow `slot` of the record `base` names among `objects`, read through its own layout.
 #[inline(always)]
-fn for_in_own_read<S: Stage>(
+fn for_in_own_read<S: ArenaStage>(
     stage: &mut S,
     objects: S::Word,
     base: S::Word,
@@ -258,8 +259,8 @@ pub(crate) fn concrete_for_in_next(
     state: crate::Value,
     epoch: u64,
 ) -> Option<crate::Value> {
-    let mut stage = super::Concrete::for_elements(heap.element_arena());
     let records = (heap.array_record_base()? as u64, heap.object_record_base()? as u64);
+    let mut stage = super::Concrete::reading(heap);
     for_in_next(
         &mut stage,
         records,

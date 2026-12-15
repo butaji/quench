@@ -24,7 +24,6 @@ impl JsStepDispatch {
             element_get: 0,
             body: std::ptr::null(),
             inlined: 0,
-            exit_line: 0,
             outcome: None,
         }
     }

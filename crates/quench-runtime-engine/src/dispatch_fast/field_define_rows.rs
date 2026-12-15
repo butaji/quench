@@ -92,7 +92,7 @@ miss_projection! { @script
 
 /// The nested read's hit: its record requickened, the value written; `None` where the general read takes it.
 fn get_field_nested_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
-    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE), rewrite::Rule::Quicken);
+    requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, NESTED_SITE, false), crate::dispatch_fast::rewrite::Why::RETIRE);
     let value = unsafe { nested_hit_in_lane(cx, r, ip, i) }?;
     unsafe { requicken_nested(cx, r, ip, i) };
     r.set(i.a, value);

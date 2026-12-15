@@ -345,7 +345,7 @@ pub fn executed_ir(table: &CostTable, depth: Depth, ops: u64, trips: u64) -> u64
 }
 
 /// The Ir one entry of `unit` saves going from `from` to `to`, net of its entry: `(e_from - e_to) ops trips - entry`.
-fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> i128 {
+pub fn entry_saving(table: &CostTable, unit: Unit, from: Depth, to: Depth) -> i128 {
     let per_op = i128::from(exec_per_op(table, from)) - i128::from(exec_per_op(table, to));
     per_op
         .saturating_mul(i128::from(unit.ops))

@@ -10,13 +10,15 @@
 //! access. A proof the entry seed alone reaches needs no such gate: a resume stub re-runs the declared entry rows.
 
 use super::*;
+use super::arg_facts::{self, ArgFact, ArgFacts, ExactShape};
+use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
 
 /// What one row runs knowing: the registers whose value was proved a direct object, by the register that
 /// defined the value (a copy's proof is its source's), the subset an access in the body proved (`established`,
 /// so `objects` minus `established` is the entry seed's alone), the copies still holding their source's value, and the
 /// class-typed receivers whose exact shape and prototype link hold here: the entry proved them, or a held read checked
-/// them, and no row since may change an object's shape (`may_reshape`). `flats`: the loop-invariant receivers whose entry
+/// them, and no row since may change an object's shape (`may_reshape`). `flats`: the loop-invariant and class-typed receivers whose entry
 /// proved their exact shape in flat form too, held and killed with `shapes`. `loop_held`: every loop-invariant receiver whose
 /// entry checked its exact shape (`flats` among them), killed with `shapes`; the only shapes an access may leave unkilled
 /// (`shape_hit`). `stores`: the entry checked that the run stores
@@ -334,10 +336,11 @@ fn rechecks(rows: &[Decoded], span: &Span, before: &[Option<Proved>]) -> BitSet 
 /// (`declared::exact_objects`): they are proved at every row, from the entry on, and a resume stub
 /// re-establishes them with the declared entry rows. `shaped` holds the class-typed receivers the entry checked for
 /// exact shape and prototype link (`declared::class_prototypes`): a held read of one becomes a constant load on every
-/// path where no row since may change the shape (`may_reshape`). `flat` holds the loop-invariant receivers the entry checked
+/// path where no row since may change the shape (`may_reshape`). `flat` holds the loop-invariant and class-typed receivers the entry checked
 /// in flat form too (`Known::shapes`): a proven access of one of them is `Decoded::flat`, with no compare. Each proven store the run-level stores test admits, with no
 /// call since the entry, is marked `Decoded::admitted`; a store a call cleared the test for re-reads the word (`Decoded::recheck`)
 /// where a proven store follows it before the next such clear.
+#[allow(clippy::too_many_arguments)]
 pub fn prove(
     span: &Span,
     rows: &mut [Decoded],
@@ -346,6 +349,7 @@ pub fn prove(
     shaped: &[Register],
     loops: &[Register],
     flat: &[Register],
+    exact: &[(Register, ExactShape)],
 ) {
     let count = rows.len();
     // `None`: no path reaches the row yet (the top of the meet).
@@ -363,7 +367,7 @@ pub fn prove(
         ..Proved::default()
     });
     propagate(rows, span, &mut before);
-    settle(rows, span, reached, &mut before);
+    settle(rows, span, reached, &mut before, exact);
 }
 
 /// Propagates the proofs of the rows from the row at `before[0]`, to a fixpoint: each row's `before` is the
@@ -395,7 +399,13 @@ fn propagate(rows: &[Decoded], span: &Span, before: &mut [Option<Proved>]) {
 
 /// Each reached row's proofs, from the `before` of the fixpoint: its receiver, its re-read (`Decoded::recheck`), its
 /// admission, and the constant reads the shapes settle.
-fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Option<Proved>]) {
+fn settle(
+    rows: &mut [Decoded],
+    span: &Span,
+    reached: &Bits,
+    before: &mut [Option<Proved>],
+    exact: &[(Register, ExactShape)],
+) {
     let rechecked = rechecks(rows, span, before);
     for (k, row) in rows.iter_mut().enumerate() {
         let held = before[k].take().unwrap_or_default();
@@ -410,21 +420,75 @@ fn settle(rows: &mut [Decoded], span: &Span, reached: &Bits, before: &mut [Optio
                     || row.formed.is_some_and(|formed| held.layout(register) == Some(formed))
             });
         row.recheck = rechecked.contains(k);
+        if let Some(Step::Call(shape)) = row.step {
+            row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {
+                object_fact(&held, exact, register).map_or(ArgFact::UNKNOWN, arg_facts::direct_object)
+            });
+        }
         row.admitted =
             row.proven && matches!(row.heap, Some(Heap::SiteStore)) && (held.stores || row.recheck);
         if row.class_read
             && let Some(register) = row.a.and_then(register_of)
-            && held.shapes.contains(&register)
         {
-            constant_read(row);
+            match ShapeWitness::of(held.shapes.contains(&register)) {
+                ShapeWitness::Proved(shape) => constant_read(row, shape),
+                ShapeWitness::Unproved(_) => {}
+            }
+        }
+    }
+}
+
+/// The exact shape `register` holds at a row `held` proves: the shape and link of a class-typed receiver (`Proved::shapes`,
+/// the link only where it holds), or the shape of a loop receiver (`Proved::loop_held`), in flat form where `Proved::flats`
+/// says so. `exact` names the shape the entry checked for each receiver.
+fn exact_shape(held: &Proved, exact: &[(Register, ExactShape)], register: Register) -> Option<ExactShape> {
+    let root = held.root(register);
+    let linked = held.shapes.contains(&root);
+    if !linked && !held.loop_held.contains(&root) {
+        return None;
+    }
+    let (_, shape) = exact.iter().find(|(checked, _)| *checked == root)?;
+    Some(ExactShape {
+        link: shape.link.filter(|_| linked),
+        flat: held.flats.contains(&root),
+        ..*shape
+    })
+}
+
+/// The object proof of `register` a call's argument key takes (`ArgFacts::of_call`): a direct object `held` holds, with the
+/// exact shape `exact_shape` gives it.
+fn object_fact(
+    held: &Proved,
+    exact: &[(Register, ExactShape)],
+    register: Register,
+) -> Option<Option<ExactShape>> {
+    held.holds(register)
+        .then(|| exact_shape(held, exact, register))
+}
+
+/// A receiver's shape at a site, as the proofs settle it: `Proved` where the residual assumes the shape (`Proved::shapes`),
+/// so the held read's shape check is not emitted; `Unproved` where nothing assumes it, so the check is emitted with the
+/// token `Assumes::check` mints.
+enum ShapeWitness {
+    Proved(Assumes<Cons<Shape, Nil>>),
+    Unproved(Assumes<Nil>),
+}
+
+impl ShapeWitness {
+    fn of(proven: bool) -> Self {
+        if proven {
+            Self::Proved(Assumes::NONE.assume::<Shape>())
+        } else {
+            Self::Unproved(Assumes::NONE)
         }
     }
 }
 
 /// A class receiver's held read whose shape and link hold at the row (`Proved::shapes`): the prototype's value as a
-/// constant load of its tagged word. A Number value keeps the held read, a constant Number being no tagged word a row
-/// writes as it is.
-fn constant_read(row: &mut Decoded) {
+/// constant load of its tagged word. The residual assumes the shape there (`Assumes<Cons<Shape, Nil>>`), so the held
+/// read's shape check (`Assumes::check`, which the held read needs `Lacks<Shape>` for) is not emitted. A Number value keeps
+/// the held read, a constant Number being no tagged word a row writes as it is.
+fn constant_read(row: &mut Decoded, _shape: Assumes<Cons<Shape, Nil>>) {
     if Value::from_bits(row.hole).as_number().is_some() {
         return;
     }

@@ -180,7 +180,8 @@ pub(crate) use wasm_cells::WasmObjectSlot;
 
 /// Retires all code and watches that hold a prototype's value as a constant at a shared
 /// prototype-layout event (collection freeing a prototype, shape compaction, or an unwatched
-/// prototype changing layout): a layout change moves what a slot holds.
+/// prototype changing layout): a layout change moves what a slot holds. The interpreter's hint
+/// records rest on the prototype dependencies, which the same event takes (`prototype_values::reset`).
 pub(crate) fn advance_prototype_layout_epoch() {
     prototype_values::reset();
 }

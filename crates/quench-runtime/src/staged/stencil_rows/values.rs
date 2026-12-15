@@ -12,7 +12,7 @@ use crate::vm::operations::NumberRelation;
 
 /// `InitializeTdz` of local slot `slot` (the deleted marker), run as its local step.
 #[inline(always)]
-pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     slot: u16,
@@ -22,7 +22,7 @@ pub(crate) fn step_initialize_local_of<const KIND: u16, S: NumericStage, F: Nume
 
 /// `RequireObjectCoercible` of `register`: continues where it is neither `null` nor `undefined`, run as its value step.
 #[inline(always)]
-pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     register: Register,
@@ -32,7 +32,7 @@ pub(crate) fn step_coercible_of<const KIND: u16, S: NumericStage, F: NumericFram
 
 /// `Void` into `destination` (`undefined`), run as its generic step.
 #[inline(always)]
-pub(crate) fn step_void_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_void_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -42,7 +42,7 @@ pub(crate) fn step_void_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 
 /// `Equality` of registers `left` and `right` into `destination` (`strict`, `negated`), run as its generic step.
 #[inline(always)]
-pub(crate) fn step_equality_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_equality_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
@@ -77,7 +77,7 @@ const fn relation_value_of(kind: u8) -> NumberRelation {
 /// A relation of code `kind` as a value (`NumberOperation::RelationValue`) in `domain`, its Boolean into `destination`,
 /// run as its Number step.
 #[inline(always)]
-pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_relation_value_of<const KIND: u8, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     kind: u8,

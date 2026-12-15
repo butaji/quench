@@ -9,11 +9,12 @@ use super::super::{Callee, Invocation, PropertyFrame, Receiver, Stage, word_offs
 use super::CallFrame;
 use crate::Value;
 use crate::bytecode::{FieldBase, FieldLookup};
+use crate::staged::ArenaStage;
 
 /// The receiver `site` binds, a word of the caller's file or the activation's; `None` where the
 /// frame cannot read it. A construction has none: its plan allocates it.
 #[inline(always)]
-fn receiver_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+fn receiver_word<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     file: S::Word,
@@ -87,7 +88,7 @@ fn callee_word<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
 /// The callee's `this`: a construction's allocated receiver, or the receiver a call binds (a bound
 /// function's own), after the callee's identity is proved.
 #[inline(always)]
-pub(in super::super) fn callee_this<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+pub(in super::super) fn callee_this<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     file: S::Word,

@@ -1,6 +1,7 @@
 //! Store and loop rows: field stores, binary jumps and loop headers and their miss paths.
 
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::lane_frame::{EdgeAt, LaneFrame};
 use super::row_outcome::resolve_loop_jump_miss;
 
@@ -94,22 +95,22 @@ miss_projection! {
 /// `row_set_field_classify`'s store row: a table's `nil` store to a key it lacks writes nothing and
 /// keeps the site; any other store requickens to the row its site observed (`store_site_row`), then
 /// takes the general write's activation path.
-fn field_store_resumed<const OP: u16, const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
+fn field_store_resumed<const OP: u16, const THIS: bool, const TYPED: bool>(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Resumed {
     let vm = unsafe { vm(cx) };
     // A table's `nil` store to a key it lacks writes nothing; the site stays as it is.
     let receiver = if THIS { r.this() } else { r.get(i.b) };
-    if typed_keys(cx) && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(i.a)) {
+    if TYPED && vm.typed_nil_store_writes_nothing(receiver, i.imm(), r.get(i.a)) {
         return Resumed::At(r, following(ip), Carried::script_in(cx, view));
     }
-    if let Some(handler) = store_site_row::<OP, THIS>(cx, r, i) {
-        requicken(cx, ip, handler, rewrite::Rule::Quicken);
+    if let Some((handler, proof)) = proof::derivation::observed_store::<OP, THIS, TYPED>(cx, r, i) {
+        requicken(cx, ip, handler, Why::quicken(proof));
     }
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
 
 /// The site a store's miss moves its record to, by what the site observed (`ADD_SITE`, `POLY_SITE`,
 /// `GENERAL_SITE`); `None` where it observed nothing to keep.
-fn store_site_row<const OP: u16, const THIS: bool>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
+pub(super) fn store_site_row<const OP: u16, const THIS: bool, const TYPED: bool>(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Option<LaneRow> {
     let vm = unsafe { vm(cx) };
     let polymorphic = vm.field_site_polymorphic(i.c);
     let adds = vm.field_site_adds(i.c);
@@ -119,13 +120,13 @@ fn store_site_row<const OP: u16, const THIS: bool>(cx: *mut LaneContext, r: Regi
     let cell_receiver = !THIS && r.get(i.b).direct_object_index().is_none() && vm.is_object_like(r.get(i.b));
     // A private field's store takes the private element path (`row_set_field_miss_path`).
     if vm.is_private_name(i.imm()) {
-        Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE))
+        Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE, TYPED))
     } else if adds && !polymorphic && vm.field_add_atom_eligible(i.imm()) {
-        Some(lane_row!(generated_row; OP, ACC_NONE, ADD_SITE))
+        Some(lane_row!(generated_row; OP, ACC_NONE, ADD_SITE, TYPED))
     } else if polymorphic && !cell_receiver {
-        Some(lane_row!(generated_row; OP, ACC_NONE, POLY_SITE))
+        Some(lane_row!(generated_row; OP, ACC_NONE, POLY_SITE, TYPED))
     } else if adds || polymorphic {
-        Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE))
+        Some(lane_row!(generated_row; OP, ACC_NONE, GENERAL_SITE, TYPED))
     } else {
         None
     }
@@ -137,8 +138,8 @@ miss_projection! {
     /// site observed (`ADD_SITE`, `POLY_SITE`, `GENERAL_SITE`), then the general write's
     /// activation path.
     #[inline(never)]
-    pub(super) fn row_set_field_classify<OP: u16, THIS: bool>(cx, r, ip, i, view) chain [
-        resume field_store_resumed::<OP, THIS>(cx, r, ip, i, view)
+    pub(super) fn row_set_field_classify<OP: u16, THIS: bool, TYPED: bool>(cx, r, ip, i, view) chain [
+        resume field_store_resumed::<OP, THIS, TYPED>(cx, r, ip, i, view)
     ]
 }
 
@@ -224,7 +225,7 @@ fn loop_header_resumed(cx: *mut LaneContext, r: Registers, ip: Ip, view: Carried
     // SAFETY: a record runs this handler only while a site holds it.
     let site = unsafe { &*header_site_in_lane(ip) };
     let mut frame = LaneFrame::<ACC_NONE>::new(r, Carried::script_in(cx, view)).at_loop_edge(cx, ip, EdgeAt::Header(site));
-    loop_edge_step(&mut frame);
+    loop_edge_step(cx, &mut frame);
     // Nothing ran natively (`None`, `Declined`): the header record runs as the interpreter's.
     if let Some(resumed) = frame.loop_turn().and_then(|attempt| attempt.resumed(cx, r)) {
         return Some(resumed);

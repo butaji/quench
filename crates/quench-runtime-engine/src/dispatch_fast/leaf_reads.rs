@@ -59,9 +59,9 @@ impl FieldHit {
                 .any(|row| row.kind() == kind)
         {
             Some(FieldOrigin::Own)
-        } else if kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS).kind()
+        } else if kind == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_THIS, false).kind()
             || kind
-                == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER).kind()
+                == lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, HELD_SITE_REGISTER, false).kind()
         {
             Some(FieldOrigin::Holder)
         } else {

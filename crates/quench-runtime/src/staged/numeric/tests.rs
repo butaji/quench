@@ -176,7 +176,7 @@ fn concrete_arithmetic_zero(
     (domain, overflow): (Domain, Overflow),
     zero: NegativeZero,
 ) -> Option<NumberWord> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = number_frame(left, right);
     let operation = Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
         destination: 2,
@@ -201,7 +201,7 @@ fn concrete_relation(
     relation: NumberRelation,
     domain: Domain,
 ) -> bool {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = number_frame(left, right);
     let operation = Operation::Number(NumberOperation::Relation(RelationOperation {
         left: Operand::register(0),
@@ -217,7 +217,7 @@ fn concrete_relation(
 
 /// `++`/`--` of an int32 register, or `None` where it left at its miss edge.
 fn concrete_increment(value: i32, decrement: bool, overflow: Overflow) -> Option<NumberWord> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = number_frame(NumberWord::Int(value), NumberWord::Int(0));
     let operation = Operation::Number(NumberOperation::IncDec(IncDecOperation {
         destination: 2,
@@ -234,7 +234,7 @@ fn concrete_increment(value: i32, decrement: bool, overflow: Overflow) -> Option
 
 /// The remainder result, or `None` where the operation left at its miss edge.
 fn concrete_remainder(left: NumberWord, right: NumberWord, domain: Domain) -> Option<NumberWord> {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let mut frame = number_frame(left, right);
     let operation = Operation::Number(NumberOperation::Remainder(RemainderOperation {
         destination: 2,

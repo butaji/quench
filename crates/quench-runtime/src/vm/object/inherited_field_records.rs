@@ -266,6 +266,7 @@ impl Vm {
             proved_holder: Value::UNDEFINED,
             constant: Value::UNDEFINED,
             constant_watch: None,
+            constant_shape: 0,
             next: NO_INHERITED_FIELD,
         }
     }

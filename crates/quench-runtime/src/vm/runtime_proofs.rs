@@ -9,12 +9,13 @@ pub struct RuntimeProofs {
     pub(super) realm_native: iterators::RealmNativeProofs,
     /// The step natives an iteration proved (`Vm::proved_step_native`), one per `StepNative`.
     pub(super) step_native: [iterators::StepNativeProof; iterators::STEP_NATIVES],
-    pub(super) symbol_write: symbol_write_proof::SymbolWriteProofs,
+    pub(super) symbol_write: std::rc::Rc<symbol_write_proof::SymbolWriteProofs>,
     pub(super) symbol_load: symbol_load_proof::SymbolLoadProofs,
     pub(super) array_species: Option<array::ArraySpeciesProof>,
     /// An array shape no `@@isConcatSpreadable` reaches, while the cell of `Array.prototype`
     /// and `Object.prototype` holds (`Vm::concat_spreadable_absent`).
-    pub(super) concat_spreadable: Option<(u32, crate::heap::ChainCell)>,
+    pub(super) concat_spreadable:
+        std::rc::Rc<std::cell::RefCell<Option<(u32, std::rc::Rc<super::cache_dependents::ClearOnRetire>)>>>,
     pub(super) species_slot: std::cell::Cell<Option<object_get::SpeciesSlotProof>>,
     /// That an iterator prototype's chain lacks a name (`Vm::iterator_lacks_property`): the
     /// prototype, the name (`PropertyKey::key32`) and the cell of the chain it was proved over.
@@ -23,7 +24,8 @@ pub struct RuntimeProofs {
     /// prototype and the cell of the chain it was proved over.
     pub(super) then_absence: Option<(Value, crate::heap::ChainCell)>,
     /// The last proof that a promise's species constructor is `%Promise%` (`promise_species_proved`).
-    pub(super) promise_species: std::cell::RefCell<Option<promise::PromiseSpeciesProof>>,
+    pub(super) promise_species:
+        std::rc::Rc<std::cell::RefCell<Option<promise::PromiseSpeciesProof>>>,
     /// Non-dictionary constructor shapes verified to have no own `@@hasInstance` and a
     /// data `prototype` at the paired slot, direct-mapped by shape; derived from shapes, so
     /// field-cache invalidation clears them.
@@ -31,7 +33,7 @@ pub struct RuntimeProofs {
         [Option<(u32, usize)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
     /// What `key in object` answered of receiver shapes and keys (`in_presence`), direct-mapped; derived from
     /// shapes, so field-cache invalidation clears it.
-    pub(super) in_presences: [Option<in_presence::InPresence>; in_presence::IN_PRESENCES],
+    pub(super) in_presences: std::rc::Rc<std::cell::RefCell<in_presence::InPresenceTable>>,
     /// Constructor prototypes (a subclass's parent constructor, `%TypedArray%`) proved to
     /// inherit the native `@@hasInstance` (`Vm::inherits_native_has_instance`), each with the
     /// cell of the chain its proof read (`Vm::chain_cell`): the proof marks every link of the
@@ -65,13 +67,13 @@ impl RuntimeProofs {
             symbol_write: Default::default(),
             symbol_load: Default::default(),
             array_species: None,
-            concat_spreadable: None,
+            concat_spreadable: Default::default(),
             species_slot: Default::default(),
             iterator_absence: Default::default(),
             then_absence: None,
             promise_species: Default::default(),
             instanceof_constructor_layouts: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
-            in_presences: [None; in_presence::IN_PRESENCES],
+            in_presences: std::rc::Rc::new(std::cell::RefCell::new(std::array::from_fn(|_| None))),
             instanceof_inheriting_holders: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
             instanceof: std::array::from_fn(|_| {
                 (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None)

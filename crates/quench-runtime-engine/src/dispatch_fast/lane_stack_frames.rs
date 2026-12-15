@@ -85,7 +85,7 @@ impl LaneStack {
         let header = plain_header(&activation, script, flags);
         let side = lane_frames::Side::of(script, activation.caller_program(), flags);
         quench_runtime::staged::protocol::push_plain(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             self.plain_frames_word() as u64,
             window.expose_provenance() as u64,
             header,

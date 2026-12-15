@@ -307,7 +307,7 @@ impl Value {
             return Some(self.0 as u32 != 0);
         }
         let (undecided, truthy) = crate::staged::value::tagged_truthiness(
-            &mut crate::staged::Concrete::new(std::ptr::null()),
+            &mut crate::staged::Concrete::new(),
             self.0,
         );
         (!undecided).then_some(truthy)

@@ -2,6 +2,7 @@
 
 use super::property_writes::direct_referent;
 use super::*;
+use crate::staged::{Arenas, Concrete};
 use crate::typed_ir::Referent;
 
 /// Bits per radix pass when ordering property owners by arena offset. Each
@@ -117,16 +118,15 @@ pub(super) fn join_object_slot_values(
     object: &Object,
     properties: &mut ValueArena,
     records: &ObjectRecordSpace,
-    extras: &ExtrasArena,
+    stage: Concrete<Arenas>,
 ) {
     let shape = object.exact_shape();
     if shape != object.shape() {
         return;
     }
-    let tables = PropertyTables::of(properties, extras);
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
-        let value = unsafe { read_exact_slot(object, tables, slot) };
+        let value = unsafe { read_exact_slot(object, stage, slot) };
         properties.note_shape_value(shape, slot, value, direct_referent(records, value));
     }
 }
@@ -136,9 +136,9 @@ pub(super) fn join_object_slot_values(
 /// # Safety
 /// The slot exists and the object is not in dictionary storage.
 #[inline(always)]
-pub(super) unsafe fn read_exact_slot(object: &Object, tables: PropertyTables, slot: usize) -> Value {
-    // SAFETY: the caller proves the exact slot exists; the tables are the arenas' bases.
-    unsafe { crate::staged::concrete_own_read(object, tables, slot) }
+pub(super) unsafe fn read_exact_slot(object: &Object, stage: Concrete<Arenas>, slot: usize) -> Value {
+    // SAFETY: the caller proves the exact slot exists; the stage's arenas hold the object.
+    unsafe { crate::staged::concrete_own_read(object, stage, slot) }
 }
 
 /// Whether a store that `widened` its slot's owner is left to the caller: a native-preserving
@@ -154,6 +154,7 @@ pub(super) fn declines_widening(widened: bool, layout: PropertyStoreLayout) -> b
 /// Preserve declines before changing storage or values.
 #[inline(always)]
 pub(super) fn store_exact_slot(
+    stage: Concrete<Arenas>,
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
@@ -180,12 +181,13 @@ pub(super) fn store_exact_slot(
         unsafe { properties.set_flat_at(start, slot, value) };
         return true;
     }
-    store_by_storage(data, properties, extras, elements, slot, value, layout)
+    store_by_storage(stage, data, properties, extras, elements, slot, value, layout)
 }
 
 /// `store_exact_slot`'s store by the object's storage form, once the plain arena run is ruled
 /// out: false where `layout` declines a store that would widen.
 pub(super) fn store_by_storage(
+    stage: Concrete<Arenas>,
     data: &mut Object,
     properties: &mut ValueArena,
     extras: &mut ExtrasArena,
@@ -206,7 +208,7 @@ pub(super) fn store_by_storage(
         // A prototype's store of the value it holds changes nothing its readers took. SAFETY: as above.
         ExactStorage::Extended { .. }
             if data.was_used_as_prototype(extras)
-                && unsafe { read_exact_slot(data, PropertyTables::of(properties, extras), slot) } == value => {}
+                && unsafe { read_exact_slot(data, stage, slot) } == value => {}
         ExactStorage::Extended { inline } => {
             data.note_value_write(extras, slot);
             // SAFETY: as above.

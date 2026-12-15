@@ -14,7 +14,7 @@ use sites::site_step_of;
 /// The heap operations: literal allocation, the host helpers and element access. A frame with
 /// no heap for the operation leaves it `Unresolved` for its host path.
 #[inline(always)]
-pub(super) fn heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn heap_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -46,7 +46,7 @@ pub(super) fn heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 
 /// `heap_step_of` for any operation.
 #[inline(always)]
-pub(super) fn heap_step<S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn heap_step<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

@@ -71,10 +71,6 @@ pub struct LoopSite {
     /// The attempts that entered nothing, by reason (`count_decline`, `RegionDecline`).
     pub declines: [std::cell::Cell<u64>; RegionDecline::COUNT],
     pub skipped_entries: std::cell::Cell<u32>,
-    /// Whether this VM requested OSR diagnostics when its lane view was derived.
-    pub diagnostics: bool,
-    /// The counts the site keeps for the diagnostics report (`LoopSiteCounters`).
-    pub counters: LoopSiteCounters,
     /// The thresholds its VM's tier controllers read.
     pub tiers: &'static Tiers,
     pub tier: std::cell::RefCell<LoopTier>,
@@ -92,13 +88,6 @@ pub struct LoopSite {
     pub refusal: LoopRefusal,
     /// Whether an enclosing admitted loop still enters (`LoopSite::inside_admitted_loop`); false once none does.
     pub enclosed: std::cell::Cell<bool>,
-}
-
-/// The counts a loop site keeps for the diagnostics report, made only where diagnostics run.
-#[derive(Default)]
-pub struct LoopSiteCounters {
-    /// Visits to the jump handler that did not advance the site's admission count.
-    pub uncounted_backedges: std::cell::Cell<u64>,
 }
 
 /// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges
@@ -248,12 +237,6 @@ impl LoopSite {
 }
 
 impl LoopSite {
-    /// Warm jumps already advance `taken` on the fast path. Only the remaining
-    /// jumps need a separate count once diagnostics are requested.
-    pub fn lane_backedges(&self) -> u64 {
-        u64::from(self.taken.get()).saturating_add(self.counters.uncounted_backedges.get())
-    }
-
     /// Whether the model has admitted the compile.
     #[inline]
     pub fn is_hot(&self) -> bool {

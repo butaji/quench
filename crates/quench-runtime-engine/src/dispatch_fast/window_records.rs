@@ -91,7 +91,7 @@ fn clone_or_closure_handler(op: Op, scoped: bool) -> Option<LaneRow> {
     // A clone is its generated row, which clones the window's environment (`LocalStep::Clone`).
     if op as u16 == quench_runtime::staged::CLONE_ENV_ROW {
         return Some(
-            lane_row!(generated_row; quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD),
+            lane_row!(generated_row; quench_runtime::staged::CLONE_ENV_ROW, ACC_NONE, FLAG_UNREAD, false),
         );
     }
     if op.makes_closure() {
@@ -128,31 +128,31 @@ fn plain_local_row(op: Op) -> Option<LaneRow> {
             generated_row;
             quench_runtime::staged::LOCAL_LOAD_ROW,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
         quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW => lane_row!(
             generated_row;
             quench_runtime::staged::LOAD_LOCAL_PLAIN_ROW,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
         quench_runtime::staged::LOCAL_STORE_ROW => lane_row!(
             generated_row;
             quench_runtime::staged::LOCAL_STORE_ROW,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
         quench_runtime::staged::STORE_LOCAL_PLAIN_ROW => lane_row!(
             generated_row;
             quench_runtime::staged::STORE_LOCAL_PLAIN_ROW,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
         quench_runtime::staged::LOCAL_INITIALIZE_ROW => lane_row!(
             generated_row;
             quench_runtime::staged::LOCAL_INITIALIZE_ROW,
             ACC_NONE,
-            FLAG_WINDOW
+            FLAG_WINDOW, false
         ),
         _ => return None,
     })

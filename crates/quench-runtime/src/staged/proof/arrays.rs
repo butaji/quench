@@ -1,6 +1,7 @@
 //! The direct-array record a guard proves once, and the header read every array row starts from.
 
 use super::*;
+use crate::staged::ArenaStage;
 
 /// A direct array's record, proved once (`guard`): the value's tag names a direct array and the
 /// record table it indexes is present. Every array row (`elements::flagged_backing`,
@@ -21,7 +22,7 @@ impl<W: Copy> ArrayRecord<W> {
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
-        let is_array = super::super::value::is_direct_array(stage, base);
+        let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
         stage.guard(is_array, miss)?;
         let present = stage.ne_imm(record_base, 0u32);
         stage.guard(present, miss)?;
@@ -40,7 +41,7 @@ impl<W: Copy> ArrayRecord<W> {
     /// payload word is the header, `elements::array_header`), else leave at `miss`: one load
     /// gives the plain test and the header.
     #[inline(always)]
-    pub fn plain_header<S: Stage<Word = W>>(
+    pub fn plain_header<S: ArenaStage<Word = W>>(
         self,
         stage: &mut S,
         miss: S::Miss,

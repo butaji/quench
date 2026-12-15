@@ -4,7 +4,7 @@
 /// (`quench_runtime::vm::engine_types::RowKind::of`), the row's name and the values of its const
 /// parameters. The one way a record takes a handler (`set_row`, `set_record_row`).
 ///
-/// - `lane_row!(generated_row; OP, ACC, FLAG)`: an instance of a sharded family macro.
+/// - `lane_row!(generated_row; OP, ACC, FLAG, TYPED)`: an instance of a sharded family macro.
 /// - `lane_row!(exit_lane)`, `lane_row!(path::jump_row_impl::<OP, TAKEN>; OP, TAKEN)`: a handler
 ///   function, its name the kind's, its const parameters listed after `;`.
 macro_rules! lane_row {
@@ -32,8 +32,6 @@ macro_rules! lane_row {
     };
 }
 
-/// The handler of opcode `$op`'s generated row at accumulator field `$acc` and site fact `$flag`
-/// (`lane_frame::generated_row_handler`), chosen at compile time so each use names one shard's instance.
 /// The instance of `row_jump` with these const parameters (`sharded_handler!`).
 macro_rules! row_jump {
     ($($param:expr),+ $(,)?) => {
@@ -69,10 +67,13 @@ macro_rules! chain_rows {
     };
 }
 
+/// The handler of opcode `$op`'s generated row at accumulator field `$acc`, site fact `$flag` and key
+/// rule `$typed` (`lane_frame::generated_row_handler`), chosen at compile time so each use names one
+/// shard's instance. `$typed` is the `TYPED` of the row's program (`KeyRule::TypedValue`).
 macro_rules! generated_row {
-    ($op:expr, $acc:expr, $flag:expr) => {
+    ($op:expr, $acc:expr, $flag:expr, $typed:expr) => {
         const {
-            crate::dispatch_fast::lane_frame::generated_row_handler::<{ $op }, { $acc }, { $flag }>(
+            crate::dispatch_fast::lane_frame::generated_row_handler::<{ $op }, { $acc }, { $flag }, { $typed }>(
             )
         }
     };
@@ -253,8 +254,8 @@ macro_rules! leaf_return_rows {
             returning_row_of!(quench_runtime::bytecode::BINARY_ROW, RETURNING_BINARY, $leaf),
             lane_row!(row_returning_field_first::<{ $leaf }>; $leaf),
             lane_row!(row_returning_field_miss::<{ $leaf }>; $leaf),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf })),
-            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf })),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(true, { $leaf }), false),
+            lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, returning_site(false, { $leaf }), false),
             returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD, $leaf),
             returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_OWN, $leaf),
             returning_row_of!(quench_runtime::bytecode::FIELD_READ, RETURNING_FIELD_POLYMORPHIC, $leaf),

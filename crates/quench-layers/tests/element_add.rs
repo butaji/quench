@@ -14,7 +14,7 @@ fn fill(heap: &mut Heap, array: Value, index: i32) -> Option<()> {
         Value::TRUE.to_bits(),
     );
     elements::store_added(
-        &mut Concrete::for_elements(heap.element_arena()),
+        &mut Concrete::reading(heap),
         records,
         0,
         words,

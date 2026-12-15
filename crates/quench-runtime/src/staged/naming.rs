@@ -13,7 +13,7 @@
 use super::add::{Edge, admitted};
 use super::entry::plain_value;
 use super::object::Form;
-use super::{Stage, StagedRecordSpace};
+use super::{ArenaStage, StagedRecordSpace};
 use crate::heap::{NATIVE_FUNCTION_LAYOUT as FUNCTION, NATIVE_OBJECT_LAYOUT as OBJECT};
 
 /// The storage form the name slot is in: a slot below the inline count is packed or an arena run
@@ -34,7 +34,7 @@ pub fn name_form(slot: u16) -> Form {
 /// edge's after-shape; `None` (leaving at `miss`, before any write) otherwise. The name is written
 /// before the shape, as the add row writes its value, so no reader sees the shape without it.
 #[inline(always)]
-pub(crate) fn set_function_name<S: Stage>(
+pub(crate) fn set_function_name<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
@@ -63,7 +63,7 @@ pub(crate) fn set_function_name<S: Stage>(
 /// the way a compiled site holds it: a reserved table, and the word names a direct function (else
 /// `None`, leaving at `miss`).
 #[inline(always)]
-pub fn site_name<S: Stage>(
+pub fn site_name<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     function: S::Word,
@@ -74,7 +74,7 @@ pub fn site_name<S: Stage>(
 ) -> Option<()> {
     let present = stage.ne_imm(records, 0u32);
     stage.guard(present, miss)?;
-    let direct = super::value::is_direct_function(stage, function);
+    let direct = super::value::is_kind(stage, function, super::value::Kind::DirectFunction);
     stage.guard(direct, miss)?;
     let id = stage.and_imm(function, u64::from(u32::MAX));
     let offset = stage.mul_imm(id, FUNCTION.record_size as u64);

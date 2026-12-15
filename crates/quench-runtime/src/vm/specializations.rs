@@ -14,7 +14,7 @@ use quench_rows::registry::Registry;
 use quench_rows::snapshot::Snapshot;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Cost, Dep, Edge, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
+use quench_rows::{Combinator, Cost, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -84,7 +84,8 @@ impl Specializations {
         dependency: Dep,
         (fact, seen): (SiteFact, Observed),
     ) -> Option<Specialization> {
-        registry(|registry| Edge::scope(|edge| observe(edge, registry, site, dependency, fact, &seen)))
+        let proven = quench_edge::prove_site(fact, seen)?;
+        registry(|registry| observe(registry, site, dependency, proven))
     }
 
     /// The row `specialization` quickens `combinator` to: the memo's live entry, or the one `build` specializes from
@@ -95,6 +96,7 @@ impl Specializations {
         leaf: RowRef,
         build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
+        self.sweep_retired();
         let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
@@ -114,6 +116,7 @@ impl Specializations {
     /// assumptions (`META_ASSUMPTIONS`), replacing the site's previous fact (whose frame is freed). `false` where the
     /// stamp is already stale.
     pub fn publish_fact(&mut self, specialization: &Specialization) -> bool {
+        self.sweep_retired();
         let site = specialization.site();
         registry(|registry| {
             let stamps = fact_stamps(specialization, &*registry);
@@ -138,6 +141,18 @@ impl Specializations {
         registry(|registry| self.stubs.retire(registry, &affected));
         let sites = self.facts.follow(&affected).into_iter().map(|(site, _)| site).collect();
         Retired { affected, sites }
+    }
+
+    /// Evicts the entries a prototype change retired without this memo following it: the readers table retires a
+    /// prototype's readers alone (`prototype_values::retire`). Each key carries its stamps, so no lookup reads a
+    /// retired entry; this frees them, at the next miss.
+    fn sweep_retired(&mut self) {
+        registry(|registry| {
+            let live = |frame| registry.live(frame);
+            self.installed.sweep(live);
+            self.regions.sweep(live);
+            self.facts.sweep(live);
+        });
     }
 
     /// Records `entry` as the stub answer of reads of `atom` (`FieldStubs::insert`), enrolled on its receiver's shape.
@@ -175,6 +190,7 @@ impl Specializations {
     /// Publishes `region` as the entry of `key`, resting on the key's stamps: the one place a loop region enters the
     /// memo. `false` where the key already holds a region or its stamps are stale.
     pub fn publish_region(&mut self, key: Key, region: Rc<LoopRegion>) -> bool {
+        self.sweep_retired();
         if self.regions.contains(&key) {
             return false;
         }

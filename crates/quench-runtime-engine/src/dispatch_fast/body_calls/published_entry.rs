@@ -38,7 +38,7 @@ pub(crate) fn enter_published_body(
             return Resumed::At(unsafe { (*cx).registers }, base, Carried::script_in(cx, view));
         }
         drop(leased);
-        body_refused_in_lane(vm, own);
+        vm.programs.tier_events().record(Event::Refused);
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }
     let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, None);

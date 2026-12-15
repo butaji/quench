@@ -4,7 +4,7 @@
 //! the entry's address, so the code never changes when the site's feedback does (the entry
 //! record is the one feedback authority).
 
-use super::Stage;
+use super::{ArenaStage, Stage};
 use super::object::{
     arena_run, decode_narrow, extras_record, has_extras, inline_storage, plain_payload,
 };
@@ -26,7 +26,7 @@ const _: () = assert!(ENTRY.receiver_complement == u32::MAX && ENTRY.slot_comple
 /// stores in its word at `offset`, complemented by `complement`: the stored word and the
 /// record's shape complemented differ by zero.
 #[inline(always)]
-fn shape_matches<S: Stage>(
+fn shape_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     entry: S::Word,
@@ -44,7 +44,7 @@ fn shape_matches<S: Stage>(
 
 /// Guards that the record at `record` has the receiver shape the entry at `entry` stores.
 #[inline(always)]
-fn receiver_matches<S: Stage>(
+fn receiver_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     entry: S::Word,
@@ -84,7 +84,7 @@ pub fn entry_slot<S: Stage>(stage: &mut S, entry: S::Word) -> S::Word {
 /// (leaving at `miss`) where its values are not plain (extras displaced them). Packed values
 /// decode from the record, flat ones read from the arena run.
 #[inline(always)]
-pub(super) fn plain_value<S: Stage>(
+pub(super) fn plain_value<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     slot: S::Word,
@@ -104,7 +104,7 @@ pub(super) fn plain_value<S: Stage>(
 /// storage (`plain_payload`): packed values decode from the record, flat ones read from the arena
 /// run; `None` (leaving at `miss`) for a narrow run (`object::flat_run`).
 #[inline(always)]
-fn plain_slot<S: Stage>(
+fn plain_slot<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     payload: S::Word,
@@ -138,7 +138,7 @@ fn plain_slot<S: Stage>(
 /// A field read through two cache entries: the first names a value the second entry's site reads from.
 #[inline(always)]
 #[cfg(any(stencil_build, test))]
-pub(crate) fn site_chain<S: Stage>(
+pub(crate) fn site_chain<S: ArenaStage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
     object: S::Word,
@@ -155,7 +155,7 @@ pub(crate) fn site_chain<S: Stage>(
 /// a run in the arena, so `None` (leaving at `miss`) where it has none, or where an inline value
 /// is past the inline ones.
 #[inline(always)]
-fn holder_value<S: Stage>(
+fn holder_value<S: ArenaStage>(
     stage: &mut S,
     holder: S::Word,
     slot: S::Word,
@@ -184,7 +184,7 @@ fn holder_value<S: Stage>(
 /// The run of a prototype's values in its extras at `pointer`: the inline values there where
 /// `inline` holds, else the arena run the extras start.
 #[inline(always)]
-fn holder_run<S: Stage>(stage: &mut S, inline: S::Cond, pointer: S::Word) -> S::Word {
+fn holder_run<S: ArenaStage>(stage: &mut S, inline: S::Cond, pointer: S::Word) -> S::Word {
     stage.choose(
         inline,
         #[inline(always)]
@@ -207,7 +207,7 @@ fn holder_run<S: Stage>(stage: &mut S, inline: S::Cond, pointer: S::Word) -> S::
 /// (`holder_value`). The entry stores each of its words complemented against the empty entry, so
 /// a shape equal to the record's shape complemented is the guard.
 #[inline(always)]
-fn own_entry_value<S: Stage>(
+fn own_entry_value<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     entry: S::Word,
@@ -237,7 +237,7 @@ fn own_entry_value<S: Stage>(
 /// prototype is a miss.
 #[inline(always)]
 #[cfg(any(stencil_build, test))]
-fn holder_entry_value<S: Stage>(
+fn holder_entry_value<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     record: S::Word,
@@ -283,7 +283,7 @@ pub(super) fn direct_record<S: Stage>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<(S::Word, S::Word)> {
-    let direct = super::value::is_direct_object(stage, object);
+    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     stage.guard(direct, miss)?;
     let id = super::value::direct_object_id(stage, object);
     Some((id, super::object::object_record_at(stage, records, id)))
@@ -321,7 +321,7 @@ pub(crate) fn held_constant<S: Stage>(
 /// The receiver check of a prototype-held read (`held_constant`, `guard::prototype`): the record `record` has
 /// exact shape `shape` and prototype link `link`, else the caller leaves at `miss`. The one definition of the pair.
 #[inline(always)]
-pub(crate) fn shape_link_matches<S: Stage>(
+pub(crate) fn shape_link_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     (shape, link): (u64, u64),
@@ -343,7 +343,7 @@ pub(crate) fn shape_link_matches<S: Stage>(
 /// the record (`own_entry_value`, `holder_entry_value`).
 #[inline(always)]
 #[cfg(any(stencil_build, test))]
-fn site_read_in<S: Stage>(
+fn site_read_in<S: ArenaStage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
     object: S::Word,
@@ -374,7 +374,7 @@ fn readable_record<S: Stage>(
     object: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let direct = super::value::is_direct_object(stage, object);
+    let direct = super::value::is_kind(stage, object, super::value::Kind::DirectObject);
     let id = super::value::direct_object_id(stage, object);
     stage.choose_leaving(
         direct,
@@ -382,7 +382,7 @@ fn readable_record<S: Stage>(
         |stage| Some(super::object::object_record_at(stage, records, id)),
         #[inline(always)]
         |stage| {
-            let function = super::value::is_direct_function(stage, object);
+            let function = super::value::is_kind(stage, object, super::value::Kind::DirectFunction);
             stage.guard(function, miss)?;
             let present = stage.ne_imm(functions, 0u32);
             stage.guard(present, miss)?;
@@ -403,7 +403,7 @@ fn readable_record<S: Stage>(
 /// prototype holder, which the interpreter's own-field handlers (`Vm::primary_own_field_hit`) do
 /// not answer, since they keep the receiver's slot as their hint.
 #[inline(always)]
-fn site_own_in<S: Stage>(
+fn site_own_in<S: ArenaStage>(
     stage: &mut S,
     tables: (S::Word, S::Word),
     object: S::Word,
@@ -418,7 +418,7 @@ fn site_own_in<S: Stage>(
 
 /// `site_read` of an own entry alone (`site_own_in`).
 #[inline(always)]
-pub(crate) fn site_own_read<S: Stage>(
+pub(crate) fn site_own_read<S: ArenaStage>(
     stage: &mut S,
     tables: (S::Word, S::Word),
     object: S::Word,
@@ -431,7 +431,7 @@ pub(crate) fn site_own_read<S: Stage>(
 
 /// `site_chain` of own entries alone (`site_own_in`).
 #[inline(always)]
-pub(crate) fn site_own_chain<S: Stage>(
+pub(crate) fn site_own_chain<S: ArenaStage>(
     stage: &mut S,
     tables: (S::Word, S::Word),
     object: S::Word,
@@ -450,7 +450,7 @@ pub(crate) fn site_own_chain<S: Stage>(
 /// read reads it.
 #[inline(always)]
 #[cfg(any(stencil_build, test))]
-pub(crate) fn site_read<S: Stage>(
+pub(crate) fn site_read<S: ArenaStage>(
     stage: &mut S,
     (entries, records, functions): (S::Word, S::Word, S::Word),
     object: S::Word,
@@ -481,7 +481,7 @@ fn concrete_read_entry(
     // SAFETY: a stored entry, and the heap's live record table and arena.
     unsafe {
         super::ic::concrete_site_read(
-            heap.property_tables(),
+            heap,
             (entry.as_ptr() as u64, records),
             object,
             0,

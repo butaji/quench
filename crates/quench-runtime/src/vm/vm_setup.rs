@@ -108,7 +108,7 @@ impl Vm {
         self.shape.array_iteration = None;
         self.shape.collection_iteration = None;
         self.proof.array_species = None;
-        self.proof.concat_spreadable = None;
+        self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         self.proof.species_slot.set(None);
         self.proof.iterator_absence.set(None);
@@ -161,9 +161,10 @@ impl Vm {
         self.atom.prototype = self.intern_atom("prototype");
         self.atom.to_fixed = self.intern_atom("toFixed");
         self.atom.to_precision = self.intern_atom("toPrecision");
-        self.method.caches =
+        *self.method.caches.borrow_mut() =
             method_cache::MethodCacheTable::with_empty(program.method_sites.capacity());
-        self.method.megamorphic.clear();
+        self.method.megamorphic.borrow_mut().clear();
+        self.method.owners.borrow_mut().clear();
         self.shape.object = site_table::CacheSiteTable::with_empty(program.object_sites.capacity());
         self.descriptors.clear();
         self.call.function_values.clear();
@@ -197,7 +198,7 @@ impl Vm {
         self.proof.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.instanceof =
             std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
-        self.proof.in_presences = [None; in_presence::IN_PRESENCES];
+        *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
         self.shape.closure = Default::default();
         self.shape.function_name.clear();
         self.call.closure_templates.clear();

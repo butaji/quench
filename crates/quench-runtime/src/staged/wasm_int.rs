@@ -5,6 +5,7 @@
 //! (`Step::Unresolved`), where the general step raises it.
 
 use super::Concrete;
+use crate::staged::Arenas;
 use super::machine::MachineStage;
 use super::register_frame::{Step, WasmFrame, WasmRep, wasm_operand, wasm_result};
 use super::wasm::{Width, binary_result, integer_binary, unary_result};
@@ -58,8 +59,8 @@ type Computed = (Register, u64, WasmRep);
 /// written in each operand's `WasmRep`. An operand the frame does not hold so, and a trap, leave
 /// at the miss edge (`Step::Unresolved`).
 #[inline(always)]
-pub(crate) fn step<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(crate) fn step<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     operation: WasmIntOperation,
 ) -> Step<u64, F::Control> {
@@ -76,8 +77,8 @@ pub(crate) fn step<F: WasmFrame<Concrete>>(
 /// is not held so or the operator traps. A raw record (`staged::raw_representation`) reads and writes
 /// its i64 operands as raw words.
 #[inline(always)]
-fn computed<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+fn computed<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     operation: WasmIntOperation,
 ) -> Option<Computed> {
@@ -103,8 +104,8 @@ fn computed<F: WasmFrame<Concrete>>(
 /// `Binary`: the two operands in the operator's width, then the operator's word and its result
 /// representation (a comparison or a width change follows `binary_result`).
 #[inline(always)]
-fn computed_binary<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+fn computed_binary<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     instruction: WideInstruction,
     raw: bool,
@@ -128,8 +129,8 @@ fn computed_binary<F: WasmFrame<Concrete>>(
 
 /// `Unary`: the operator on the record's `b` operand, in its width.
 #[inline(always)]
-fn computed_unary<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+fn computed_unary<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     instruction: WideInstruction,
     raw: bool,
@@ -147,8 +148,8 @@ fn computed_unary<F: WasmFrame<Concrete>>(
 
 /// `BitField`: the i32 shift of `b` by `c`, then its mask from the immediate.
 #[inline(always)]
-fn computed_bit_field<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+fn computed_bit_field<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     instruction: WideInstruction,
 ) -> Option<Computed> {

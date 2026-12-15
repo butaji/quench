@@ -354,6 +354,7 @@ impl Vm {
         row: Operation<u64, ()>,
         registers: &mut dyn HostRegisters,
     ) -> Result<Option<Edge>, Option<JsError>> {
+        let mut stage = self.heap_reads().reading_stage();
         let mut frame = HostFrame {
             vm: self,
             program: p,
@@ -361,7 +362,7 @@ impl Vm {
             registers,
             raised: None,
         };
-        match crate::staged::step(&mut Concrete::new(std::ptr::null()), &mut frame, row) {
+        match crate::staged::step(&mut stage, &mut frame, row) {
             Step::Value(_) => Ok(None),
             Step::Control(HostControl::Edge(edge)) => Ok(Some(edge)),
             Step::Control(HostControl::Suspend(_)) => unreachable!("a host row does not suspend"),

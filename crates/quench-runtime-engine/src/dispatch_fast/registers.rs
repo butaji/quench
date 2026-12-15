@@ -9,28 +9,38 @@ pub(super) const THIS_RETIRED: u8 = 2;
 
 /// The generated rows of the hot `this` sites (a `this` own read, a formed `this` store, a `this`
 /// nested read's first hop) and their trusted forms (`lane_frame::trusted_this_rows`).
-pub(super) const TRUSTED_THIS_ROWS: [(LaneRow, LaneRow); 3] = [
+pub(super) const TRUSTED_THIS_ROWS: [(LaneRow, LaneRow); 4] = [
     (
-        lane_row!(generated_row; 53, ACC_NONE, 14),
+        lane_row!(generated_row; 53, ACC_NONE, 14, false),
         lane_row!(
-            lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14>;
+            lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 14, false>;
             53,
             ACC_NONE,
-            14
+            14, false
         ),
     ),
     (
-        lane_row!(generated_row; 62, ACC_NONE, 42),
+        lane_row!(generated_row; 62, ACC_NONE, 42, false),
         lane_row!(
-            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42>;
+            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42, false>;
             62,
             ACC_NONE,
-            42
+            42, false
+        ),
+    ),
+    // A store's instance under the typed key rule (`SetThisField`, `row_for_keys`).
+    (
+        lane_row!(generated_row; 62, ACC_NONE, 42, true),
+        lane_row!(
+            lane_frame::trusted_this_rows::generated_row::<62, ACC_NONE, 42, true>;
+            62,
+            ACC_NONE,
+            42, true
         ),
     ),
     (
-        lane_row!(generated_row; 53, ACC_NONE, 8),
-        lane_row!(lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8>; 53, ACC_NONE, 8),
+        lane_row!(generated_row; 53, ACC_NONE, 8, false),
+        lane_row!(lane_frame::trusted_this_rows::generated_row::<53, ACC_NONE, 8, false>; 53, ACC_NONE, 8, false),
     ),
 ];
 

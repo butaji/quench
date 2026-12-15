@@ -79,7 +79,7 @@ fn assert_pipe_region_runs(vm: &mut Vm, program: &quench_runtime::ResidualProgra
     assert!(
         view.tier()
             .body_stats
-            .report(0, view.body_state_in_lane(), &|_, _| None)
+            .report(0, view.body_state_in_lane())
             .is_none(),
         "a self-contained region keeps priority over its lane body"
     );

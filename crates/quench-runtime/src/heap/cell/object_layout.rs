@@ -171,14 +171,14 @@ impl Object {
     /// is named by no cell, so the global epoch advances for the proofs still keyed by it, and
     /// all code holding a prototype's value retires.
     #[inline(always)]
-    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &impl ExtrasRead) {
+    pub(in crate::heap) fn note_prototype_layout_change(&self, extras: &mut ExtrasArena) {
         if self.was_used_as_prototype(extras) {
             self.note_watched_layout_change(extras);
         }
     }
 
     #[inline(never)]
-    fn note_watched_layout_change(&self, extras: &impl ExtrasRead) {
+    fn note_watched_layout_change(&self, extras: &mut ExtrasArena) {
         prototype_values::note_layout_change(self.exact_shape());
         if self.watched_subject(extras).is_some() {
             self.retire_watch(extras);
@@ -419,8 +419,9 @@ impl Object {
         plain.then_some(self.payload as usize)
     }
 
-    #[quench_macros::test_visible]
-    pub(crate) fn plain_property_storage(&self) -> Option<PlainPropertyStorage> {
+    /// The storage form of a plain object's values: `PackedInline`, or `Arena` for a flat run in the property arena, read
+    /// by the compiled tiers' class receivers (`Vm::class_prototypes`). `None` for a dictionary or an object with extras.
+    pub fn plain_property_storage(&self) -> Option<PlainPropertyStorage> {
         if self.has_extras() || self.properties_plain().is_dictionary() {
             return None;
         }

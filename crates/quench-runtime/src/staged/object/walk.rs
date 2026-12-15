@@ -2,10 +2,11 @@
 //! holds, followed by the words alone.
 
 use super::*;
+use crate::staged::{ArenaStage};
 
 /// The record's encoded prototype link (`Object::proto_link`).
 #[inline(always)]
-pub fn proto_link<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+pub fn proto_link<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     let meta = header_u32(
         stage,
         Region::ShapeWord.mutable(),
@@ -62,7 +63,7 @@ pub(super) const WALK_UNDECIDED: u64 = 2;
 /// At most `links` links past the first are followed, each a nested conditional, so a stage that
 /// knows its conditions runs the one arm taken and a specializer emits one block per link.
 #[inline(always)]
-pub fn walk_prototypes<S: Stage>(
+pub fn walk_prototypes<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     object: S::Word,
@@ -77,7 +78,7 @@ pub fn walk_prototypes<S: Stage>(
 
 /// The answer of the walk from `record`, with `links` more links to follow.
 #[inline(always)]
-fn walk_from<S: Stage>(
+fn walk_from<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     record: S::Word,
@@ -122,7 +123,7 @@ fn next_record<S: Stage>(stage: &mut S, records: S::Word, link: S::Word) -> S::W
 
 /// The walk past `link`, which is neither the target nor `null`: into the object record it names.
 #[inline(always)]
-fn walk_on<S: Stage>(
+fn walk_on<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     link: S::Word,
@@ -148,7 +149,7 @@ fn walk_on<S: Stage>(
 /// `walk_prototypes` as a loop, for a stage whose words and conditions are the machine's own
 /// (the interpreter, a stencil).
 #[inline(always)]
-pub(crate) fn walk_prototypes_loop<S: Stage<Word = u64, Cond = bool>>(
+pub(crate) fn walk_prototypes_loop<S: ArenaStage<Word = u64, Cond = bool>>(
     stage: &mut S,
     records: u64,
     object: u64,
@@ -184,7 +185,7 @@ pub(crate) const INSTANCEOF_WALK_LINKS: u32 = 16;
 /// (`Stage::walk_prototypes`). Any other cell (an array, a function, a proxy), a chain the walk does not
 /// decide, or an absent record table leaves at `miss`.
 #[inline(always)]
-pub(crate) fn instanceof_by_words<S: Stage>(
+pub(crate) fn instanceof_by_words<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     value: S::Word,
@@ -201,7 +202,7 @@ pub(crate) fn instanceof_by_words<S: Stage>(
 /// The walk's decision for `value` as `(decided, holds)`: whether the words decide `instanceof`, and
 /// where they do, whether it holds.
 #[inline(always)]
-pub(crate) fn instance_decision<S: Stage>(
+pub(crate) fn instance_decision<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     value: S::Word,

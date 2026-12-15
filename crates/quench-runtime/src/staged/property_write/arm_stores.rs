@@ -5,12 +5,13 @@ use super::super::ic::{self, Reached};
 use super::super::property::{guard_receiver_layout, guard_receiver_shape};
 use super::super::store::own_store_proved;
 use super::*;
+use crate::staged::{ArenaStage};
 
 /// The in-place store of `value`, of type `fact`, to `owner`'s `object`: the run's admission, the
 /// receiver's record, then the arm that holds its shape. A single arm's shape guard is the
 /// owner's proof; several are a switch on the shape word.
 #[inline(always)]
-pub(super) fn in_place<S: Stage, F: PropertyFrame<S>>(
+pub(super) fn in_place<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),
@@ -32,7 +33,7 @@ pub(super) fn in_place<S: Stage, F: PropertyFrame<S>>(
 /// The store through an ahead image's layout arm (`StoreArm::layout`): the record's own word proves
 /// the shape and the plain arena run, so the store writes the run with no form test.
 #[inline(always)]
-fn layout_arm_store<S: Stage, F: PropertyFrame<S>>(
+fn layout_arm_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),
@@ -51,7 +52,7 @@ fn layout_arm_store<S: Stage, F: PropertyFrame<S>>(
 /// The store through a single exact-shape arm: its shape guard proves the owner's shape, then the
 /// kept flat run or the arm's own record takes the value.
 #[inline(always)]
-fn shaped_arm_store<S: Stage, F: PropertyFrame<S>>(
+fn shaped_arm_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (owner, object): (Owner, S::Word),
@@ -88,7 +89,7 @@ fn kept_flat<S: Stage, F: PropertyFrame<S>>(
 /// The first of `arms` whose shape the record `at` has stores; the last arm's shape is the
 /// guard of the whole.
 #[inline(always)]
-fn arm_switch<S: Stage>(
+fn arm_switch<S: ArenaStage>(
     stage: &mut S,
     (at, object): (&Reached<S::Word, S::Cond>, S::Word),
     arms: &[StoreArm],
@@ -121,7 +122,7 @@ fn arm_switch<S: Stage>(
 /// `arm_store` of a tagged arm whose layout the caller proved a plain arena run (`StoreArm::layout`):
 /// the arm's type test, the gate, then the word into the run.
 #[inline(always)]
-fn arm_store_flat<S: Stage>(
+fn arm_store_flat<S: ArenaStage>(
     stage: &mut S,
     (record, object): (S::Word, S::Word),
     arm: StoreArm,
@@ -138,7 +139,7 @@ fn arm_store_flat<S: Stage>(
 /// leaves at `miss` for the VM, which joins the slot's type; the shared own store then runs
 /// under the narrowed fact.
 #[inline(always)]
-fn arm_store<S: Stage>(
+fn arm_store<S: ArenaStage>(
     stage: &mut S,
     (record, object): (S::Word, S::Word),
     arm: StoreArm,

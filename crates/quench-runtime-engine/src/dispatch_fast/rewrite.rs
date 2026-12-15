@@ -5,16 +5,17 @@ use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::helpers::requicken::{LaneRecord, Requicken};
 pub(crate) use quench_runtime::vm::rewrite::{
-    Rule, detached, draft, every_view, live, loop_header, loop_header_take, region,
+    detached, draft, every_view, live, loop_header, loop_header_take, region,
 };
+pub(crate) use super::proof::Why;
 
 /// Switches the record at `ip` to `row` for the rest of its view's life, in the running lane's view
 /// (`requicken_at` with the context's base). `cx` is the running lane's context and `ip` a record of its view.
 #[inline(never)]
 #[cold]
-pub(super) fn requicken(cx: *mut LaneContext, ip: Ip, row: LaneRow, rule: Rule) {
+pub(super) fn requicken(cx: *mut LaneContext, ip: Ip, row: LaneRow, why: Why) {
     // SAFETY: the running lane's context, whose base is the view's first record.
-    unsafe { requicken_at((*cx).base, ip, row, rule) };
+    unsafe { requicken_at((*cx).base, ip, row, why) };
 }
 
 /// Switches the record at `ip` to `row` for the rest of its view's life: a one-way step of
@@ -27,8 +28,8 @@ pub(super) fn requicken(cx: *mut LaneContext, ip: Ip, row: LaneRow, rule: Rule) 
 /// `base` is the first record of the view holding `ip`, and `ip` is a record of it.
 #[inline(never)]
 #[cold]
-pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow, rule: Rule) {
+pub(super) unsafe fn requicken_at(base: Ip, ip: Ip, row: LaneRow, why: Why) {
     // SAFETY: the function's contract.
     let record = unsafe { LaneRecord::new(base, ip, lane_row!(general_step_in_lane), trusted_rows()) };
-    let _ = Concrete::new(std::ptr::null()).requicken(record, row, rule, ());
+    let _ = Concrete::new().requicken(record, row, why.rule(), ());
 }

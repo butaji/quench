@@ -214,7 +214,7 @@ mod tests {
         unsafe {
             crate::staged::concrete_own_field_hit(
                 heap.object(object).expect("an object"),
-                heap.property_tables(),
+                heap,
                 shape,
                 slot,
             )

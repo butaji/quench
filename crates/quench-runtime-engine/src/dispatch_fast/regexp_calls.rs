@@ -1,4 +1,5 @@
 //! `String.prototype.replace` whose result only `.length` reads.
+use quench_runtime::staged::Arenas;
 use super::native_calls::{in_place_site, kept_outcome, window_at};
 use super::*;
 use quench_runtime::staged::Concrete;
@@ -15,7 +16,7 @@ fn replace_length_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstr
     let site = InPlaceCall { result: read.a, ..in_place_site(i) };
     let mut body = ReplaceLength { cx, i, raised: None };
     let registers = r.0.expose_provenance() as u64;
-    let length = step_in_place_call_of(&mut Concrete::new(std::ptr::null()), &mut body, registers, callee.to_bits(), site, ());
+    let length = step_in_place_call_of(&mut read_stage(cx), &mut body, registers, callee.to_bits(), site, ());
     if length.is_none() && body.raised.is_none() {
         return None;
     }
@@ -48,10 +49,10 @@ struct ReplaceLength<'a> {
     raised: Option<JsError>,
 }
 
-impl InPlaceBody<Concrete> for ReplaceLength<'_> {
+impl InPlaceBody<Concrete<Arenas>> for ReplaceLength<'_> {
     fn in_place_value(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         receiver: u64,
         arguments: u64,
         _miss: (),

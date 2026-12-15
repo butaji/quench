@@ -4,6 +4,7 @@ use super::*;
 #[path = "staged_ops/call_plan.rs"]
 mod call_plan;
 use call_plan::{admits_call, cached_target, direct_plan, frame_plan, getter_entry, proved_form};
+use quench_runtime::staged::Arenas;
 
 /// The activation entries of the running lane context (`PrologueFrame`): `ip` is the body entry's record.
 #[derive(Clone, Copy)]
@@ -12,12 +13,12 @@ pub(crate) struct EntryHost {
     pub(crate) ip: super::super::Ip,
 }
 
-impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The tier prologue's entry: the function is entered in the lane context, which resumes where
     /// the activation continues (`tier_prologue_resumed`).
     fn tier_prologue(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         function: u32,
         parameters: u16,
     ) -> Option<LaneControl> {
@@ -36,7 +37,7 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
     /// resumes where it leaves (`body_calls::enter_published_body`).
     fn body_entry(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         function: u32,
         binds_this: bool,
     ) -> Option<LaneControl> {
@@ -72,11 +73,11 @@ impl<const ACC: u8> quench_runtime::staged::PrologueFrame<Concrete> for LaneFram
 /// Anything else (another form, a returning call, a failed compare or binding, no room) answers
 /// `CallEntry::Helper` or leaves at the guard before any word is written, so the row is
 /// `Step::Unresolved` and its miss arm (`protocol_miss`) runs the full handler.
-impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<ACC> {
+impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     const CALL_FORMS: quench_runtime::staged::plan::CallForms = quench_runtime::staged::plan::CallForms::Script;
 
     /// Whether `value` is an object, by the lane context's VM; `None` without a context.
-    fn object_test(&mut self, _stage: &mut Concrete, value: u64) -> Option<bool> {
+    fn object_test(&mut self, _stage: &mut Concrete<Arenas>, value: u64) -> Option<bool> {
         // A value outside the heap is no object; only a cell asks the lane context.
         if !Value::from_bits(value).is_heap() {
             return Some(false);
@@ -87,7 +88,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
 
     /// PromiseResolve(%Promise%, `value`) where it observes nothing; `None` leaves a resolution
     /// that could run guest code, or throw into the frame's handlers, to the general path.
-    fn promise_resolve(&mut self, _stage: &mut Concrete, value: u64) -> Option<u64> {
+    fn promise_resolve(&mut self, _stage: &mut Concrete<Arenas>, value: u64) -> Option<u64> {
         let host = self.host?;
         let vm = unsafe { vm(host.cx) };
         vm.intrinsic_promise_resolve(unsafe { &*(*host.cx).code }, Value::from_bits(value))
@@ -103,7 +104,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     /// the row ran (`suspension_row_in_lane`), so it never declines after the row's effects.
     fn suspend(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         suspending: quench_runtime::staged::Suspending<u64>,
     ) -> Option<LaneControl> {
         self.suspends.map(|_| LaneControl::Suspend(suspending))
@@ -112,7 +113,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     /// The delegation's reads the lane finishes without guest code (`LaneSuspends::delegation`).
     fn delegation(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         step: quench_runtime::staged::DelegationStep<u64>,
     ) -> Option<(u64, Boxing)> {
         self.suspends?
@@ -123,7 +124,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     /// A delegate generator's step made in place (`LaneSuspends::in_place`).
     fn delegation_in_place(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         step: quench_runtime::staged::DelegationStep<u64>,
         _state: Register,
     ) -> Option<LaneControl> {
@@ -172,7 +173,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     /// The admitted entry's admission word and the lane's (`call_entry`'s target), which the row's one guard
     /// compares with the callee (`call::guard_bound_target`); a getter's entry is admitted by its own form.
     #[inline(always)]
-    fn call_admission(&mut self, _stage: &mut Concrete) -> Option<(u64, u64)> {
+    fn call_admission(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, u64)> {
         let call = self.call.as_ref()?;
         let target = call.target.get();
         if target.is_null() || call.base != Value::UNDEFINED {
@@ -184,12 +185,12 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
 
     /// A getter's base (`Receiver::Base`).
     #[inline(always)]
-    fn call_base(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn call_base(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         Some(self.call.as_ref()?.base.to_bits())
     }
 
     #[inline(always)]
-    fn call_registers(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn call_registers(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         self.call.as_ref()?;
         Some(self.registers.0.expose_provenance() as u64)
     }
@@ -204,7 +205,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     #[inline(always)]
     fn call_room(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _miss: (),
     ) -> Option<quench_runtime::staged::Room<u64>> {
         let call = self.call.as_mut()?;
@@ -231,7 +232,7 @@ impl<const ACC: u8> quench_runtime::staged::CallFrame<Concrete> for LaneFrame<AC
     #[inline(always)]
     fn call_hand_over(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         this: u64,
         _room: quench_runtime::staged::Room<u64>,
     ) -> Option<LaneControl> {

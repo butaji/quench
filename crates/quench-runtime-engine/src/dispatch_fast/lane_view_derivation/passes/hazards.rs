@@ -18,12 +18,12 @@ pub(super) fn hazard(
 
 /// The direction and accumulator field (among `accs`) of the plain row serving `op`
 /// that `kind` names, for an instruction whose row depends on its jump's direction.
-pub(super) fn plain_served(kind: RowKind, op: u16, accs: &[u8]) -> Option<(bool, u8)> {
+pub(super) fn plain_served(typed: bool, kind: RowKind, op: u16, accs: &[u8]) -> Option<(bool, u8)> {
     [false, true].into_iter().find_map(|backward| {
         accs.iter()
             .copied()
             .find(|&acc| {
-                handler_in_lane(backward, acc, usize::from(op))
+                handler_in_lane(typed, backward, acc, usize::from(op))
                     .is_some_and(|served| kind == served.handler.kind())
             })
             .map(|acc| (backward, acc))

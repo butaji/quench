@@ -9,9 +9,13 @@ use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Ti
 use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
 
-/// The fact every AOT residual assumes: the program is the whole world (no `eval`, no code loaded later), so the
-/// solve's facts of it hold everywhere it runs.
+/// The fact every AOT residual assumes (`quench_edge::ClosedWorld`): the program is the whole world (no `eval`, no code
+/// loaded later), so the solve's facts of it hold everywhere it runs.
 pub(super) const CLOSED_WORLD: u32 = 0;
+
+/// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
+/// changed script, never patched).
+const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
 
 /// The image contract: all an AOT residual may assume, and nothing more. An image is the program and the support
 /// object (`replay_support`) alone, so it assumes that
@@ -25,30 +29,20 @@ pub(super) const CLOSED_WORLD: u32 = 0;
 /// Everything else is a run-time input the residual reads at an edge and never folds: the arguments, the
 /// environment, standard input and the clock. The contract is the one fact an edge proves of the program
 /// (`contract`); the projection takes no other.
-#[derive(Clone, Copy)]
-struct ClosedWorld;
-
-impl quench_rows::Fact for ClosedWorld {
-    type Subject = ResidualProgram;
-    fn holds(self, program: &ResidualProgram) -> bool {
-        program.dynamic_code().is_none()
-    }
-}
-
-/// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
-/// changed script, never patched).
-const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::ClosedWorld);
-
+///
 /// The snapshot an image is specialized against: the closed world, proven of `program` at the edge, or why the
 /// program is outside the contract.
 pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapshot::Snapshot, Rule> {
     use quench_rows::snapshot::{Proof, Snapshot};
-    use quench_rows::{Edge, Generation, Stamp};
+    use quench_rows::{Generation, Stamp};
     let stamp = Stamp { dependency: PROGRAM, generation: Generation::INITIAL };
-    let proof = Edge::scope(|edge| edge.check(ClosedWorld, program).map(|proven| Proof::new(CLOSED_WORLD, proven, stamp)));
-    match proof {
-        Some(proof) => Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof])),
-        None => Err(Rule::DynamicCode(program.dynamic_code().unwrap_or_default().to_string())),
+    let open_because = program.dynamic_code();
+    match quench_edge::prove_closed_world(open_because) {
+        Some(proven) => {
+            let proof = Proof::new(CLOSED_WORLD, proven, stamp);
+            Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof]))
+        }
+        None => Err(Rule::DynamicCode(open_because.unwrap_or_default().to_string())),
     }
 }
 

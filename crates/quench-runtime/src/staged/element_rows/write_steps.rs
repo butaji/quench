@@ -55,7 +55,7 @@ fn admit_store<S: NumericStage, F: ElementFrame<S>>(
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate).
 #[cfg_attr(not(stencil_build), inline)]
 #[cfg_attr(stencil_build, inline(always))]
-fn store_present<S: NumericStage, F: ElementFrame<S>>(
+fn store_present<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, key, tagged_key): (Register, Operand, S::Word),
@@ -77,7 +77,7 @@ fn store_present<S: NumericStage, F: ElementFrame<S>>(
 /// the length appended, in place, under the held index-free chain proof and the array's write
 /// barrier; any other store leaves at `miss` for the VM.
 #[inline(always)]
-fn store_added<S: NumericStage, F: ElementFrame<S>>(
+fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (object, key, word): (S::Word, S::Word, S::Word),
@@ -93,7 +93,7 @@ fn store_added<S: NumericStage, F: ElementFrame<S>>(
 /// they decide none, and the store takes its view.
 #[cfg(not(stencil_build))]
 #[inline]
-fn planned_write<S: NumericStage, F: ElementFrame<S>>(
+fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base, key): (Register, Register, Register),
@@ -118,7 +118,7 @@ fn planned_write<S: NumericStage, F: ElementFrame<S>>(
 /// backing alone and the value needs no barrier log (an immediate type, or the frame's gate),
 /// else the VM's store; a typed array's element where the frame kept the view of one.
 #[inline(always)]
-pub(super) fn write<S: NumericStage, F: ElementFrame<S>>(
+pub(super) fn write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (value, base, key): (Register, Register, Register),

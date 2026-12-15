@@ -42,13 +42,13 @@ impl Vm {
         true
     }
 
-    /// `push(value)` onto a direct array whose elements are ordinary and dense
-    /// (`Object::holds_ordinary_elements`) and whose prototypes hold no index
-    /// (`chain_holds_no_index`, a held proof that a change to any of them retires): OrdinarySet
-    /// of the index at its length defines a plain element there, and `length` grows by one,
-    /// so the steps are one append: in the backing's room by the staged row (`push_in_room`),
-    /// else through the heap, which copies a shared backing and logs a store the write
-    /// barrier needs. `None` leaves any other call to `array_push_dense`.
+    /// `push(value)` onto a direct array that appends plainly (`Object::holds_ordinary_elements`)
+    /// whose prototype chain holds no index (`Heap::index_free_chain_holds`, the link's proof):
+    /// OrdinarySet of the index at its length defines a plain element there, and `length` grows
+    /// by one, so the steps are one append: in the backing's room by the staged row
+    /// (`push_in_room`), else through the heap, which copies a shared backing and logs a store
+    /// the write barrier needs. `None` leaves any other call to `array_push_dense`, which proves
+    /// the chain's link for the next push.
     #[inline(always)]
     pub(in crate::vm) fn array_push_one(&mut self, this: Value, value: Value) -> Option<Value> {
         let object = self.heap.record_array(this)?;
@@ -56,26 +56,15 @@ impl Vm {
         let length = elements.len(self.heap.element_arena());
         let room = elements.capacity(self.heap.element_arena());
         if !object.holds_ordinary_elements(self.heap.extras_arena())
+            || !self.heap.dependencies().index_free_chain_holds(object.proto_link())
             || length >= MAX_ARRAY_LENGTH
-            || !self.link_chain_holds_no_index(object.proto_link())
         {
             return None;
         }
         match self.push_in_room(this, value, room) {
-            Some(grown) => Some(grown),
+            Some(length) => Some(length),
             None => self.push_by_heap(this, value, length),
         }
-    }
-
-    /// `chain_holds_no_index` of the prototype `link` names, matched undecoded against the
-    /// held proof's links.
-    #[inline(always)]
-    pub(super) fn link_chain_holds_no_index(&self, link: crate::heap::ProtoLink) -> bool {
-        self.heap
-            .dependencies()
-            .index_free_chain()
-            .is_some_and(|proof| proof.links.contains(&link.bits()))
-            || self.prove_index_free_chain(link.prototype())
     }
 
     /// The staged append (`staged::builtins::array_push_one`) of `value` to `array`, whose
@@ -91,7 +80,7 @@ impl Vm {
     ) -> Option<Value> {
         let records = self.heap.array_record_base()?;
         self.heap.record_array_store_mut_unlogged(array, value)?;
-        crate::staged::builtins::concrete_array_push(records, array, room, value)
+        crate::staged::builtins::concrete_array_push(&self.heap, records, array, room, value)
     }
 
     /// `array_push_one` past the room of the backing, or of a store the write barrier logs:

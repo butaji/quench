@@ -290,6 +290,8 @@ pub(super) struct ActivationFrame<'a> {
     pub(super) state: ActivationState,
     pub(super) count: usize,
     pub(super) window: &'a [Value],
+    /// The locals a Wasm activation holds after its registers (`activation_locals`), none otherwise.
+    pub(super) locals: &'a [Value],
 }
 
 /// The call record a materialized frame returns to: its caller frame, the call's record, and the register

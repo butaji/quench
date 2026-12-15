@@ -17,7 +17,7 @@ use super::entry::direct_record;
 use super::object::{Form, plain_payload, proto_link};
 use super::region::Region;
 use super::slot_store::store_slot;
-use super::{Stage, StagedRecordSpace};
+use super::{ArenaStage, Stage, StagedRecordSpace};
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
 use crate::typed_ir::Representation;
 
@@ -90,7 +90,7 @@ fn admitted_gated<S: Stage, const HELD: bool>(
 /// reader sees a shape without its slot; the transition retires no shape reader because only an
 /// object with extras, which a prototype or holder has, is read through one.
 #[inline(always)]
-pub(super) fn write_added<S: Stage>(
+pub(super) fn write_added<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     payload: S::Word,
@@ -123,7 +123,7 @@ pub(super) fn write_added<S: Stage>(
 /// write) otherwise. Where `HELD`, the after-shape's slot observation already holds the value
 /// (`Heap::add_observation_holds`), so the barrier's log alone gates the write (`admitted_gated`).
 #[inline(always)]
-pub(crate) fn add_property<S: Stage, const HELD: bool>(
+pub(crate) fn add_property<S: ArenaStage, const HELD: bool>(
     stage: &mut S,
     record: S::Word,
     record_id: S::Word,
@@ -151,7 +151,7 @@ pub(crate) fn add_property<S: Stage, const HELD: bool>(
 /// shapes are not read: a change to the layout of a prototype on it retires the code
 /// (`Heap::subscribe_prototype_chain`), so only what varies per receiver, its link, is tested.
 #[inline(always)]
-pub(crate) fn site_add<S: Stage>(
+pub(crate) fn site_add<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     object: S::Word,

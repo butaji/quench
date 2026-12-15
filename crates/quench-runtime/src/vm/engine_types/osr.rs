@@ -247,8 +247,6 @@ pub struct OsrSiteDiagnostics {
     pub iterations: u64,
     /// The native runs of the site's code (`LoopTier::runs`).
     pub runs: u64,
-    /// The back-edges the lane took at the site, the warm ones and the uncounted ones (`LoopSite::lane_backedges`).
-    pub lane_backedge_count: u64,
     pub analysis_rejection: Option<RegionRejection>,
     pub call_boundary_pcs: Vec<u32>,
     /// The attempts that entered no region code, by why.

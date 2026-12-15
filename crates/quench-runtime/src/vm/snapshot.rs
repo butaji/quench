@@ -388,7 +388,7 @@ impl Vm {
         self.field.clear_all();
         self.field.holder_hints.probes.clear();
         self.field.accessors.clear();
-        self.method.caches.clear();
+        self.method.caches.borrow_mut().clear();
         self.shape.object.clear();
         self.field.cache_writes = Some(Vec::new());
         for index in 0..self.programs.len() {
@@ -400,7 +400,7 @@ impl Vm {
                 None => self.program.cache_layouts.push(ProgramCacheLayout {
                     sites: Default::default(),
                     field_base: self.field.caches.len(),
-                    method_base: self.method.caches.len(),
+                    method_base: self.method.caches.borrow().len(),
                     object_base: self.shape.object.len(),
                     shared_uncached_field: None,
                 }),

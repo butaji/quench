@@ -294,7 +294,7 @@ fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
         store: NO_STORE,
     };
     let mut frame = Host::new(records(heap), &plans, vec![0]);
-    let mut stage = Concrete::for_properties(heap.property_tables());
+    let mut stage = Concrete::reading(heap);
     read_with(
         &mut stage,
         &mut frame,
@@ -314,7 +314,7 @@ fn run(answers: bool, operation: Operation<u64, ()>) -> (Option<u64>, Vec<&'stat
     };
     let mut frame = Host::new(0, &plans, vec![Value::integer(1).to_bits(); 4]);
     frame.answers = answers;
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = Concrete::new();
     let word = match step(&mut stage, &mut frame, operation) {
         Step::Value(word) => Some(word),
         Step::Unresolved => None,
@@ -337,7 +337,7 @@ fn read_owned_by(
     };
     let mut frame = Host::new(records(heap), &plans, vec![0]);
     frame.proven = proven;
-    let mut stage = Concrete::for_properties(heap.property_tables());
+    let mut stage = Concrete::reading(heap);
     let lookup = FieldLookup::Atom {
         atom: 0,
         base: FieldBase::register(1),

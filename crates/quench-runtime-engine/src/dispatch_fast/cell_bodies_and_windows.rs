@@ -100,7 +100,6 @@ pub(super) fn cell_body_ended_in_lane(
             (*cx).callee_warming = false;
             vm(cx).lane_stack.values.set_top(window.0);
         }
-        record_end_in_lane(cx, own, method, exit);
         note_body_end_in_lane(cx, own, exit, |_| {});
         let (registers, next) = complete_leaf_in_lane(cx, value, CONTEXT_LEAF)
             .expect("the leaf runs until it completes or materializes");

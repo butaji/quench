@@ -1,11 +1,12 @@
 //! The Wasm memory access rows: one step per access kind, run on a frame (`wasm_access::step`).
 
 use super::*;
+use crate::staged::Arenas;
 
 /// `destination = load[address + offset]` of the function's direct memory.
 #[inline(always)]
-pub(super) fn direct_load<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn direct_load<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     op: DirectLoad,
 ) -> Step<u64, F::Control> {
@@ -43,8 +44,8 @@ pub(super) fn direct_load<F: WasmFrame<Concrete>>(
 
 /// `store[address + offset] = source` of the function's direct memory.
 #[inline(always)]
-pub(super) fn direct_store<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn direct_store<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     op: DirectStore,
 ) -> Step<u64, F::Control> {
@@ -84,8 +85,8 @@ pub(super) fn direct_store<F: WasmFrame<Concrete>>(
 
 /// `destination = load[address]` of the memory in `memory`, the scalar access `operator` names.
 #[inline(always)]
-pub(super) fn generic_load<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn generic_load<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     operator: MemoryLoad,
     destination: Register,
@@ -123,8 +124,8 @@ pub(super) fn generic_load<F: WasmFrame<Concrete>>(
 
 /// `store[address] = source` of the memory in `memory`, the scalar access `operator` names.
 #[inline(always)]
-pub(super) fn generic_store<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn generic_store<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     operator: MemoryStore,
     source: Register,
@@ -162,8 +163,8 @@ pub(super) fn generic_store<F: WasmFrame<Concrete>>(
 
 /// `destination = index + offset`, the effective address of a generic access.
 #[inline(always)]
-pub(super) fn effective_address<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn effective_address<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     destination: Register,
     index: Register,
@@ -186,8 +187,8 @@ pub(super) fn effective_address<F: WasmFrame<Concrete>>(
 
 /// `destination = memory.size` of the memory in `memory`: its length in pages.
 #[inline(always)]
-pub(super) fn memory_size<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn memory_size<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     op: MemorySize,
 ) -> Step<u64, F::Control> {
@@ -214,8 +215,8 @@ pub(super) fn memory_size<F: WasmFrame<Concrete>>(
 
 /// The index representation of the memory in `memory`; `None` where the frame does not hold it.
 #[inline(always)]
-fn memory_index_representation<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+fn memory_index_representation<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     memory: Register,
 ) -> Option<WasmRep> {
@@ -225,8 +226,8 @@ fn memory_index_representation<F: WasmFrame<Concrete>>(
 
 /// `memory.fill` of the memory in `memory`: `length` copies of the byte in `byte` from `output`.
 #[inline(always)]
-pub(super) fn memory_fill<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn memory_fill<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     op: MemoryFill,
 ) -> Step<u64, F::Control> {
@@ -264,8 +265,8 @@ pub(super) fn memory_fill<F: WasmFrame<Concrete>>(
 
 /// `memory.copy` within the memory in `destination`: `length` bytes from `input` to `output`.
 #[inline(always)]
-pub(super) fn memory_copy<F: WasmFrame<Concrete>>(
-    stage: &mut Concrete,
+pub(super) fn memory_copy<F: WasmFrame<Concrete<Arenas>>>(
+    stage: &mut Concrete<Arenas>,
     frame: &mut F,
     op: MemoryCopy,
 ) -> Step<u64, F::Control> {

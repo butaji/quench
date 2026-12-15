@@ -172,7 +172,7 @@ impl LaneStack {
         }
         // `activation_count` is the records and the plain depth, which `depth` is.
         room_fits(
-            &mut Concrete::new(std::ptr::null()),
+            &mut Concrete::new(),
             self.entry_room(u64::from(room), 1, 0),
         )
     }
@@ -257,7 +257,7 @@ impl LaneStack {
             self.refresh_plain_bound(window.addr());
         }
         quench_runtime::staged::protocol::push_plain_at(
-            &mut quench_runtime::staged::Concrete::new(std::ptr::null()),
+            &mut quench_runtime::staged::Concrete::new(),
             self.plain_frames_word() as u64,
             window.expose_provenance() as u64,
             header.plain,

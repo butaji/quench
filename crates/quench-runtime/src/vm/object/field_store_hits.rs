@@ -57,16 +57,13 @@ impl Vm {
         debug_assert!(self.specialized_operations_enabled(p));
         let Some(record_id) = object.direct_object_index() else {
             // An object without a record, as a RegExp's `lastIndex` store reaches, out of line.
-            return LOGS && self.primary_cell_field_store_hit(object, value, site, layout);
+            let stored = LOGS && self.primary_cell_field_store_hit(object, value, site, layout);
+            return stored;
         };
         // SAFETY: the active program's layout reserves every compiler-emitted site.
         let cache = self.field_cache_entry(site);
-        let stored = (!LOGS && self.primary_site_store(object, value, site))
-            || self.store_record_field_entry::<LOGS>(record_id, cache, value, layout);
-        if !stored {
-            return false;
-        }
-        true
+        (!LOGS && self.primary_site_store(object, value, site))
+            || self.store_record_field_entry::<LOGS>(record_id, cache, value, layout)
     }
 
     /// Store through an own-data entry's exact shape/slot proof. Both table entries and
@@ -175,10 +172,7 @@ impl Vm {
         if hint.holder != NO_FIELD_HOLDER {
             return false;
         }
-        if !self.hinted_store::<TRACKED>(record_id, hint, value) {
-            return false;
-        }
-        true
+        self.hinted_store::<TRACKED>(record_id, hint, value)
     }
 
     /// The store of `value` into the direct record `record_id` at the hint's slot, through the
@@ -280,13 +274,11 @@ impl Vm {
             .or_else(|| self.hashed_megamorphic_own_field_slot(index, shape))?;
         // SAFETY: as for `primary_own_field_store_hit`: the entry was recorded for this exact
         // shape's own data slot.
-        if !unsafe {
+        let stored = unsafe {
             self.heap
                 .record_property_set_flat::<true>(record_id, usize::from(slot), value, layout)
-        } {
-            return None;
-        }
-        Some(FieldCache::own(shape, slot))
+        };
+        stored.then(|| FieldCache::own(shape, slot))
     }
 
     /// `polymorphic_own_field_store_hit` through the own entry a store record's hint names
@@ -302,14 +294,11 @@ impl Vm {
         let Some(record_id) = object.direct_object_index() else {
             return false;
         };
-        if !self.store_record_field_entry::<true>(
+        self.store_record_field_entry::<true>(
             record_id,
             hint,
             value,
             crate::heap::PropertyStoreLayout::MayWiden,
-        ) {
-            return false;
-        }
-        true
+        )
     }
 }

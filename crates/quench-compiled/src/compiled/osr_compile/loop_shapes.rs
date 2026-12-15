@@ -16,6 +16,7 @@ pub(super) fn loop_shapes(
             let (shape, flat) = known?;
             Some(super::super::base_region::function::ShapeProto {
                 register,
+                param: None,
                 shape,
                 flat,
             })

@@ -337,12 +337,11 @@ fn report_lane_body(
     program: usize,
     function: u32,
     view: &LaneView,
-    op_at: &dyn Fn(u32, u32) -> Option<String>,
 ) {
     if let Some(line) = view
         .tier()
         .body_stats
-        .report(program, view.body_state_in_lane(), op_at)
+        .report(program, view.body_state_in_lane())
     {
         eprintln!("{line}");
     } else {
@@ -385,11 +384,6 @@ impl ProgramStore {
         for (program, entry) in self.programs.iter().enumerate() {
             let Some(entry) = entry else { continue };
             let code: &ResidualProgram = &entry.residual;
-            let op_at = |function: u32, pc: u32| {
-                code.function_get(function as usize)
-                    .and_then(|body| body.code.get(pc as usize).map(|&word| body.widened(word)))
-                    .map(|instruction| format!("{:?}", instruction.op()))
-            };
             let views = (0..u32::MAX)
                 .map_while(|function| code.function_get(function as usize).map(|_| function))
                 .filter_map(|function| {
@@ -399,7 +393,7 @@ impl ProgramStore {
                         .map(|view| (function, view))
                 });
             for (function, view) in views {
-                report_lane_body(program, function, view, &op_at);
+                report_lane_body(program, function, view);
             }
         }
     }

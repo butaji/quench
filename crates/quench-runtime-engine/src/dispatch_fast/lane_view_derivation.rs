@@ -23,16 +23,16 @@ pub(crate) fn derive_lane_view<'live>(
     live: &dyn Fn() -> Option<&'live std::rc::Rc<quench_runtime::compile::liveness::RegisterMasks>>,
     sites: &[quench_runtime::bytecode::FieldSite],
     plan: crate::compiled::admission::RecordPlan,
-    diagnostics: bool,
     proper_tail_calls: bool,
+    typed: bool,
     tiers: &'static Tiers,
     placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
     publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
-    let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls);
+    let mut lane = Lane::scan(function, constants, live, kind, plan, proper_tail_calls, typed);
     lane.install_vector_regions(heap);
     lane.wasm_branch_tables();
-    lane.specialize_sites(function_id, sites, (diagnostics, tiers), specializations);
+    lane.specialize_sites(function_id, sites, tiers, specializations);
     lane.specialize_script_handlers();
     lane.specialize_operators(function_id, publish);
     let fused = lane.fuse_records();

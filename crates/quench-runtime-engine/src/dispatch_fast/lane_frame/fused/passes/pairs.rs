@@ -2,6 +2,7 @@
 //! (`fuse_rows`).
 
 use super::*;
+use crate::dispatch_fast::proof::Why;
 
 use super::raw::{jump_targets, raw_out_link};
 use crate::dispatch_fast::rewrite;
@@ -120,7 +121,7 @@ pub(crate) fn fuse_rows(
         else {
             continue;
         };
-        rewrite::draft(&mut records[pc], row, rewrite::Rule::Fuse);
+        rewrite::draft(&mut records[pc], row, Why::FUSE.rule());
         records[pc].mode = word;
         fused_records.push((pc, pc + 1));
     }

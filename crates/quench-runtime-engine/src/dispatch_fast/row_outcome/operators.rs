@@ -3,6 +3,7 @@
 //! (`general_step`). `operator_row_full` (`lane_frame/operator_rows.rs`) performs the outcome.
 
 use super::*;
+use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::general_step;
 use crate::dispatch_fast::lane_frame::{
     FLAG_UNREAD, OPERANDS_ANY, OPERANDS_NOTED, OPERANDS_PROVEN, OPERANDS_REGISTER_CONSTANT,
@@ -10,7 +11,7 @@ use crate::dispatch_fast::lane_frame::{
     operator_frame, operator_row, step_binary_number,
 };
 use quench_runtime::bytecode::{Operand, OperandKind};
-use quench_runtime::staged::{Concrete, EdgeEvent, FactEdge, NumberOperation, Step};
+use quench_runtime::staged::{EdgeEvent, FactEdge, NumberOperation, Step};
 
 /// The operand kinds `form` states, asserted to the optimizer: `specialize_plain_operators` chose the
 /// form from the record's own operand kinds.
@@ -47,7 +48,7 @@ fn guarded_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8>(r: Register
         return RowOutcome::Sibling(lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_PROVEN>; OP, ACC, OPERATOR, OPERANDS_PROVEN));
     }
     let general = lane_row!(operator_row::<OP, ACC, OPERATOR, OPERANDS_REGISTERS>; OP, ACC, OPERATOR, OPERANDS_REGISTERS);
-    RowOutcome::Requicken(general, rewrite::Rule::Widen, Then::Sibling(general))
+    RowOutcome::Requicken(general, Why::WIDEN, Then::Sibling(general))
 }
 
 /// The twin a noting form requickens to after its note: the same step, which notes nothing.
@@ -102,10 +103,11 @@ fn note_value<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM: u8>(
     // SAFETY: the record is this arithmetic record of the running view.
     // An int32 pair notes nothing, so only a noted pair asks whether the kinds settled.
     // SAFETY: as the note's.
-    if unsafe { crate::dispatch_fast::operand_feedback::note_unless_int32(cx, ip, operands, result) }
-        && unsafe { crate::dispatch_fast::operand_feedback::form_noted(cx, ip, const { form_facts(FORM).general }) }
-    {
-        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), rewrite::Rule::Quicken);
+    // SAFETY: as the note's.
+    if let Some(proof) = unsafe {
+        proof::derivation::operands_settled(cx, ip, operands, result, const { form_facts(FORM).general })
+    } {
+        requicken(cx, ip, noted_twin::<OP, ACC, OPERATOR, FORM>(), Why::quicken(proof));
     }
 }
 
@@ -118,7 +120,7 @@ fn widened_outcome<const OP: u16, const ACC: u8, const OPERATOR: u8, const FORM:
     view: Carried,
 ) -> RowOutcome {
     match widened_row::<OP, ACC, OPERATOR, FORM>() {
-        Some(widened) => RowOutcome::Requicken(widened, rewrite::Rule::Widen, Then::Sibling(widened)),
+        Some(widened) => RowOutcome::Requicken(widened, Why::WIDEN, Then::Sibling(widened)),
         None => RowOutcome::Resume(general_step(cx, r, ip, view)),
     }
 }
@@ -176,10 +178,10 @@ pub(crate) fn resolve_operator_row_full<const OP: u16, const ACC: u8, const OPER
         return guarded_outcome::<OP, ACC, OPERATOR>(r, i);
     }
     let Some(number) = number_operation::<OPERATOR, FORM>(i) else {
-        let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD);
-        return RowOutcome::Requicken(generic, rewrite::Rule::Widen, Then::Sibling(generic));
+        let generic = lane_row!(generated_row; OP, ACC, FLAG_UNREAD, false);
+        return RowOutcome::Requicken(generic, Why::WIDEN, Then::Sibling(generic));
     };
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let mut frame = number_frame::<OP, ACC, FORM>(cx, r, ip, i, view);
     // A Number form notes its operand pair where the step left int32, read before the step writes its register.
     let notes = const { form_facts(FORM).notes };

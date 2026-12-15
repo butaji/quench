@@ -4,6 +4,7 @@
 use super::*;
 use crate::heap::ELEMENT_RUN_OWNERS_OFFSET;
 use super::super::{element_run, extras_run};
+use crate::staged::{ArenaStage};
 
 /// The header of the direct object `base`'s indexed store where a present element may be replaced
 /// in place, as `Vm::try_replace_dense_element` requires of an object: not exotic (a mapped
@@ -11,7 +12,7 @@ use super::super::{element_run, extras_run};
 /// dependents (`ElementFacts`, in the extras record), and the element run its extras name owned by
 /// it alone (`unshared_header`). Any other value or object leaves at `miss`.
 #[inline(always)]
-pub(crate) fn object_writable_header<S: Stage>(
+pub(crate) fn object_writable_header<S: ArenaStage>(
     stage: &mut S,
     object_records: S::Word,
     base: S::Word,
@@ -42,7 +43,7 @@ fn unshared_header<S: Stage>(stage: &mut S, header: S::Word, miss: S::Miss) -> O
 /// The ordinary and unfrozen proofs of `object_writable_header`: the object is not exotic and its
 /// meta word holds no frozen bit.
 #[inline(always)]
-fn ordinary_unfrozen_object<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<()> {
+fn ordinary_unfrozen_object<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<()> {
     use crate::heap::{NATIVE_ARRAY_LAYOUT as ARRAY, NATIVE_OBJECT_LAYOUT as OBJECT};
     let aux = crate::staged::object::aux_word(stage, record);
     let exotic = stage.and_imm(aux, u64::from(OBJECT.exotic_access_mask));
@@ -62,7 +63,7 @@ fn ordinary_unfrozen_object<S: Stage>(stage: &mut S, record: S::Word, miss: S::M
 /// The extras record of the object at `record`, proved to have extras and no element fact that
 /// blocks an in-place replacement (`replace_blocking_facts`).
 #[inline(always)]
-fn replaceable_extras<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
+fn replaceable_extras<S: ArenaStage>(stage: &mut S, record: S::Word, miss: S::Miss) -> Option<S::Word> {
     use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
     let payload = stage.load_u64(
         Region::Payload.mutable(),
@@ -88,7 +89,7 @@ fn replaceable_extras<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -
 /// elements or a prototype watch), as `Vm::try_replace_record_element` requires. `None`
 /// leaves at `miss`.
 #[inline(always)]
-pub fn writable_backing<S: Stage>(
+pub fn writable_backing<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,
@@ -100,7 +101,7 @@ pub fn writable_backing<S: Stage>(
 /// `writable_backing` of an array that is also extensible, which a change of its length
 /// (`push`, `pop`) needs: `Object::holds_ordinary_elements`' integrity bits are all clear.
 #[inline(always)]
-pub(crate) fn resizable_backing<S: Stage>(
+pub(crate) fn resizable_backing<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,
@@ -111,7 +112,7 @@ pub(crate) fn resizable_backing<S: Stage>(
 
 /// `backing` unshared, plain, and with none of the meta bits `barred`.
 #[inline(always)]
-fn unbarred_backing<S: Stage>(
+fn unbarred_backing<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     barred: u32,

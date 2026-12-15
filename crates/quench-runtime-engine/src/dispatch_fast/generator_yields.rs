@@ -7,7 +7,7 @@
 //! generator.
 use super::lane_frame::{LANE_YIELD, LaneControl, LaneFrame, Suspender, yield_star_kind};
 use super::*;
-use quench_runtime::staged::{Concrete, Step, SuspendEffect, Suspending, Suspension};
+use quench_runtime::staged::{Step, SuspendEffect, Suspending, Suspension};
 use quench_runtime::vm::activation::{JobRoot, SuspendKind};
 use quench_runtime::vm::engine_types::frame_lens::Resume;
 
@@ -45,7 +45,7 @@ fn suspension_row_in_lane(
     i: &LaneInstruction,
     (kind, suspender): (Suspension, Suspender),
 ) -> Resumed {
-    let mut stage = Concrete::new(std::ptr::null());
+    let mut stage = read_stage(cx);
     let mut frame = LaneFrame::<ACC_NONE>::suspending(cx, r, ip, (kind, suspender));
     let destination = i.a & quench_runtime::bytecode::REGISTER_MASK;
     match quench_runtime::staged::step_suspension_of(&mut stage, &mut frame, kind, destination, i.b)

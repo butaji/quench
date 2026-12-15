@@ -76,7 +76,7 @@ pub fn value_unlogged<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let heap = super::value::is_heap(stage, value);
+    let heap = super::value::is_kind(stage, value, super::value::Kind::Heap);
     let zero = stage.constant(0);
     stage
         .choose_leaving(
@@ -105,7 +105,7 @@ pub fn counted_store_unlogged<S: Stage>(
     value: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    let heap = super::value::is_heap(stage, value);
+    let heap = super::value::is_kind(stage, value, super::value::Kind::Heap);
     let word = stage.load_u64(Region::Dispatch.mutable(), payload, watch as i32);
     let counted_bit = stage.and_imm(word, counts);
     let counted = stage.ne_imm(counted_bit, 0_u64);
@@ -116,7 +116,7 @@ pub fn counted_store_unlogged<S: Stage>(
             tested,
             #[inline(always)]
             |stage| {
-                let direct = super::value::is_direct_array(stage, base);
+                let direct = super::value::is_kind(stage, base, super::value::Kind::DirectArray);
                 stage.guard(direct, miss)?;
                 let record_id = stage.and_imm(base, u64::from(u32::MAX));
                 unmarked(stage, payload, list, record_id, miss).map(|()| zero)

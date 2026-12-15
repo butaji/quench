@@ -10,13 +10,14 @@ use crate::typed_ir::Representation;
 use super::super::elements::from_values;
 #[cfg(stencil_build)]
 use crate::heap::ELEMENT_RUN_LEN_OFFSET;
+use crate::staged::{ArenaStage};
 
 /// Stores `value` at `slot` of the object record at `record`, whose shape the caller proved and
 /// whose store gate (`Stage::store_gate`) admitted the write: a packed slot takes the value's
 /// narrow form, a flat one the value (`store_slot`); `None` (leaving at `miss`) where its values are
 /// not plain or a packed slot cannot hold the value, nothing written.
 #[inline(always)]
-fn plain_store<S: Stage>(
+fn plain_store<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     slot: S::Word,
@@ -54,7 +55,7 @@ fn store_open<S: Stage>(stage: &mut S, gated: bool, (id, value): (S::Word, S::Wo
 
 /// Guards that the record at `record` has the `shape` a store's proof named.
 #[inline(always)]
-fn proven_shape_matches<S: Stage>(
+fn proven_shape_matches<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     shape: S::Imm,
@@ -77,7 +78,7 @@ fn proven_shape_matches<S: Stage>(
 /// its slot type unjoined (`ValueArena::join_slot_owner`) under code that trusts it. A gated store
 /// passes `None`: the gate is the barrier's alone (`Stage::store_gate`).
 #[inline(always)]
-pub(crate) fn site_store<S: Stage>(
+pub(crate) fn site_store<S: ArenaStage>(
     stage: &mut S,
     tables: (S::Word, S::Word),
     object: S::Word,

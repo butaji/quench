@@ -37,16 +37,26 @@ impl Vm {
         })
     }
 
-    /// The completion of a materialized activation's frame, which its kind and side payload name.
+    /// The completion of a materialized activation's frame, which its kind and side payload name. A derived
+    /// constructor's construction completes as its frame's `DerivedConstructor` does, which applies the
+    /// derived return rules to the value and the frame's `this`.
     fn activation_completion(
         &mut self,
+        code: &ResidualProgram,
         steps: &mut std::vec::IntoIter<LaneArrayStep>,
         activation: &Activation,
         payload: SidePayload,
         state: ActivationState,
     ) -> CallCompletion {
         match activation.script().map(|script| script.completion) {
+            Some(completion)
+                if completion.constructs()
+                    && code.function(activation.function() as usize).derived_constructor =>
+            {
+                CallCompletion::DerivedConstructor
+            }
             Some(completion) if completion.constructs() => CallCompletion::Constructor(state.this),
+            Some(Completion::InitializesThis) => CallCompletion::Constructor(state.this),
             Some(Completion::SettlesPromise) => {
                 CallCompletion::Promise(self.settling_root(payload.settles()))
             }
@@ -115,7 +125,7 @@ impl Vm {
             frame.code,
             env,
             frame.activation.function(),
-            frame.window,
+            (frame.window, frame.locals),
         ))
     }
 

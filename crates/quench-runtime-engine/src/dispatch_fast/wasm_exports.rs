@@ -69,7 +69,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     /// instance environment, pushed as a Wasm call's activation is (`wasm_invoke::step_call_known_of`)
     /// beside the caller's activations, which stay activations. The lane grows in place for the
     /// window. The run goes on as a Wasm run (`LaneContext::inline_calls`) until the activation returns.
-    /// `None` where the callee has no lane view yet, a tier prologue takes the call, or the guest stack
+    /// `None` where the callee has no activation shape, a tier prologue takes the call, or the guest stack
     /// or the Wasm activation limit refuses it: the export's frame is pushed instead (`export_frame`).
     #[inline(always)]
     fn export_activation(&mut self, _: &LaneExport) -> Option<Resumed> {
@@ -77,7 +77,7 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
         let &(program, function, instance, ref encoded, result) = self.call.as_ref()?;
         let vm = unsafe { vm(cx) };
         let (shape, base) = export_shape(vm, program, function)?;
-        let count = usize::from(shape.registers);
+        let count = shape.window_words();
         let frame_storage_bytes = count.saturating_mul(std::mem::size_of::<Value>());
         if !export_storage_admitted(vm, frame_storage_bytes) {
             return None;
@@ -190,17 +190,15 @@ impl quench_runtime::staged::wasm_activation::WasmExportCall for LaneExportCall 
     }
 }
 
-/// The derived lane view of `function` of `program`, where it has one.
+/// The lane view of `function` of `program`, derived on first use (`Vm::view_any_in_lane`).
 #[inline]
 fn export_view(
     vm: &Vm,
     program: ProgramId,
     function: u32,
 ) -> Option<&quench_runtime::vm::engine_types::LaneView> {
-    vm.programs
-        .views_in_lane(program)?
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+    // SAFETY: views live as long as their program entry.
+    vm.view_any_in_lane(program, function).map(|view| unsafe { &*view })
 }
 
 /// The activation shape of `function` of `program` in its lane view, with the record base the lane
@@ -229,7 +227,7 @@ fn export_storage_admitted(vm: &Vm, frame_storage_bytes: usize) -> bool {
 fn export_activation_admitted(vm: &Vm, count: usize) -> bool {
     let stack = &vm.lane_stack;
     room_fits(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         stack.entry_room(0, 1, 0),
     ) && stack.values.room() >= fill_room::<ACTIVATION_FILL_BLOCK>(count)
 }
@@ -245,13 +243,18 @@ fn export_registers(
     window: usize,
 ) -> Registers {
     let stack: &mut LaneStack = &mut vm.lane_stack;
-    let count = usize::from(shape.registers);
+    let count = shape.window_words();
     let passed = encoded.len().min(usize::from(shape.params));
     // SAFETY: capacity holds the window; each slot is written before the length covers it,
     // and no activation's window moves.
     unsafe {
         let registers = stack.values.as_mut_ptr().add(window);
         fill_window(registers, usize::from(shape.fill), shape.initial);
+        fill_window(
+            registers.add(usize::from(shape.registers)),
+            usize::from(shape.locals),
+            Value::UNDEFINED,
+        );
         for (offset, &value) in encoded[..passed].iter().enumerate() {
             registers
                 .add(usize::from(shape.parameters) + offset)

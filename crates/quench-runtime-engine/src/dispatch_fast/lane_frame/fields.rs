@@ -1,5 +1,6 @@
 //! A lane record's decoder fields (`LaneFields`), and the flag constants the record's instances fix.
 
+use quench_runtime::staged::Arenas;
 use super::*;
 
 /// A lane record read as the staged decoder's fields (`staged::Fields`), its opcode the
@@ -319,7 +320,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
 /// Keep the general fallback out of line across all handler instances.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 pub(super) fn step_row<const OP: u16, const ACC: u8>(
-    stage: &mut Concrete,
+    stage: &mut Concrete<Arenas>,
     frame: &mut LaneFrame<ACC>,
     operation: Operation<u64, ()>,
 ) -> Step<u64, LaneControl> {

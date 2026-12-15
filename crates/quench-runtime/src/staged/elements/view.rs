@@ -6,6 +6,7 @@ use super::backing::{
 };
 use super::write::{replace_element, replace_uncounted_element};
 use super::*;
+use crate::staged::{ArenaStage};
 
 /// A dense array's backing as an access reads it, once proved: its first value and its length,
 /// in one width.
@@ -40,7 +41,7 @@ pub struct DenseView<W> {
 /// (`writable_array_backing`, `object_writable_header`), of a wide or a double backing (`DenseView::double`): `None` (leaving at `miss`)
 /// for any other value or a narrow backing.
 #[inline(always)]
-pub(crate) fn prove_view<S: Stage>(
+pub(crate) fn prove_view<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     object_records: Option<S::Word>,
@@ -74,14 +75,14 @@ pub(crate) fn prove_view<S: Stage>(
 /// The header of `base`'s indexed store where it may be written: a direct array's among `records`
 /// (`writable_array_backing`), or a direct object's among `objects` (`object_writable_header`).
 #[inline(always)]
-fn writable_indexed_header<S: Stage>(
+fn writable_indexed_header<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     objects: S::Word,
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let is_array = super::super::value::is_direct_array(stage, base);
+    let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
     stage.choose_leaving(
         is_array,
         #[inline(always)]

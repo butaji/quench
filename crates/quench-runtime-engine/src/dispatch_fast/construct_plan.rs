@@ -106,7 +106,7 @@ impl ConstructPlan {
             self.passed_values(vm, values, argument);
             return Some(());
         }
-        let mut stage = quench_runtime::staged::Concrete::new(std::ptr::null());
+        let mut stage = vm.heap_reads().reading_stage();
         for (field, value) in values.iter_mut().enumerate().take(usize::from(self.fields)) {
             let class = self.classes[field];
             let staged = field_value(

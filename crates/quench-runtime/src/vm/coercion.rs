@@ -27,7 +27,7 @@ pub fn numeric_unary(op: u32) -> bool {
 
 impl Vm {
     pub fn typeof_value(&mut self, value: Value) -> Value {
-        let mut stage = crate::staged::Concrete::new(std::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         let names = self.atom.typeof_names.as_ptr() as u64;
         match crate::staged::value::immediate_typeof_string(&mut stage, value.to_bits(), names, ())
         {
@@ -387,7 +387,7 @@ impl Vm {
             crate::staged::TruthRule::Coercive => self.truthy(v),
             crate::staged::TruthRule::NullishOrFalse => {
                 crate::staged::value::nullish_or_false_truthy(
-                    &mut crate::staged::Concrete::new(std::ptr::null()),
+                    &mut crate::staged::Concrete::new(),
                     v.to_bits(),
                 )
             }

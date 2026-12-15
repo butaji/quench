@@ -36,7 +36,7 @@ crate::vm::operations::number_arithmetic_rows!(wrapping_int32_arithmetic);
 
 const F64_SIGN_BIT: u64 = crate::float_layout::BINARY64.sign_bit();
 
-impl NumericStage for super::super::Concrete {
+impl<A: Copy> NumericStage for super::super::Concrete<A> {
     #[inline(always)]
     fn relation(
         &mut self,

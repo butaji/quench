@@ -11,7 +11,7 @@
 //! A `static_range` prepare (the front end proved its bounds are small integers) skips that operand check.
 
 use super::math::FloatUnary;
-use super::value::is_int;
+use super::value::{Kind, is_kind};
 use super::{Domain, NumericFrame, NumericStage, Step};
 use crate::bytecode::{Operand, Register};
 #[cfg(not(stencil_build))]
@@ -129,8 +129,8 @@ fn integer_loop<S: NumericStage, F: NumericFrame<S>>(
 ) -> S::Cond {
     let counter = frame.tagged(stage, window.counter());
     let step = frame.tagged(stage, window.step());
-    let counter_is_int = is_int(stage, counter);
-    let step_is_int = is_int(stage, step);
+    let counter_is_int = is_kind(stage, counter, Kind::Int32);
+    let step_is_int = is_kind(stage, step, Kind::Int32);
     stage.both(counter_is_int, step_is_int)
 }
 

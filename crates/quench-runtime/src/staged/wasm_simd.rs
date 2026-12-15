@@ -93,6 +93,7 @@ impl Simd {
 pub use operation::{VectorOperation, step};
 #[cfg(not(stencil_build))]
 pub mod operation {
+    use crate::staged::Arenas;
     use crate::WasmType;
     use crate::bytecode::{Op, Register};
     use crate::staged::register_frame::WasmRep;
@@ -167,8 +168,8 @@ pub mod operation {
     /// result (an extract, a bitmask) and an operand of another representation are left to the
     /// general step, which computes or raises them.
     #[inline(always)]
-    pub fn step<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    pub fn step<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         operation: VectorOperation,
     ) -> Step<u64, F::Control> {
@@ -192,8 +193,8 @@ pub mod operation {
     /// A SIMD operator on its operands: the kernel's operands are read at its static types, then
     /// the operator's vector is defined in `destination`. A scalar result is left to the general step.
     #[inline(always)]
-    fn operator_step<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn operator_step<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         destination: Register,
         left: Register,
@@ -223,8 +224,8 @@ pub mod operation {
 
     /// A byte shuffle of two vectors by the lane indices of the constant `indices`.
     #[inline(always)]
-    fn shuffle_step<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn shuffle_step<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         destination: Register,
         left: Register,
@@ -249,8 +250,8 @@ pub mod operation {
     /// A SIMD operand of static type `ty` read from `register` as its bits: a vector whole, or an
     /// i32 in its low word as the frame holds it; any other scalar type is `None`, which leaves the
     /// row to its miss.
-    fn vector_bits<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn vector_bits<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         register: Register,
         ty: WasmType,
@@ -265,8 +266,8 @@ pub mod operation {
     }
 
     /// Define `destination` with the vector `bits` in a fresh cell, answering its word.
-    fn store_vector<F: WasmFrame<Concrete>>(
-        stage: &mut Concrete,
+    fn store_vector<F: WasmFrame<Concrete<Arenas>>>(
+        stage: &mut Concrete<Arenas>,
         frame: &mut F,
         destination: Register,
         bits: u128,

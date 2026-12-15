@@ -2,6 +2,7 @@
 
 use super::*;
 use super::row_outcome::resolve_script_call_cross_miss;
+use crate::dispatch_fast::proof::{self, Why};
 
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::resolved.cross_targets`):
@@ -60,20 +61,20 @@ pub(super) fn resolved_call_form(
     let vm = unsafe { vm(cx) };
     let cross: LaneRow =
         call_row::<{ protocol_family::SCRIPT_CALL | protocol_misses::script_call::CROSS as u16 }>();
-    if vm.cross_call_entry(callee).is_some() {
-        requicken(cx, ip, cross, rewrite::Rule::Quicken);
+    if let Some(proof) = proof::calls::cross_entry(vm, callee) {
+        requicken(cx, ip, cross, Why::quicken(proof));
         return Some(lane_row!(script_call_cross_miss));
     }
     let Some(target) = vm.resolve_script_call_target(code, callee) else {
         return Some(native_call_form(cx, ip, i, callee));
     };
-    let admits = !vm.lane_stack.refuses() && vm.lane_stack.hosts_script_calls_allowed();
+    let admitted = proof::calls::cross_admitted(vm);
     if target.program() == vm.active.program {
         // Under a pending construction no cached target admits a call (`LaneStack::set_refused`): the
         // call leaves the lane, as it would. Nor in a run that makes no script calls (`NO_SCRIPT_HOST`),
         // whose admission no target carries: the miss would resolve the target again forever
         // (zlib-wasm, tsf-wasm under `--no-jit`).
-        return admits.then_some(lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false));
+        return admitted.map(|_| lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false));
     }
     // Another program's callee that needs a frame takes it by the frame call row.
     if target.entry.takes_frame_across() {
@@ -82,18 +83,17 @@ pub(super) fn resolved_call_form(
     // A cross target admits no call under a refusal or in a run that makes no script calls
     // (`Admission::admits_across`), so the call leaves the lane as the target's own program's does.
     // Without this the cross miss resolves the target again and again, never admitted.
-    admits.then(|| requicken(cx, ip, cross, rewrite::Rule::Quicken))?;
+    let proof = admitted?;
+    requicken(cx, ip, cross, Why::quicken(proof));
     Some(lane_row!(script_call_cross_miss))
 }
 
 /// `resolved_call_form` of a callee no script target resolves: a site calling a native takes the
 /// native handler from now on, which hands any other callee back; the call runs at `native_call_miss`.
 fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> LaneRow {
-    if let Some(FunctionKind::Native(native)) =
-        unsafe { vm(cx) }.function_record(callee).map(FunctionRecord::kind)
-    {
+    if let Some((native, proof)) = proof::calls::native_callee(unsafe { vm(cx) }, callee) {
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
-        requicken(cx, ip, handler, rewrite::Rule::Quicken);
+        requicken(cx, ip, handler, Why::quicken(proof));
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.
         if !quench_runtime::staged::call_complete::concrete_returns_callee_completion(i.a) {
             native_calls::install_math_field_call(cx, ip, native);

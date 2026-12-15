@@ -1,5 +1,6 @@
 //! dispatch_fast: environment activation.
 #![allow(unused_imports)]
+use quench_runtime::staged::Arenas;
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::{ActivationCall, EntersCall};
@@ -38,7 +39,7 @@ impl LaneEnvironmentCall<'_> {
     }
 }
 
-impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
+impl ActivationCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
     type Entry = Self;
     type Declined = Ip;
 
@@ -53,7 +54,7 @@ impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
         Ok((argc, arguments))
     }
 
-    fn room(&mut self, _stage: &mut Concrete, argc: u16) -> [(u64, u64); 2] {
+    fn room(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> [(u64, u64); 2] {
         lane_room(unsafe { vm(self.cx) }, environment_room(self.target, argc))
     }
 
@@ -66,12 +67,12 @@ impl ActivationCall<Concrete> for LaneEnvironmentCall<'_> {
     }
 }
 
-impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
+impl EntersCall<Concrete<Arenas>> for LaneEnvironmentCall<'_> {
     type Out = (Registers, Ip);
     type Bound = Option<(u16, Value)>;
     type Window = environment_row::EnvironmentEntry<u64>;
 
-    fn window(&mut self, _stage: &mut Concrete, argc: u16) -> (u64, Self::Window) {
+    fn window(&mut self, _stage: &mut Concrete<Arenas>, argc: u16) -> (u64, Self::Window) {
         let vm = unsafe { vm(self.cx) };
         let (target, layout) = (self.target, self.layout());
         let kept = &self.passed[..usize::from(argc)];
@@ -97,7 +98,7 @@ impl EntersCall<Concrete> for LaneEnvironmentCall<'_> {
 
     fn entered(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         registers: u64,
         (argc, arguments): (u16, Self::Bound),
     ) -> Self::Out {

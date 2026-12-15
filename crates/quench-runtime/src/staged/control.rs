@@ -19,7 +19,7 @@ pub(super) fn typeof_index<S: NumericStage, F: ArithFrame<S>>(
     source: Register,
 ) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
-    let heap = super::value::is_heap(stage, bits);
+    let heap = super::value::is_kind(stage, bits, super::value::Kind::Heap);
     // A heap value's name is its cell's kind; every other value's word decides it.
     let name = stage.choose_leaving(
         heap,
@@ -92,7 +92,7 @@ fn name_word<S: NumericStage, F: ArithFrame<S>>(
     bits: S::Word,
 ) -> Option<S::Word> {
     let miss = frame.miss();
-    let heap = super::value::is_heap(stage, bits);
+    let heap = super::value::is_kind(stage, bits, super::value::Kind::Heap);
     stage.choose_leaving(
         heap,
         #[inline(always)]

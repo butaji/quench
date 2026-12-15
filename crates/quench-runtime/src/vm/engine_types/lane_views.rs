@@ -81,9 +81,52 @@ pub struct LaneView {
     pub allocations: Box<[(u32, [LaneRow; crate::vm::allocation_forms::ALLOCATION_FORMS])]>,
     /// The registers its records read as `Speculative` int32s (`int_steps::native_handed_doubles`).
     pub speculative_registers: Box<[u16]>,
+    /// The dependents of the field records whose target hints read through a prototype, by pc (`record_hint`): the
+    /// view owns them, so each lives as long as the records it resets.
+    pub record_hints: std::cell::RefCell<std::collections::HashMap<u32, std::rc::Rc<RecordHint>>>,
+    /// The keyed body published beside the generic one, for the argument facts its callers prove (`publish_keyed`).
+    pub keyed: std::cell::RefCell<Option<Box<KeyedBody>>>,
+    /// The keyed bodies it replaced, kept until the view drops: direct callers run their code until they re-plan.
+    pub keyed_retired: std::cell::RefCell<Vec<Box<KeyedBody>>>,
+    /// The callers' demands for keyed bodies of this view (`demand_keyed`), served at its next specialization.
+    pub keyed_demands: std::cell::RefCell<Vec<KeyedDemand>>,
+    /// The keyed direct callees its bodies call, boxed so their descriptors hold, kept as the bodies they belong to.
+    pub keyed_calls: std::cell::RefCell<Vec<Box<DirectCallee>>>,
+}
+
+/// A field record's target hint, as a dependent of the prototype it reads through (`Dep::prototype`): the registry
+/// retires it when that prototype changes, which resets the record to a generic hint (`rewrite::field_hint`).
+pub struct RecordHint {
+    /// The view that owns this hint, which is live while the hint's code is (`LaneView::record_hint`).
+    view: *const LaneView,
+    pc: u32,
+    reader: std::cell::Cell<u64>,
+}
+
+impl crate::code_dependencies::DependentCode for RecordHint {
+    /// Published while its view holds it: the view drops it with the records it resets.
+    fn is_published(&self) -> bool {
+        true
+    }
+    fn retire(&self) {
+        // SAFETY: the view owns this hint, and the table reaches the hint only through a strong count
+        // (`Weak::upgrade`), so the view is live.
+        let view = unsafe { &*self.view };
+        crate::vm::rewrite::field_hint(view, self.pc, crate::vm::rewrite::Rule::Retire);
+    }
+    fn reader_id(&self) -> &std::cell::Cell<u64> {
+        &self.reader
+    }
 }
 
 impl LaneView {
+    /// The dependent of the field record at `pc`, made at its first target hint and kept by the view.
+    pub fn record_hint(&self, pc: u32) -> std::rc::Rc<RecordHint> {
+        self.record_hints.borrow_mut().entry(pc).or_insert_with(|| {
+            std::rc::Rc::new(RecordHint { view: std::ptr::from_ref(self), pc, reader: Default::default() })
+        }).clone()
+    }
+
     /// Points the entry back at its tier prologue (`tier_prologue`): the specialized body it ran
     /// retires, a rewrite of the runtime's own.
     ///
@@ -258,7 +301,6 @@ fn osr_site_diagnostics(
         tier_threshold_reached: site.is_hot(),
         iterations: tier.iterations,
         runs: tier.runs as u64,
-        lane_backedge_count: site.lane_backedges(),
         analysis_rejection: site.analysis_failure.map(|failure| failure.reason),
         declines: std::array::from_fn(|index| site.declines[index].get()),
     }

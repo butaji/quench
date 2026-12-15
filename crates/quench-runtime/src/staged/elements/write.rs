@@ -130,7 +130,7 @@ pub fn append_element<S: Stage>(
 /// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
 /// (`resizable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
 #[inline(always)]
-fn fillable_backing<S: super::super::NumericStage>(
+fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     chain: S::Word,
@@ -169,7 +169,7 @@ fn fillable_backing<S: super::super::NumericStage>(
 /// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no
 /// `undefined`, its absence. `None` (leaving at `miss`, before any write) for any other store.
 #[inline(always)]
-pub fn store_added<S: super::super::NumericStage>(
+pub fn store_added<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     chain: S::Word,
@@ -369,7 +369,7 @@ pub(in super::super) fn recount<S: Stage>(
 /// One where `value` counts among a backing's others (it is no int32), else zero.
 #[inline(always)]
 pub(in super::super) fn other<S: Stage>(stage: &mut S, value: S::Word) -> S::Word {
-    let int = super::super::value::is_int(stage, value);
+    let int = super::super::value::is_kind(stage, value, super::super::value::Kind::Int32);
     let (zero, one) = (stage.constant(0), stage.constant(1));
     stage.select(int, zero, one)
 }

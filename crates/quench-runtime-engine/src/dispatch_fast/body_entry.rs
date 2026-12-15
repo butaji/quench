@@ -1,6 +1,7 @@
 //! dispatch_fast: body entry.
 #![allow(unused_imports)]
 use super::*;
+use quench_runtime::staged::Arenas;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::body_entry as entry_row;
 use quench_runtime::staged::call_leaf::{CONTEXT_LEAF, LeafContext, LeafEntry};
@@ -12,7 +13,7 @@ use quench_runtime::staged::call::{EntryRoom, room_fits};
 #[inline(always)]
 pub(super) fn activation_room_in_lane(vm: &Vm, target: &ScriptCallTarget) -> bool {
     room_fits(
-        &mut Concrete::new(std::ptr::null()),
+        &mut Concrete::new(),
         vm.lane_stack.entry_room(u64::from(target.room), 1, 0),
     )
 }
@@ -176,7 +177,6 @@ pub(super) fn body_concluded_in_lane(
 ) -> Resumed {
     let base = unsafe { (*cx).base };
     if let crate::compiled::LaneExit::Returned { pc, value } = left {
-        record_end_in_lane(cx, own, method, left);
         // SAFETY: as `leave_counts_in_lane`; a completed run carries no warming callee.
         unsafe { (*cx).callee_warming = false };
         note_body_end_in_lane(cx, own, left, |_| {});
@@ -190,8 +190,6 @@ pub(super) fn body_concluded_in_lane(
         note_body_end_in_lane(cx, own, feedback, |left| {
             note_leave_in_lane(cx, function, left)
         })
-    } else {
-        note_warming_leave_in_lane(cx, own)
     }
     body_resumed_in_lane(cx, ip, resumed)
 }
@@ -360,7 +358,7 @@ pub(super) fn enter_body_in_lane(
 ) -> Option<(Registers, u64)> {
     let words = body_entry_words(cx, r, ip, target, method, passed, argc, this);
     let window = Registers(unsafe { vm(cx) }.lane_stack.values.top());
-    let entered = entry_row::body_entry(&mut Concrete::new(std::ptr::null()), words, ())?;
+    let entered = entry_row::body_entry(&mut read_stage(cx), words, ())?;
     // SAFETY: the row's top is the window's registers and context past the stack's top, which the
     // admitted room covers (`EntryRoom`).
     unsafe {

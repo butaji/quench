@@ -32,6 +32,7 @@ mod callee;
 
 #[cfg(not(stencil_build))]
 use crate::bytecode::WideInstruction;
+use super::ArenaStage;
 pub(crate) use call_form::CallForm;
 #[cfg(not(stencil_build))]
 pub(crate) use call_form::general_call_form;
@@ -340,7 +341,7 @@ pub trait CallFrame<S: Stage>: Frame<S> {
 /// `CallEntry::Inline` the unit spliced, whose entry stays the fallback), else by the VM. A
 /// guard that fails leaves at `miss`, where the VM's call runs.
 #[inline(always)]
-pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+pub(crate) fn invoke<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,
@@ -424,7 +425,7 @@ enum Direct<W, C> {
 /// The direct call of `site` through `plan`: the call protocol's rows in order, on the words the
 /// frame keeps.
 #[inline(always)]
-fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
+fn enter_direct<S: ArenaStage, F: CallFrame<S> + PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     miss: S::Miss,

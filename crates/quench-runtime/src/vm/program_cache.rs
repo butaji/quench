@@ -85,12 +85,12 @@ impl Vm {
                 sites.fields,
             ),
             field_base: self.field.caches.len(),
-            method_base: self.method.caches.len(),
+            method_base: self.method.caches.borrow().len(),
             object_base: self.shape.object.len(),
         });
         self.field.extend_all(usize::from(sites.fields));
         self.field_caches_moved();
-        self.method.caches.extend_empty(sites.methods);
+        self.method.caches.borrow_mut().extend_empty(sites.methods);
         self.shape.object.extend_empty(sites.objects);
     }
 
@@ -111,6 +111,7 @@ impl Vm {
         }
         self.method
             .caches
+            .borrow_mut()
             .empty_sites(layout.method_base..layout.method_base + layout.sites.methods);
         self.shape
             .object

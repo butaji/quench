@@ -24,7 +24,7 @@ impl Vm {
         self.shape.array_iteration = None;
         self.shape.collection_iteration = None;
         self.proof.array_species = None;
-        self.proof.concat_spreadable = None;
+        self.proof.concat_spreadable.take();
         self.shape.for_in.forget_snapshot();
         self.proof.species_slot.set(None);
         self.proof.promise_species.take();
@@ -34,7 +34,7 @@ impl Vm {
         self.shape.enumerable_key_table.clear();
         self.heap.dependencies_mut().clear_inherited();
         self.proof.instanceof_constructor_layouts = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
-        self.proof.in_presences = [None; super::super::in_presence::IN_PRESENCES];
+        *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
         self.shape.closure = Default::default();
         self.shape.bound_function = None;
         self.shape.function_name.clear();

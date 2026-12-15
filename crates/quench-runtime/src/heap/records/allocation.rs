@@ -79,7 +79,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     /// allocation, with no occupancy write (the refill occupied the run). `None` once spent.
     #[inline(always)]
     pub(in crate::heap) fn cursor_take(&mut self) -> Option<RecordId> {
-        let mut stage = crate::staged::Concrete::new(core::ptr::null());
+        let mut stage = crate::staged::Concrete::new();
         crate::staged::bump::cursor_take(&mut stage, (&raw mut self.cursor) as u64, ())
             .map(|id| id as RecordId)
     }

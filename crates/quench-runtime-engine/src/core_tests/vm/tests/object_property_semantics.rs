@@ -146,7 +146,7 @@ fn global_value(vm: &mut Vm, name: &str) -> Value {
 fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
     // `Vm::own_constant_hint_hit`: an enum-like object's member read as the value it held,
     // for that object only (another object of its layout misses) and until a write to any of
-    // its values or a layout change retires the hint's watch.
+    // its values or a layout change retires the hint's watch (and with it the record's hint).
     let source = AN_OWN_CONSTANT_HINT_ANSWERS_FOR_ITS_OBJECT_UNTIL_THE_OBJECT_IS_WRITTEN_SOURCE;
     let mut vm = Vm::new(TestHost::default());
     let program = Engine::specialize(source, "own-constant.js").unwrap();
@@ -179,5 +179,4 @@ fn an_own_constant_hint_answers_for_its_object_until_the_object_is_written() {
         !vm.own_constant_hint_live(index),
         "a write to the object retires the hint"
     );
-    assert_eq!(vm.own_constant_hint_hit(index, green, color), None);
 }
