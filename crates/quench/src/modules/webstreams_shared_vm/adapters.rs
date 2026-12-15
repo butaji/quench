@@ -38,59 +38,58 @@ pub(crate) use pipeline::pump_to_web;
 members!(
     Member,
     "webAdapters",
-    [
-        ReadableToWeb,
-        ReadableFromWeb,
-        WritableToWeb,
-        WritableFromWeb,
-        DuplexToWeb,
-        DuplexFromWeb,
-        // newReadableStreamFromStreamReadable
-        SourceStart,
-        SourcePull,
-        SourceCancel,
-        SourceData,
-        SourceFinished,
+    Route,
+    {
+        // Node to web and web to Node conversions, one per direction.
+        FromNode(FromNode) [ReadableToWeb, WritableToWeb, DuplexToWeb],
+        ToNode(ToNode) [ReadableFromWeb, WritableFromWeb, DuplexFromWeb],
+        // newReadableStreamFromStreamReadable, and the Node-side members a source reads through
+        Source(Source) [
+            SourceStart,
+            SinkStart,
+            SourcePull,
+            SourceCancel,
+            SourceData,
+            SourceFinished,
+        ],
         // newWritableStreamFromStreamWritable
-        SinkStart,
-        SinkWrite,
-        SinkAbort,
-        SinkClose,
-        SinkDrain,
-        SinkFinished,
-        SinkBackpressureFulfilled,
-        SinkBackpressureRejected,
-        // newStreamReadableFromReadableStream and the readable side of a duplex
-        NodeRead,
-        NodeReadResult,
-        NodeReadFailed,
-        NodeReaderClosed,
-        NodeReaderFailed,
-        // newStreamWritableFromWritableStream and the writable side of a duplex
-        NodeWrite,
-        NodeWritev,
-        NodeFinal,
-        NodeWriteReady,
-        NodeWritevReady,
-        NodeWriteDone,
-        NodeWritevDone,
-        NodeWriterClosed,
-        NodeWriterFailed,
-        NodeDestroy,
-        NodeDestroyDone,
-        NodeDestroyLater,
-        NodeThrowLater,
-        Ignore,
+        Sink(Sink) [
+            SinkWrite,
+            SinkBackpressureFulfilled,
+            SinkBackpressureRejected,
+            SinkAbort,
+            SinkClose,
+            SinkDrain,
+            SinkFinished,
+        ],
+        // the Node stream's `read` and the reader's results
+        NodeRead(NodeRead) [NodeRead, NodeReadResult, NodeReadFailed],
+        // the reader or writer settling, and `Ignore`
+        Settle(Settle) [
+            NodeReaderClosed,
+            NodeReaderFailed,
+            NodeWriterFailed,
+            NodeWriterClosed,
+            Ignore,
+        ],
+        // the Node stream's `write` and the writer's completion
+        NodeWrite(NodeWrite) [NodeWrite, NodeWriteReady, NodeWriteDone],
+        // the Node stream's `writev` and `final`
+        Writev(Writev) [NodeWritev, NodeWritevReady, NodeWritevDone, NodeFinal],
+        // the Node stream's `destroy` and its later ticks
+        Destroy(Destroy) [NodeDestroy, NodeDestroyDone, NodeDestroyLater, NodeThrowLater],
         // pipeline's pumpToWeb
-        PumpResult,
-        PumpSyncValue,
-        PumpReady,
-        PumpDrained,
-        PumpClosed,
-        PumpFailed,
-        PumpAborted,
-        PumpAbortFailed,
-    ]
+        Pump(Pump) [
+            PumpResult,
+            PumpSyncValue,
+            PumpReady,
+            PumpDrained,
+            PumpClosed,
+            PumpFailed,
+            PumpAborted,
+            PumpAbortFailed,
+        ],
+    }
 );
 
 /// The adapters' closure state.
@@ -219,56 +218,19 @@ fn high_water_strategy(c: &mut Context<'_>, brand: Brand, high_water_mark: RootI
     construct_web(c, brand, &[init])
 }
 
-/// Routes a `webAdapters` member to the module of its domain.
+/// Routes a `webAdapters` member to the handler of its group.
 pub(crate) fn member(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
-    let member: Member = current(c)?;
-    match member {
-        Member::ReadableToWeb | Member::WritableToWeb | Member::DuplexToWeb => {
-            from_node::member(c, member, args)
-        }
-        Member::ReadableFromWeb | Member::WritableFromWeb | Member::DuplexFromWeb => {
-            to_node::member(c, member, args)
-        }
-        Member::SourceStart
-        | Member::SinkStart
-        | Member::SourcePull
-        | Member::SourceCancel
-        | Member::SourceData
-        | Member::SourceFinished => source::member(c, member, args),
-        Member::SinkWrite
-        | Member::SinkBackpressureFulfilled
-        | Member::SinkBackpressureRejected
-        | Member::SinkAbort
-        | Member::SinkClose
-        | Member::SinkDrain
-        | Member::SinkFinished => sink::member(c, member, args),
-        Member::NodeRead
-        | Member::NodeReadResult
-        | Member::NodeReadFailed
-        | Member::NodeReaderClosed
-        | Member::NodeReaderFailed
-        | Member::NodeWrite
-        | Member::NodeWritev
-        | Member::NodeFinal
-        | Member::NodeWriteReady
-        | Member::NodeWritevReady
-        | Member::NodeWriteDone
-        | Member::NodeWritevDone
-        | Member::NodeWriterClosed
-        | Member::NodeWriterFailed
-        | Member::NodeDestroy
-        | Member::NodeDestroyDone
-        | Member::NodeDestroyLater
-        | Member::NodeThrowLater
-        | Member::Ignore
-        | Member::PumpResult
-        | Member::PumpSyncValue
-        | Member::PumpReady
-        | Member::PumpDrained
-        | Member::PumpClosed
-        | Member::PumpFailed
-        | Member::PumpAborted
-        | Member::PumpAbortFailed => node_side::member(c, member, args),
+    match current::<Member>(c)?.route() {
+        Route::FromNode(member) => from_node::member(c, member, args),
+        Route::ToNode(member) => to_node::member(c, member, args),
+        Route::Source(member) => source::member(c, member, args),
+        Route::Sink(member) => sink::member(c, member, args),
+        Route::NodeRead(member) => node_side::read_member(c, member, args),
+        Route::Settle(member) => node_side::settle_member(c, member, args),
+        Route::NodeWrite(member) => node_side::write_member(c, member, args),
+        Route::Writev(member) => node_side::writev_member(c, member, args),
+        Route::Destroy(member) => node_side::destroy_member(c, member, args),
+        Route::Pump(member) => pipeline::member(c, member, args),
     }
 }
 
