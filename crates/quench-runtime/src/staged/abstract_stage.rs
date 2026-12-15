@@ -11,6 +11,7 @@
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 
+use super::effects::Effects;
 use super::abstract_word::{AbstractCond, AbstractWord};
 use super::region::Access;
 use super::{ArenaStage, Resolve, Stage, Table};
@@ -179,12 +180,12 @@ impl Abstract {
 
     /// Records what a step the stage did not run may have written, as its effect row says: guest
     /// code it may run, or environment storage, reaches every cell; other heap writes reach records alone.
-    pub(super) fn escape_by(&mut self, effects: quench_rows::Effects) {
-        let all = effects.contains(quench_rows::Effects::CALLS_JS)
-            || effects.writes_region(super::region::Region::Cells as u32);
+    pub(super) fn escape_by(&mut self, effects: Effects) {
+        let all = effects.contains(Effects::CALLS_JS)
+            || effects.contains(super::effects::writes(super::region::Region::Cells));
         if all {
             self.escape_to(Escape::All);
-        } else if effects.writes_heap() {
+        } else if effects.contains(Effects::WRITES_HEAP) {
             self.escape_to(Escape::Records);
         }
     }

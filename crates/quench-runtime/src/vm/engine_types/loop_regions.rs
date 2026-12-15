@@ -83,7 +83,7 @@ pub struct LoopSite {
     /// body is planned again (`loop_model::body_taken`, at the size its last plan had).
     pub body_seen: std::cell::Cell<u64>,
     /// The header dispatches an idle body still waits for before its plan (`LoopSite::body_waits`).
-    pub body_wait: std::cell::Cell<u64>,
+    pub body_wait: std::cell::Cell<quench_rows::cost::Runs>,
     /// Whether a call boundary no region runs made the loop a body's (`loop_body::offer_body`).
     pub body_offered: std::cell::Cell<bool>,
     /// Whether an enclosing admitted loop still enters (`LoopSite::inside_admitted_loop`); false once none does.

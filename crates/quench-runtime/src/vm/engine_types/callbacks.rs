@@ -1,6 +1,7 @@
 //! Callbacks and native entries: trampolines, lane callbacks and entry cells.
 
 use super::*;
+use quench_rows::Lattice;
 use quench_rows::specialization::{SiteFact, Specialization};
 
 /// A native a lane called from its running frame after its activations became frames
@@ -232,6 +233,22 @@ pub struct PreparedLaneCallback {
 #[repr(transparent)]
 pub struct OperandKinds(pub u8);
 
+/// The kinds a site met form a bit set: `join` is their union, `meet` the kinds both met.
+impl Lattice for OperandKinds {
+    /// Every kind: the site's byte is `Dyn`.
+    const TOP: Self = Self(u8::MAX);
+    /// No kind: a site that never declined its int32 handler.
+    const BOTTOM: Self = Self::NONE;
+
+    fn join(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    fn meet(self, other: Self) -> Self {
+        Self(self.0 & other.0)
+    }
+}
+
 impl CallbackTrampoline {
     /// A trampoline no handler is bound to yet (`bind`), which no header names.
     pub fn new() -> Self {
@@ -295,9 +312,8 @@ impl OperandKinds {
     /// its generic variant rather than a narrowed set.
     pub fn of_specialization(specialization: &Specialization) -> Option<Self> {
         match specialization.fact() {
-            SiteFact::Operands(bits) if bits & !KIND_BITS == 0 => Some(Self(bits as u8)),
-            SiteFact::Operands(_) => None,
-            _ => Some(Self::NONE),
+            SiteFact::Operands(bits) => Self(bits as u8),
+            SiteFact::Shape(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) => Self::NONE,
         }
     }
 }

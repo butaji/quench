@@ -4,7 +4,8 @@
 //! `LANE_CALL_RETIRED` with the value it wrote in `callee_acc` (`LaneExit::Retired`).
 
 use super::*;
-use crate::compiled::{LANE_CALL_COMPLETED, LANE_CALL_RETIRED};
+use crate::compiled::LANE_CALL_RETIRED;
+use quench_rows::session::{HelperOutcome, HelperRuns, Session};
 
 /// `step`, a helper's work on the call record at `call_pc` of the running body of lane `context`, whose status
 /// returns through the retirement check. The calling body's word is read before `step` runs. A completed
@@ -17,7 +18,9 @@ pub(crate) fn complete(context: u64, call_pc: u64, step: impl FnOnce() -> u64) -
     let cx = context as usize as *mut LaneContext;
     let calling = calling_invalidation(cx);
     let status = step();
-    if status == LANE_CALL_COMPLETED && invalidation_set(calling) {
+    if Session::<HelperRuns>::started(context).complete(status) == HelperOutcome::Next
+        && invalidation_set(calling)
+    {
         // SAFETY: `cx` is the running lane's, and `call_pc` a record of its running body.
         unsafe { retired_value_into_acc(cx, call_pc) };
         return LANE_CALL_RETIRED;

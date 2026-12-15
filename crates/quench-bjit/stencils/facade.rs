@@ -54,6 +54,8 @@ mod binding;
 mod int_range;
 #[path = "../../quench-runtime/src/typed_ir/int_type.rs"]
 mod int_type;
+#[path = "../../quench-edge/src/lattice.rs"]
+mod lattice_trait;
 #[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
 mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
@@ -68,6 +70,7 @@ pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division, Proof};
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
+    pub(crate) use super::lattice_trait::Lattice;
     pub(crate) use super::representation::Representation;
 }
 

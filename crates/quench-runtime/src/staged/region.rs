@@ -118,5 +118,5 @@ impl Region {
     }
 }
 
-/// An effect row (`quench_rows::Effects`) names each region with one read bit and one write bit, and the regions fit one word.
-const _: () = assert!(Region::ALL.len() <= u16::BITS as usize);
+/// An effect holds one read and one write bit per region, so the regions fit its region bits.
+const _: () = assert!(Region::ALL.len() <= quench_rows::effects::REGION_SLOTS as usize);

@@ -389,7 +389,7 @@ pub mod wasm_table_ops;
 pub use wasm_concrete::ConcreteWasm;
 #[cfg(test)]
 pub(crate) mod trace;
-pub use region::Region;
+pub use effects::{Effects, Region};
 #[allow(unused_imports)]
 pub use ic::{
     HINTED_FORM, TAGGED_SLOTS, concrete_global_field_hit, concrete_hinted_own_field_hit,

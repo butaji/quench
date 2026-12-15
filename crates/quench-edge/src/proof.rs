@@ -7,7 +7,7 @@ pub(crate) mod sealed {
     pub trait Sealed {}
 }
 
-/// A fact about a subject: a type, a shape, a range. Checking it is the edge's job, once.
+/// A fact about a non-word subject: a site's shape, the closed world. Word facts are `Word`s, carried by `Value<F>`.
 pub trait Fact: sealed::Sealed + Copy {
     /// What the fact is about. A proof keeps its subject, so the subject is cheap to copy (a raw word, a record id).
     type Subject: Clone;
@@ -20,6 +20,7 @@ pub(crate) trait Holds: Fact {
 }
 
 /// The one check every prover runs: the proof exists only where the fact holds.
+#[must_use]
 pub(crate) fn check<F: Holds>(fact: F, subject: F::Subject) -> Option<Proven<F>> {
     let holds = fact.holds(&subject);
     check_with(fact, subject, holds)
@@ -37,7 +38,10 @@ pub(crate) fn check_with<F: Fact>(fact: F, subject: F::Subject, holds: bool) -> 
 }
 
 /// A fact an edge proved of a subject. No public constructor: holding one is the proof.
-#[derive(Clone)]
+///
+/// Linear: no `Clone`, no `Copy`. A proof is moved into the one place that consumes it (`Proof::new`,
+/// `specialization::observe`, `Stable::proved`), so it backs at most one specialization or stable value.
+#[must_use = "a proof backs one specialization or stable value; move it into `Proof::new`, `observe` or `Stable::proved`"]
 pub struct Proven<F: Fact> {
     fact: F,
     subject: F::Subject,
@@ -52,8 +56,8 @@ impl<F: Fact> Proven<F> {
     pub fn subject(&self) -> &F::Subject {
         &self.subject
     }
-    /// Drops the proof. The only way to discard one: a proof is never dropped silently.
-    pub fn forget(self) -> F::Subject {
+    /// The subject, moved out of the proof: the proof is consumed.
+    pub fn into_subject(self) -> F::Subject {
         self.subject
     }
 }
@@ -61,14 +65,12 @@ impl<F: Fact> Proven<F> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fact::Int32;
+    use crate::world::ClosedWorld;
 
     #[test]
     fn a_proof_exists_only_where_the_fact_holds() {
-        let word = crate::encoding::int_bits(3);
-        let proof = check(Int32, word).expect("3 is an int32");
-        assert_eq!(*proof.subject(), word);
-        assert!(check(Int32, 3).is_none());
-        assert!(check(Int32, 0.5f64.to_bits()).is_none());
+        let proof = check(ClosedWorld, None).expect("a closed program");
+        assert_eq!(*proof.subject(), None);
+        assert!(check(ClosedWorld, Some("eval")).is_none());
     }
 }

@@ -2,11 +2,14 @@
 //! laws of ordered traces (`then` is associative with `pure` as identity; order is kept; commuting is decided).
 
 use crate::algebra::{Algebra, CostOf, TraceOf, map};
+use crate::effects::{CallSig, Control, EffectSet, Pure, Reads, Writes};
 use crate::region::FunctionId;
 use crate::row::RowRef;
 use crate::testing::{Table, leaf, project};
 use crate::trace::{Step, Trace};
-use crate::{Combinator, Cost, Effects};
+use crate::typed::Term;
+use crate::{Combinator, Effects, Ir, Lattice, Test, Trip};
+use crate::lattice::assert_laws;
 
 fn samples() -> Vec<Combinator> {
     vec![
@@ -15,8 +18,9 @@ fn samples() -> Vec<Combinator> {
         leaf(3),
         leaf(4),
         Combinator::guard(9, leaf(4)),
-        Combinator::loop_(0, 10, leaf(3)),
-        Combinator::branch(leaf(1), leaf(4), Combinator::guard(9, leaf(3))),
+        Combinator::kernel(0, 10, leaf(3)),
+        Combinator::branch(Test::Pure, leaf(1), leaf(3)),
+        Combinator::loop_(Trip::Fixed(3), leaf(4)),
         Combinator::call(FunctionId(1)),
         Combinator::seq(leaf(4), leaf(3)),
     ]
@@ -83,11 +87,15 @@ impl Algebra for Run {
     fn seq(&mut self, first: Self::Code, then: Self::Code) -> Self::Code {
         Box::new(move |word| then(first(word)))
     }
-    fn guard(&mut self, _fact: u32, body: Self::Code) -> Self::Code {
-        body
+    fn leave(&mut self) -> Self::Code {
+        Box::new(|word| word)
     }
-    fn kernel(&mut self, _trip: u32, trips: u64, body: Self::Code) -> Self::Code {
-        Box::new(move |word| (0..trips).fold(word, |word, _| body(word)))
+    /// The run takes the taken arm: its tests are assumed to hold, as a quickened form's facts are.
+    fn branch(&mut self, _test: Test, taken: Self::Code, _other: Self::Code) -> Self::Code {
+        taken
+    }
+    fn loop_(&mut self, trip: Trip, body: Self::Code) -> Self::Code {
+        Box::new(move |word| (0..trip.estimate()).fold(word, |word, _| body(word)))
     }
     fn call(&mut self, function: FunctionId) -> Self::Code {
         let callee = function.0 as u64;
@@ -184,8 +192,8 @@ fn allocation_throw_control_and_exit_never_commute() {
 #[test]
 fn a_kernel_is_one_loop_step_and_a_call_one_opaque_step() {
     let body = Combinator::seq(leaf(3), leaf(4));
-    let kernel = Combinator::loop_(0, 10, body).trace(&Table);
-    let loop_effects = Effects::WRITES_HEAP.union(Effects::READS_HEAP).union(Effects::CONTROL);
+    let kernel = Combinator::kernel(0, 10, body).trace(&Table);
+    let loop_effects = Effects::WRITES_HEAP.join(Effects::READS_HEAP).join(Effects::CONTROL);
     assert_eq!(kernel.steps(), &[Step::Loop(loop_effects)]);
     let call = Combinator::call(FunctionId(1)).trace(&Table);
     assert!(matches!(call.steps(), [Step::Opaque(_)]));
@@ -224,6 +232,47 @@ fn a_guard_exit_comes_before_its_row() {
 }
 
 #[test]
+fn a_pure_branch_of_equal_arms_is_its_arm() {
+    assert_eq!(Combinator::branch(Test::Pure, leaf(4), leaf(4)), leaf(4));
+    assert_ne!(Combinator::branch(Test::Pure, leaf(1), leaf(3)), leaf(1));
+}
+
+#[test]
+fn a_guard_is_a_branch_whose_other_arm_leaves() {
+    assert_eq!(Combinator::guard(9, leaf(3)), Combinator::branch(Test::Fact(9), leaf(3), Combinator::Leave));
+    let pure = Combinator::branch(Test::Pure, leaf(1), leaf(3));
+    assert_eq!(pure.cost(&Table), Ir::measured(3));
+    assert_eq!(pure.effects(&Table), Effects::WRITES_HEAP);
+    assert_eq!(pure.trace(&Table).steps(), &[Step::Branch(Effects::WRITES_HEAP)]);
+}
+
+#[test]
+fn a_fixed_loop_is_its_body_in_sequence() {
+    let body = Combinator::seq(leaf(3), leaf(4));
+    let unrolled = (0..3).fold(Combinator::id(), |tail, _| Combinator::seq(body.clone(), tail));
+    let looped = Combinator::loop_(Trip::Fixed(3), body);
+    for word in [0, 1, 7, u64::MAX] {
+        assert_eq!(map(&mut Run, &looped)(word), map(&mut Run, &unrolled)(word));
+    }
+    assert_eq!(looped.cost(&Table), unrolled.cost(&Table));
+    assert_eq!(looped.effects(&Table), unrolled.effects(&Table).join(Effects::CONTROL));
+}
+
+#[test]
+fn a_term_admitted_at_its_signature_only() {
+    assert!(Term::<Pure>::leaf(RowRef::new(4, 0), &Table).is_none());
+    let read = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).expect("a read is within Reads");
+    let write = Term::<Writes>::leaf(RowRef::new(3, 0), &Table).expect("a write is within Writes");
+    let both = read.seq(write);
+    assert_eq!(both.into_combinator().effects(&Table), Effects::READS_HEAP | Effects::WRITES_HEAP);
+    let call = Term::<CallSig>::call(FunctionId(1));
+    assert_eq!(call.into_combinator().effects(&Table), CallSig::EFFECTS);
+    let looped = Term::<Reads>::leaf(RowRef::new(4, 0), &Table).map(|body| Term::loop_(Trip::Fixed(2), body));
+    assert_eq!(looped.expect("loop").into_combinator().effects(&Table), Effects::READS_HEAP | Effects::CONTROL);
+    assert_eq!(<Control as EffectSet>::EFFECTS, Effects::CONTROL);
+}
+
+#[test]
 fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
     use crate::projection::{Exits, ResidualExits, certify};
     struct Counted(Exits);
@@ -239,16 +288,6 @@ fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
 }
 
 #[test]
-fn projecting_the_summary_preserves_composition_and_loop_boundaries() {
-    for a in samples() {
-        for b in samples() {
-            let expected = a.effects(&Table) | b.effects(&Table);
-            let pair = Combinator::seq(a.clone(), b);
-            assert_eq!(pair.effects(&Table), expected);
-            assert_eq!(pair.trace(&Table).summary(), expected);
-            let kernel = Combinator::kernel(1, 2, pair);
-            assert_eq!(kernel.trace(&Table).steps(), &[Step::Loop(expected | Effects::CONTROL)]);
-            assert_eq!(kernel.effects(&Table), kernel.trace(&Table).summary());
-        }
-    }
+fn effects_are_a_bounded_lattice() {
+    assert_laws(&[Effects::PURE, Effects::READS_HEAP, Effects::WRITES_HEAP, Effects::MAY_THROW, Effects::CONTROL]);
 }

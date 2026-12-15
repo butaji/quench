@@ -14,7 +14,7 @@ pub use entry::{EntryRow, INT32_BIT, entry_rows};
 pub mod exits;
 pub mod proven;
 pub use exits::Target;
-use exits::{Leave, Leaves, append_routines, exit_addresses, exit_targets};
+use exits::{Leaves, append_routines, exit_addresses, exit_targets};
 pub use place::SymbolSite;
 pub use place::place_rows;
 use place::placed_rows;
@@ -68,7 +68,7 @@ fn patch_jump(code: &mut [u8], at: usize, delta: i64) -> Result<(), Refusal> {
 }
 
 /// How a region hands back its result: a loop region stores its word through the entry's result
-/// pointer and returns status 0, or, where a call it made ended the run (`Leave::Status`), that call's
+/// pointer and returns status 0, or, where a call it made ended the run (`Exit::Status`), that call's
 /// status; a function body returns its status and word in two registers, as a lane body does
 /// (`lane_body_abi`), a leave with status `NATIVE_JS_STOPPED`.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -307,7 +307,7 @@ fn branch_target(
         (None, Some(Branch::Pc(pc))) if (header..=backedge).contains(&pc) => {
             return Ok(Some(entry + starts[(pc - header) as usize]));
         }
-        (None, Some(Branch::Pc(pc))) => Leave::Pc(pc),
+        (None, Some(Branch::Pc(pc))) => Exit::Pc(pc),
         (None, None) => return Ok(None),
     };
     Ok(Some(entry + parts + leaves.index(layout, leave)?))
@@ -502,11 +502,12 @@ fn certify_exit_kinds(layout: &Layout, planned: &[Planned], labels: &[String], b
     super::super::checks_certificate::b_jit_exit_kinds(layout.id, &kinds);
 }
 
-/// What an exit is, as the census counts it: 0 a guard that leaves the code (`Spilling`, `At`), 1 the
+/// What an exit is, as the census counts it: 0 a guard that leaves the code (`Pc`, `At`), 1 the
 /// status a helper left with (an effect, `Status`), 2 a fast arm's miss into its helper (`Ahead`).
+/// `Entry` and `Return` are leave rows' kinds, which no body row exits to.
 fn exit_class(exit: &Exit) -> usize {
     match exit {
-        Exit::Spilling(_) | Exit::At(_) => 0,
+        Exit::Pc(_) | Exit::At(_) | Exit::Entry | Exit::Return { .. } => 0,
         Exit::Status => 1,
         Exit::Ahead(_) => 2,
     }

@@ -7,7 +7,7 @@ fn zero_results_and_one_nil_remain_distinct_for_callers() {
     type Row = Operation<(), ()>;
     let ret = |count| WideInstruction::new(Op::Return, 3, count, 0, 0);
     let context = DecodeContext::EMPTY;
-    let project = |count, dead| Row::decode_projected(ret(count), context, ((), ()), dead);
+    let project = |count, dead| Row::decode_projected(ret(count), context, (|| (), ()), dead);
     assert!(Row::decode(ret(RETURN_NO_VALUES), context).is_none());
     assert!(project(RETURN_NO_VALUES, false).is_none());
     assert!(matches!(

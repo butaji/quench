@@ -1,7 +1,7 @@
 //! Value arena storage: shape tracking.
 
 use super::*;
-use quench_edge::{Proven, SlotClass, class_of};
+use quench_rows::Lattice;
 
 /// The referent of `values[index]` where the caller passed `referents`: the heap names the
 /// referents of a slice only when some value is a direct object, and an empty slice means every
@@ -224,7 +224,7 @@ impl ValueArena {
             Referent::Layouts { shape, .. } if crate::heap::Object::layout_unstable(shape) => {
                 SlotObservation::new(observed.class(), Referent::Shape(shape))
             }
-            _ => observed,
+            Referent::Unseen | Referent::Layouts { .. } | Referent::Shape(_) | Referent::Mixed => observed,
         })
     }
 

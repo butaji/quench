@@ -1,4 +1,5 @@
 use super::*;
+use quench_rows::Lattice;
 use super::shape_tracking::referent_at;
 use quench_edge::{Proven, SlotClass, class_of};
 

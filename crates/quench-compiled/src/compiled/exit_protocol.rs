@@ -12,7 +12,8 @@
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
 use super::{LaneExit, LoopRegion};
-use quench_bjit::call_record::{CallOutcome, Word};
+use quench_bjit::call_record::CallOutcome;
+use quench_rows::session::{CalleeRuns, Session};
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::{FrameFacts, FrameMap, Home};
 
@@ -82,17 +83,20 @@ impl LaneExit {
     }
 
     /// How a native run that returned `status` and wrote `word` ended: the one reader of the
-    /// status word. `returned_pc` names the record that completes the activation, read only then.
+    /// status word, through the callee's session (`CalleeRuns::complete`). `returned_pc` names the
+    /// record that completes the activation, read only then.
     ///
     /// The AOT completion path: the ahead trampoline (`ahead_entry`) returns a completion as
     /// `return_status(pc)`, which is read here as `At(pc)`, and its value is in the entry's result
     /// slot, the `word` the caller passes. `At` carries no value, so the value is read from that
     /// slot by the caller that holds it: `run_js_native_entry`'s linked step (`compiled.rs`).
-    ///
-    /// Readers of the status word: this function (lane bodies, OSR regions and bare stencils,
-    /// through `entry_protocol::exit`) decodes via `CallOutcome::decode`.
-    pub fn read(status: u32, word: u64, returned_pc: impl FnOnce() -> usize) -> Self {
-        match CallOutcome::<Word>::decode(status, word, || returned_pc() as u32) {
+    pub fn read(
+        callee: Session<CalleeRuns>,
+        status: u32,
+        word: u64,
+        returned_pc: impl FnOnce() -> usize,
+    ) -> Self {
+        match callee.complete(status, word, || returned_pc() as u32) {
             CallOutcome::Terminated => Self::Terminated,
             CallOutcome::Returned { pc, value } => Self::Returned {
                 pc: pc as usize,
@@ -131,7 +135,34 @@ impl LaneExit {
             Self::Returned { .. } | Self::Threw { .. } | Self::Retired { .. } | Self::Terminated => {
                 false
             }
-            _ => true,
+            Self::Inlined { .. } | Self::Callee | Self::Entry | Self::Stub => true,
+        }
+    }
+
+    /// Whether this is a guard's exit of `region`: a leave at one of the loop's own PCs, which the general path
+    /// executes, rather than the jump past the loop the lane resumes at. An inlining region's loop ends at the
+    /// caller's latch, not at the region's last instruction.
+    pub fn is_guard_of(self, region: &LoopRegion) -> bool {
+        let latch = region
+            .inlining
+            .as_ref()
+            .map_or(region.backedge, |inlining| inlining.latch);
+        matches!(self, Self::At(_)) && self.inside(region.header..=latch)
+    }
+
+    /// Whether the lane resumes the general path past `region` at this leave: a jump past the loop, or the completed
+    /// activation the region's call returned from. A guard's exit is not a resume.
+    pub fn resumes_past(self, region: &LoopRegion) -> bool {
+        match self {
+            Self::At(_) => !self.is_guard_of(region),
+            Self::Returned { .. } => true,
+            Self::Inlined { .. }
+            | Self::Callee
+            | Self::Terminated
+            | Self::Threw { .. }
+            | Self::Retired { .. }
+            | Self::Entry
+            | Self::Stub => false,
         }
     }
 }
@@ -140,7 +171,7 @@ impl LaneExit {
 /// decodes to, and whether it ended inside the native frames a callee's entry pushed on the lane
 /// stack, where the lane reads and continues it (`dispatch_fast::region_left_in_lane`). Whether a
 /// leave at a caller PC is a guard inside the loop or the loop's normal continuation is a
-/// function of the region (`LoopRegion::holds_exit`), not a second exit vocabulary.
+/// function of the region (`LaneExit::is_guard_of`), not a second exit vocabulary.
 #[derive(Clone, Copy, Debug)]
 pub struct RegionRun {
     pub exit: LaneExit,
@@ -171,21 +202,7 @@ impl RegionRun {
                 self.exit,
                 LaneExit::Inlined { .. } | LaneExit::Callee | LaneExit::Retired { .. }
             )
-            || region.holds_exit(self.exit)
-    }
-}
-
-#[quench_macros::ext(LoopRegionOps3)]
-impl LoopRegion {
-    /// Whether `exit` is a leave at one of the loop's own PCs: a guard's exit, which the general
-    /// path executes, rather than the jump past the loop the lane resumes at. An inlining
-    /// region's loop ends at the caller's latch, not at the region's last instruction.
-    pub fn holds_exit(&self, exit: LaneExit) -> bool {
-        let latch = self
-            .inlining
-            .as_ref()
-            .map_or(self.backedge, |inlining| inlining.latch);
-        matches!(exit, LaneExit::At(_)) && exit.inside(self.header..=latch)
+            || self.exit.is_guard_of(region)
     }
 }
 

@@ -311,7 +311,7 @@ impl<const OP: u16, const FLAG: u8> LaneFields<'_, OP, FLAG> {
             Some(D::WasmMemory) => Operation::decode_wasm_access(self, DecodeContext::EMPTY),
             Some(D::WasmVector) => Operation::decode_wasm_vector(self, DecodeContext::EMPTY),
             Some(D::Property) => Operation::decode_property(self.wide()),
-            Some(D::Literal) => Operation::decode_literal(self.wide(), ()),
+            Some(D::Literal) => Operation::decode_literal(self.wide(), || ()),
             Some(D::Lane) => Operation::decode_lane(self.wide()),
             Some(D::Proved) => Operation::decode_load_name(self.wide(), ()),
             ; None

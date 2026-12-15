@@ -17,6 +17,7 @@ use quench_runtime::staged::Form;
 use quench_runtime::staged::ic::{form_of_layout, layout_shape};
 use quench_runtime::typed_ir::LayoutSet;
 use quench_rows::call_facts::ReturnFact;
+use quench_rows::Lattice;
 
 mod keys;
 mod returns;
@@ -306,13 +307,14 @@ fn held_in_both<T: Copy + PartialEq, C: FromIterator<T>>(a: &[T], b: &[T]) -> C 
     a.iter().filter(|held| b.contains(held)).copied().collect()
 }
 
-/// The layouts both paths hold a register's direct object of, as their union: the register may be of either path's layout
-/// (`LayoutSet::union`), and it keeps a set only where both paths name one that fits.
+/// The layouts both paths hold a register's direct object of, joined: the register may be of either path's layout
+/// (`Lattice::join`), and it keeps a set only where the join names a layout (`Many` is unknown, so it is dropped).
 fn meet_layouts(a: &[(Register, LayoutSet)], b: &[(Register, LayoutSet)]) -> Vec<(Register, LayoutSet)> {
     a.iter()
         .filter_map(|&(register, layouts)| {
             let (_, other) = b.iter().find(|(held, _)| *held == register)?;
-            layouts.union(*other).map(|joined| (register, joined))
+            let joined = layouts.join(*other);
+            (joined != LayoutSet::TOP).then_some((register, joined))
         })
         .collect()
 }

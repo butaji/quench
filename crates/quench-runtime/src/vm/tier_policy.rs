@@ -214,7 +214,7 @@ impl Priors {
     /// The table the promotion rule prices with (`quench_rows::cost::threshold`): the calibrated rows, with the
     /// compile's wall share set to `wall` per mille (`compile_wall_permille`: a second core waits for less).
     pub fn priced(&self, wall: u64) -> CostTable {
-        self.costs.with(CostKind::CompileWallShare, wall)
+        self.costs.with_per_mille(CostKind::CompileWallShare, wall)
     }
 }
 

@@ -133,7 +133,7 @@ fn define_element_in_frame(
     let Some((array, index, value)) = quench_runtime::staged::meaning_facts::define_element_parts(
         quench_runtime::staged::Operation::<(), ()>::decode_literal(
             body.widened(body.code[call_pc as usize]).without_return(),
-            (),
+            || (),
         )
         .as_ref(),
     ) else {

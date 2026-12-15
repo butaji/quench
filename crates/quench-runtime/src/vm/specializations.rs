@@ -15,9 +15,7 @@ use quench_rows::snapshot::Snapshot;
 use quench_rows::call_facts::ArgFactBits;
 use quench_rows::specialization::{Observed, Site, SiteFact, observe};
 use crate::code_dependencies::readers::{self as code_readers, registry};
-use quench_rows::{Combinator, Cost, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp};
-use std::collections::HashMap;
-use std::ops::RangeInclusive;
+use quench_rows::{Combinator, Dep, FunctionId, Global, GuardedLeaf, Instr, RowRef, Specialization, Stamp, Ir};
 use std::rc::Rc;
 
 /// The dependency a site's operand kinds rest on: the solver's speculative kinds, which nothing retires.
@@ -44,13 +42,13 @@ pub fn instr_site(function: u32, pc: usize) -> Option<Instr> {
 /// A quickened form adds no code (its row is one of the staged rows) and costs one record write to install; it
 /// saves its generic row's dispatch on the fact at least once.
 const QUICKENED: Admission = Admission {
-    remaining: 1,
-    saving: Cost::ir(1),
-    compile: Cost::ZERO,
-    publish: Cost::ZERO,
-    entry: Cost::ZERO,
-    exit: Cost::ZERO,
-    invalidation: Cost::ZERO,
+    remaining: quench_rows::cost::Runs::ONE,
+    saving: Ir::measured(1),
+    compile: Ir::ZERO,
+    publish: Ir::ZERO,
+    entry: Ir::ZERO,
+    exit: Ir::ZERO,
+    invalidation: Ir::ZERO,
     code: 0,
 };
 /// The code quickened forms may add: none, since every form's row is already compiled.

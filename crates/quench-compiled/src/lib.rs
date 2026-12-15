@@ -175,7 +175,6 @@ pub mod compiled_ext_traits {
     pub use crate::compiled::exit_protocol::ExitKindOps1 as _;
     pub use crate::compiled::exit_protocol::ExitTableOps1 as _;
     pub use crate::compiled::exit_protocol::LaneExitOps2 as _;
-    pub use crate::compiled::exit_protocol::LoopRegionOps3 as _;
     pub use crate::compiled::fault_handler::NativeFaultHandlerOps1 as _;
     pub use crate::compiled::indirect_profile::CompiledProgramOps2 as _;
     pub use crate::compiled::indirect_profile::SiteHitsOps1 as _;

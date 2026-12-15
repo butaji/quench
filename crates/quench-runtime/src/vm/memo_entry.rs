@@ -5,7 +5,7 @@
 //! A decided promotion is a `Promotion` until it is begun (`Promotion::begin`, with the work its compile is in flight
 //! under) or given up (`Promotion::abandon`). The memo's `Compiling` state holds exactly the begun ones.
 
-use quench_rows::cost::{CostTable, Gate, Prices, Unit};
+use quench_rows::cost::{CostTable, Gate, Prices, Runs, Unit};
 use quench_rows::depth_state::{
     At, CapLevel, Capped, Full, FromStencil, FromZero, Layered, Live, Pending, Retired, Stencil, Zero, install,
     Admits,
@@ -62,8 +62,8 @@ pub enum Decided<S, F, W> {
 pub enum Pays {
     /// Not priced yet.
     Unknown,
-    /// Does not pay: it pays after `threshold` entries, `u64::MAX` where no entry count repays it (`cost::threshold`).
-    No { threshold: u64 },
+    /// Does not pay: it pays after `threshold` entries, `Runs::MAX` where no entry count repays it (`cost::threshold`).
+    No { threshold: Runs },
     /// Pays.
     Yes,
 }
@@ -116,7 +116,7 @@ impl<S, F, W> MemoEntry<S, F, W> {
     pub fn work(&self) -> Option<&W> {
         match &self.state {
             DepthState::Compiling(compiling) => Some(&compiling.work),
-            _ => None,
+            DepthState::Zero(_) | DepthState::Stencil(_) | DepthState::Full(_) => None,
         }
     }
 
@@ -124,7 +124,7 @@ impl<S, F, W> MemoEntry<S, F, W> {
     pub fn work_mut(&mut self) -> Option<&mut W> {
         match &mut self.state {
             DepthState::Compiling(compiling) => Some(&mut compiling.work),
-            _ => None,
+            DepthState::Zero(_) | DepthState::Stencil(_) | DepthState::Full(_) => None,
         }
     }
 
@@ -141,7 +141,7 @@ impl<S, F, W> MemoEntry<S, F, W> {
     /// Records that the function's promotion never pays: its bytecode shape has no tier, so no entry count repays a
     /// compile.
     pub fn refuse(self) -> Self {
-        Self { pays: Pays::No { threshold: u64::MAX }, ..self }
+        Self { pays: Pays::No { threshold: Runs::MAX }, ..self }
     }
 
     /// The one decision from the function's depth after `runs` entries, under cap `C`, priced as `unit`. A refused
@@ -152,7 +152,7 @@ impl<S, F, W> MemoEntry<S, F, W> {
         table: &CostTable,
         prices: &Prices,
         unit: Unit,
-        runs: u64,
+        runs: Runs,
         cap: Capped<C>,
     ) -> Decided<S, F, W> {
         if self.is_refused() {

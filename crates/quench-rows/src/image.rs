@@ -245,6 +245,7 @@ impl RowImage {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Test;
 
     #[test]
     fn images_round_trip() {
@@ -266,7 +267,7 @@ mod tests {
         assert_eq!(guard.as_guard(), Some((65, 5, 0x0301)));
         assert!(matches!(
             guard.combinator(),
-            Combinator::Guard { fact: 5, .. }
+            Combinator::Branch { test: Test::Fact(5), .. }
         ));
         assert_ne!(RowImage::named(Shape::Edge, 1).word(), 0);
     }

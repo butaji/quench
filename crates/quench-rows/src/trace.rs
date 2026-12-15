@@ -13,7 +13,7 @@ pub enum Step {
     Loop(Effects),
     /// A call: one opaque step, its effects those of a call.
     Opaque(Effects),
-    /// A branch's arms: one step, the join (union) of both arms' effects, which leaves the straight line.
+    /// A branch whose arms may both run: the union of their effects. Only a branch with no exit arm keeps its order.
     Branch(Effects),
 }
 

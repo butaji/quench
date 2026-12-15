@@ -2,6 +2,7 @@
 use super::heap_state::HeapFlags;
 use super::{Heap, Object};
 use crate::Value;
+use quench_rows::Lattice;
 use crate::staged::StagedRecordSpace;
 use quench_edge::{Proven, SlotClass};
 

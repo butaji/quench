@@ -4,7 +4,7 @@
 use crate::ext_traits::*;
 
 use crate::compiled::loop_model;
-use quench_rows::cost::{CostKind, executed_ir};
+use quench_rows::cost::{CostKind, Runs, executed_ir};
 use quench_rows::depth::Depth;
 use quench_runtime::vm::cost_facts::note_executed;
 
@@ -25,7 +25,7 @@ impl super::LoopSite {
     pub(crate) fn note_run(&self, backedges: u64) {
         self.declines_in_row.set(0);
         self.note_span_trips(Depth::Stencil, backedges);
-        note_executed(self.tiers.priors.costs.get(CostKind::RegionEntry));
+        note_executed(self.tiers.priors.costs.ir(CostKind::RegionEntry));
         let mut tier = self.tier.borrow_mut();
         tier.weigh_run(backedges);
         self.settle(&mut tier);
@@ -33,7 +33,7 @@ impl super::LoopSite {
 
     /// Counts the Ir that `trips` trips of this site's span execute at `depth` (`cost_facts`'s executed total).
     fn note_span_trips(&self, depth: Depth, trips: u64) {
-        note_executed(executed_ir(&self.tiers.priors.costs, depth, self.span(), trips));
+        note_executed(executed_ir(&self.tiers.priors.costs, depth, self.span(), Runs::measured(trips)));
     }
 
     /// Weighs an entry the guards declined: an entry paid for no iteration. The `k`th decline in
@@ -114,10 +114,10 @@ impl super::LoopSite {
     pub(crate) fn body_waits(&self) -> bool {
         self.body_seen.set(self.body_seen.get().saturating_add(1));
         let wait = self.body_wait.get();
-        if wait == 0 {
+        if wait == Runs::ZERO {
             return false;
         }
-        self.body_wait.set(wait - 1);
+        self.body_wait.set(wait - Runs::ONE);
         true
     }
 

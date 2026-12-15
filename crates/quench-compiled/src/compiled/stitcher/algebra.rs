@@ -1,12 +1,13 @@
 //! The b-jit stitcher as an instance of the row algebra (`quench_rows::algebra`). A row's image is its piece: its
 //! stencil, its hole words and the piece it branches to, indexed within its fragment. `seq` places one fragment after
-//! another and moves its branches with it (the hole relocation). `guard`, `kernel` and `call` are the composite
-//! emitters of the stitch: a guard's fact is proven at its edge, so its miss exits are the body's own pieces; a
-//! kernel's back edge is a branch inside its body; a call is the fragment the family planned for its callee.
+//! another and moves its branches with it (the hole relocation). A fact test is proven at its edge, so its taken arm is
+//! the straight line and its miss is `leave`, which is empty. Every other composite form (a pure branch, a branch whose
+//! miss arm is code, a loop's back edge, a call) has no stencil here: `place_term` refuses a term that contains one,
+//! so it cannot be planned as a straight line.
 
 use quench_bjit::{HOLES, Row, Stencil};
 use quench_rows::algebra::{Algebra, map};
-use quench_rows::{Combinator, FunctionId, RowRef};
+use quench_rows::{Combinator, FunctionId, RowRef, Test, Trip};
 
 use crate::compiled::Refusal;
 
@@ -69,11 +70,11 @@ impl Fragment {
     }
 }
 
-/// The stitch algebra over a family's planned pieces: a row names its piece by `RowRef::op`, and a call names the
-/// fragment its callee was planned as, by `FunctionId`.
+/// The stitch algebra over a family's planned pieces: a row names its piece by `RowRef::op`. `refused` is set by any
+/// composite form a straight line cannot place; its image is then meaningless and `place_term` refuses it.
 pub struct StencilAlgebra<'a> {
     pub pieces: &'a [Piece],
-    pub calls: &'a [Fragment],
+    refused: bool,
 }
 
 impl Algebra for StencilAlgebra<'_> {
@@ -87,15 +88,40 @@ impl Algebra for StencilAlgebra<'_> {
     fn seq(&mut self, first: Fragment, then: Fragment) -> Fragment {
         first.then(then)
     }
-    fn guard(&mut self, _fact: u32, body: Fragment) -> Fragment {
+    fn leave(&mut self) -> Fragment {
+        Fragment::default()
+    }
+    /// A fact test's taken arm is the line, its miss the empty `leave`. A pure test has no stencil, and a miss arm
+    /// that is code would be dropped: both are refused.
+    fn branch(&mut self, test: Test, taken: Fragment, other: Fragment) -> Fragment {
+        if matches!(test, Test::Pure) || !other.pieces.is_empty() {
+            self.refused = true;
+        }
+        taken
+    }
+    fn loop_(&mut self, _trip: Trip, body: Fragment) -> Fragment {
+        self.refused = true;
         body
     }
-    fn kernel(&mut self, _trip: u32, _trips: u64, body: Fragment) -> Fragment {
-        body
+    /// No callee is planned into a straight line yet.
+    fn call(&mut self, _function: FunctionId) -> Fragment {
+        self.refused = true;
+        Fragment::default()
     }
-    fn call(&mut self, function: FunctionId) -> Fragment {
-        self.calls[function.0 as usize].clone()
+}
+
+/// The image of `term` over `pieces` as one straight line, or `Refusal::Control` if `term` holds a form the line
+/// cannot place (`StencilAlgebra`).
+pub fn place_term(pieces: &[Piece], term: &Combinator) -> Result<Fragment, Refusal> {
+    let mut algebra = StencilAlgebra {
+        pieces,
+        refused: false,
+    };
+    let fragment = map(&mut algebra, term);
+    if algebra.refused {
+        return Err(Refusal::Control);
     }
+    Ok(fragment)
 }
 
 /// The fragment of `pieces` in order: piece `k` is the row `RowRef::new(k, 0)`, and the term is their sequence.
@@ -104,12 +130,5 @@ pub fn straight(pieces: &[Piece]) -> Result<Fragment, Refusal> {
         .map(|index| u16::try_from(index).map(|op| RowRef::new(op, 0)))
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| Refusal::Layout)?;
-    let term = Combinator::sequence(rows.into_iter());
-    Ok(map(
-        &mut StencilAlgebra {
-            pieces,
-            calls: &[],
-        },
-        &term,
-    ))
+    place_term(pieces, &Combinator::sequence(rows.into_iter()))
 }

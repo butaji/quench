@@ -6,7 +6,7 @@
 use super::tier_model::pricing;
 use super::tier_policy::{Loops, Priors, Tiers};
 use crate::compiled::admission::{Tier, tier_runs};
-use quench_rows::cost::{DependencyClass, Unit, repays_entry, threshold};
+use quench_rows::cost::{DependencyClass, Runs, Unit, repays_entry, threshold};
 use quench_rows::depth::Depth;
 use quench_rows::depth_state::{BJit, Capped};
 use quench_runtime::vm::engine_types::{LoopMemo, LoopPending, LoopResidual};
@@ -22,8 +22,8 @@ const REGION_DEPTH: Depth = Depth::Stencil;
 /// depth a region's code runs at.
 pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: Option<u64>) -> Decided<LoopResidual, Infallible, LoopPending> {
     let (table, prices) = pricing(&tiers.priors);
-    let unit = Unit::region(span, measured.unwrap_or(ASSUMED_LOOP_TRIP));
-    memo.decide(&table, &prices, unit, entries, Capped::<BJit>::new())
+    let unit = Unit::region(span, Runs::measured(measured.unwrap_or(ASSUMED_LOOP_TRIP)));
+    memo.decide(&table, &prices, unit, Runs::measured(entries), Capped::<BJit>::new())
 }
 
 /// Installs a loop region's code as the stencil its compile decided (`Promotion::install_stencil`). A promotion that
@@ -40,7 +40,7 @@ pub fn install(promotion: Promotion<LoopResidual>, code: LoopResidual) -> LoopMe
 
 /// The entries a region of `span` ops, each running `trips` iterations, must run before its compile pays: the
 /// threshold from the interpreter to its depth.
-fn region_threshold(priors: &Priors, span: u64, trips: u64) -> u64 {
+fn region_threshold(priors: &Priors, span: u64, trips: Runs) -> Runs {
     let (table, prices) = pricing(priors);
     threshold(&table, &prices, Unit::region(span, trips), Depth::Zero, REGION_DEPTH)
 }
@@ -50,12 +50,10 @@ fn region_threshold(priors: &Priors, span: u64, trips: u64) -> u64 {
 /// `remaining_divisor` entries' worth of future uses (Lindy).
 #[quench_macros::test_visible]
 fn required_taken(priors: &Priors, loops: &Loops, span: u64) -> u32 {
-    let entries = region_threshold(priors, span, ASSUMED_LOOP_TRIP);
-    let taken = entries
-        .saturating_mul(ASSUMED_LOOP_TRIP)
-        .saturating_mul(priors.remaining_divisor);
-    u32::try_from(taken)
-        .unwrap_or(u32::MAX)
+    region_threshold(priors, span, Runs::measured(ASSUMED_LOOP_TRIP))
+        .scaled(ASSUMED_LOOP_TRIP)
+        .scaled(priors.remaining_divisor)
+        .saturating_u32()
         .max(loops.warmup_taken)
 }
 
@@ -72,8 +70,8 @@ pub fn admission_taken(tiers: &Tiers, span: u64) -> u32 {
 /// at its mean trip (`iterations / entries`), its entries reach the region's threshold.
 #[quench_macros::test_visible]
 fn keeps_entering(priors: &Priors, span: u64, entries: u64, iterations: u64) -> bool {
-    let trips = iterations.checked_div(entries).unwrap_or(0);
-    entries >= region_threshold(priors, span, trips)
+    let trips = Runs::measured(iterations.checked_div(entries).unwrap_or(0));
+    Runs::measured(entries) >= region_threshold(priors, span, trips)
 }
 
 /// Whether a site keeps entering its region at `entries` and `iterations`. Every entry is a run, so a kept site stays
@@ -85,14 +83,14 @@ pub fn repaid_entries(tiers: &Tiers, span: u64, entries: u64, iterations: u64) -
 /// Whether one entry of a loop of `span` ops repays its `RegionEntry` when its runs take `trip` iterations each:
 /// the Ir the trips save exceed the entry's cost.
 pub fn trip_repays_entry(tiers: &Tiers, span: u64, trip: u64) -> bool {
-    repays_entry(&tiers.priors.costs, Unit::region(span, trip), Depth::Zero, REGION_DEPTH)
+    repays_entry(&tiers.priors.costs, Unit::region(span, Runs::measured(trip)), Depth::Zero, REGION_DEPTH)
 }
 
 /// The iterations after which a loop body of `ops` ops pays its compile over the tier below it: the b-jit region
 /// where the default mode runs one, the interpreter otherwise (`Vm::start_lane_method`). Its runs are its
 /// iterations, each entering the body once.
 #[quench_macros::test_visible]
-fn body_required_taken(priors: &Priors, below_base: bool, ops: u64) -> u64 {
+fn body_required_taken(priors: &Priors, below_base: bool, ops: u64) -> Runs {
     let below = if below_base {
         Depth::Stencil
     } else {
@@ -100,13 +98,13 @@ fn body_required_taken(priors: &Priors, below_base: bool, ops: u64) -> u64 {
     };
     let (table, prices) = pricing(priors);
     let unit = Unit::body(ops, DependencyClass::Callee);
-    threshold(&table, &prices, unit, below, Depth::Full).saturating_mul(priors.remaining_divisor)
+    threshold(&table, &prices, unit, below, Depth::Full).scaled(priors.remaining_divisor)
 }
 
 /// `body_required_taken` for a loop body of `ir` IR instructions at the costs of `tiers`; under `tier-stress` none.
-pub fn body_taken(tiers: &Tiers, ir: usize) -> u64 {
+pub fn body_taken(tiers: &Tiers, ir: usize) -> Runs {
     if tiers.admits_all {
-        return 0;
+        return Runs::ZERO;
     }
     body_required_taken(
         &tiers.priors,

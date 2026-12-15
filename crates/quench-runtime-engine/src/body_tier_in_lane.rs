@@ -100,16 +100,16 @@ impl LaneView {
     }
 
     /// The entries a body's promotion is priced over: its entries at this depth and its retired bodies' runs.
-    pub(crate) fn priced_runs(&self) -> u64 {
+    pub(crate) fn priced_runs(&self) -> quench_rows::cost::Runs {
         // SAFETY: as `lane_body`; read only.
         let entries = unsafe { &*self.tier().tier_lane.get() }.entries;
-        entries.saturating_add(u64::from(self.tier().history.get().runs))
+        quench_rows::cost::Runs::measured(entries) + quench_rows::cost::Runs::measured(u64::from(self.tier().history.get().runs))
     }
 
     /// The one promotion decision of the body after `runs` entries or completions (`tier_machine::decide`), priced as
     /// its unit (`body_unit`): a warming body begins compiling where the cost layer moves it, and an installed stencil
     /// where its completions repay the optimizing compile. Nothing moves for a body declined, or one that is compiling.
-    pub(crate) fn promote(&self, runs: u64) {
+    pub(crate) fn promote(&self, runs: quench_rows::cost::Runs) {
         if self.declined_in_lane() {
             return;
         }

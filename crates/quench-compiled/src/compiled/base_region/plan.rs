@@ -30,17 +30,23 @@ pub fn operand(homes: &Homes, source: Option<Source>) -> (Place, u64) {
     }
 }
 
-/// Where an exit hole of a row, by exit kind, is patched to. Every exit lies in the cold area
-/// after the hot rows, so a row falls through to its successor.
+/// Where an exit hole of a row, or a leave row, goes: the one exit kind of the b-jit. A body row's exit
+/// lies in the cold area after the hot rows, so a row falls through to its successor; a leave row is
+/// one of the cold rows (`link::exits::Leaves`), named by the same kinds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Exit {
-    /// A stub that names `pc` and enters the routine writing the live pinned registers back, then
-    /// leaves at `pc`: a guard that failed before the row's effects.
-    Spilling(u32),
-    /// Leave at this pc; nothing is written back (the chain's spills already ran).
+    /// Leaves at `pc` with the live pinned registers written back first. A body row's guard that
+    /// failed before its effects enters a stub that writes them back, unless `pc` is inlined.
+    Pc(u32),
+    /// Leaves at `pc`; nothing is written back (the chain's spills already ran).
     At(u32),
+    /// Leaves with the entry word of a failed entry; nothing is written back.
+    Entry,
     /// `LEAVE_STATUS`: the (status, word) the row left with.
     Status,
+    /// Completes the activation at `pc` with the register slot at byte offset `slot`, the live pinned
+    /// registers written back first (a body's `Return`).
+    Return { pc: u32, slot: u64 },
     /// The part this many parts after the row's own in its run: a fast arm's miss into the helper
     /// step laid out behind it, where nothing has been written back or changed.
     Ahead(usize),
@@ -145,7 +151,7 @@ impl Planned {
             node: None,
             holes,
             branch: target.map(Branch::Pc),
-            exits: exit_pc.map(Exit::Spilling).into_iter().collect(),
+            exits: exit_pc.map(Exit::Pc).into_iter().collect(),
             pre: Vec::new(),
             post: Vec::new(),
             stop: None,
@@ -429,7 +435,7 @@ fn heap_row(
 }
 
 /// The run's stores test before a store the proofs re-admit (`Decoded::recheck`), a mid-body guard: a miss leaves at the
-/// store's PC with nothing written, as a failed store guard does (`Exit::Spilling`), and a hit falls into the store.
+/// store's PC with nothing written, as a failed store guard does (`Exit::Pc`), and a hit falls into the store.
 fn stores_guard(pc: u32) -> Result<Planned, Refusal> {
     let row = HeapRow {
         heap: Heap::Stores,

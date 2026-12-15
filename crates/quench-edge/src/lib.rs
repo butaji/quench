@@ -9,6 +9,7 @@ mod engine_facts;
 mod family;
 mod found;
 mod fact;
+pub mod lattice;
 mod immediate;
 mod kind;
 mod predicate;
@@ -17,7 +18,7 @@ mod prove;
 mod read;
 mod reads;
 mod site;
-mod slot;
+mod value;
 mod world;
 
 #[allow(dead_code)]
@@ -28,17 +29,13 @@ mod float_layout;
 mod encoding;
 
 pub use family::{Family, direct_index, is_object_family};
-pub use engine_facts::*;
-pub use fact::{Function, Int32, Number, Object, Str};
-pub use found::*;
+pub use fact::{Any, DirectObject, Function, Int32, Number, Object, Str, Weaker, Word};
 pub use immediate::{Immediate, immediate_kind};
 pub use kind::Kind;
+pub use lattice::Lattice;
 pub use proof::{Fact, Proven};
-pub use prove::{
-    prove_closed_world, prove_function, prove_int32, prove_number, prove_object, prove_site, prove_string,
-};
+pub use prove::{prove_closed_world, prove_site};
 pub use read::{as_bool, is_double};
-pub use reads::*;
-pub use site::{ARG_SLOTS, ArgFactBits, Observed, SiteFact};
-pub use slot::{SlotClass, class as slot_class, class_of, prove_slot_class};
+pub use site::{Observed, SiteFact};
+pub use value::{Narrowed, Value, narrow};
 pub use world::ClosedWorld;

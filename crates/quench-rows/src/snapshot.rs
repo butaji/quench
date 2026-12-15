@@ -14,8 +14,7 @@ pub struct Proof {
 
 impl Proof {
     /// `fact` as `proven` by an edge, resting on `stamp`. The `Proven` argument is the only proof of the fact.
-    pub fn new<F: Fact>(fact: u32, proven: Proven<F>, stamp: Stamp) -> Self {
-        let _ = proven;
+    pub fn new<F: Fact>(fact: u32, _proven: Proven<F>, stamp: Stamp) -> Self {
         Self { fact, stamp }
     }
     pub fn fact(self) -> u32 {

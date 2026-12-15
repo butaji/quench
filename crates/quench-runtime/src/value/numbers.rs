@@ -76,6 +76,32 @@ impl Value {
         (!value.is_tagged()).then_some(value)
     }
 
+    /// The value's encoding, which a snapshot writes as is: it restores every heap index the
+    /// value names at the same index (`crate::snapshot`).
+    #[inline]
+    pub const fn to_bits(self) -> u64 {
+        self.0
+    }
+
+    /// A value `to_bits` gave, read back from a snapshot of the same heap layout.
+    #[inline]
+    pub fn from_bits(bits: u64) -> Self {
+        Self(bits)
+    }
+
+    /// This word as the edge's value: `Any`, which holds of every word. Narrowing it is `quench_edge::narrow`.
+    #[inline(always)]
+    pub fn edge(self) -> quench_edge::Value {
+        quench_edge::Value::from_raw(self.0)
+    }
+
+    /// The word of an edge value of any fact: the reverse of `edge`, and the one way a proven value re-enters the
+    /// runtime's word type.
+    #[inline(always)]
+    pub fn from_edge<F: quench_edge::Word>(value: quench_edge::Value<F>) -> Self {
+        Self(value.word())
+    }
+
     /// The 64-bit Wasm payload a value holds in place.
     #[inline(always)]
     pub fn bits64(self) -> Option<u64> {

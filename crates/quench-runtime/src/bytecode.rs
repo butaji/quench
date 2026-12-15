@@ -241,7 +241,7 @@ macro_rules! opcodes {
 
             /// Whether the opcode's row may write a record of the heap (its effect class).
             #[inline(always)] pub const fn writes_heap(self) -> bool {
-                self.effect().writes_heap()
+                self.effect().contains(Effects::WRITES_HEAP)
             }
 
             #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {

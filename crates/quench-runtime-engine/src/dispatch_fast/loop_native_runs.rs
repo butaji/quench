@@ -38,7 +38,7 @@ pub(super) fn loop_run_native_in_lane(
     };
     // The tier's state is borrowed only here, so the dispatch after it holds no borrow.
     let continuation = loop_run_in_lane(cx, r, site, region, entry, views, site.header);
-    count_continuation(cx, &continuation);
+    count_continuation(cx, region, &continuation);
     note_run_continuation(site, &continuation);
     Some(continuation)
 }
@@ -120,24 +120,42 @@ fn continuation_attempt(
 ) -> LoopAttempt {
     match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => LoopAttempt::Declined,
-        LoopContinuation::Resume(pc) => LoopAttempt::At(loop_record_at(header, site, pc)),
-        LoopContinuation::Exit(pc) => exit_attempt(cx, header, site, pc),
-        LoopContinuation::Inlined { frame, pc } => {
+        LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
+        LoopContinuation::Safepoint => LoopAttempt::Leave(safepoint_at(record, header, Slot::unset())),
+        LoopContinuation::Exit(exit) => {
+            exit_attempt_of(cx, r, (record, header), (site, region, entry), exit)
+        }
+    }
+}
+
+/// How the attempt leaves after the native run left at `exit`: a guard inside the loop is executed by the general
+/// path, the jump past it resumes the lane at its record, and the other leaves continue as their own run does.
+fn exit_attempt_of(
+    cx: *mut LaneContext,
+    r: Registers,
+    (record, header): (Ip, Ip),
+    (site, region, entry): (&LoopSite, &crate::compiled::LoopRegion, &crate::compiled::LoopEntry),
+    exit: crate::compiled::LaneExit,
+) -> LoopAttempt {
+    use crate::compiled::LaneExit;
+    match exit {
+        LaneExit::At(pc) if exit.is_guard_of(region) => exit_attempt(cx, header, site, pc as u32),
+        LaneExit::At(pc) => LoopAttempt::At(loop_record_at(header, site, pc as u32)),
+        LaneExit::Inlined { frame, pc } => {
             inlined_attempt(cx, r, region, entry, header, site, frame, pc)
         }
-        LoopContinuation::Recovered(resumed) => loop_body::loop_attempt(cx, record, resumed),
-        LoopContinuation::Retired { pc, value } => {
-            loop_body::loop_attempt(cx, record, retired_left_in_lane(cx, r, pc as usize, value))
+        LaneExit::Retired { pc, value } => {
+            loop_body::loop_attempt(cx, record, retired_left_in_lane(cx, r, pc, value))
         }
-        LoopContinuation::Safepoint => {
-            LoopAttempt::Leave(safepoint_at(record, header, Slot::unset()))
-        }
-        LoopContinuation::Callee => pending_callee_in_lane(cx),
-        LoopContinuation::Completed(pc, value) => LoopAttempt::Resumed(
-            return_value_general_in_lane(cx, loop_record_at(header, site, pc), value),
+        LaneExit::Callee => pending_callee_in_lane(cx),
+        LaneExit::Returned { pc, value } => LoopAttempt::Resumed(
+            return_value_general_in_lane(cx, loop_record_at(header, site, pc as u32), value),
         ),
-        LoopContinuation::Threw(pc) => {
-            LoopAttempt::Leave(raised_exit_in_lane(cx, loop_record_at(header, site, pc)))
+        LaneExit::Threw { pc } => {
+            LoopAttempt::Leave(raised_exit_in_lane(cx, loop_record_at(header, site, pc as u32)))
+        }
+        LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
+            unreachable!("handled before the run paid")
         }
     }
 }
@@ -387,22 +405,22 @@ pub(super) fn loop_release_header_in_lane(base: Ip, header: Ip, site: &LoopSite)
 }
 
 /// Counts what a loop run came to: in the VM's tier events, and under `QUENCH_TRACE=js-jit` in the report's.
-pub(super) fn count_continuation(cx: *mut LaneContext, continuation: &LoopContinuation) {
+pub(super) fn count_continuation(
+    cx: *mut LaneContext,
+    region: &crate::compiled::LoopRegion,
+    continuation: &LoopContinuation,
+) {
     use crate::compiled::base_region::{Event as Region, count};
-    let (region, tier) = match continuation {
+    let (event, tier) = match continuation {
         LoopContinuation::Jump | LoopContinuation::Compiling => (Region::Declined, None),
-        LoopContinuation::Exit(_)
-        | LoopContinuation::Inlined { .. }
-        | LoopContinuation::Recovered(_)
-        | LoopContinuation::Safepoint
-        | LoopContinuation::Callee
-        | LoopContinuation::Retired { .. }
-        | LoopContinuation::Threw(_) => (Region::Left, Some(Event::OsrLeft)),
-        LoopContinuation::Resume(_) | LoopContinuation::Completed(..) => {
+        LoopContinuation::Exit(exit) if exit.resumes_past(region) => {
             (Region::Entered, Some(Event::OsrEntered))
         }
+        LoopContinuation::Exit(_) | LoopContinuation::Recovered(_) | LoopContinuation::Safepoint => {
+            (Region::Left, Some(Event::OsrLeft))
+        }
     };
-    count(region);
+    count(event);
     if let Some(event) = tier {
         unsafe { vm(cx) }.programs.tier_events().record(event);
     }
