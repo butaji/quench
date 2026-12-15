@@ -11,9 +11,9 @@ use fixpoint::{RepFacts, fixpoint, raise};
 /// how its values are held. A register takes the widest of what its writers produce.
 pub type Reprs = Vec<Option<Rep>>;
 
-/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
+/// Whether a representation is seen and at least as wide as `bound`, by the order of `Rep`.
 fn at_least(have: Option<Rep>, bound: Rep) -> bool {
-    have.is_some_and(|have| have.numeric_rank() >= bound.numeric_rank())
+    have.is_some_and(|have| have >= bound)
 }
 
 /// The wider of two representations, where `None` (unseen) is narrower than any.
