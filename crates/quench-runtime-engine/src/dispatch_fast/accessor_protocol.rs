@@ -111,7 +111,7 @@ impl AccessorCall {
         let slot = self.getter_field_slot(getter, base).filter(|_| {
             !vm.is_private_name(i.imm()) && vm.cached_accessor_on_prototype(base, i.imm(), site)
         });
-        if !slot.is_some_and(|slot| set_getter_hint(self.cx, vm, ip, i.imm(), base, slot)) {
+        if !slot.is_some_and(|slot| set_getter_hint(self.cx, vm, ip, site, i.imm(), base, slot)) {
             requicken(
                 self.cx,
                 ip,

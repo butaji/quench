@@ -12,6 +12,7 @@ use quench_rows::specialization::{Observed, SiteFact, Specialization};
 use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Space, Tier};
 use quench_runtime::code_dependencies::{DependentCode, subscribe_prototype_hint};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
+use quench_runtime::vm::{Rests, Vm};
 use quench_runtime::vm::specializations::Specializations;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -170,16 +171,24 @@ impl FieldSite {
         if dependency.space() != Space::PROTOTYPE {
             return true;
         }
-        let Some(function) = self.hint_owner() else {
-            return false;
-        };
+        self.record_hint().is_some_and(|hint| subscribe_prototype_hint(dependency.index(), &hint))
+    }
+
+    /// Makes the record's hint a dependent of the subjects `rests` names (`Vm::hold_rests`), so a write to any of them
+    /// resets the record to its generic hint, as `subscribe_hint` does for one prototype shape. `false` where the record's
+    /// view is not the one retirement reaches, or a reader table is full.
+    pub(super) fn subscribe_rests(self, vm: &mut Vm, rests: Rests) -> bool {
+        self.record_hint().is_some_and(|hint| vm.hold_rests(rests, &hint))
+    }
+
+    /// The record's dependent (`LaneView::record_hint`), where the record's view is one retirement reaches.
+    fn record_hint(self) -> Option<Rc<dyn DependentCode>> {
+        let function = self.hint_owner()?;
         // SAFETY: the running context keeps the program's views live for the lane run.
         let views = unsafe { &*(*self.cx).views };
-        let Some(view) = views.get(function as usize).and_then(super::program_store::derived_lane_view) else {
-            return false;
-        };
+        let view = views.get(function as usize).and_then(super::program_store::derived_lane_view)?;
         let hint: Rc<dyn DependentCode> = view.record_hint(self.pc as u32);
-        subscribe_prototype_hint(dependency.index(), &hint)
+        Some(hint)
     }
 
     /// The view that owns the record, which holds its baked arms (`LaneView::baked_arms`); `None` where `hint_owner`
