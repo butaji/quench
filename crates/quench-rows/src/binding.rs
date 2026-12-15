@@ -116,6 +116,7 @@ pub struct SlotIndex(u32);
 
 impl SlotIndex {
     /// The slot a stored word names (a record's word, a staged word).
+    #[inline]
     pub const fn from_word(word: u32) -> Self {
         Self(word)
     }
@@ -124,10 +125,12 @@ impl SlotIndex {
         Self(u32::try_from(index).expect("property slot exceeds u32"))
     }
     /// This slot as an index into a property storage.
+    #[inline]
     pub const fn index(self) -> usize {
         self.0 as usize
     }
     /// The word a record stores for this slot.
+    #[inline]
     pub const fn word(self) -> u32 {
         self.0
     }

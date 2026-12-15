@@ -4,7 +4,6 @@ use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
-use quench_edge::LayoutId;
 
 impl Vm {
     /// The primary holderless shape and slot the field cache proves for this bytecode site,
@@ -22,7 +21,7 @@ impl Vm {
         let mut load = self.native_field_entry(site, cache)?;
         load.storage = receiver
             .and_then(|receiver| self.heap.object_record(receiver))
-            .filter(|object| object.exact_shape() == cache.receiver)
+            .filter(|object| object.exact_shape() == ShapeId::from_raw(cache.receiver))
             .and_then(Object::plain_property_storage);
         Some(load)
     }
@@ -41,16 +40,10 @@ impl Vm {
         atom: Atom,
     ) -> Option<crate::vm::engine_types::NativeFieldLoad> {
         let shape = self.heap.object_record(object)?.shape();
-        let slot = u16::try_from(self.shape_slot(shape, atom)?.index()).ok()?;
-        self.native_field_entry(
-            site,
-            FieldCache {
-                receiver: shape,
-                holder: NO_FIELD_HOLDER,
-                slot,
-                holder_id: NO_FIELD_HOLDER_LAYOUT,
-            },
-        )
+        let slot = self.shape_slot(shape, atom)?;
+        // A live shape can supply a wider slot than the cache can encode.
+        u16::try_from(slot.word()).ok()?;
+        self.native_field_entry(site, FieldCache::own(shape, slot))
     }
 
     #[inline]
@@ -201,7 +194,7 @@ impl Vm {
     /// link of its chain.
     fn inherited_constant(
         &self,
-        holder: u32,
+        holder: ShapeId,
         slot: u16,
     ) -> Option<crate::vm::engine_types::InheritedConstant> {
         let mut holders = Vec::new();
@@ -217,12 +210,6 @@ impl Vm {
         crate::vm::engine_types::InheritedConstant::of(holders)
     }
 
-    /// The layout id an entry keeps in `FieldCache::holder_id`, `None` where it keeps none.
-    /// For an own entry it is the receiver's layout (`formed`), for a holder entry the holder's.
-    fn entry_layout_id(entry: FieldCache) -> Option<LayoutId> {
-        (entry.holder_id != NO_FIELD_HOLDER_LAYOUT).then_some(entry.holder_id)
-    }
-
     /// The descriptor of one cache entry of `site`: its receiver's shape, its holder's where it names
     /// one, and the slot, which the shape that holds it must cover.
     fn native_field_entry(
@@ -233,25 +220,27 @@ impl Vm {
         if entry.receiver == NO_FIELD_RECEIVER {
             return None;
         }
-        let holder = (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder);
-        let owner = holder.unwrap_or(entry.receiver);
-        let storage_len = self.shapes.get(ShapeId::from_raw(owner).index())?.storage_len();
-        if usize::from(entry.slot) >= storage_len {
+        let receiver = ShapeId::from_raw(entry.receiver);
+        let holder = (entry.holder != NO_FIELD_HOLDER).then_some(ShapeId::from_raw(entry.holder));
+        let owner = holder.unwrap_or(receiver);
+        let storage_len = self.shapes.get(owner.index())?.storage_len();
+        if entry.slot.index() >= storage_len {
             return None;
         }
-        let specialization = self.field_shape_specialization(site, ShapeId::from_raw(entry.receiver))?;
+        let slot = entry.staged_slot();
+        let specialization = self.field_shape_specialization(site, receiver)?;
         let observed = self.heap.slot_facts(owner, entry.slot.index());
-        let layout = Self::entry_layout_id(entry);
+        let layout = (entry.holder_id != NO_FIELD_HOLDER_LAYOUT).then_some(entry.holder_id);
         Some(crate::vm::engine_types::NativeFieldLoad {
             specialization,
             cache: self.field_cache_index(site) as u32,
-            holder,
-            slot: entry.staged_slot(),
+            holder: holder.map(ShapeId::raw),
+            slot,
             storage_len,
             storage: None,
             ty: observed.ty(),
             slot_layout: if holder.is_none() { observed.layout() } else { None },
-            inherited: holder.and_then(|holder| self.inherited_constant(holder, entry.staged_slot())),
+            inherited: holder.and_then(|holder| self.inherited_constant(holder, slot)),
             function_shape: false,
             formed: layout.filter(|_| holder.is_none()),
             holder_id: layout.filter(|_| holder.is_some()),
