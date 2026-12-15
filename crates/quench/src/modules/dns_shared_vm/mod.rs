@@ -13,7 +13,8 @@ mod system;
 mod transport;
 mod wire;
 
-use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::host::NodeHost;
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, node_state};
 use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
@@ -141,15 +142,7 @@ pub(crate) fn channel_construct(
         .collect();
     let pending = c.array_rooted(&settings)?;
     let slot = channel_slot(c)?;
-    install_members(
-        c,
-        this,
-        &[
-            Member::Data(Key::Rooted(slot), DataValue::Capture(0)),
-        ],
-        Attrs::of(&[Attr::Writable]),
-        &[pending],
-    )?;
+    define_data(c, this, &[(Key::Rooted(slot), pending)], Attrs::of(&[Attr::Writable]))?;
     Ok(this)
 }
 
@@ -166,15 +159,7 @@ fn channel_of(c: &mut Context<'_>, this: RootId) -> Result<Option<RootId>, Roote
     let settings = c.array_like_values_rooted(held)?;
     let undefined = c.undefined();
     let id = channel(c, undefined, &settings)?;
-    install_members(
-        c,
-        this,
-        &[
-            Member::Data(Key::Rooted(slot), DataValue::Capture(0)),
-        ],
-        Attrs::of(&[Attr::Writable]),
-        &[id],
-    )?;
+    define_data(c, this, &[(Key::Rooted(slot), id)], Attrs::of(&[Attr::Writable]))?;
     let registry = channel_registry(c)?;
     let key = c.string_rooted("register");
     let register = c.get_property_rooted(registry, key)?;
