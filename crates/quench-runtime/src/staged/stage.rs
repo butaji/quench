@@ -484,3 +484,9 @@ pub trait Stage: Machine + crate::projection::Sealed {
         super::object::walk_prototypes(self, records, object, target, max_depth)
     }
 }
+
+/// The tagless-final algebra of the staged rows, under the name the analyses use: one `Sem` per
+/// interpretation. A row written over `Sem` runs as the interpreter (`Concrete`), a stencil
+/// (`StencilStage`), Cranelift (`Emit`), the fact solver (`Abstract`) or a recorder (`Trace`); an
+/// analysis is one more instance, not a second walk over the opcodes.
+pub use self::Stage as Sem;
