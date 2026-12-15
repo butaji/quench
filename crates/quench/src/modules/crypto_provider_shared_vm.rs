@@ -311,21 +311,27 @@ fn view_window(
     } else {
         typed_proto
     };
-    let mut values = Vec::new();
-    for name in ["buffer", "byteOffset", "byteLength"] {
-        let key = c.string_rooted(name);
-        let desc = c.own_property_descriptor_rooted(proto, key)?;
-        let getter = get(c, desc, "get")?;
-        values.push(c.call_rooted(getter, input, &[])?);
-    }
-    let &[buffer, offset, length] = values.as_slice() else {
-        unreachable!("three view getters are read");
-    };
+    let buffer = view_getter(c, proto, input, "buffer")?;
+    let offset = view_getter(c, proto, input, "byteOffset")?;
+    let length = view_getter(c, proto, input, "byteLength")?;
     Ok((
         buffer,
         c.to_number(offset)? as usize,
         c.to_number(length)? as usize,
     ))
+}
+
+/// Reads one of a view's getters from `proto`, called on `input`.
+fn view_getter(
+    c: &mut Context<'_>,
+    proto: RootId,
+    input: RootId,
+    name: &str,
+) -> Result<RootId, RootedError> {
+    let key = c.string_rooted(name);
+    let desc = c.own_property_descriptor_rooted(proto, key)?;
+    let getter = get(c, desc, "get")?;
+    c.call_rooted(getter, input, &[])
 }
 
 pub(crate) fn random_write(

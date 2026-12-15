@@ -40,27 +40,25 @@ thread_local! {
 members!(
     Member,
     "nodeTestReporters",
-    [
-        /// `tap(source)`, `dot(source)` and `junit(source)`: the reporter's async generator.
-        Tap,
-        Dot,
-        Junit,
-        /// `new spec()` and `new lcov()`: the Transform classes.
-        SpecConstruct,
-        LcovConstruct,
-        /// `spec`'s `_transform(event, encoding, callback)` and `_flush(callback)`.
-        SpecTransform,
-        SpecFlush,
-        /// `lcov`'s `_transform`: it reacts only to coverage events, which Quench does not produce.
-        LcovTransform,
-        /// The async iterator's `next`, `return`, `throw` and `[Symbol.asyncIterator]`.
-        Next,
-        Return,
-        Throw,
-        Iterator,
-        /// The settlement of the source's `next()` promise, captured with the iterator's state.
-        Settled,
-    ]
+    ReporterRoute,
+    {
+        // `tap(source)`, `dot(source)` and `junit(source)`: the reporter's async generator.
+        Export(ExportMember) [Tap, Dot, Junit],
+        // `new spec()`, `new lcov()` and their Transform methods.
+        Transform(TransformMember) [
+            /// `new spec()` and `new lcov()`: the Transform classes.
+            SpecConstruct,
+            LcovConstruct,
+            /// `spec`'s `_transform(event, encoding, callback)` and `_flush(callback)`.
+            SpecTransform,
+            SpecFlush,
+            /// `lcov`'s `_transform`: it reacts only to coverage events, which Quench does not produce.
+            LcovTransform,
+        ],
+        // The async iterator's `next`, `return`, `throw` and `[Symbol.asyncIterator]`, and the
+        // settlement of the source's `next()` promise, captured with the iterator's state.
+        Iterator(IteratorMember) [Next, Return, Throw, Iterator, Settled],
+    }
 );
 
 /// The `node:test/reporters` builtin, its exports built once.
@@ -127,45 +125,46 @@ fn exports_object(c: &mut Context<'_>, members: [(&str, RootId); 5]) -> Outcome 
 /// Dispatches a call of any `Member` function: the exports and Transform classes here, the
 /// async iterator's methods in `iterator_member`.
 pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
-    match current::<Member>(c)? {
-        Member::Tap => export(c, Style::Tap, args),
-        Member::Dot => export(c, Style::Dot, args),
-        Member::Junit => export(c, Style::Junit, args),
-        Member::SpecConstruct => construct(c, Some(Style::Spec { colors: false })),
-        Member::LcovConstruct => construct(c, None),
-        Member::SpecTransform => spec_transform(c, this, args),
-        Member::SpecFlush => spec_flush(c, this, args),
-        Member::LcovTransform => lcov_transform(c, args),
-        iterator => iterator_member(c, iterator, this, args),
+    match current::<Member>(c)?.route() {
+        ReporterRoute::Export(member) => match member {
+            ExportMember::Tap => export(c, Style::Tap, args),
+            ExportMember::Dot => export(c, Style::Dot, args),
+            ExportMember::Junit => export(c, Style::Junit, args),
+        },
+        ReporterRoute::Transform(member) => match member {
+            TransformMember::SpecConstruct => construct(c, Some(Style::Spec { colors: false })),
+            TransformMember::LcovConstruct => construct(c, None),
+            TransformMember::SpecTransform => spec_transform(c, this, args),
+            TransformMember::SpecFlush => spec_flush(c, this, args),
+            TransformMember::LcovTransform => lcov_transform(c, args),
+        },
+        ReporterRoute::Iterator(member) => iterator_member(c, member, this, args),
     }
 }
 
 /// The async iterator's `next`, `return`, `throw`, `[Symbol.asyncIterator]` and the source's
 /// settlement, each over the state it captured (or `this` for the iterator itself).
-fn iterator_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId]) -> Outcome {
+fn iterator_member(
+    c: &mut Context<'_>,
+    member: IteratorMember,
+    this: RootId,
+    args: &[RootId],
+) -> Outcome {
     match member {
-        Member::Next => with_state(c, next),
-        Member::Return => with_state(c, close_and_resolve),
-        Member::Throw => {
+        IteratorMember::Next => with_state(c, next),
+        IteratorMember::Return => with_state(c, close_and_resolve),
+        IteratorMember::Throw => {
             let ([reason], _) = leading::<1>(c, args);
             with_state(c, |c, state| {
                 close(c, state)?;
                 reject(c, reason)
             })
         }
-        Member::Iterator => Ok(this),
-        Member::Settled => {
+        IteratorMember::Iterator => Ok(this),
+        IteratorMember::Settled => {
             let ([result], _) = leading::<1>(c, args);
             with_state(c, |c, state| settled(c, state, result))
         }
-        Member::Tap
-        | Member::Dot
-        | Member::Junit
-        | Member::SpecConstruct
-        | Member::LcovConstruct
-        | Member::SpecTransform
-        | Member::SpecFlush
-        | Member::LcovTransform => unreachable!("not an async iterator member"),
     }
 }
 

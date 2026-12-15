@@ -322,23 +322,34 @@ impl CryptoError<'_> {
         }
     }
 
+    /// The message Node gives the error.
     fn message(&self) -> String {
-        self.formatted_message()
-            .or_else(|| self.named_or_carried_message())
-            .or_else(|| self.key_message())
-            .or_else(|| self.engine_message())
-            .unwrap_or_else(|| unreachable!("every crypto error has a message"))
-    }
-
-    /// Messages that name the value the error was raised with.
-    fn formatted_message(&self) -> Option<String> {
-        Some(match self {
+        match self {
             Self::InvalidDigest(Some(name)) => format!("Invalid digest: {name}"),
+            Self::InvalidDigest(None) => "Invalid digest".to_owned(),
+            Self::InvalidDigestUsed => "Invalid digest used".to_owned(),
             Self::InvalidState(Some(operation)) => {
                 format!("Invalid state for operation {operation}")
             }
+            Self::InvalidState(None) => "Invalid state".to_owned(),
+            Self::InvalidStateMessage(message) => (*message).to_owned(),
+            Self::UnknownCipher => "Unknown cipher".to_owned(),
+            Self::InvalidKeyLength => "Invalid key length".to_owned(),
+            Self::InvalidKeyLengthMessage(message) => (*message).to_owned(),
+            Self::InvalidKeyType(message) => (*message).to_owned(),
+            Self::InvalidIv => "Invalid initialization vector".to_owned(),
+            Self::InvalidAuthTag(message) => message.clone(),
+            Self::InvalidMessageLength => "Invalid message length".to_owned(),
+            Self::TimingSafeEqualLength => {
+                "Input buffers must have the same byte length".to_owned()
+            }
             Self::InvalidScryptParams(Some(reason)) => format!("Invalid scrypt params: {reason}"),
+            Self::InvalidScryptParams(None) => "Invalid scrypt params".to_owned(),
+            Self::ScryptInvalidParameter => "Invalid scrypt parameter".to_owned(),
+            Self::InvalidCurve => "Invalid EC curve name".to_owned(),
             Self::EcdhInvalidFormat(format) => format!("Invalid ECDH format: {format}"),
+            Self::EcdhInvalidPublicKey => "Public key is not valid for specified curve".to_owned(),
+            Self::OperationFailed(message) => (*message).to_owned(),
             Self::InvalidKeyObjectType(actual, expected) => {
                 format!("Invalid key object type {actual}, expected {expected}.")
             }
@@ -346,192 +357,28 @@ impl CryptoError<'_> {
                 format!("The selected key encoding {encoding} {reason}.")
             }
             Self::IncompatibleKey(what, how) => format!("Incompatible {what}: {how}"),
-            Self::EngineUnknown(id) => format!("Engine \"{id}\" was not found"),
-            Self::FeatureUnavailable(feature) => {
-                format!("{feature} is not available on this platform")
-            }
-            Self::InvalidDigest(..)
-            | Self::InvalidDigestUsed
-            | Self::InvalidState(..)
-            | Self::InvalidStateMessage(..)
-            | Self::UnknownCipher
-            | Self::InvalidKeyLength
-            | Self::InvalidKeyLengthMessage(..)
-            | Self::InvalidKeyType(..)
-            | Self::InvalidIv
-            | Self::InvalidAuthTag(..)
-            | Self::InvalidMessageLength
-            | Self::TimingSafeEqualLength
-            | Self::InvalidScryptParams(..)
-            | Self::ScryptInvalidParameter
-            | Self::InvalidCurve
-            | Self::EcdhInvalidPublicKey
-            | Self::OperationFailed(..)
-            | Self::InvalidJwk
-            | Self::JwkUnsupportedKeyType
-            | Self::UnknownDhGroup
-            | Self::SignKeyRequired
-            | Self::UnsupportedOperation
-            | Self::MissingPassphrase
-            | Self::MissingOption(..)
-            | Self::MissingArgs(..)
-            | Self::InvalidThis(..)
-            | Self::IllegalConstructor
-            | Self::UnknownEncoding(..)
-            | Self::InvalidArgTypeMessage(..)
-            | Self::IncompatibleOptionPair(..)
-            | Self::MissingOptionMessage(..)
-            | Self::MissingArgsMessage(..)
-            | Self::InvalidArgValueMessage(..)
-            | Self::Plain(..)
-            | Self::PlainType(..) => return None,
-        })
-    }
-
-    /// The text of the errors that carry it, and of the named-argument errors without a name.
-    fn named_or_carried_message(&self) -> Option<String> {
-        Some(match self {
-            Self::MissingOption(name) => format!("{name} is required"),
-            Self::InvalidThis(class) => format!("Value of \"this\" must be of type {class}"),
-            Self::UnknownEncoding(encoding) => format!("Unknown encoding: {encoding}"),
-            Self::InvalidAuthTag(message)
-            | Self::InvalidArgTypeMessage(message)
-            | Self::IncompatibleOptionPair(message)
-            | Self::MissingOptionMessage(message)
-            | Self::MissingArgsMessage(message)
-            | Self::InvalidArgValueMessage(message) => message.clone(),
-            Self::InvalidStateMessage(message)
-            | Self::InvalidKeyLengthMessage(message)
-            | Self::InvalidKeyType(message)
-            | Self::OperationFailed(message)
-            | Self::MissingArgs(message)
-            | Self::Plain(message)
-            | Self::PlainType(message) => (*message).to_owned(),
-            Self::InvalidDigest(None) => "Invalid digest".to_owned(),
-            Self::InvalidState(None) => "Invalid state".to_owned(),
-            Self::InvalidDigest(..)
-            | Self::InvalidDigestUsed
-            | Self::InvalidState(..)
-            | Self::UnknownCipher
-            | Self::InvalidKeyLength
-            | Self::InvalidIv
-            | Self::InvalidMessageLength
-            | Self::TimingSafeEqualLength
-            | Self::InvalidScryptParams(..)
-            | Self::ScryptInvalidParameter
-            | Self::InvalidCurve
-            | Self::EcdhInvalidFormat(..)
-            | Self::EcdhInvalidPublicKey
-            | Self::InvalidKeyObjectType(..)
-            | Self::IncompatibleKeyOptions(..)
-            | Self::IncompatibleKey(..)
-            | Self::InvalidJwk
-            | Self::JwkUnsupportedKeyType
-            | Self::UnknownDhGroup
-            | Self::SignKeyRequired
-            | Self::EngineUnknown(..)
-            | Self::UnsupportedOperation
-            | Self::MissingPassphrase
-            | Self::FeatureUnavailable(..)
-            | Self::IllegalConstructor => return None,
-        })
-    }
-
-    /// The fixed texts of the key and digest errors.
-    fn key_message(&self) -> Option<String> {
-        Some(match self {
-            Self::InvalidDigestUsed => "Invalid digest used".to_owned(),
-            Self::UnknownCipher => "Unknown cipher".to_owned(),
-            Self::InvalidKeyLength => "Invalid key length".to_owned(),
-            Self::InvalidIv => "Invalid initialization vector".to_owned(),
-            Self::InvalidMessageLength => "Invalid message length".to_owned(),
-            Self::TimingSafeEqualLength => {
-                "Input buffers must have the same byte length".to_owned()
-            }
-            Self::InvalidScryptParams(None) => "Invalid scrypt params".to_owned(),
-            Self::ScryptInvalidParameter => "Invalid scrypt parameter".to_owned(),
-            Self::InvalidCurve => "Invalid EC curve name".to_owned(),
-            Self::InvalidDigest(..)
-            | Self::InvalidState(..)
-            | Self::InvalidStateMessage(..)
-            | Self::InvalidKeyLengthMessage(..)
-            | Self::InvalidKeyType(..)
-            | Self::InvalidAuthTag(..)
-            | Self::InvalidScryptParams(..)
-            | Self::EcdhInvalidFormat(..)
-            | Self::EcdhInvalidPublicKey
-            | Self::OperationFailed(..)
-            | Self::InvalidKeyObjectType(..)
-            | Self::IncompatibleKeyOptions(..)
-            | Self::IncompatibleKey(..)
-            | Self::InvalidJwk
-            | Self::JwkUnsupportedKeyType
-            | Self::UnknownDhGroup
-            | Self::SignKeyRequired
-            | Self::EngineUnknown(..)
-            | Self::UnsupportedOperation
-            | Self::MissingPassphrase
-            | Self::FeatureUnavailable(..)
-            | Self::MissingOption(..)
-            | Self::MissingArgs(..)
-            | Self::InvalidThis(..)
-            | Self::IllegalConstructor
-            | Self::UnknownEncoding(..)
-            | Self::InvalidArgTypeMessage(..)
-            | Self::IncompatibleOptionPair(..)
-            | Self::MissingOptionMessage(..)
-            | Self::MissingArgsMessage(..)
-            | Self::InvalidArgValueMessage(..)
-            | Self::Plain(..)
-            | Self::PlainType(..) => return None,
-        })
-    }
-
-    /// The fixed texts of the public-key, JWK, engine and passphrase errors.
-    fn engine_message(&self) -> Option<String> {
-        Some(match self {
-            Self::EcdhInvalidPublicKey => "Public key is not valid for specified curve".to_owned(),
             Self::InvalidJwk => "Invalid JWK data".to_owned(),
             Self::JwkUnsupportedKeyType => "Unsupported JWK Key Type.".to_owned(),
             Self::UnknownDhGroup => "Unknown DH group".to_owned(),
             Self::SignKeyRequired => "No key provided to sign".to_owned(),
+            Self::EngineUnknown(id) => format!("Engine \"{id}\" was not found"),
             Self::UnsupportedOperation => "Unsupported crypto operation".to_owned(),
             Self::MissingPassphrase => "Passphrase required for encrypted key".to_owned(),
+            Self::FeatureUnavailable(feature) => {
+                format!("{feature} is not available on this platform")
+            }
+            Self::MissingOption(name) => format!("{name} is required"),
+            Self::MissingArgs(message) => (*message).to_owned(),
+            Self::InvalidThis(class) => format!("Value of \"this\" must be of type {class}"),
             Self::IllegalConstructor => "Illegal constructor".to_owned(),
-            Self::InvalidDigest(..)
-            | Self::InvalidDigestUsed
-            | Self::InvalidState(..)
-            | Self::InvalidStateMessage(..)
-            | Self::UnknownCipher
-            | Self::InvalidKeyLength
-            | Self::InvalidKeyLengthMessage(..)
-            | Self::InvalidKeyType(..)
-            | Self::InvalidIv
-            | Self::InvalidAuthTag(..)
-            | Self::InvalidMessageLength
-            | Self::TimingSafeEqualLength
-            | Self::InvalidScryptParams(..)
-            | Self::ScryptInvalidParameter
-            | Self::InvalidCurve
-            | Self::EcdhInvalidFormat(..)
-            | Self::OperationFailed(..)
-            | Self::InvalidKeyObjectType(..)
-            | Self::IncompatibleKeyOptions(..)
-            | Self::IncompatibleKey(..)
-            | Self::EngineUnknown(..)
-            | Self::FeatureUnavailable(..)
-            | Self::MissingOption(..)
-            | Self::MissingArgs(..)
-            | Self::InvalidThis(..)
-            | Self::UnknownEncoding(..)
-            | Self::InvalidArgTypeMessage(..)
-            | Self::IncompatibleOptionPair(..)
-            | Self::MissingOptionMessage(..)
-            | Self::MissingArgsMessage(..)
-            | Self::InvalidArgValueMessage(..)
-            | Self::Plain(..)
-            | Self::PlainType(..) => return None,
-        })
+            Self::UnknownEncoding(encoding) => format!("Unknown encoding: {encoding}"),
+            Self::InvalidArgTypeMessage(message)
+            | Self::IncompatibleOptionPair(message)
+            | Self::MissingOptionMessage(message)
+            | Self::MissingArgsMessage(message)
+            | Self::InvalidArgValueMessage(message) => message.clone(),
+            Self::Plain(message) | Self::PlainType(message) => (*message).to_owned(),
+        }
     }
 }
 
