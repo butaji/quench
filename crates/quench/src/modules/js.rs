@@ -3,7 +3,7 @@
 //! imports these words; it never re-states them.
 
 use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
-use quench_runtime::{HostFunctionId, RootId, RootedError, ValueType};
+use quench_runtime::{HostFunctionId, PromiseSnapshot, RootId, RootedError, ValueType};
 
 pub(crate) use quench_runtime::NativeContext as Context;
 
@@ -377,4 +377,67 @@ fn install_named_functions<O: Copy + Into<HostFunctionId>>(
         members.push(Member::Data(key, DataValue::Capture(slot)));
     }
     install_members(c, target, &members, attrs, &functions)
+}
+
+/// A new promise fulfilled with `value`: unlike `resolved`, a promise `value` is wrapped.
+pub(crate) fn new_resolved(c: &mut Context<'_>, value: RootId) -> Outcome {
+    let promise = c.pending_promise_rooted()?;
+    c.resolve_promise_rooted(promise, value)?;
+    Ok(promise)
+}
+
+/// `PromiseResolve(%Promise%, value)`: `value` itself when it is a promise of `%Promise%`.
+pub(crate) fn resolved(c: &mut Context<'_>, value: RootId) -> Outcome {
+    if c.is_promise_rooted(value)? {
+        let constructor = get(c, value, "constructor")?;
+        let global = c.global_root()?;
+        let promise = get(c, global, "Promise")?;
+        if c.strict_equal_rooted(constructor, promise)? {
+            return Ok(value);
+        }
+    }
+    new_resolved(c, value)
+}
+
+/// A new promise fulfilled with `undefined`.
+pub(crate) fn resolved_undefined(c: &mut Context<'_>) -> Outcome {
+    let promise = c.pending_promise_rooted()?;
+    let undefined = c.undefined();
+    c.resolve_promise_rooted(promise, undefined)?;
+    Ok(promise)
+}
+
+/// `PromiseReject(reason)`: a new promise rejected with `reason`.
+pub(crate) fn rejected(c: &mut Context<'_>, reason: RootId) -> Outcome {
+    let promise = c.pending_promise_rooted()?;
+    c.reject_promise_rooted(promise, reason)?;
+    Ok(promise)
+}
+
+pub(crate) fn is_pending(c: &mut Context<'_>, promise: RootId) -> Result<bool, RootedError> {
+    Ok(matches!(
+        c.promise_snapshot_rooted(promise)?,
+        Some(PromiseSnapshot::Pending)
+    ))
+}
+
+/// Resolves `promise` if it is still pending (a deferred's `resolve?.()`).
+pub(crate) fn settle(c: &mut Context<'_>, promise: RootId, value: RootId) -> Done {
+    if is_pending(c, promise)? {
+        c.resolve_promise_rooted(promise, value)?;
+    }
+    Ok(())
+}
+
+pub(crate) fn settle_undefined(c: &mut Context<'_>, promise: RootId) -> Done {
+    let undefined = c.undefined();
+    settle(c, promise, undefined)
+}
+
+/// Rejects `promise` if it is still pending (a deferred's `reject?.()`).
+pub(crate) fn fail(c: &mut Context<'_>, promise: RootId, reason: RootId) -> Done {
+    if is_pending(c, promise)? {
+        c.reject_promise_rooted(promise, reason)?;
+    }
+    Ok(())
 }

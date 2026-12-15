@@ -3,8 +3,8 @@
 use super::slot::Slot;
 use super::{invalid_type, ITERATOR_HIGH_WATER_MARK};
 use crate::modules::js::{
-    arg, call_method, captures, closure, get, get_slot, is_undefined, put, put_slot, Context,
-    Outcome,
+    arg, call_method, captures, closure, get, get_slot, is_undefined, new_resolved, put, put_slot,
+    rejected, Context, Outcome,
 };
 use crate::modules::stream_shared_vm::{number, on, remove_listener, truthy_member};
 use quench_runtime::{RootId, RootedError};
@@ -126,15 +126,7 @@ pub(crate) fn iterator_self(_: &mut Context<'_>, this: RootId, _: &[RootId]) -> 
 
 fn settled(c: &mut Context<'_>, value: RootId, done: bool) -> Outcome {
     let result = crate::modules::stream_shared_vm::iterator_result(c, value, done)?;
-    let promise = c.pending_promise_rooted()?;
-    c.resolve_promise_rooted(promise, result)?;
-    Ok(promise)
-}
-
-fn rejected(c: &mut Context<'_>, error: RootId) -> Outcome {
-    let promise = c.pending_promise_rooted()?;
-    c.reject_promise_rooted(promise, error)?;
-    Ok(promise)
+    new_resolved(c, result)
 }
 
 pub(crate) fn iterator_line(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
