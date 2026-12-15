@@ -3,7 +3,8 @@
 //! A site has one contiguous run of fields in property order, then its elements. Captured slots and fields share the same
 //! packing rule.
 use super::{CellWrite, Rep, SlotAt, closed_code, ir};
-use quench_runtime::staged::lifetime::{ConstantKind, ProofTable, StoredProof, StoredValue};
+use quench_runtime::staged::lifetime::{ProofTable};
+use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
 use quench_runtime::staged::closed_numbers::{Absent, absent_bytes, absent_number_bits};
 use quench_runtime::staged::error_class::{CLASS_WORD, ErrorClass, MESSAGE_WORD, RECORD_WORDS};
 use quench_runtime::staged::proofs::{EnvironmentCell, Site};

@@ -2,7 +2,8 @@
 //! they name: field, store, element, slot and environment plans, and the operand facts an operator reads by (`Absence`).
 use super::*;
 use quench_runtime::staged::demand::WrapProof;
-use quench_runtime::staged::lifetime::{ProofTable, StoredProof, Ticket};
+use quench_runtime::staged::lifetime::{ProofTable, Ticket};
+use quench_facts::held::{StoredProof};
 
 /// A store proof a plan names by ticket (`ClosedProofs::stored`), minted fresh by each query.
 pub type StoredTicket = Ticket<StoredProof>;
@@ -37,12 +38,12 @@ pub enum StoreAt {
 #[derive(Debug, Clone, Copy)]
 pub struct AllocatedRecord {
     word: ir::Value,
-    held: staged::lifetime::HeldLifetime,
+    held: quench_facts::held::HeldLifetime,
 }
 
 impl AllocatedRecord {
     /// The record at `word`, whose lifetime its proof gave as `held`.
-    pub fn new(word: ir::Value, held: staged::lifetime::HeldLifetime) -> Self {
+    pub fn new(word: ir::Value, held: quench_facts::held::HeldLifetime) -> Self {
         Self { word, held }
     }
 
@@ -52,7 +53,7 @@ impl AllocatedRecord {
     }
 
     /// The lifetime the record's placement proof gave it.
-    pub fn held(self) -> staged::lifetime::HeldLifetime {
+    pub fn held(self) -> quench_facts::held::HeldLifetime {
         self.held
     }
 }
@@ -324,7 +325,7 @@ impl staged::property::PlanSource for ClosedPlans {
             StoreAt::Folded => staged::property::StorePlan::Folded,
         })
     }
-    fn stored_proof(&self, _site: u16) -> Option<staged::lifetime::StoredProof> {
+    fn stored_proof(&self, _site: u16) -> Option<quench_facts::held::StoredProof> {
         match self.store? {
             StoreAt::Sealed(_, ticket) | StoreAt::Variable { proof: ticket, .. } => Some(self.proofs.stored.mint(ticket)),
             StoreAt::Folded => None,

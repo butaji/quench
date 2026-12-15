@@ -5,6 +5,10 @@
 //! The value encoding is imported from `quench-layout`, the one source shared with the runtime,
 //! the stencil crate, and AOT replay, so the bits this crate tests are the bits the runtime writes.
 
+#![no_std]
+#[cfg(test)]
+extern crate std;
+
 mod engine_facts;
 mod family;
 mod found;

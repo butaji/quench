@@ -9,7 +9,7 @@
 //! 32 bits of a sum are the sum of its operands' low 32 bits. A chain of wrapping sums ending in a ToInt32 therefore
 //! equals the exact computation's, and a value whose readers observe all of it never wraps.
 use super::int32_facts::{Int32Facts, sums_exactly};
-use super::lifetime::Minted;
+use quench_facts::held::Minted;
 use super::{DecodeContext, NumberOperation, Operation, TruthRule};
 use crate::bitset::{BitRows, BitSet, INLINE_WORDS, slot_bit, words_contain, words_for};
 use crate::bytecode::unfold::visit_reads;

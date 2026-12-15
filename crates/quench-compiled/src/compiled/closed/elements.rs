@@ -141,7 +141,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             _ => word,
         };
         let proof = self.plans.proofs.stored.mint(store.store);
-        let stored = staged::lifetime::StoredValue::with(word, proof);
+        let stored = quench_facts::held::StoredValue::with(word, proof);
         if let Some(step) = store.step {
             return self.stepped_store(stage, step, store.place, stored);
         }
@@ -263,14 +263,14 @@ impl<'p, H: Homes> staged::PropertyFrame<Emit<'_, '_>> for ClosedFrame<'_, 'p, H
         &mut self,
         stage: &mut Emit<'_, '_>,
         register: Register,
-        proof: staged::lifetime::StoredProof,
+        proof: quench_facts::held::StoredProof,
     ) -> Option<()> {
         let Some(StoreAt::Variable { variable, rep, .. }) = self.plans.store else {
             return None;
         };
         let (word, held) = self.operand(stage, Operand::register(register))?;
         let converted = convert(stage.builder, word, held, rep).ok()?;
-        let value = staged::lifetime::StoredValue::with(converted, proof);
+        let value = quench_facts::held::StoredValue::with(converted, proof);
         stage.builder.def_var(variable, value.word());
         Some(())
     }

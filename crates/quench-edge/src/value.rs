@@ -2,7 +2,7 @@
 //! that `F` holds of its word. The only ways in are `Value::from_raw` (every word is `Any`) and `Value::prove`, which
 //! checks a fact; the only way down is `narrow`, a pattern match over the facts a word can have. Widening is `From`.
 
-use std::marker::PhantomData;
+use core::marker::PhantomData;
 
 use crate::family::record_index;
 use crate::fact::{Any, DirectObject, Function, Int32, Number, Object, Str, Weaker, Word};

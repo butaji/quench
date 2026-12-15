@@ -3,7 +3,7 @@
 //! (`collect_sweep`). The strings sweep beside them on a pool worker (`StoppedStringSweep`).
 
 use super::box_slab::BoxSlab;
-use super::collection_entries::CollectionArenas;
+use super::collection_entries::{CollectionArenas, release_entries};
 use super::element_arena::ElementArena;
 use super::*;
 use crate::vm::activation::GeneratorRecord;
@@ -251,7 +251,7 @@ impl StoppedRecordSweep<'_> {
                 RecordSweep::Dead(_record_id, collection) => {
                     self.properties
                         .release_ordinary(collection.object.properties(self.extras));
-                    collection.entries.release(self.collection_arenas);
+                    release_entries(&collection.entries, self.collection_arenas);
                 }
             })
     }

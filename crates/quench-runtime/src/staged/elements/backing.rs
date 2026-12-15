@@ -2,7 +2,7 @@
 //! and its length, the proofs that make it writable, and the element reads through it.
 
 use super::*;
-use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
+use crate::heap::{CollectionLayout, ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OWNERS_OFFSET};
 use super::super::stage::{Family, family_base, id_of_bits};
 use super::super::{ArenaStage, Table};
 
@@ -247,13 +247,6 @@ pub fn plain_array_of<S: ArenaStage>(
     let prototype = super::super::object::proto_link(stage, object);
     let linked = stage.eq_imm(prototype, u64::from(link));
     stage.guard(linked, miss)
-}
-
-/// A Map or Set record's size and where its object part starts.
-#[derive(Clone, Copy)]
-pub struct CollectionLayout {
-    pub record_size: usize,
-    pub object_offset: usize,
 }
 
 /// Proves `base` a Map or Set (a direct collection), of exact shape `shape` and prototype link

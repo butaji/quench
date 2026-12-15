@@ -15,12 +15,10 @@ pub(crate) mod record_heads;
 pub(crate) mod encodings;
 
 /// The value encoding: tags, handle bits and the narrow layout (`words`, `ValueLayout`, `NarrowLayout`).
-#[path = "../../quench-layout/src/value_encoding.rs"]
-pub(crate) mod value_encoding;
+pub(crate) use quench_layout::value_encoding;
 
 /// The object, array and record words (storage forms, tags, prototype ranges, record blocks).
-#[path = "../../quench-layout/src/object_encoding.rs"]
-pub(crate) mod object_encoding;
+pub(crate) use quench_layout::object_encoding;
 
 /// The object extras record's layout, as the stencils read it (`ExtrasRecordWords`).
 #[path = "../../quench-runtime/src/staged/object_extras.rs"]

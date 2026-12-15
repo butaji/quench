@@ -10,7 +10,7 @@ use crate::staged::ArenaStage;
 use super::{Frame, Stage, Step, elements, entry, value};
 use crate::bytecode::Register;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
-use crate::vm::for_in_valid::OFFSET_MASK;
+use quench_facts::for_in::OFFSET_MASK;
 
 /// Continue where register `register` holds an object, which `RequireIteratorResult` accepts: a
 /// direct object or array record by its own word, else any other object kind the frame's

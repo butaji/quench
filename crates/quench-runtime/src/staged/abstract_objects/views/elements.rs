@@ -2,7 +2,8 @@
 //! bytes only while the final use check proves their order and isolation.
 use super::*;
 use crate::bitset::BitSet;
-use crate::staged::program_set::{ConstantId, ProgramSet};
+use crate::staged::program_set::{ProgramSet};
+use quench_facts::ids::{ConstantId};
 use crate::staged::typed_elements::{
     NATIVE_LITTLE_ENDIAN, NativeKind, element_number, element_word,
 };

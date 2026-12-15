@@ -2,9 +2,10 @@
 //! upkeep, compaction, and the registered iterators. Every change to which runs an entry holds
 //! goes through here.
 
+use quench_facts::collection::ArenaEntries;
 use super::super::{Compaction, HOLE, LINEAR_SCAN_ENTRIES, index, slot_count};
 use super::{
-    ArenaEntries, ArenaEntry, CollectionArenas, EntriesViewMut, alloc_run, release_run, run_of,
+    ArenaEntry, CollectionArenas, EntriesViewMut, alloc_run, release_run, run_of,
     run_of_mut,
 };
 use crate::heap::growth::{GrowthPolicy, grown_capacity};

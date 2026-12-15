@@ -10,7 +10,8 @@ use super::Stage;
 use super::value::{Kind, is_kind};
 use crate::Value;
 #[cfg(not(stencil_build))]
-use super::program_set::{ProgramSet, TextId};
+use super::program_set::{ProgramSet};
+use quench_facts::ids::{TextId};
 
 /// Preserve the integer subtype until the consumer chooses its representation.
 #[derive(Clone, Copy, Debug)]

@@ -9,6 +9,7 @@
 //! Only representation is decided here; what an operation computes never is.
 
 use crate::bytecode::{Operand, Register};
+use crate::stage::bound_stage;
 use crate::codes::*;
 use crate::layout::{CONTEXT_THIS, JS_STEP_LOCAL_COUNT, JS_STEP_NATIVE_LOCALS};
 pub(crate) use crate::places_proof::index_of;
@@ -35,7 +36,7 @@ pub(crate) fn number_step<const KIND: u8>(
     operation: NumberOperation,
     _: Kind<KIND>,
 ) -> Option<u64> {
-    match numeric::step_of::<KIND, _, _>(&mut Concrete::from_hole(0), frame, operation) {
+    match numeric::step_of::<KIND, _, _>(&mut bound_stage(&frame.s, 0), frame, operation) {
         Step::Value(word) => Some(word),
         _ => None,
     }
@@ -246,7 +247,7 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
         Representation::Int32 | Representation::Int64 => Some(word as u32 != 0),
         Representation::Float64 => Some(stage().number_truthy(word)),
         Representation::Tagged => {
-            let (undecided, truthy) = value::tagged_truthiness(&mut stage(), word);
+            let (undecided, truthy) = value::tagged_truthiness(&mut bound_stage(s, 0), word);
             if undecided {
                 string_truthy(s, word)
             } else {
@@ -261,7 +262,7 @@ fn truthy<const P: u8, const H: u8>(s: &S) -> Option<bool> {
 /// string form the record does not hold flat (a rope, a slice), which leaves the row.
 #[inline(always)]
 fn string_truthy(s: &S, word: u64) -> Option<bool> {
-    let mut stage = stage();
+    let mut stage = bound_stage(s, 0);
     let bases = string_bases(payload(s));
     let string = strings::flat_string(&mut stage, bases, word, ())?;
     Some(string.length != 0)

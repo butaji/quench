@@ -1,6 +1,6 @@
 //! Effects proved by running one staged row.
 use super::{Operand, Register, Slot};
-use crate::staged::program_set::TextId;
+use quench_facts::ids::TextId;
 
 /// The operation a row delegated to the abstract frame. Calls are realized by the
 /// flow driver. Named accesses carry the actual receiver, including local bases.

@@ -306,7 +306,7 @@ mod tests {
         assert_eq!(ArgFact::join_all([object, rival].into_iter()).shape, None);
         let number = ArgFact::new(NUMBER_LANGUAGE, None);
         assert_eq!(ArgFact::join_all([object, number].into_iter()).shape, Some(SHAPE));
-        assert_eq!(ArgFact::join_all(std::iter::empty()), ArgFact::UNKNOWN);
+        assert_eq!(ArgFact::join_all(core::iter::empty()), ArgFact::UNKNOWN);
     }
 
     #[test]

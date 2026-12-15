@@ -263,7 +263,7 @@ impl Homes for Registers<'_> {
     fn string_address(
         &self,
         builder: &mut Builder<'_>,
-        text: quench_runtime::staged::program_set::TextId,
+        text: quench_facts::ids::TextId,
     ) -> Option<ir::Value> {
         Some(super::module::data_address(builder, self.module.string_data(text)?))
     }

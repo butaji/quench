@@ -2125,6 +2125,7 @@ dependencies = [
  "quench-compiled",
  "quench-edge",
  "quench-emit",
+ "quench-facts",
  "quench-layers",
  "quench-lua",
  "quench-regexp",

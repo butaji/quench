@@ -230,12 +230,13 @@ pub(crate) use string_record::StringRecord;
 use string_arena::StringArenas;
 mod string_atoms;
 pub use record_layouts::{
-    NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
+    CollectionLayout, NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
     NATIVE_FUNCTION_LAYOUT, NATIVE_ITERATOR_LAYOUT, NATIVE_OBJECT_LAYOUT,
     NATIVE_RECORD_CURSOR_LAYOUT, PropertyStoreLayout, absent_environment_storage,
 };
 mod small_strings;
 mod string_parts;
+pub use quench_facts::collection::ArenaEntries;
 pub use small_strings::{
     FlatText, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, SmallParts, is_small_string,
 };
@@ -245,7 +246,7 @@ mod weak;
 pub use buffer_bytes::{BufferBytes, BufferRead, buffer_relocations_address, view_epoch};
 pub use cell::*;
 pub(crate) use collection_entries::{
-    ArenaEntries, ArenaEntry, EntriesView, EntriesViewMut, WeakMapEntries,
+    ArenaEntry, EntriesView, EntriesViewMut, WeakMapEntries,
     WeakSetEntries, number_key_hash,
 };
 pub(crate) use element_arena::{ElementArena, ElementRead};

@@ -9,9 +9,9 @@ use quench_layers::engine::closed::{Flow, Rep};
 use quench_layers::engine::closed_code as code;
 use quench_layers::engine::closed_code::ir::types;
 use quench_runtime::bytecode::{Operand, Register};
-use quench_runtime::staged::lifetime::Returnable;
+use quench_runtime::staged::lifetime::{Returnable, returnable};
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::thrown::Thrown;
+use quench_facts::thrown::Thrown;
 
 impl Definer<'_, '_, '_> {
     /// The control a row ends in that the driver realizes: a return, or a refusal for a raise or branch table.
@@ -59,14 +59,14 @@ impl Definer<'_, '_, '_> {
     /// The return proof of `register` before the row being defined: its value may leave the activation.
     pub(super) fn returnable_at(&self, register: Register) -> Result<Returnable, Missing> {
         let held = self.proven(|proofs| proofs.lifetime_at(self.index, self.row, register));
-        held.returnable().ok_or(Missing::Escapes { via: "a return", held })
+        returnable(held).ok_or(Missing::Escapes { via: "a return", held })
     }
 
     /// The return proof of the function's result over all its returns (`Proofs::lifetime_returned`), for a row that returns
     /// the value it defines.
     pub(super) fn returned_value(&self) -> Result<Returnable, Missing> {
         let held = self.proven(|proofs| proofs.lifetime_returned(self.index));
-        held.returnable().ok_or(Missing::Escapes { via: "a return", held })
+        returnable(held).ok_or(Missing::Escapes { via: "a return", held })
     }
 
     /// Returns `register` as the signature returns it; the entry returns status 0.

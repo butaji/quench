@@ -52,7 +52,7 @@ pub struct Solved {
     pub exits: Exits,
     /// The kinds a handler binds, by the handler's target pc: the join of the kinds of every throw that enters it
     /// (`Flow::caught_targets`). A handler no throw enters has no entry.
-    pub caught: Vec<(u32, crate::staged::thrown::Caught)>,
+    pub caught: Vec<(u32, quench_facts::thrown::Caught)>,
     pub count: Count,
     /// What the readers of each register observe of its value after each instruction (`demand`). An open solve
     /// computes none, so every reader observes its value whole.
@@ -188,11 +188,11 @@ struct Flow<'a> {
     /// What the function throws out of itself: the values raised where no handler of their block catches them.
     thrown: Slot,
     /// The kinds of the values in `thrown` (`escape`).
-    thrown_kinds: crate::staged::thrown::Caught,
+    thrown_kinds: quench_facts::thrown::Caught,
     /// What each block's raises and throwing calls leave to its handlers (`escape`): the thrown value a catch binds.
     caught: Vec<Slot>,
     /// The kinds of each block's raises that reach a handler, none where none does (`escape`).
-    caught_kinds: Vec<crate::staged::thrown::Caught>,
+    caught_kinds: Vec<quench_facts::thrown::Caught>,
     count: Count,
     masks: &'a LiveMasks,
     open: Option<&'a mut Open>,
@@ -226,9 +226,9 @@ impl<'a> Flow<'a> {
             induction: induction.clone(),
             returned: Slot::UNSET,
             thrown: Slot::UNSET,
-            thrown_kinds: crate::staged::thrown::Caught::NONE,
+            thrown_kinds: quench_facts::thrown::Caught::NONE,
             caught: vec![Slot::UNSET; blocks.ranges.len()],
-            caught_kinds: vec![crate::staged::thrown::Caught::NONE; blocks.ranges.len()],
+            caught_kinds: vec![quench_facts::thrown::Caught::NONE; blocks.ranges.len()],
             count: Count::Pending,
             masks,
             open: None,

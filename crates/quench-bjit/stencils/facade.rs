@@ -54,15 +54,12 @@ mod binding;
 mod int_range;
 #[path = "../../quench-runtime/src/typed_ir/int_type.rs"]
 mod int_type;
-#[path = "../../quench-edge/src/lattice.rs"]
-mod lattice_trait;
 #[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
 mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
 mod representation;
 // The binary64 fields the runtime's Number conversions read (`float_layout.rs`), included unchanged.
-#[path = "../../quench-layout/src/float_layout.rs"]
-pub(crate) mod float_layout;
+pub(crate) use quench_layout::float_layout;
 
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
 /// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
@@ -70,7 +67,7 @@ pub(crate) mod typed_ir {
     pub(crate) use super::binding::{BindingTime, Division, Proof};
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
-    pub(crate) use super::lattice_trait::Lattice;
+    pub(crate) use quench_edge::Lattice;
     pub(crate) use super::representation::Representation;
 }
 
@@ -110,7 +107,7 @@ pub(crate) mod heap {
         ELEMENT_RUN_OTHERS_OFFSET, ELEMENT_RUN_OWNERS_OFFSET, ELEMENT_RUN_STRIDE, ENCODED_LEN,
         ENVIRONMENT_RUN_FLAGS_OFFSET, ENVIRONMENT_RUN_HEADER_BYTES, ENVIRONMENT_RUN_LEN_OFFSET,
         ENVIRONMENT_RUN_SPARSE, ENVIRONMENT_RUN_STRIDE, ENVIRONMENT_RUN_TAG,
-        LEN_FLAGS_MASK, NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
+        CollectionLayout, LEN_FLAGS_MASK, NARROW_LEN, NATIVE_ARRAY_LAYOUT, NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT,
         NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT,
         NATIVE_TYPED_ARRAY_LAYOUT, Origin, OTHERS_UNKNOWN,
         SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TypedArrayKind,

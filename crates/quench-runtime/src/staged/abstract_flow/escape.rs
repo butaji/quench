@@ -2,18 +2,19 @@
 //! call joins into the block's handlers (`Flow::caught`, `Flow::caught_kinds`), what the function throws out of itself,
 //! and the kinds each handler binds (`Flow::caught_targets`).
 use super::*;
-use crate::staged::thrown::{Caught, Thrown};
+use quench_facts::thrown::{Caught, Thrown};
+use crate::staged::thrown::raised;
 
 impl Flow<'_> {
     /// Joins what the call at `pc` throws out of this block: what its callee throws out of itself, or the host edge's
-    /// declared throws (`host_edges::throws`), and the TypeError of a failed edge test (`escape_edge_test`). A host
+    /// declared throws (`host_throws`), and the TypeError of a failed edge test (`escape_edge_test`). A host
     /// edge's row completes normally, so only its declaration says what it throws.
     pub(super) fn escape_callee(&mut self, block: usize, pc: usize, call: bool) {
         if !call {
             return;
         }
         let effect = self.effect_at(pc);
-        if let Some(declared) = effect.and_then(crate::staged::host_edges::throws) {
+        if let Some(declared) = effect.and_then(crate::staged::thrown::host_throws) {
             if !declared.is_empty() {
                 self.escape_kinds(block, Slot::ANY, declared);
             }
@@ -60,7 +61,7 @@ impl Flow<'_> {
 
     /// Joins the raise of `thrown`, whose kinds are those `Caught::raised` names, into this block (`escape_kinds`).
     fn escape(&mut self, block: usize, thrown: Slot) {
-        let kinds = Caught::raised(self.stage.get_mut(), thrown);
+        let kinds = raised(self.stage.get_mut(), thrown);
         self.escape_kinds(block, thrown, kinds);
     }
 

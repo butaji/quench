@@ -1,7 +1,7 @@
 //! Row-lookup facts: an engine table answered for a key. The rows stay in the engine; this crate mints the proof that
 //! the table answered. Each table is one `Tag`, so each lookup is one fact and never a fact shared by two tables.
 
-use std::marker::PhantomData;
+use core::marker::PhantomData;
 
 use crate::proof::{Fact, Proven, check_with, proven, sealed::Sealed};
 

@@ -8,7 +8,7 @@
 
 use super::machine::Staged;
 use super::Stage;
-use super::lifetime::StoredValue;
+use quench_facts::held::StoredValue;
 use super::machine::{Lane, Machine, MachineScalar, Unary};
 use super::region::Region;
 

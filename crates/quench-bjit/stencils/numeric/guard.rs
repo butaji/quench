@@ -1,13 +1,14 @@
 //! The guards that prove a place's representation, and the unboxing rows that take the proof from the caller.
 
 use super::*;
+use crate::stage::bound_stage;
 
 /// Branches to the taken successor unless the first operand is what the destination holds: a
 /// pinned int32 register takes the int word, a pinned double a Number, an int slot is tested
 /// for an int word, any other destination for a Number.
 #[inline(always)]
 pub(super) fn guard_row<const D: u8>(mut frame: Places) -> Out {
-    let (mut stage, operand) = (Concrete::from_hole(0), Operand::register(LEFT));
+    let (mut stage, operand) = (bound_stage(&frame.s, 0), Operand::register(LEFT));
     let proved = match D {
         PIN..=LAST_INT_PIN => frame
             .int_operand(&mut stage, operand, ())
@@ -39,7 +40,7 @@ pub(super) fn unbox_row(mut frame: Places) -> Out {
     let word = read_place::<MEM, { LEFT as u8 }>(&frame.s);
     let value = if is_int_bits(word) { widen(word) } else { word };
     frame.write(
-        &mut Concrete::from_hole(0),
+        &mut bound_stage(&frame.s, 0),
         DEST,
         value,
         Representation::Float64,
@@ -53,7 +54,7 @@ pub(super) fn unbox_row(mut frame: Places) -> Out {
 pub(super) fn unbox_int_row(mut frame: Places) -> Out {
     let word = read_place::<MEM, { LEFT as u8 }>(&frame.s);
     frame.write(
-        &mut Concrete::from_hole(0),
+        &mut bound_stage(&frame.s, 0),
         DEST,
         word as u32 as u64,
         Representation::Int32,

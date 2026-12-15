@@ -7,7 +7,7 @@
 //! record's `ArenaEntries`. Changes go through `with_map_entries_mut` and `with_set_entries_mut`,
 //! which store the record back and charge the payload it grew by.
 
-use super::super::collection_entries::CollectionArenas;
+use super::super::collection_entries::{CollectionArenas, payload_bytes_of, release_entries};
 use super::super::{
     ArenaEntries, ArenaEntry, CollectionRecord, EntriesView, EntriesViewMut, Heap, Object,
     SymbolData, SymbolKind, WasmGcRecord,
@@ -24,11 +24,11 @@ fn change_entries<T: ArenaEntry, R, F>(
 where
     F: FnOnce(&mut EntriesViewMut<'_, T>) -> R,
 {
-    let before = entries.payload_bytes();
+    let before = payload_bytes_of(&entries);
     let mut view = EntriesViewMut::new(arenas, *entries);
     let result = change(&mut view);
     *entries = view.into_entries();
-    (result, entries.payload_bytes().saturating_sub(before))
+    (result, payload_bytes_of(&entries).saturating_sub(before))
 }
 
 impl Heap {
@@ -192,10 +192,10 @@ impl Heap {
             return false;
         };
         let entries = unsafe { self.collection_records.get_live_mut(target_id) }.entries_mut();
-        let before = entries.payload_bytes();
-        entries.release(&mut self.collection_arenas);
+        let before = payload_bytes_of(&entries);
+        release_entries(&entries, &mut self.collection_arenas);
         *entries = copy;
-        let grown = entries.payload_bytes().saturating_sub(before);
+        let grown = payload_bytes_of(&entries).saturating_sub(before);
         self.charge_payload_growth(grown);
         true
     }
