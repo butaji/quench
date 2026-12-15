@@ -236,33 +236,6 @@ impl Vm {
         self.iteration_step(iterator, method) == IterationStep::Generator
     }
 
-    /// The step `steps_as_generator` admits: `next()` of `generator` called as the general
-    /// path calls the native `method` (`call_native_activated`, `call_native`), with a result
-    /// only the step's `done` and `value` reads observe (`reused_iterator_result`), or the
-    /// delegate's own result a `yield*` passes on.
-    pub fn generator_iteration_step(
-        &mut self,
-        p: &ResidualProgram,
-        method: Value,
-        generator: Value,
-    ) -> Result<Value, JsError> {
-        self.as_native_activation(Native::GeneratorNext, method, |vm| {
-            vm.check_execution_interrupt()?;
-            let step = vm.with_call_roots([generator], |vm| {
-                vm.resume_generator_step(p, generator, &[], None)
-            })?;
-            Ok(match step {
-                super::super::generator::GeneratorStep::Yielded(value) => {
-                    vm.reused_iterator_result(value, false)
-                }
-                super::super::generator::GeneratorStep::Done(value) => {
-                    vm.reused_iterator_result(value, true)
-                }
-                super::super::generator::GeneratorStep::Delegated(result) => result,
-            })
-        })
-    }
-
     pub(super) fn array_iterator_item(
         &mut self,
         p: &ResidualProgram,

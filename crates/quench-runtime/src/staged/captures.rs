@@ -43,7 +43,7 @@ mod tests {
     use super::*;
     use crate::Value;
     use crate::staged::test_frame::{Hooks, TestFrame};
-    use crate::bytecode::{Op, Operand, Register, WideInstruction};
+    use crate::bytecode::{Op, Register, WideInstruction};
     use crate::staged::Edge;
 
     /// A frame of three registers over a function's capture slots, as the interpreter's access sees

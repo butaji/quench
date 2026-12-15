@@ -3,7 +3,6 @@
 //! inputs, as a single-file image never had (`LinkedFile::default`).
 use super::Realm;
 use super::refusal::Rule;
-use crate::aot::DependencyGraph;
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::LinkedFile;
 

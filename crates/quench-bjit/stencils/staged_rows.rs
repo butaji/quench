@@ -23,7 +23,6 @@ use crate::codes::{
     STAGED_VOID, any_double,
 };
 use crate::places::{DEST, LEFT, Places, RIGHT, finish, number_step};
-use crate::stage::StencilStage;
 use crate::staged::numeric::{BitwiseNotOperation, RemainderOperation};
 use crate::staged::stencil_rows::{
     step_coercible_of, step_equality_of, step_initialize_local_of, step_relation_value_of,

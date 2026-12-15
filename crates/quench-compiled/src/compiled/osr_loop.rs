@@ -52,8 +52,6 @@ use crate::compiled::tier_policy::{
 pub mod function;
 #[path = "osr_loop/helpers.rs"]
 mod helpers;
-#[path = "osr_loop/inlining.rs"]
-pub mod inlining;
 #[path = "osr_loop/iteration.rs"]
 pub mod iteration;
 #[path = "osr_loop/lifetime.rs"]

@@ -9,9 +9,7 @@
 //! ToInt32 modulo the width for a store, the binary32 rounding of a float store.
 
 use super::region::Region;
-use super::typed_view::{TypedRecords, kind_view};
 use super::{NumericStage, Stage};
-use crate::heap::NO_KIND;
 
 /// Bytes in a 16-bit element.
 const HALF_WORD_BYTES: usize = size_of::<u16>();
@@ -71,21 +69,6 @@ impl DataViewElement {
 pub struct DataViewWords<W> {
     pub values: W,
     pub length: W,
-}
-
-/// The view of the DataView `base`, proved for an access (`writable` to store): `None` (leaving at `miss`) for any other
-/// value, a record that is no DataView (its kind is not `NO_KIND`), a stale or detached record, or (to store) bytes another
-/// buffer shares.
-#[inline(always)]
-pub fn prove_data_view<S: Stage>(
-    stage: &mut S,
-    records: TypedRecords<S::Word>,
-    base: S::Word,
-    writable: bool,
-    miss: S::Miss,
-) -> Option<DataViewWords<S::Word>> {
-    let (values, length) = kind_view(stage, records, base, NO_KIND, writable, miss)?;
-    Some(DataViewWords { values, length })
 }
 
 /// The address of the element at `index` (an int32 word) of `view`, leaving at `miss` where the index is negative or the

@@ -100,10 +100,6 @@ pub const fn return_status_pc(status: u32) -> Option<u32> {
     }
 }
 
-/// The bits of a record's word its completion's PC is read from: the trampoline keeps their low 32
-/// bits, which its IR narrows into the status word after the add of `GENERAL_RETURN_STATUS_BASE`.
-pub const RETURN_PC_MASK: u32 = u32::MAX;
-
 /// The discriminant table of the compiled status words: the one definition the stencils and the host
 /// both read. Each named status is a word a body or entry returns; a return status (`return_status`)
 /// is the one status that is not named, it names a record.

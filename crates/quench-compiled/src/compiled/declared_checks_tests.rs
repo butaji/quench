@@ -1,10 +1,6 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
-use quench_runtime::ValueType;
-use quench_runtime::bytecode::Function;
-use quench_runtime::typed_ir::language_bit;
 
 use crate::compiled::declared_checks::*;
 use quench_runtime::typed_ir::ANY_LANGUAGES;

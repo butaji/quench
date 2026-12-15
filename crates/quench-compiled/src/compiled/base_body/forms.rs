@@ -2,23 +2,12 @@
 //! that holds it runs as the interpreter does, with the interpreter's step behind a fast arm.
 
 use crate::compiled::prelude::*;
-use crate::compiled::base_region::callees::{Callees, InlineBody};
-use crate::compiled::base_region::function::{Body, BodySpec, ClassProto, build_body};
-use crate::compiled::base_region::{Known, RealmProof, SymbolSite};
-use crate::compiled::lane_facts::bind_callees;
-use crate::compiled::region_facts::StableFacts;
-use quench_runtime::bytecode::{Atom, FieldLookup, Register, WideInstruction};
-use quench_runtime::typed_ir::Type;
-use quench_runtime::vm::global_facts::GlobalTable;
 use crate::compiled::base_body::lane_methods::{CompiledBaseBodyVm, LaneMethodOps2, LaneMethodOps3};
-use quench_runtime::bytecode::{
-    ControlFlowLayout, Function, Operand, ResidualProgram, };
 use quench_runtime::staged::Stage as _;
 use quench_runtime::staged::machine::{
     MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,
 };
 use quench_runtime::vm::specializer::Specializer as _;
-use crate::compiled::object_slots::NativeFieldLoad;
 
 use crate::compiled_unit_tests::compiled_base_body_tests::{run_after, run_both, run_in};
 use crate::compiled::base_region::fast_rows;

@@ -46,7 +46,6 @@ pub mod specializer;
 #[cfg(unix)]
 pub use engine_types::NativeFaultHandler;
 pub use native_code::{IsaBaseline, NativeTarget};
-pub mod shape_stability;
 pub mod shape_transitions;
 pub mod snapshot;
 pub mod startup_intrinsics;

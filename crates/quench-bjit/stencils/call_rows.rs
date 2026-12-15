@@ -47,7 +47,7 @@
 //! the interpreter runs.
 
 use crate::codes::{LAST_INT_PIN, PIN, PINF};
-use crate::direct_frame::{Direct, LEXICAL, SLOPPY, STRICT};
+use crate::direct_frame::{Direct};
 use crate::words::{payload, word_at};
 use crate::layout::call_record::{
     DirectHole, HelperHole, LANE_BODY_RETIRED, Leave, Outcome, helper_outcome,
@@ -56,12 +56,11 @@ use crate::layout::{JS_STEP_CALLEE_ACC, JS_STEP_LANE_CONTEXT, JS_STEP_RESIDUAL, 
 use crate::stage::{StencilStage, bound_stage};
 use crate::staged::call_outcome::{
     CallOutcome, LANE_BODY_NOT_ENTERED, LANE_BODY_RETURNED, NATIVE_JS_STOPPED, TERMINATED_STATUS, Word,
-    return_status,
 };
 use crate::staged::protocol::step_leave_of;
 use crate::staged::region::Region;
 use crate::staged::{Held, Pinned, Stage, Step};
-use crate::words::{Out, S, dead, hole64, leaving};
+use crate::words::{S, dead, hole64, leaving};
 use crate::{HOLE_NEXT, HOLE_TAKEN, HOLE_EXIT0, Value};
 #[cfg(fixed_rows)]
 use crate::HOLE_EXIT1;

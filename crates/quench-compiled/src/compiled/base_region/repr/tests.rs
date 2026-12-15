@@ -1,6 +1,5 @@
 use crate::compiled_unit_tests::compiled_base_region_fixtures::*;
 use quench_rows::Lattice;
-use crate::compiled::lane_types::OperandClass;
 
 
 const INT: OperandKinds = OperandKinds::INT32;

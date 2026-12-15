@@ -155,16 +155,6 @@ impl PrivateSiteHomes {
             .flatten()
     }
 
-    /// Whether objects of `shape` carry the private name site `site` names, a field or a
-    /// method's or accessor's brand (`record_field_slot`, `record_brand_shape`), under any
-    /// environment: as `unique_field_slot`, only for a site whose home is one value for good.
-    #[inline(always)]
-    pub fn unique_carrier(&self, site: usize, shape: ShapeId) -> bool {
-        self.entries
-            .get(Self::index(site))
-            .is_some_and(|entry| entry.site == site && entry.shape == shape && entry.unique)
-    }
-
     /// Records that objects of `shape`, a shape no dictionary edit changes, carry the brand
     /// of the private method or accessor site `site` names under `home`, its class's for a
     /// name that class owns (`PrivateClasses::register`): a read's answers the entry's element

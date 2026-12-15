@@ -1,11 +1,9 @@
 use quench_runtime::vm::operations::NumberRelation;
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
-use crate::compiled::facts::{operand_type, set};
-use quench_runtime::bytecode::{Constant, Operand, WideInstruction};
-use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic, Type};
+use quench_runtime::bytecode::{Operand};
+use quench_runtime::typed_ir::{IntRange, IntRangeArithmetic};
 use quench_runtime::vm::operations::{NumberArithmetic, NumberBitwise};
 
 use crate::compiled::facts::ranges::*;

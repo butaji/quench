@@ -149,14 +149,13 @@ pub use wasm::{
 };
 
 pub use bytecode::{
-    KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram, set_record_built,
+    KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram,
 };
 pub use snapshot::MappedImage;
 /// Lets this binary compile source after load (`compile::source_routes`).
 pub use compile::source_routes::enable as enable_dynamic_source;
 pub use compile::{CheckedParameters, ParameterSite};
 pub use compile::{CompilePhase, Diagnostic, Engine, set_compile_phase_boundary};
-pub use heap::layouts::fixed_table_range as fixed_layout_table_range;
 pub use heap::{HeapMemoryComposition, MemoryPolicy, RootId, double_word};
 pub use host::{
     CallbackSurface, CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal,

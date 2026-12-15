@@ -44,7 +44,7 @@ use std::ops::{Deref, DerefMut};
 use super::tier_policy::Tiers;
 use crate::compile::aot_facts::AotFacts;
 
-pub use super::fact_edge::{ExitFact, FactMissing};
+pub use super::fact_edge::{ExitFact};
 
 mod activations;
 pub use activations::*;

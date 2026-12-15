@@ -212,7 +212,7 @@ pub use quench_runtime::vm::engine_types::ExitSite;
 
 pub use quench_runtime::vm::engine_types::ExitTable;
 
-pub use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
+pub use quench_runtime::vm::engine_types::{ExitFact};
 
 /// The frame facts a leave at `pc` holds: those `leaves` names there, none where it names no leave.
 fn leaf_facts(leaves: &[(u32, FrameFacts)], pc: u32) -> FrameFacts {

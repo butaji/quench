@@ -1,9 +1,7 @@
 use crate::compiled_unit_tests::compiled_base_region_fixtures::*;
 use quench_bjit::numeric;
-use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::staged::Form;
 use quench_runtime::staged::add_plan::AddSite;
-use quench_bjit::numeric::{Kind, Place};
 
 use crate::compiled::base_region::adds::*;
 use numeric::site_bits::{ADD_LINK_AT, ADD_OBJECT_AT, site_edge};

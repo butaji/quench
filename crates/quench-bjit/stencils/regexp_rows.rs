@@ -12,7 +12,7 @@ use crate::words::{HIGH_SHIFT, S, hole64};
 
 use super::regexp_stage::machine::{self as m, Cursor, Machine, Step};
 use super::regexp_stage::matcher::AssertionTest;
-use super::regexp_stage::{Stencil, UnitTest, Way, assertion, backtrack, enter, restart, test};
+use super::regexp_stage::{Stencil, Way, assertion, backtrack, enter, restart, test};
 /// A row's second flag bit in its code operand (the first is `1`).
 const FLAG_TWO: u8 = 2;
 /// The pc a step does not take or continue to: no row's pc equals it, so nothing is patched.

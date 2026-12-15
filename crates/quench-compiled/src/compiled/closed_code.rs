@@ -19,7 +19,7 @@ pub use quench_runtime::staged::closed_numbers::{
 };
 mod control;
 pub use control::{
-    branch, branch_below, branch_on_answer, branch_with, chosen, jump, nonzero_or,
+    branch, chosen, jump,
     cold_block, ret, unreachable,
 };
 pub use quench_runtime::staged::closed_numbers::sign_extended;

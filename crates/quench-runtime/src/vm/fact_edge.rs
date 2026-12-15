@@ -57,11 +57,3 @@ impl ExitFact {
         }
     }
 }
-
-/// The typed edge out of a compiled unit: the fact that was missing and the site (`ExitSite::id`)
-/// it left at.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FactMissing {
-    pub fact: ExitFact,
-    pub site: u32,
-}

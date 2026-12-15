@@ -7,7 +7,6 @@
 //! `staged`, which cannot name `wasm_kinds.rs`; the tag decoders of the runtime's operators are the
 //! staged ones (`staged::wasm::binary_operator` and kin).
 
-use super::wasm_stage::StencilMemory;
 use crate::WasmTrap;
 use crate::staged::wasm::Width;
 use crate::staged::wasm_float::Float;

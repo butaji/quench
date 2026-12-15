@@ -122,12 +122,6 @@ impl<'a> FunctionFacts<'a> {
         }
     }
 
-    /// The function the plain call at `pc` always calls, proven: a row may drop its callee guard for it.
-    pub fn proven_call_target(&self, pc: u32) -> Option<u32> {
-        self.call_target(pc)
-            .filter(|_| !self.facts.guessed_calls.contains(&(self.function, pc)))
-    }
-
     /// The class (constructed function) of every object the named field read or store at `pc` reads or stores,
     /// where the settled types name one (`AotFacts::field_owners`): a guess, held under the layout's guard.
     pub fn field_owner(&self, pc: u32) -> Option<u32> {

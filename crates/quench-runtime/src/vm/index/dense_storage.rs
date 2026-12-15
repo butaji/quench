@@ -94,26 +94,6 @@ impl Vm {
         self.heap.replace_record_element_unlogged(object, index, value)
     }
 
-    /// `try_replace_dense_element` of an array whose object is a record and whose elements no
-    /// other array shares, for a value the write barrier passes without logging; `false` for
-    /// any other write, so the write calls nothing. The replacement is the staged store's dense
-    /// arm (`element_rows::concrete_record_replace`), whose ownership, integrity and extras
-    /// proofs every tier shares.
-    #[inline(always)]
-    pub fn try_replace_record_element(&mut self, object: Value, key: Value, value: Value) -> bool {
-        let Some(index) = key.as_int().and_then(|index| usize::try_from(index).ok()) else {
-            return false;
-        };
-        if self
-            .heap
-            .unlogged_array_mutation(object, value)
-            .is_none()
-        {
-            return false;
-        }
-        crate::staged::element_rows::concrete_record_replace(&mut self.heap, object, index, value)
-    }
-
     /// Overwrites a present dense array element after every guard has passed.
     #[inline(always)]
     pub(in crate::vm) fn replace_dense_element(

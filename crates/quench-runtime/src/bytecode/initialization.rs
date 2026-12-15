@@ -120,22 +120,6 @@ impl Function {
         ))
     }
 
-    /// The definite-initialization edge fact of this function's local slots (`Initialized`): a slot no
-    /// `InitializeTdz` names starts initialized (`undefined`) and stays so; a slot one names is initialized
-    /// where no read can reach it while maybe-uninitialized (`initialized_before_reads`).
-    pub fn initialized_locals(&self, superinstructions: &[Superinstruction]) -> Initialized {
-        let dead_zone = fold(self, DeadZoneSlots(BitSet::new(usize::from(self.locals))));
-        let initialized = initialized_before_reads(
-            self,
-            superinstructions,
-            &dead_zone,
-            &BitSet::default(),
-            &FlowCell::new(),
-        );
-        Initialized(BitSet::from_fn(usize::from(self.locals), |slot| {
-            !dead_zone.contains(slot) || initialized.contains(slot)
-        }))
-    }
 }
 
 /// The basic blocks of a function's control flow, built on the first analysis that needs them

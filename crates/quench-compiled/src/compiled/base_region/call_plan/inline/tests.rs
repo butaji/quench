@@ -1,23 +1,18 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
-use crate::compiled::base_rows::Heap;
-use crate::compiled::lane_unit::{CallRecovery, CallTarget, CalleeBinding, InlinedCall};
-use crate::compiled::tier_policy::Stitch;
 use crate::compiled::base_region::decode::{
-    Decoded, Numbers, Source, numeric_row, register_of, site_read_row, site_store_row,
+    Source,
 };
-use crate::compiled::base_region::call_plan::{CallShape, Choice, DirectFacts, choose};
+use crate::compiled::base_region::call_plan::{CallShape, DirectFacts};
 use quench_bjit::numeric::Kind;
 use quench_runtime::bytecode::unfold;
 use quench_runtime::bytecode::{
-    Class, FieldBase, FieldLookup, REGISTER_MASK, Register, WideInstruction,
+    Class, Register, WideInstruction,
 };
 use quench_runtime::compile::liveness::RegisterMasks;
 use quench_runtime::tier_surface::GlobalFact;
 use quench_runtime::value::Value;
-use crate::compiled::base_region::call_plan::inline::emit::Emitter;
 use crate::compiled::base_region::callees::Feedback;
 
 use crate::compiled::base_region::call_plan::inline::*;

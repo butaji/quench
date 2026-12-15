@@ -6,8 +6,6 @@
 use super::*;
 
 pub use super::lane_method::{LaneMethodFacts, finish_lane_method};
-#[path = "lane_compile/image.rs"]
-pub mod image;
 
 /// What a function's lane body asks of the VM at an entry past its warm-up: plan a body from a
 /// predecessor's leaves (`generic`) and compile its code.

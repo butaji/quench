@@ -209,7 +209,6 @@ pub use callout::{GeneralBinary, HostStep, KeyedStore, NamedStore, NumericUpdate
 pub use compare::{Comparison, nullish_of};
 pub use concrete::{Arenas, Concrete, NoArenas};
 pub use decode::{DecodeContext, Fields};
-pub use generic::{decide as equality_decided, number_strict_equal};
 #[allow(unused_imports)]
 pub use global::{GlobalBinding, GlobalFrame, lexical_read};
 #[cfg(not(stencil_build))]
@@ -303,7 +302,6 @@ pub(crate) mod string_replace;
 /// String search builtins (indexOf, lastIndexOf, includes, startsWith, endsWith) and cuts (slice, substring, substr).
 pub(crate) mod string_search;
 pub(crate) mod array_slice;
-pub use string_search::cut as string_cut;
 /// String.prototype.split with a string separator: the cut offsets, once.
 pub(crate) mod string_split;
 #[allow(unused_imports)]
@@ -504,17 +502,3 @@ mod wasm_memory_tests;
 mod wasm_simd_tests;
 #[cfg(test)]
 mod wasm_tests;
-
-/// The exclusive bound on the selector tags `op_has_row` tries for a Wasm operator's step.
-const STEP_TAG_SCAN_LIMIT: u32 = 1024;
-
-/// Whether the staged layer gives `op` its meaning: a staged decoder of the catalog, a Wasm step
-/// (`wasm_step::Step`), or nothing to derive (`NO_STEP`: `Nop`, and the never-dispatched `Wide`).
-/// The coverage guard (`tests/staged_guards/coverage.rs`) counts every other opcode as debt.
-/// Only the coverage guard calls this, once per opcode: it is off every execution path.
-#[cold]
-pub fn op_has_row(op: crate::bytecode::Op) -> bool {
-    op.staged().is_some()
-        || op.traits().has(crate::bytecode::Traits::NO_STEP)
-        || (0..STEP_TAG_SCAN_LIMIT).any(|tag| wasm_step::Step::of(op, tag).is_some())
-}

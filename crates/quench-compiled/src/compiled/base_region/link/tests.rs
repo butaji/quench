@@ -1,17 +1,8 @@
 use crate::compiled_unit_tests::compiled_base_region_fixtures::*;
-use crate::compiled::LaneHelper;
-use crate::compiled::base_region::call_plan::DirectFacts;
-use quench_bjit::{HOLES, call, padded_holes};
-use crate::compiled::base_region::link::entry::guard_mask;
-use crate::compiled::base_region::link::entry::{EntryRow, INT32_BIT, entry_rows};
+use quench_bjit::{HOLES};
 use crate::compiled::base_region::link::exits::Target;
-use crate::compiled::base_region::link::exits::{Leaves, append_routines, exit_addresses, exit_targets};
-use crate::compiled::base_region::link::place::SymbolSite;
 use crate::compiled::base_region::link::place::place_rows;
-use crate::compiled::base_region::link::place::placed_rows;
-use crate::compiled::base_region::link::proven::Proven;
 use crate::compiled::stitcher::routine;
-use crate::compiled::base_region::link::layout::{Layout, spill_list};
 use crate::compiled::base_region::link::linking::*;
 use crate::compiled::base_region::link::linked::*;
 

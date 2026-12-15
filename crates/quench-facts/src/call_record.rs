@@ -14,7 +14,7 @@ mod lane_protocol;
 pub use call_outcome::{
     CallOutcome, GENERAL_DISPATCH_BLOCKS, GENERAL_RETURN_STATUS_BASE, LANE_BODY_NOT_ENTERED,
     LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW, LaneStatus, NATIVE_JS_STOPPED,
-    RETURN_PC_MASK, TERMINATED_STATUS, Word, return_status, return_status_pc,
+    TERMINATED_STATUS, Word, return_status, return_status_pc,
 };
 #[allow(unused_imports)]
 pub use lane_protocol::{

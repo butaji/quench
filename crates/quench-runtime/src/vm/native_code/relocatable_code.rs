@@ -41,18 +41,6 @@ pub enum RelocKind {
     Abs4,
 }
 
-/// The relocation kinds `apply_relocation` fills, in the order an image file numbers them.
-pub const PATCHABLE: [RelocKind; 8] = [
-    RelocKind::Abs8,
-    RelocKind::X86PCRel4,
-    RelocKind::X86CallPCRel4,
-    RelocKind::X86CallPLTRel4,
-    RelocKind::Arm64Call,
-    RelocKind::Aarch64AdrPrelPgHi21,
-    RelocKind::Aarch64AddAbsLo12Nc,
-    RelocKind::Abs4,
-];
-
 /// One relocation of compiled code: the field at `offset` takes the address of symbol
 /// `(namespace, key)` plus `addend`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

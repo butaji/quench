@@ -128,12 +128,6 @@ impl AsRef<[u8]> for KeptPrefix {
 /// code-page policy follows (a work clock that runs without collections).
 pub(super) static RECORD_BUILT: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
 
-/// Sets `RECORD_BUILT`; the first call wins.
-#[inline]
-pub fn set_record_built(action: fn()) {
-    let _ = RECORD_BUILT.set(action);
-}
-
 /// A compile-cache entry split into its encoding and the source text
 /// `binary::append_kept_source` kept after it, when it keeps `source_len` bytes of text whose
 /// checksum holds; the entry itself otherwise.

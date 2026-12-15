@@ -137,37 +137,6 @@ pub fn reads_operator_operands(instruction: WideInstruction) -> bool {
     means(instruction, Meaning::Binary) || means(instruction, Meaning::CompareJump)
 }
 
-/// Where the value `instruction` writes to its result register comes from, as a register-kind flow derives its
-/// kind (`result_source`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ResultSource {
-    /// The program constant at this index (`LoadConst`).
-    Constant(usize),
-    /// A copy of this register (`Move`).
-    Copy(Register),
-    /// This register stepped by one (`IncDec`), unless the step targets a numeric local.
-    Step(Register),
-    /// An operator on its operands (`Binary`), unless it targets a numeric local.
-    Operator,
-}
-
-/// The source of the value `instruction` writes to its result register, where it is one a register-kind flow
-/// reads (`ResultSource`); `None` for any other instruction.
-pub fn result_source(instruction: WideInstruction) -> Option<ResultSource> {
-    let local = instruction.numeric_local_target().is_some();
-    if means(instruction, Meaning::LoadConst) {
-        Some(ResultSource::Constant(instruction.constant_index()))
-    } else if means(instruction, Meaning::Move) {
-        Some(ResultSource::Copy(instruction.register_b()))
-    } else if means(instruction, Meaning::IncDec) && !local {
-        Some(ResultSource::Step(instruction.register_b()))
-    } else if means(instruction, Meaning::Binary) && !local {
-        Some(ResultSource::Operator)
-    } else {
-        None
-    }
-}
-
 /// How a decoded operation interacts with the interpreter frame (`frame_effect`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameEffect {
