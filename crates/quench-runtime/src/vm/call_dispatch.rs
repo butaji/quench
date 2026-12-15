@@ -218,7 +218,7 @@ impl Vm {
                 // Every caller holds `args`: `call_value_with_target` roots them, and the
                 // `_from_frame` calls pass the registers of a frame parked at the call, which
                 // the collector scans at the call's liveness, or values their caller roots.
-                self.call_native_guarded_arguments_held(p, native, this, args, callee)
+                self.call_native_activated::<false, false>(p, native, this, args, callee)
             }
             CallTarget::User(program_id, id, env) => {
                 self.run_function_body(p, callee, this, args, (program_id, id, env))

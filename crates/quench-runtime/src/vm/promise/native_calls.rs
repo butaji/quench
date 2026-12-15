@@ -3,9 +3,13 @@
 use super::*;
 
 impl Vm {
-    #[quench_macros::test_visible]
-    #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::vm) fn call_native_guarded(
+    /// The native call of `native` under its activation. `LANE` false runs it under a
+    /// `StackGuard`; `LANE` true runs it within the bounds the lane read
+    /// at its entry (`LaneStack::native_stack`) in place of a guard's thread-local enter and drop,
+    /// and past them the guard decides, as before. `ROOT_ARGUMENTS` false holds the arguments to
+    /// the caller (`call_value` roots them, or a lane's frame parked at the call holds them), so
+    /// the native roots only its receiver (`call_native_rooting`).
+    pub fn call_native_activated<const LANE: bool, const ROOT_ARGUMENTS: bool>(
         &mut self,
         p: &ResidualProgram,
         native: Native,
@@ -13,58 +17,9 @@ impl Vm {
         args: &[Value],
         callee: Value,
     ) -> Result<Value, JsError> {
-        self.as_native_activation(native, callee, |vm| vm.call_native(p, native, this, args))
-    }
-
-    /// `call_native_guarded` of `Vm::call_value_with_target_inner`, whose callers hold the
-    /// arguments for the call (`call_value` roots them; the `_from_frame` calls' frame is parked
-    /// at the call, which the collector scans at the call's liveness), so the native roots only
-    /// its receiver (`call_native_arguments_held`).
-    pub(in crate::vm) fn call_native_guarded_arguments_held(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-        callee: Value,
-    ) -> Result<Value, JsError> {
-        self.as_native_activation(native, callee, |vm| {
-            vm.call_native_arguments_held(p, native, this, args)
-        })
-    }
-
-    /// `call_native_guarded` of a lane's native call: its stack depth is the compare of the
-    /// bounds the lane read at its entry (`LaneStack::native_stack`) in place of a
-    /// `StackGuard`'s thread-local enter and drop; past them the guard decides, as before.
-    pub fn call_native_from_lane(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-        callee: Value,
-    ) -> Result<Value, JsError> {
-        let limit = self.lane_stack.native_stack;
-        self.native_activation_within(native, callee, Some(limit), |vm| {
-            vm.call_native(p, native, this, args)
-        })
-    }
-
-    /// `call_native_from_lane` of a call whose `args` are its call record's window in the
-    /// running function's registers (`dispatch_fast::arguments_in_window`): the frame
-    /// parked at the call (the lane's own, or the one its activation becomes, before any
-    /// collection) holds them live at the call's pc, so only the receiver is rooted.
-    pub fn call_native_from_lane_arguments_held(
-        &mut self,
-        p: &ResidualProgram,
-        native: Native,
-        this: Value,
-        args: &[Value],
-        callee: Value,
-    ) -> Result<Value, JsError> {
-        let limit = self.lane_stack.native_stack;
-        self.native_activation_within(native, callee, Some(limit), |vm| {
-            vm.call_native_arguments_held(p, native, this, args)
+        let lane_stack = LANE.then(|| self.lane_stack.native_stack);
+        self.native_activation_within(native, callee, lane_stack, |vm| {
+            vm.call_native_rooting::<ROOT_ARGUMENTS>(p, native, this, args)
         })
     }
 
@@ -94,7 +49,7 @@ impl Vm {
     }
 
     /// `as_native_activation` with its stack check: a `StackGuard` (`None`), or the compare of
-    /// bounds a lane read at its entry (`Some`, `Vm::call_native_from_lane`), which enters no
+    /// bounds a lane read at its entry (`Some`, `Vm::call_native_activated`), which enters no
     /// transition of its own.
     #[inline(always)]
     fn native_activation_within<R>(
@@ -140,7 +95,7 @@ impl Vm {
 
     /// `call_value(method, receiver, args)` of the protocol method a String method found
     /// (`@@match`, `@@replace`, `@@search` or `@@split`), whose receiver and arguments the
-    /// caller roots. A RegExp builtin of the running realm runs as `call_native_guarded`
+    /// caller roots. A RegExp builtin of the running realm runs as `call_native_activated`
     /// runs it, under its native activation and stack guard, but straight into its body:
     /// its receiver needs no String conversion and the general call's dispatch decides
     /// nothing more for it. Any other method takes the general call.
