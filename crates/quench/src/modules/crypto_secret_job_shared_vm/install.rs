@@ -1,5 +1,5 @@
 //! Installs the secret-job binding: its shared API object, its job classes and its constants.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::host::shared_vm::operation;
@@ -59,9 +59,9 @@ pub(crate) fn install(c: &mut Context<'_>, binding: RootId) -> Result<(), Rooted
     install_signing_jobs(c, binding)?;
     #[cfg(quench_openssl_provider)]
     install_key_pair_jobs(c, binding)?;
-    define_constants(c, binding, &GENERIC_CONSTANTS)?;
+    define_table(c, binding, &GENERIC_CONSTANTS, Attrs::ENUMERABLE)?;
     #[cfg(quench_openssl_provider)]
-    define_constants(c, binding, &AES_KEY_VARIANTS)?;
+    define_table(c, binding, &AES_KEY_VARIANTS, Attrs::ENUMERABLE)?;
     Ok(())
 }
 /// The jobs' shared API (their `WeakMap` of records and the intrinsics a job uses), built once.
@@ -86,13 +86,7 @@ pub(super) fn install_api(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         for name in ["Promise", "DOMException"] {
             let ctor = get(c, global, name)?;
             {
-                let member_key = c.string_rooted(name);
-                define_data(
-                    c,
-                    api,
-                    &[(Key::Rooted(member_key), ctor)],
-                    Attrs::ENUMERABLE,
-                )?;
+                define_value(c, api, name, ctor, Attrs::ENUMERABLE)?;
             }
         }
         let reflect = get(c, global, "Reflect")?;
@@ -125,7 +119,7 @@ fn install_cipher_jobs(c: &mut Context<'_>, binding: RootId) -> Result<(), Roote
     install_job_class(c, binding, "PBKDF2Job", operation!("cryptoPbkdf2JobNew"))?;
     if super::super::crypto_argon2::available() {
         install_job_class(c, binding, "Argon2Job", operation!("cryptoArgon2JobNew"))?;
-        define_constants(c, binding, &ARGON2_TYPES)?;
+        define_table(c, binding, &ARGON2_TYPES, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -152,10 +146,11 @@ fn install_signing_jobs(c: &mut Context<'_>, binding: RootId) -> Result<(), Root
         "RandomBytesJob",
         operation!("cryptoRandomJobNew"),
     )?;
-    define_constants(
+    define_table(
         c,
         binding,
         super::super::crypto_signature_request::CONSTANTS,
+        Attrs::ENUMERABLE,
     )
 }
 /// The key-pair generation job classes and their key variant constants.
@@ -186,26 +181,7 @@ fn install_key_pair_jobs(c: &mut Context<'_>, binding: RootId) -> Result<(), Roo
     ] {
         install_job_class(c, binding, name, marked.id())?;
     }
-    define_constants(c, binding, &KEY_PAIR_VARIANTS)
-}
-fn define_constants(
-    c: &mut Context<'_>,
-    binding: RootId,
-    table: &[(&str, u32)],
-) -> Result<(), RootedError> {
-    for &(name, value) in table {
-        let value = c.number(f64::from(value));
-        {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                binding,
-                &[(Key::Rooted(member_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
-        }
-    }
-    Ok(())
+    define_table(c, binding, &KEY_PAIR_VARIANTS, Attrs::ENUMERABLE)
 }
 fn install_job_class(
     c: &mut Context<'_>,
@@ -217,9 +193,8 @@ fn install_job_class(
     let key = c.string_rooted("name");
     let name_value = c.string_rooted(name);
     define_data(c, constructor, &[(Key::Rooted(key), name_value)], Attrs::CONFIGURABLE)?;
-    let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    define_data(c, constructor, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
+    define_value(c, constructor, "length", zero, Attrs::CONFIGURABLE)?;
     let prototype = get(c, constructor, "prototype")?;
     // V8 gives each job class its own wrapper; the shared native operation is
     // authoritative while method identity remains constructor-specific.

@@ -1,5 +1,5 @@
 //! Draft native SecretKeyGenJob. Uses the configured SDK's key policy and classes.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::crypto_secret_material::Material;
 use crate::modules::js::weak_position;
@@ -308,13 +308,7 @@ fn build_record(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Result<RootId
     let record = c.null_object_rooted()?;
     for (name, value) in fields {
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                record,
-                &[(Key::Rooted(member_key), *value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, record, name, *value, Attrs::ENUMERABLE)?;
         }
     }
     let no = c.boolean(false);

@@ -8,7 +8,7 @@ mod http_options;
 #[path = "url_shared_vm/path_url.rs"]
 mod path_url;
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 pub(crate) use file_path::{file_url_to_path, file_url_to_path_buffer};
 pub(crate) use http_options::url_to_http_options;
 pub(crate) use path_url::path_to_file_url;
@@ -80,9 +80,8 @@ fn export(
     length: f64,
 ) -> Result<(), RootedError> {
     let function = c.host_function_named(operation, name)?;
-    let key = c.string_rooted("length");
     let length = c.number(length);
-    define_data(c, function, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+    define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;
     let install_key = c.string_rooted(export);
     define_data(c, object, &[(Key::Rooted(install_key), function)], Attrs::ENUMERABLE)
 }

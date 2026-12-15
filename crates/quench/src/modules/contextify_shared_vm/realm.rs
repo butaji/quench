@@ -83,8 +83,7 @@ pub(super) fn install_console(c: &mut Context<'_>, global: RootId) -> Result<(),
     let tag = get(c, symbol, "toStringTag")?;
     let name = c.string_rooted("console");
     define_data(c, console, &[(Key::Rooted(tag), name)], Attrs::CONFIGURABLE)?;
-    let key = c.string_rooted("console");
-    define_data(c, global, &[(Key::Rooted(key), console)], Attrs::HIDDEN)?;
+    define_value(c, global, "console", console, Attrs::HIDDEN)?;
     Ok(())
 }
 

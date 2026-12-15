@@ -1,6 +1,6 @@
 //! Shared-VM bindings for the existing process state, extended as APIs migrate.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::host::node_host::PollSlot;
 use crate::modules::process_state::{self, ProcessFact, UnhandledRejectionMode};
@@ -86,8 +86,7 @@ fn install_capture_state(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         ("auxiliaryCallbacks", auxiliary),
         ("reportFlag", report_flag),
     ] {
-        let key = context.string_rooted(name);
-        define_data(context, capture_state, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, capture_state, name, value, Attrs::ENUMERABLE)?;
     }
     let capture_state = context.retain(capture_state)?;
     node_state(context).borrow_mut().process.capture_state = Some(capture_state);
@@ -386,11 +385,11 @@ fn install_environment(
     install_identity(context, process)?;
     let version = format!("v{}", process_state::NODE_VERSION);
     let version = context.string_rooted(&version);
-    let key = context.string_rooted("version");
-    define_data(
+    define_value(
         context,
         process,
-        &[(Key::Rooted(key), version)],
+        "version",
+        version,
         Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
     )?;
     let global = context.global_root()?;

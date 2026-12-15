@@ -1,7 +1,7 @@
 //! The native TCP prototypes: the methods each one defines, and the accessors they carry.
 
-use crate::modules::host_members::define_data;
 use super::*;
+use crate::modules::host_members::define_value;
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::modules::js::accessor;
 
@@ -128,8 +128,7 @@ fn define_native_methods(
             NativeOwner::Handle => handle,
         };
         let f = c.host_function_named(operation.id(), name)?;
-        let install_key = c.string_rooted(name);
-        define_data(c, target, &[(Key::Rooted(install_key), f)], Attrs::ENUMERABLE)?;
+        define_value(c, target, name, f, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

@@ -1,5 +1,5 @@
 //! Wildcard TCP binds for net.Server listen, the connection key they record, and listen errors.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
@@ -144,12 +144,10 @@ fn define_error_fields(
         define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
     }
     if let Some(errno) = errno {
-        let key = context.string_rooted("errno");
         let value = context.number(errno);
-        define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, object, "errno", value, Attrs::ENUMERABLE)?;
     }
-    let key = context.string_rooted("port");
     let port = context.number(f64::from(port));
-    define_data(context, object, &[(Key::Rooted(key), port)], Attrs::ENUMERABLE)?;
+    define_value(context, object, "port", port, Attrs::ENUMERABLE)?;
     Ok(())
 }

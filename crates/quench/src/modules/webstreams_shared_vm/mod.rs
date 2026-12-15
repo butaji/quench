@@ -31,7 +31,7 @@ mod promises;
 #[path = "validation.rs"]
 mod validation;
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 pub(crate) use buffers::*;
 pub(crate) use class_build::*;
 pub(crate) use errors::*;
@@ -319,8 +319,7 @@ fn build_async_iterator(c: &mut Context<'_>) -> Outcome {
     c.set_prototype_rooted(async_iterator, prototype)?;
     let undefined = c.undefined();
     for name in ["next", "return"] {
-        let key = c.string_rooted(name);
-        define_data(c, async_iterator, &[(Key::Rooted(key), undefined)], Attrs::ENUMERABLE)?;
+        define_value(c, async_iterator, name, undefined, Attrs::ENUMERABLE)?;
     }
     Ok(async_iterator)
 }
@@ -419,8 +418,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let module = c.object_rooted()?;
     for brand in EXPORTS {
         let class = get(c, classes, brand.name())?;
-        let key = c.string_rooted(brand.name());
-        define_data(c, module, &[(Key::Rooted(key), class)], Attrs::ENUMERABLE)?;
+        define_value(c, module, brand.name(), class, Attrs::ENUMERABLE)?;
     }
     Ok(module)
 }
@@ -431,8 +429,7 @@ pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
     let global = c.global_root()?;
     for brand in Brand::ALL {
         let class = get(c, classes, brand.name())?;
-        let key = c.string_rooted(brand.name());
-        define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
+        define_value(c, global, brand.name(), class, Attrs::HIDDEN)?;
     }
     Ok(c.undefined())
 }

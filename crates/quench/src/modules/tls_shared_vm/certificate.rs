@@ -1,5 +1,5 @@
 //! Actual X509 data supplies TLS peer-certificate projections.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use openssl::x509::{X509NameEntryRef, X509NameRef, X509Ref};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -59,8 +59,7 @@ fn define_name_field(
     } else {
         context.array_rooted(&values)?
     };
-    let key = context.string_rooted(key);
-    define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+    define_value(context, object, key, value, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -341,8 +340,7 @@ fn name_properties(
     cert: &X509Ref,
 ) -> Result<(), RootedError> {
     let subject = name_object(context, cert.subject_name())?;
-    let key = context.string_rooted("subject");
-    define_data(context, object, &[(Key::Rooted(key), subject)], Attrs::ENUMERABLE)?;
+    define_value(context, object, "subject", subject, Attrs::ENUMERABLE)?;
     let issuer = name_object(context, cert.issuer_name())?;
     define_data(context, object, &[(Key::Name("issuer"), issuer)], Attrs::ENUMERABLE)
 }
@@ -400,13 +398,7 @@ fn validity_properties(
         ("valid_to", cert.not_after().to_string()),
     ] {
         let value = context.string_rooted(&text);
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            object,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(context, object, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -431,13 +423,7 @@ fn fingerprint_properties(
             .collect::<Vec<_>>()
             .join(":");
         let value = context.string_rooted(&text);
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            object,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(context, object, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

@@ -3,7 +3,7 @@
 //! operations own the OS process and its pipes; a ChildProcess projects their events
 //! (`__quenchDispatch`) onto its streams and its own `exit`/`close` events.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::node_state;
 use crate::modules::js::{Context, Done, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_nullish, is_undefined, methods, put};
@@ -163,8 +163,7 @@ fn define_spawn_method(c: &mut Context<'_>, prototype: RootId) -> Done {
         "spawn",
         initialize,
     )?;
-    let key = c.string_rooted("spawn");
-    define_data(c, prototype, &[(Key::Rooted(key), spawn_method)], Attrs::HIDDEN)?;
+    define_value(c, prototype, "spawn", spawn_method, Attrs::HIDDEN)?;
     Ok(())
 }
 

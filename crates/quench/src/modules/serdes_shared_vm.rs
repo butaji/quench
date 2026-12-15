@@ -5,7 +5,7 @@
 //! object keeps its handle id in a private slot; a collected object's handle is released
 //! after the collection.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
@@ -188,8 +188,7 @@ fn class(
     let key = c.string_rooted("constructor");
     c.delete_property_rooted(prototype, key)?;
     functions(c, prototype, methods)?;
-    let key = c.string_rooted("constructor");
-    define_data(c, prototype, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
+    define_value(c, prototype, "constructor", class, Attrs::HIDDEN)?;
     Ok(class)
 }
 

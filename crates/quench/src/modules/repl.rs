@@ -1,8 +1,8 @@
 //! `node:repl`: `REPLServer`, a readline `Interface` that evaluates each line (or the
 //! lines a recoverable syntax error buffers) in its context and writes the result with
 //! its writer; `.`-commands; and the interactive REPL `-i` starts.
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::js::{Context, call_method, get, memo, node_state, set};
 use quench_runtime::{RootId, RootedError};
@@ -158,8 +158,7 @@ fn server_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let undefined = c.undefined();
     for (name, operation) in PROTOTYPE_METHODS {
         let method = function(c, operation.id(), name, undefined)?;
-        let install_key = c.string_rooted(name);
-        define_data(c, prototype, &[(Key::Rooted(install_key), method)], Attrs::HIDDEN)?;
+        define_value(c, prototype, name, method, Attrs::HIDDEN)?;
     }
     remember(c, SERVER_CACHE, constructor)
 }

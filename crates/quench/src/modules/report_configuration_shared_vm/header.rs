@@ -1,6 +1,6 @@
 //! The report's `header`: what made the report and when, the process that wrote it, the
 //! software it ran with, and the host, CPUs and network interfaces it ran on.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::*;
 use crate::modules::js::{Context, node_state};
@@ -191,13 +191,7 @@ fn header_host(context: &mut Context<'_>, header: RootId) -> Result<(), RootedEr
     )?;
     for (name, index) in UNAME_MEMBERS {
         let value = context.get_named_property_rooted(uname, &index.to_string())?;
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            header,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(context, header, name, value, Attrs::ENUMERABLE)?;
     }
     let cpus = cpus(context)?;
     define_data(context, header, &[(Key::Name("cpus"), cpus)], Attrs::ENUMERABLE)?;
@@ -272,13 +266,7 @@ fn network_interfaces(context: &mut Context<'_>) -> Result<RootId, RootedError> 
             ("netmask", *netmask),
             ("family", *family),
         ] {
-            let install_key = context.string_rooted(key);
-            define_data(
-                context,
-                record,
-                &[(Key::Rooted(install_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(context, record, key, value, Attrs::ENUMERABLE)?;
         }
         if context.to_number(*scope)? != crate::modules::os_shared_vm::NO_SCOPE {
             define_data(

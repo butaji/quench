@@ -1,6 +1,6 @@
 //! Deprecation wrappers: `deprecate`, the deprecated exports and one warning per code.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 
@@ -51,8 +51,7 @@ pub(crate) fn deprecated_wrapper(
 ) -> Result<RootId, RootedError> {
     let state = c.null_object_rooted()?;
     for (name, value) in [("target", target), ("message", message), ("code", code)] {
-        let install_key = c.string_rooted(name);
-        define_data(c, state, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, state, name, value, Attrs::ENUMERABLE)?;
     }
     let wrapper = c.host_constructor_named_with_data(
         crate::host::shared_vm::operation!("utilDeprecated"),
@@ -63,8 +62,7 @@ pub(crate) fn deprecated_wrapper(
     c.set_prototype_rooted(wrapper, target)?;
     let length = get(c, target, "length")?;
     if type_of(c, length) == ValueType::Number {
-        let key = c.string_rooted("length");
-        define_data(c, wrapper, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+        define_value(c, wrapper, "length", length, Attrs::CONFIGURABLE)?;
     }
     let prototype = get(c, target, "prototype")?;
     let key = c.string_rooted("prototype");

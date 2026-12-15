@@ -5,7 +5,7 @@ use super::*;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::define_value;
 
 pub(crate) fn webcrypto(c: &mut Context<'_>) -> Outcome {
     Ok(intrinsics(c)?.webcrypto)
@@ -111,8 +111,7 @@ pub(crate) fn web_class_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) ->
         ("CryptoKey", Class::CryptoKey),
     ] {
         let constructor = class(c, class_id)?;
-        let key = c.string_rooted(name);
-        define_data(c, global, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
+        define_value(c, global, name, constructor, Attrs::HIDDEN)?;
     }
     Ok(c.undefined())
 }

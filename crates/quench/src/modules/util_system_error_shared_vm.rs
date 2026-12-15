@@ -1,5 +1,5 @@
 //! Target libuv protocol facts shared by Node utility and host I/O errors.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attr, Attrs, Key, Member, install_members};
 use crate::modules::js::{Context, functions, get, memo, node_state};
 use crate::modules::node_errors_shared_vm::codes::Code;
@@ -38,12 +38,12 @@ pub(crate) fn uv_binding(context: &mut Context<'_>) -> Result<RootId, RootedErro
         let key = context.string_rooted("errname");
         define_data(context, binding, &[(Key::Rooted(key), errname)], Attrs::ENUMERABLE)?;
         for &(code, name, _) in UV_ERRORS {
-            let key = context.string_rooted(&format!("UV_{name}"));
             let value = context.number(f64::from(code));
-            define_data(
+            define_value(
                 context,
                 binding,
-                &[(Key::Rooted(key), value)],
+                &format!("UV_{name}"),
+                value,
                 Attrs::of(&[Attr::Enumerable]),
             )?;
         }
@@ -118,9 +118,8 @@ fn pending_errname_warning(c: &mut Context<'_>) -> Result<(), RootedError> {
     {
         return Ok(());
     }
-    let key = c.string_rooted("warned");
     let yes = c.boolean(true);
-    define_data(c, data, &[(Key::Rooted(key), yes)], Attrs::of(&[Attr::Writable]))?;
+    define_value(c, data, "warned", yes, Attrs::of(&[Attr::Writable]))?;
     let process = state
         .borrow()
         .process
@@ -173,13 +172,7 @@ pub(crate) fn coded_system_error(
     define_data(c, error, &[(Key::Rooted(key), name)], Attrs::HIDDEN)?;
     let message = c.string_rooted(&message);
     define_data(c, error, &[(Key::Rooted(message_key), message)], Attrs::HIDDEN)?;
-    let key = c.string_rooted("info");
-    define_data(
-        c,
-        error,
-        &[(Key::Rooted(key), ctx)],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-    )?;
+    define_value(c, error, "info", ctx, Attrs::of(&[Attr::Enumerable, Attr::Configurable]))?;
     for name in ["errno", "syscall"].into_iter().chain(extras) {
         define_field_accessor(c, error, ctx, name)?;
     }
@@ -228,8 +221,7 @@ fn name_stack(c: &mut Context<'_>, error: RootId, code: Code) -> Result<(), Root
             &format!("SystemError [{}]", code.as_str()),
             1,
         ));
-        let key = c.string_rooted("stack");
-        define_data(c, error, &[(Key::Rooted(key), stack)], Attrs::HIDDEN)?;
+        define_value(c, error, "stack", stack, Attrs::HIDDEN)?;
     }
     Ok(())
 }
@@ -281,8 +273,7 @@ fn build_system_error_prototype(c: &mut Context<'_>) -> Result<RootId, RootedErr
         "toString",
         code,
     )?;
-    let key = c.string_rooted("toString");
-    define_data(c, prototype, &[(Key::Rooted(key), to_string)], Attrs::HIDDEN)?;
+    define_value(c, prototype, "toString", to_string, Attrs::HIDDEN)?;
     Ok(prototype)
 }
 

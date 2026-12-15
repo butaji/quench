@@ -2,7 +2,7 @@
 //! active one mirrored in `process.domain`; emitters, async resources and native callbacks
 //! made in a domain run inside it, and an uncaught error reaches the active domain's
 //! `'error'` listeners through the uncaught-exception capture callback.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{Context, arg, call_method, functions, get, put};
 use quench_runtime::{RootId, RootedError};
@@ -289,13 +289,7 @@ fn define_prototype(
     for (name, operation_name) in PROTOTYPE_METHODS {
         let function = c.host_function_named(operation_name.id(), "")?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                prototype,
-                &[(Key::Rooted(member_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
         }
     }
     Ok(())
@@ -362,13 +356,7 @@ fn define_state_machinery(c: &mut Context<'_>, state: RootId) -> Result<(), Root
     ] {
         let function = c.host_function_named(operation_name, function_name)?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                state,
-                &[(Key::Rooted(member_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, state, name, function, Attrs::ENUMERABLE)?;
         }
     }
     let map = c.with_startup_intrinsics(|c| {

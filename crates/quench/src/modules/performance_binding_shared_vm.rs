@@ -1,6 +1,6 @@
 //! `internalBinding('performance')`: the milestones, observer counts and loop metrics, and
 //! the `perf_hooks` group's host state (its shared data and timeline).
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use super::perf_hooks::UNREACHED_MILESTONE;
 use crate::host::NodeHost;
@@ -67,17 +67,15 @@ fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 fn define_constants(c: &mut Context<'_>, module: RootId) -> Result<(), RootedError> {
     let constants = c.object_rooted()?;
     for &(name, value, enumerable) in CONSTANTS {
-        let key = c.string_rooted(name);
         let value = c.number(value as f64);
         let attrs = if enumerable {
             Attrs::of(&[Attr::Enumerable])
         } else {
             Attrs::of(&[])
         };
-        define_data(c, constants, &[(Key::Rooted(key), value)], attrs)?;
+        define_value(c, constants, name, value, attrs)?;
     }
-    let key = c.string_rooted("constants");
-    define_data(c, module, &[(Key::Rooted(key), constants)], Attrs::of(&[Attr::Enumerable]))?;
+    define_value(c, module, "constants", constants, Attrs::of(&[Attr::Enumerable]))?;
     Ok(())
 }
 
@@ -305,8 +303,7 @@ pub(crate) fn notify_forced_gc(c: &mut Context<'_>, duration_ms: f64) -> Result<
         ("flags", "NODE_PERFORMANCE_GC_FLAGS_FORCED"),
     ] {
         let value = c.number(f64::from(constant_value(constant)));
-        let install_key = c.string_rooted(field);
-        define_data(c, detail, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, detail, field, value, Attrs::ENUMERABLE)?;
     }
     super::perf_timeline::observe_node_entry(
         c,

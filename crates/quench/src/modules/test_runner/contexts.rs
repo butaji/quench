@@ -1,6 +1,6 @@
 //! The test and suite contexts (`t` and `suite`): their prototypes and members, and the
 //! methods a test body reaches through them: diagnostics, plan, subtests, hooks and `waitFor`.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 
@@ -88,8 +88,7 @@ fn class_prototype(
             accessor(c, prototype, name, getter)?;
         } else {
             let method = function(c, operation.id(), name, data)?;
-            let key = c.string_rooted(name);
-            define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::HIDDEN)?;
+            define_value(c, prototype, name, method, Attrs::HIDDEN)?;
         }
     }
     c.retain(prototype)

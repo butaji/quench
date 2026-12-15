@@ -1,5 +1,5 @@
 //! Native key slot ownership for the configured Node key classes.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::crypto_secret_material::Material;
 use crate::modules::js::{Context, get, memo};
@@ -52,9 +52,8 @@ fn function(
     let display = c.string_rooted(display);
     define_data(c, function, &[(Key::Rooted(key), display)], Attrs::CONFIGURABLE)?;
     if matches!(op, "getKeyObjectHandle" | "getKeyObjectType") {
-        let key = c.string_rooted("length");
         let length = c.number(1.0);
-        define_data(c, function, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+        define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;
     }
     Ok(function)
 }
@@ -73,8 +72,7 @@ fn build_state(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     for name in ["handles", "keys", "cryptoKeys"] {
         let map = c.construct_rooted(wm, wm, &[])?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(c, state, &[(Key::Rooted(member_key), map)], Attrs::ENUMERABLE)?;
+            define_value(c, state, name, map, Attrs::ENUMERABLE)?;
         }
     }
     let map = get(c, state, "handles")?;
@@ -209,8 +207,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     ] {
         let f = function(c, state, op, ctor)?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(c, module, &[(Key::Rooted(member_key), f)], Attrs::ENUMERABLE)?;
+            define_value(c, module, name, f, Attrs::ENUMERABLE)?;
         }
         if name == "KeyObjectHandle" {
             define_handle_methods(c, state, f)?;
@@ -219,13 +216,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     for &(name, n) in super::crypto_key_layout::CONSTANTS {
         let value = c.number(f64::from(n));
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                module,
-                &[(Key::Rooted(member_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, module, name, value, Attrs::ENUMERABLE)?;
         }
     }
     define_data(c, state, &[(Key::Name("binding"), module)], Attrs::ENUMERABLE)?;
@@ -258,13 +249,7 @@ fn define_handle_methods(
     ] {
         let method = function(c, state, name, false)?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                proto,
-                &[(Key::Rooted(member_key), method)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, proto, name, method, Attrs::ENUMERABLE)?;
         }
     }
     Ok(())

@@ -1,7 +1,7 @@
 //! The resolver half of `internalBinding('cares_wrap')`: the `QueryReqWrap` request class and
 //! the `ChannelWrap` class with its methods.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::answers::QUERIES;
 use crate::host::shared_vm::marked_operation;
@@ -69,13 +69,7 @@ fn install_query_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
             kind,
         )?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                prototype,
-                &[(Key::Rooted(member_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
         }
     }
     Ok(())

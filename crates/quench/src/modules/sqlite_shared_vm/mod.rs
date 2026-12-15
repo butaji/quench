@@ -5,9 +5,8 @@ pub(crate) mod database;
 pub(crate) mod statement;
 pub(crate) mod values;
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::{accessors, function, Members};
+use crate::modules::event_target_shared_vm::Attrs;
+use crate::modules::host_members::{accessors, function, Members, define_value};
 use crate::modules::js::{get, node_state, put, Context, Outcome};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::node_errors_shared_vm::{throw_coded_error, throw_coded_type_error};
@@ -106,8 +105,7 @@ pub(crate) fn define_methods<M: Members>(
 ) -> Result<(), RootedError> {
     for &(name, member) in methods {
         let value = function(c, member, name, captures)?;
-        let key = c.string_rooted(name);
-        define_data(c, target, &[(Key::Rooted(key), value)], Attrs::HIDDEN)?;
+        define_value(c, target, name, value, Attrs::HIDDEN)?;
     }
     Ok(())
 }

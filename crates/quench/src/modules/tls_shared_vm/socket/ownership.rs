@@ -1,7 +1,7 @@
 //! Socket ownership and the option, ALPN and native-owner lookups a TLS socket shares with its
 //! physical transport.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 
@@ -100,8 +100,7 @@ pub(super) fn allow_unauthorized(
     let warned = get(context, api, ALLOW_UNAUTHORIZED_WARNED)?;
     if allowed && !context.truthy_rooted(warned)? {
         let yes = context.boolean(true);
-        let key = context.string_rooted(ALLOW_UNAUTHORIZED_WARNED);
-        define_data(context, api, &[(Key::Rooted(key), yes)], Attrs::HIDDEN)?;
+        define_value(context, api, ALLOW_UNAUTHORIZED_WARNED, yes, Attrs::HIDDEN)?;
         let warning = context.string_rooted(
             "Setting the NODE_TLS_REJECT_UNAUTHORIZED environment variable to '0' makes TLS \
              connections and HTTPS requests insecure by disabling certificate verification.",

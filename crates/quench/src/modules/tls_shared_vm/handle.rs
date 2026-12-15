@@ -1,5 +1,5 @@
 //! TLS handle methods resolve genuine session identity through a Core weak map.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{Context, get, set};
 use quench_runtime::{RootId, RootedError};
@@ -45,8 +45,7 @@ pub(crate) fn install(c: &mut Context<'_>, socket: RootId) -> Result<(), RootedE
     set(c, socket, "_handle", handle)?;
     c.call_rooted(register, map, &[handle, socket])?;
     let function = get(c, data, "verifyError")?;
-    let key = c.string_rooted("verifyError");
-    define_data(c, handle, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+    define_value(c, handle, "verifyError", function, Attrs::ENUMERABLE)?;
     c.assign_named_property_rooted(socket, "ssl", handle)
 }
 /// The handle a TLS session's socket `args[0]` reuses, else `undefined`.

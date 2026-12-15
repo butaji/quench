@@ -9,7 +9,7 @@ pub(crate) mod headers;
 pub(crate) mod request;
 pub(crate) mod response;
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::host_members::Members;
 use crate::modules::js::{Context, Outcome, get, node_state, put};
@@ -188,8 +188,7 @@ pub(crate) fn iterator_class<M: Members>(c: &mut Context<'_>, next: M, tag_name:
     let prototype = c.object_rooted()?;
     c.set_prototype_rooted(prototype, iterator_prototype)?;
     let method = web::method_function(c, next, "next", 0)?;
-    let key = c.string_rooted("next");
-    define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::ENUMERABLE)?;
+    define_value(c, prototype, "next", method, Attrs::ENUMERABLE)?;
     tag(c, prototype, tag_name)?;
     Ok(prototype)
 }
@@ -264,8 +263,7 @@ pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
     let global = c.global_root()?;
     for name in GLOBALS {
         let class = get(c, table, name)?;
-        let key = c.string_rooted(name);
-        define_data(c, global, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
+        define_value(c, global, name, class, Attrs::HIDDEN)?;
     }
     crate::modules::message_event_shared_vm::define_globals(c, global)?;
     Ok(c.undefined())
@@ -275,8 +273,7 @@ pub(crate) fn initialize_globals(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
 pub(crate) fn initialize_fetch(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let global = c.global_root()?;
     let fetch = c.host_function_named(crate::host::shared_vm::operation!("fetch"), "fetch")?;
-    let key = c.string_rooted("fetch");
-    define_data(c, global, &[(Key::Rooted(key), fetch)], Attrs::ENUMERABLE)?;
+    define_value(c, global, "fetch", fetch, Attrs::ENUMERABLE)?;
     Ok(c.undefined())
 }
 
@@ -284,8 +281,7 @@ pub(crate) fn initialize_fetch(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> 
 pub(crate) fn literal_fields(c: &mut Context<'_>, fields: &[(&str, RootId)]) -> Outcome {
     let object = c.object_rooted()?;
     for &(name, value) in fields {
-        let key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, object, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(object)
 }

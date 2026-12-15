@@ -1,5 +1,5 @@
 //! `node:string_decoder` in Rust (lib/string_decoder.js) over the native decoder state.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::string_decoder_codec::{DecoderState, ENCODINGS, Layout, StringTooLong};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, install_members,
@@ -36,8 +36,7 @@ fn define_layout(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError
         ("kSize", Layout::SIZE),
     ] {
         let value = c.number(number as f64);
-        let install_key = c.string_rooted(name);
-        define_data(c, binding, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, binding, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

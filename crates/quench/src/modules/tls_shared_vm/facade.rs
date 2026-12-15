@@ -1,5 +1,5 @@
 //! Callable constructor presentation delegates TLS policy to Rust.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{SEVENTH_ARGUMENT, THIRD_ARGUMENT, get, is_nullish, node_state, set};
 use quench_runtime::{NativeContext, RootId, RootedError};
@@ -34,8 +34,7 @@ fn crypto_binding(context: &mut NativeContext<'_>, native: RootId) -> Result<Roo
     let binding = context.object_rooted()?;
     #[cfg(quench_openssl_provider)]
     super::super::crypto_provider_shared_vm::install(context, binding)?;
-    let key = context.string_rooted("SecureContext");
-    define_data(context, binding, &[(Key::Rooted(key), native)], Attrs::ENUMERABLE)?;
+    define_value(context, binding, "SecureContext", native, Attrs::ENUMERABLE)?;
     if super::super::crypto_engine_shared_vm::SUPPORTED {
         let function =
             context.host_function(crate::host::shared_vm::operation!("cryptoSetEngineBinding"))?;
@@ -113,8 +112,7 @@ fn install_context_method(
     function: RootId,
 ) -> Result<(), RootedError> {
     name_function(context, function, name)?;
-    let key = context.string_rooted(name);
-    define_data(context, prototype, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+    define_value(context, prototype, name, function, Attrs::ENUMERABLE)?;
     Ok(())
 }
 fn protocol_json(context: &mut NativeContext<'_>, value: RootId) -> Result<String, RootedError> {

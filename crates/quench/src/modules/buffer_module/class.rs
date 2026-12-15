@@ -3,7 +3,7 @@
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::accessors::ACCESSORS;
 use super::query::is_buffer_value;
 use super::*;
@@ -295,8 +295,13 @@ fn define_numeric_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<()
     // Node aliases each `UInt` accessor as `Uint`: the same function under a second name.
     for accessor in ACCESSORS.iter().filter(|accessor| accessor.name.contains("UInt")) {
         let function = get(c, prototype, accessor.name)?;
-        let alias = c.string_rooted(&accessor.name.replace("UInt", "Uint"));
-        define_data(c, prototype, &[(Key::Rooted(alias), function)], Attrs::ENUMERABLE)?;
+        define_value(
+            c,
+            prototype,
+            &accessor.name.replace("UInt", "Uint"),
+            function,
+            Attrs::ENUMERABLE,
+        )?;
     }
     Ok(())
 }

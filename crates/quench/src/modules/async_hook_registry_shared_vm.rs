@@ -1,7 +1,7 @@
 //! Native async-hook subscriptions and snapshots across nested hook emission.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::host::NodeHost;
 use crate::modules::js::{get, node_state};
 
@@ -93,16 +93,14 @@ pub(crate) fn initialize(context: &mut NativeContext<'_>) -> Result<RootId, Root
         crate::host::shared_vm::operation!("asyncHookFatalError"),
         "asyncHookFatalError",
     )?;
-    let fatal_error_key = context.string_rooted("fatalError");
-    define_data(context, api, &[(Key::Rooted(fatal_error_key), fatal_error)], Attrs::HIDDEN)?;
+    define_value(context, api, "fatalError", fatal_error, Attrs::HIDDEN)?;
     let operations = node_state(context)
         .borrow()
         .apis
         .event_targets_api
         .ok_or_else(|| RootedError::host("async hook assignment API missing"))?;
     let assign = get(context, operations, "assign")?;
-    let assign_key = context.string_rooted("assign");
-    define_data(context, api, &[(Key::Rooted(assign_key), assign)], Attrs::HIDDEN)?;
+    define_value(context, api, "assign", assign, Attrs::HIDDEN)?;
     let global = context.global_root()?;
     let constructor = get(context, global, "Set")?;
     let prototype = get(context, constructor, "prototype")?;

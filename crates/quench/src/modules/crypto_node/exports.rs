@@ -1,10 +1,10 @@
 //! The `crypto` module object: its functions, classes and properties, built on first use.
 use super::{Class, Intrinsics, cipher, dh, keys, sign, state, web, x509};
+use crate::modules::host_members::define_value;
 use crate::host::shared_vm::{MarkedOperation, marked_operation};
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, Outcome, call_method, get, put};
 use quench_runtime::{RootId, RootedError};
 
@@ -352,8 +352,7 @@ fn install_properties(c: &mut Context<'_>, module: RootId) -> Result<(), RootedE
         &[get_fips, set_fips],
     )?;
     let constants = crate::modules::crypto_constants::binding(c)?;
-    let key = c.string_rooted("constants");
-    define_data(c, module, &[(Key::Rooted(key), constants)], Attrs::of(&[Attr::Enumerable]))?;
+    define_value(c, module, "constants", constants, Attrs::of(&[Attr::Enumerable]))?;
     install_getters(c, module)?;
     install_random_bytes_aliases(c, module)
 }
