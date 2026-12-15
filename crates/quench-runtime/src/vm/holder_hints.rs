@@ -13,17 +13,13 @@ use std::rc::Rc;
 /// the reader table keeps only a weak reference.
 pub(super) struct HintCell {
     atom: Cell<Option<Atom>>,
-    reader_id: Cell<u64>,
 }
 
 impl HintCell {
     /// A cell that answers reads of `atom` on the holder shape `shape`, `None` where the reader
     /// table is full.
     pub(super) fn enroll(shape: u32, atom: Atom) -> Option<Rc<Self>> {
-        let cell = Rc::new(Self {
-            atom: Cell::new(Some(atom)),
-            reader_id: Cell::new(0),
-        });
+        let cell = Rc::new(Self { atom: Cell::new(Some(atom)) });
         let code: Rc<dyn DependentCode> = cell.clone();
         crate::heap::subscribe_prototype_values(shape, &code).then_some(cell)
     }
@@ -41,9 +37,6 @@ impl DependentCode for HintCell {
     }
     fn retire(&self) {
         self.atom.set(None);
-    }
-    fn reader_id(&self) -> &Cell<u64> {
-        &self.reader_id
     }
 }
 

@@ -20,6 +20,7 @@ use crate::projection::Projection;
 use crate::combinator::Combinator;
 use crate::region::{Program, Region};
 use crate::registry::{FrameId, Registry};
+use crate::residual::{Certificate, Exits, Residual};
 use crate::snapshot::Snapshot;
 
 /// A specialized residual awaiting installation at depth `D`, with the generations it rests on. Only `specialize` makes one.
@@ -45,8 +46,9 @@ impl<D: DepthLevel, R> Plan<D, R> {
     }
 }
 
-/// An installed residual at depth `D`: its frame in the registry and the generations it rests on. Only `install` and
-/// `publish` make one.
+/// An installed residual at depth `D`: its frame in the registry, the generations it rests on, and the exit census of
+/// a classified residual (`None` for one that was not classified). Only `install`, `publish` and `publish_classified`
+/// make one.
 ///
 /// ```compile_fail,E0451
 /// use quench_rows::depth_state::Full;
@@ -61,6 +63,7 @@ pub struct Entry<D: DepthLevel, R> {
     frame: FrameId,
     residual: R,
     evidence: Evidence,
+    certificate: Option<Certificate>,
     _depth: PhantomData<D>,
 }
 
@@ -73,6 +76,9 @@ impl<D: DepthLevel, R> Entry<D, R> {
     }
     pub fn stamps(&self) -> &[Stamp] {
         self.evidence.stamps()
+    }
+    pub fn certificate(&self) -> Option<Certificate> {
+        self.certificate
     }
     /// The residual, once the entry is no longer live (evicted by its memo, which hands the residual back).
     pub fn into_residual(self) -> R {
@@ -169,17 +175,29 @@ pub fn install<D: DepthLevel, R>(
     registry: &mut impl Registry,
 ) -> Result<Entry<D, R>, Stale> {
     let _ = admitted;
-    publish_with(plan.residual, Cow::Owned(plan.stamps), registry)
+    publish_with(plan.residual, None, Cow::Owned(plan.stamps), registry)
 }
 
 /// Makes `residual` live, resting on `stamps`, if every generation they name still holds: the one frame of the
 /// entry enrolls on all of them. For code a compiler published with the stamps it observed, which has no plan.
 pub fn publish<D: DepthLevel, R>(residual: R, stamps: &[Stamp], registry: &mut impl Registry) -> Result<Entry<D, R>, Stale> {
-    publish_with(residual, Cow::Borrowed(stamps), registry)
+    publish_with(residual, None, Cow::Borrowed(stamps), registry)
+}
+
+/// Makes a classified `residual` live, resting on `stamps` as `publish` does, and records its exit census: the entry's
+/// certificate is read from the residual's type, so the Jones census (`Memo::jones_count`) counts what it keeps.
+pub fn publish_classified<D: DepthLevel, C, X: Exits>(
+    residual: Residual<X, C>,
+    stamps: &[Stamp],
+    registry: &mut impl Registry,
+) -> Result<Entry<D, Residual<X, C>>, Stale> {
+    let certificate = Some(residual.certificate());
+    publish_with(residual, certificate, Cow::Borrowed(stamps), registry)
 }
 
 fn publish_with<D: DepthLevel, R>(
     residual: R,
+    certificate: Option<Certificate>,
     stamps: Cow<'_, [Stamp]>,
     registry: &mut impl Registry,
 ) -> Result<Entry<D, R>, Stale> {
@@ -188,7 +206,7 @@ fn publish_with<D: DepthLevel, R>(
         return Err(Stale { changed });
     }
     let frame = registry.enroll(&stamps);
-    Ok(Entry { frame, residual, evidence: Evidence::new(stamps), _depth: PhantomData })
+    Ok(Entry { frame, residual, evidence: Evidence::new(stamps), certificate, _depth: PhantomData })
 }
 
 fn changed(stamp: &Stamp, registry: &impl Registry) -> Option<Changed> {

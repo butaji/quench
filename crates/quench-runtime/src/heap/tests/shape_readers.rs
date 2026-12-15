@@ -58,7 +58,7 @@ fn check_shape_departure(change: Change, inline: bool) {
     let (storage, values) = heap.initial_object_storage(1, &[Value::integer(1)], inline);
     let object = heap.alloc_object_with_storage(Value::NULL, storage, values);
     let reader = subscribe_publication_reader(&mut heap);
-    let unrelated: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true), Default::default()));
+    let unrelated: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true)));
     assert!(heap.properties.subscribe_shape(2, &unrelated));
     // No departure: a repeated shape and storage descriptor preserve the
     // shape assumption (physical storage needs its own proof).
@@ -83,16 +83,13 @@ fn check_shape_departure(change: Change, inline: bool) {
     );
 }
 
-struct PublicationReader(std::cell::Cell<bool>, std::cell::Cell<u64>);
+struct PublicationReader(std::cell::Cell<bool>);
 impl DependentCode for PublicationReader {
     fn is_published(&self) -> bool {
         self.0.get()
     }
     fn retire(&self) {
         self.0.set(false);
-    }
-    fn reader_id(&self) -> &std::cell::Cell<u64> {
-        &self.1
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -210,7 +207,7 @@ fn named_property_publication_retires_readers_for_every_record_family() {
 }
 
 fn subscribe_publication_reader(heap: &mut Heap) -> Rc<dyn DependentCode> {
-    let reader: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true), Default::default()));
+    let reader: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true)));
     assert!(heap.subscribe_slot(
         SlotDependency {
             shape: ShapeId::from_raw(1),

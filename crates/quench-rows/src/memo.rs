@@ -19,6 +19,7 @@ use crate::combinator::Combinator;
 use crate::depth_state::DepthLevel;
 use crate::lifecycle::{self, AffectedFrames, Change, Decline, Entry, Plan, Stale};
 use crate::registry::{FrameId, Registry};
+use crate::residual::Installed;
 
 /// What a specialized residual is keyed by: the combinator and the stamps it was specialized under. Stamps are kept
 /// sorted and unique, so key equality is set equality.
@@ -60,6 +61,7 @@ pub enum MemoError<F> {
 pub struct Memo<K, D: DepthLevel, R> {
     entries: HashMap<K, Entry<D, R>>,
     frames: HashMap<FrameId, K>,
+    installed: Installed,
 }
 
 impl<K, D: DepthLevel, R> Default for Memo<K, D, R> {
@@ -67,6 +69,7 @@ impl<K, D: DepthLevel, R> Default for Memo<K, D, R> {
         Self {
             entries: HashMap::new(),
             frames: HashMap::new(),
+            installed: Installed::default(),
         }
     }
 }
@@ -92,10 +95,16 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
         self.entries.get(key).map(Entry::residual)
     }
 
+    /// The Jones census of the live entries: the exit edges of the classified `Exiting` residuals they keep.
+    pub fn jones_count(&self) -> usize {
+        self.installed.jones_count()
+    }
+
     /// Makes `entry` live under `key`. Only an `Entry<D, _>` (made by `lifecycle`) can be inserted, and the caller
     /// checks that `key` is absent: a memo holds one entry per key.
     pub fn insert(&mut self, key: K, entry: Entry<D, R>) -> &Entry<D, R> {
         debug_assert!(!self.entries.contains_key(&key), "a key is inserted once, after a miss");
+        self.installed.add(entry.certificate());
         self.frames.insert(entry.frame(), key.clone());
         self.entries.entry(key).or_insert(entry)
     }
@@ -117,14 +126,20 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     /// retired it (a dead consumer's release).
     pub fn drop_frame(&mut self, frame: FrameId) -> Option<R> {
         let key = self.frames.remove(&frame)?;
-        self.entries.remove(&key).map(Entry::into_residual)
+        let entry = self.entries.remove(&key)?;
+        self.installed.release(entry.certificate());
+        Some(entry.into_residual())
     }
 
     /// Removes every entry and returns them, so the caller frees their frames (`Dependencies::release`) when no change
     /// retired them.
     pub fn drain(&mut self) -> Vec<Entry<D, R>> {
         self.frames.clear();
-        self.entries.drain().map(|(_, entry)| entry).collect()
+        let entries: Vec<Entry<D, R>> = self.entries.drain().map(|(_, entry)| entry).collect();
+        for entry in &entries {
+            self.installed.release(entry.certificate());
+        }
+        entries
     }
 
     /// Removes the live entry of `key` and returns it, so the caller frees its frame (`Dependencies::release`) when no
@@ -132,6 +147,7 @@ impl<K: Eq + Hash + Clone, D: DepthLevel, R> Memo<K, D, R> {
     pub fn remove(&mut self, key: &K) -> Option<Entry<D, R>> {
         let entry = self.entries.remove(key)?;
         self.frames.remove(&entry.frame());
+        self.installed.release(entry.certificate());
         Some(entry)
     }
 
@@ -164,6 +180,7 @@ impl<C: Clone + Eq + Hash, D: DepthLevel, R> Memo<Key<C>, D, R> {
         }
         let admitted = admit(admission, budget).map_err(MemoError::Unadmitted)?;
         let entry = lifecycle::install(plan, admitted, registry).map_err(MemoError::Stale)?;
+        self.installed.add(entry.certificate());
         self.frames.insert(entry.frame(), slot.key().clone());
         Ok(slot.insert(entry))
     }
@@ -348,5 +365,25 @@ mod tests {
         assert_eq!(memo.residual_of(kept_frame), Some(&20));
         assert_eq!(memo.drop_frame(kept_frame), Some(20));
         assert!(!memo.contains(&2) && memo.residual_of(kept_frame).is_none());
+    }
+
+    #[test]
+    fn the_jones_census_sums_the_live_exiting_entries() {
+        use crate::residual::{Either, ExitClass, Exiting, Residual, ResidualExit};
+        let exiting = |exits: Vec<ResidualExit>| match Residual::classify(7u32, exits) {
+            Either::Right(residual) => residual,
+            Either::Left(_) => panic!("a residual with exits classified as exact"),
+        };
+        let mut registry = Dependencies::new();
+        let mut memo = Memo::<u16, Full, Residual<Exiting, u32>>::new();
+        let on_a = Stamp { dependency: A, generation: Generation::INITIAL };
+        let on_b = Stamp { dependency: B, generation: Generation::INITIAL };
+        let two = exiting(vec![ResidualExit::new(ExitClass::Guard); 2]);
+        memo.insert(1, lifecycle::publish_classified(two, &[on_a], &mut registry).expect("on A"));
+        let one = exiting(vec![ResidualExit::new(ExitClass::Miss)]);
+        memo.insert(2, lifecycle::publish_classified(one, &[on_b], &mut registry).expect("on B"));
+        assert_eq!(memo.jones_count(), 3);
+        memo.retire(&mut registry, &Change { dependency: A });
+        assert_eq!(memo.jones_count(), 1, "the evicted entry's exits leave the census");
     }
 }

@@ -12,8 +12,6 @@ use quench_edge::ShapeId;
 pub trait DependentCode {
     fn is_published(&self) -> bool;
     fn retire(&self);
-    /// The code's id in the reader table: zero until the table gives it one at the code's first subscribe.
-    fn reader_id(&self) -> &std::cell::Cell<u64>;
 }
 
 /// The word a body's code reads at its invalidation points: zero while every assumption the
@@ -29,8 +27,6 @@ impl Invalidation {
     pub fn address(&self) -> usize {
         self.0.as_ptr() as usize
     }
-    #[cfg(any(test, feature = "test-support"))]
-    #[quench_macros::test_visible]
     pub(crate) fn is_set(&self) -> bool {
         self.0.get() != 0
     }
@@ -50,24 +46,13 @@ pub fn new_dependency() -> Rc<PublishedCode<()>> {
 pub struct PublishedCode<T> {
     code: std::cell::RefCell<Option<Rc<T>>>,
     live_code: Weak<T>,
-    /// Where the publication stands: read on every cache hit, so a copy of the state rather than a
-    /// borrow of `code`.
-    publication: std::cell::Cell<Publication>,
-    /// Set when the code retires, for runs already inside it (`Invalidation`).
+    /// Set when the code retires, for runs already inside it, and read for its publication (`is_published`): the
+    /// one flag of a publication's liveness.
     invalidation: Invalidation,
     /// The entry words to put back (`stub`) while they still hold this code's `entry`.
     entry_links: std::cell::RefCell<smallvec::SmallVec<[EntryLink; ENTRY_WORDS]>>,
     /// The heap identities its code embeds, kept alive while it is published or leased (`hold_roots`).
     roots: Rc<std::cell::RefCell<FoldedRoots>>,
-    /// Its id in the reader table (`DependentCode::reader_id`).
-    reader_id: std::cell::Cell<u64>,
-}
-
-/// Where a publication stands: `Published` until its registry retires the code, and `Retired` for good.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Publication {
-    Published,
-    Retired,
 }
 
 /// An entry word, the entry it holds, the stub it returns to, and its cell's liveness flag (`EntryCell`).
@@ -107,11 +92,9 @@ impl<T> PublishedCode<T> {
         Self {
             code: std::cell::RefCell::new(Some(code)),
             live_code,
-            publication: std::cell::Cell::new(Publication::Published),
             invalidation,
             entry_links: Default::default(),
             roots: Default::default(),
-            reader_id: Default::default(),
         }
     }
     /// Keeps `roots`, the heap identities its code embeds, alive until it retires: `heap` roots
@@ -132,7 +115,7 @@ impl<T> PublishedCode<T> {
     }
     #[inline(always)]
     pub fn is_published(&self) -> bool {
-        self.publication.get() == Publication::Published
+        !self.invalidation.is_set()
     }
     fn unlink_entries(&self) {
         for link in self.entry_links.borrow_mut().drain(..) {
@@ -153,7 +136,6 @@ impl<T> PublishedCode<T> {
         if self.live_code.strong_count() == 0 {
             *self.roots.borrow_mut() = FoldedRoots::default();
         }
-        self.publication.set(Publication::Retired);
     }
 }
 
@@ -171,14 +153,11 @@ impl<T> DependentCode for PublishedCode<T> {
     fn retire(&self) {
         self.retire();
     }
-    fn reader_id(&self) -> &std::cell::Cell<u64> {
-        &self.reader_id
-    }
 }
 
 impl<T: 'static> RootedCode for PublishedCode<T> {
     fn is_published(&self) -> bool {
-        self.publication.get() == Publication::Published || self.live_code.strong_count() > 0
+        self.is_published() || self.live_code.strong_count() > 0
     }
     fn extend_roots(&self, roots: &mut Vec<crate::Value>) {
         self.roots.borrow().extend_roots(roots);
@@ -305,7 +284,6 @@ pub(crate) fn retire_field_table() {
 /// write, and nothing compares a counter.
 pub struct Validity {
     retired: std::cell::Cell<bool>,
-    reader_id: std::cell::Cell<u64>,
 }
 
 thread_local! {
@@ -337,10 +315,7 @@ impl Validity {
     }
 
     fn until(space: quench_rows::Space, owner: u32) -> Rc<Self> {
-        let validity = Rc::new(Self {
-            retired: std::cell::Cell::new(false),
-            reader_id: std::cell::Cell::new(0),
-        });
+        let validity = Rc::new(Self { retired: std::cell::Cell::new(false) });
         let code: Rc<dyn DependentCode> = validity.clone();
         // A reader table with no room cannot keep the fact, so the cache is never valid and refills each use.
         if !subscribe(space, owner, &code) {
@@ -361,9 +336,6 @@ impl DependentCode for Validity {
     }
     fn retire(&self) {
         self.retired.set(true);
-    }
-    fn reader_id(&self) -> &std::cell::Cell<u64> {
-        &self.reader_id
     }
 }
 

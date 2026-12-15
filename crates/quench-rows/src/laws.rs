@@ -270,18 +270,12 @@ fn the_typed_swap_agrees_with_commutes_with() {
 }
 
 #[test]
-fn certify_refuses_a_guard_exit_and_keeps_statuses_and_misses() {
-    use crate::projection::{Exits, ResidualExits, certify};
-    struct Counted(Exits);
-    impl ResidualExits for Counted {
-        fn exits(&self) -> Exits {
-            self.0
-        }
+fn classify_keeps_a_residual_exact_only_without_exits() {
+    use crate::residual::{Either, ExitClass, Residual, ResidualExit};
+    assert!(matches!(Residual::classify((), Vec::new()), Either::Left(_)));
+    for class in [ExitClass::Guard, ExitClass::Status, ExitClass::Miss] {
+        assert!(matches!(Residual::classify((), vec![ResidualExit::new(class)]), Either::Right(_)));
     }
-    let kept = Exits { guards: 0, statuses: 2, misses: 3 };
-    assert!(certify(Counted(kept)).is_ok());
-    let open = Exits { guards: 1, statuses: 0, misses: 0 };
-    assert_eq!(certify(Counted(open)).err(), Some(open));
 }
 
 #[test]

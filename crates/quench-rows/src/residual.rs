@@ -116,6 +116,9 @@ pub struct Residual<X: Exits, C = ()> {
     exits: X,
 }
 
+/// A residual certified Jones-optimal: it keeps no exit. Only `Residual::classify` makes one.
+pub type JonesOptimal<C = ()> = Residual<Exact, C>;
+
 impl<X: Exits, C> Residual<X, C> {
     pub fn code(&self) -> &C {
         &self.code
@@ -126,8 +129,14 @@ impl<X: Exits, C> Residual<X, C> {
     }
 }
 
+impl<X: Exits, C: AsRef<T>, T: ?Sized> AsRef<T> for Residual<X, C> {
+    fn as_ref(&self) -> &T {
+        self.code.as_ref()
+    }
+}
+
 impl<C> Residual<Exact, C> {
-    /// Classifies a residual of `code` by its planned exits: none makes it `Exact`, any makes it `Exiting`.
+    /// Classifies a residual of `code` by its planned exits: none makes it `Exact` (Jones-optimal), any makes it `Exiting`.
     pub fn classify(code: C, exits: Vec<ResidualExit>) -> Either<Self, Residual<Exiting, C>> {
         match NonEmptyExitList::new(exits) {
             None => Either::Left(Residual { code, exits: Exact }),
@@ -143,37 +152,28 @@ pub enum Either<L, R> {
     Right(R),
 }
 
-/// The installed residuals, counted by their types: an `Exact` one adds to the exact count, an `Exiting` one adds the
-/// exits of its list to the Jones census.
+/// The Jones census of the installed residuals: the exit edges the installed `Exiting` residuals keep. Memo publication
+/// adds each entry's certificate when it is made live and removes it when the entry is evicted (`Memo`), so the sum
+/// is over live entries only. An `Exact` residual's certificate has no exits and adds nothing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Installed {
-    exact: usize,
-    exiting: usize,
     jones: usize,
 }
 
 impl Installed {
-    pub fn install<C>(&mut self, residual: &Either<Residual<Exact, C>, Residual<Exiting, C>>) {
-        match residual {
-            Either::Left(_) => self.exact += 1,
-            Either::Right(residual) => {
-                self.exiting += 1;
-                self.jones += residual.certificate().exits;
-            }
-        }
+    /// Counts a made-live entry's certificate (`None` for an entry that was not classified, which keeps no exit).
+    pub(crate) fn add(&mut self, certificate: Option<Certificate>) {
+        self.jones += certificate.map_or(0, |certificate| certificate.exits);
+    }
+
+    /// Uncounts an evicted entry's certificate, the inverse of `add`.
+    pub(crate) fn release(&mut self, certificate: Option<Certificate>) {
+        self.jones -= certificate.map_or(0, |certificate| certificate.exits);
     }
 
     /// The Jones census: the exit edges the installed `Exiting` residuals keep.
     pub fn jones_count(&self) -> usize {
         self.jones
-    }
-
-    pub fn exact_count(&self) -> usize {
-        self.exact
-    }
-
-    pub fn exiting_count(&self) -> usize {
-        self.exiting
     }
 }
 
@@ -195,13 +195,18 @@ mod tests {
     }
 
     #[test]
-    fn the_jones_census_sums_the_exiting_lists_only() {
+    fn the_jones_census_sums_the_added_exits_and_releases_them() {
+        let census = |exits: Vec<ResidualExit>| match Residual::classify((), exits) {
+            Either::Left(residual) => residual.certificate(),
+            Either::Right(residual) => residual.certificate(),
+        };
         let mut installed = Installed::default();
-        installed.install(&Residual::classify((), Vec::new()));
-        installed.install(&Residual::classify((), vec![ResidualExit::new(ExitClass::Guard); 3]));
-        installed.install(&Residual::classify((), vec![ResidualExit::new(ExitClass::Miss)]));
+        installed.add(Some(census(Vec::new())));
+        installed.add(Some(census(vec![ResidualExit::new(ExitClass::Guard); 3])));
+        let miss = census(vec![ResidualExit::new(ExitClass::Miss)]);
+        installed.add(Some(miss));
         assert_eq!(installed.jones_count(), 4);
-        assert_eq!(installed.exact_count(), 1);
-        assert_eq!(installed.exiting_count(), 2);
+        installed.release(Some(miss));
+        assert_eq!(installed.jones_count(), 3);
     }
 }

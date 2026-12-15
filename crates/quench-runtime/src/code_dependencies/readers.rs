@@ -16,12 +16,14 @@ use crate::trace::Channel;
 use crate::vm::cost_facts;
 use std::rc::{Rc, Weak};
 
-/// A published code object's id in the table: allocated once, at its first subscribe, and kept by the code. Addresses
-/// are not used, since a freed code's address is reused.
-type CodeId = u64;
+/// A reader: a code, by its allocation's address, and an owner it read. One entry per pair. The entry's `Weak` keeps the
+/// allocation reserved until the entry leaves the memo, so no other code can take the address while the key is live.
+type Reader = (usize, Dep);
 
-/// A reader: a code and an owner it read. One entry per pair.
-type Reader = (CodeId, Dep);
+/// The address of `code`'s allocation: the reader key of the code.
+fn code_key(code: &Rc<dyn DependentCode>) -> usize {
+    Rc::as_ptr(code).cast::<u8>() as usize
+}
 
 type Code = Weak<dyn DependentCode>;
 
@@ -35,8 +37,6 @@ pub struct CodeReaders {
     /// The readers' code, by reader; an entry is live while its frame rests on its owner.
     readers: Memo<Reader, Full, Code>,
     registry: Dependencies,
-    /// The last id handed out; ids start at 1, so a code whose id is 0 has none yet.
-    last_id: CodeId,
 }
 
 impl CodeReaders {
@@ -44,21 +44,11 @@ impl CodeReaders {
         self.readers.memory_bytes()
     }
 
-    /// The id of `code`, given at its first subscribe.
-    fn id_of(&mut self, code: &Rc<dyn DependentCode>) -> CodeId {
-        let id = code.reader_id();
-        if id.get() == 0 {
-            self.last_id += 1;
-            id.set(self.last_id);
-        }
-        id.get()
-    }
-
     /// Subscribes `code` to `owner` of `space`, once: a code already a reader of the owner is not subscribed again. A
     /// reader whose code is gone is reclaimed at the next sweep or invalidation.
     pub fn subscribe(&mut self, space: Space, owner: u32, code: &Rc<dyn DependentCode>) -> bool {
         let dependency = Dep::owner(space, owner);
-        let reader = (self.id_of(code), dependency);
+        let reader = (code_key(code), dependency);
         if self.readers.contains(&reader) {
             return true;
         }

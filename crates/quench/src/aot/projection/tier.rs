@@ -6,7 +6,8 @@
 use quench_rows::region::Region;
 use quench_rows::snapshot::ProvenFact;
 use super::refusal::{ProgramRefusal, Rule};
-use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
+use quench_rows::residual::{Either, JonesOptimal, Residual};
+use quench_rows::{Combinator, Projection, Tier};
 use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
 
@@ -57,14 +58,6 @@ impl AsRef<[u8]> for Object {
     }
 }
 
-/// An image keeps no exit edge: the closed solve refuses every open guard (`Missing::OpenGuard`), so no guard leaves
-/// the code, and its support edges are calls that name no exit (`residual_report::census`).
-impl ResidualExits for Object {
-    fn exits(&self) -> Exits {
-        Exits::default()
-    }
-}
-
 /// The AOT projection of `program`, for `target`, its entry script named `path`.
 pub(super) struct Aot<'a> {
     pub(super) target: &'a NativeTarget,
@@ -99,7 +92,13 @@ impl Projection for Aot<'_> {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
         let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;
-        certify(Object(object))
-            .map_err(|exits| ProgramRefusal::Program(Rule::GuardExits { guards: exits.guards as u64 }))
+        // An image keeps no exit edge: the closed solve refuses every open guard (`Missing::OpenGuard`), so no guard
+        // leaves the code, and its support edges are calls that name no exit (`residual_report::census`).
+        match Residual::classify(Object(object), Vec::new()) {
+            Either::Left(residual) => Ok(residual),
+            Either::Right(residual) => {
+                Err(ProgramRefusal::Program(Rule::GuardExits { guards: residual.certificate().exits as u64 }))
+            }
+        }
     }
 }

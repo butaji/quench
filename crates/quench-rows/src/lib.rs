@@ -17,7 +17,8 @@
 //!   may assume. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
 //!   handler outside a projection does not type.
 //! - A **lifecycle** (`lifecycle`, `snapshot`, `registry`) is a specialization's life as types: `specialize` mints a
-//!   `Plan<D>` at the depth `D` it installs at, `install` mints an `Entry<D>` only while its generations hold, and `invalidate` retires them.
+//!   `Plan<D>` at the depth `D` it installs at, `install` mints an `Entry<D>` only while its generations hold,
+//!   `publish_classified` mints one that carries its residual's exit census, and `invalidate` retires them.
 //!
 //! The five primitives of the machine, as this crate names them:
 //! - `interpret` (`interpret`): `Semantics::step` gives an event its meaning as `M<State>`, the state with its ordered
@@ -78,7 +79,7 @@ pub use effects::Effects;
 pub use image::{RowImage, Shape};
 pub use quench_edge::{Id, IdFamily, id};
 pub use lattice::Lattice;
-pub use projection::{Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
+pub use projection::{Projection, Tier};
 pub use region::{BlockId, FunctionId, Instr, Point, Program, Region};
 pub use row::{RowRef, RowTable};
 pub use specialization::{Observed, Site, SiteFact, Specialization};
