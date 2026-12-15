@@ -9,6 +9,9 @@ pub enum Table {
     /// The object arena's records, where an object record is `base + id * OBJECT.record_size`
     /// (`staged::object::object_record_at`). The base is fixed for the heap's life.
     ObjectRecords,
+    /// The array arena's records, where an array record is `base + id * NATIVE_ARRAY_LAYOUT.record_size`
+    /// (`staged::elements::ArrayRecords`). The base is fixed for the heap's life.
+    ArrayRecords,
     /// The extras arena's records, where an object's `ExtrasRecord` is `base + id * RECORD_SIZE`
     /// (`staged::object::extras_record`). The base is fixed for the heap's life.
     ExtrasRecords,

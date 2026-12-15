@@ -5,7 +5,7 @@
 //! `UNSUPPORTED_*` symbol, which `build.rs` rejects, so a row cannot silently use one.
 
 use crate::layout::{
-    JS_STEP_ELEMENT_RUN_BASE, JS_STEP_ENVIRONMENT_RUN_BASE,
+    JS_STEP_ARRAY_RECORD_BASE, JS_STEP_ELEMENT_RUN_BASE, JS_STEP_ENVIRONMENT_RUN_BASE,
     JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_OBJECT_RECORD_BASE, JS_STEP_FUNCTION_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
     JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
     JS_STEP_STORE_WATCH, JS_STEP_STORES_SPECIALIZED, LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
@@ -397,6 +397,11 @@ impl<A> ArenaStage for StencilStage<A> {
                 Region::Dispatch.mutable(),
                 self.dispatch(),
                 JS_STEP_OBJECT_RECORD_BASE as i32,
+            ),
+            Table::ArrayRecords => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_ARRAY_RECORD_BASE as i32,
             ),
             Table::ExtrasRecords => self.load_u64(
                 Region::Dispatch.mutable(),

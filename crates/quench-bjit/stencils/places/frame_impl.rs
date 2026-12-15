@@ -185,17 +185,12 @@ impl Frame<Concrete> for Places {
         Some((word_at(locals, 0), Representation::Tagged))
     }
 
-    /// The array and object record tables and the for-in flags base the dispatch payload holds, where
-    /// both tables are reserved (the lane frame's `heap_records`); `None` where one is absent.
+    /// The for-in valid-flag table the dispatch payload holds (the lane frame's `for_in_valid_flags`).
     #[inline(always)]
-    fn heap_records(&mut self, stage: &mut Concrete) -> Option<(u64, u64, u64)> {
+    fn for_in_valid_flags(&mut self, stage: &mut Concrete) -> Option<u64> {
         let payload = payload(&self.s);
         stage.bind_dispatch(payload);
-        let (arrays, objects) = (
-            word_at(payload, JS_STEP_ARRAY_RECORD_BASE),
-            word_at(payload, JS_STEP_OBJECT_RECORD_BASE),
-        );
-        (arrays != 0 && objects != 0).then(|| (arrays, objects, word_at(payload, JS_STEP_FOR_IN_FLAGS)))
+        Some(word_at(payload, JS_STEP_FOR_IN_FLAGS))
     }
 
     #[inline(always)]

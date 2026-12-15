@@ -59,7 +59,6 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
             return Some(quench_runtime::staged::ic::Reached::bare(object));
         }
         let Some(RecordPlan {
-            records,
             other: Some(heap),
             functions,
             ..
@@ -72,7 +71,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
         }
         if let Some(id) = Value::from_bits(object).direct_object_index() {
             return Some(quench_runtime::staged::ic::Reached::bare(
-                quench_runtime::staged::object::object_record_at(stage, records, u64::from(id)),
+                quench_runtime::staged::object::object_record_at(stage, u64::from(id)),
             ));
         }
         // SAFETY: as above.
@@ -324,7 +323,7 @@ impl<const ACC: u8> quench_runtime::staged::PropertyFrame<Concrete<Arenas>> for 
 impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for LaneFrame<ACC> {
     /// The array records of the heap an element row reads (`row_frame` binds it).
     #[inline(always)]
-    fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<u64> {
+    fn array_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // A span replaces the per-access proof. Additions still need the live record.
         if self.element_span.is_some() {
             return None;
@@ -333,20 +332,10 @@ impl<const ACC: u8> quench_runtime::staged::ElementFrame<Concrete<Arenas>> for L
     }
 
     #[inline(always)]
-    fn addition_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<u64> {
+    fn addition_records(&mut self, stage: &mut Concrete<Arenas>) -> Option<()> {
         // SAFETY: the heap is the lane's, live for the row.
-        // The live table: a direct array receiver proves it reserved, and any other receiver
-        // leaves at the access's family test before it is addressed.
         self.heap
-            .map(|heap| super::bind_array_records(stage, unsafe { &*heap }))
-    }
-
-    /// The object records of the same heap, where a direct object's elements live.
-    #[inline(always)]
-    fn indexed_object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
-        // SAFETY: as in `array_records`.
-        self.heap
-            .map(|heap| unsafe { &*heap }.heap_reads().live_object_records() as u64)
+            .map(|heap| super::bind_arenas(stage, unsafe { &*heap }))
     }
 
     /// The held index-free chain proof's word (`heap::index_free_chain_link_address`).
@@ -469,16 +458,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
         object: u64,
         miss: (),
     ) -> Option<quench_runtime::staged::ic::Reached<u64, bool>> {
-        if self.trust_this
-            && object == self.this.to_bits()
-            && let Some(records) = Frame::object_records(self, stage)
-        {
+        if self.trust_this && object == self.this.to_bits() {
             return Some(quench_runtime::staged::ic::Reached::bare(
-                quench_runtime::staged::object::object_record_at(
-                    stage,
-                    records,
-                    object & u64::from(u32::MAX),
-                ),
+                quench_runtime::staged::object::object_record_at(stage, object & u64::from(u32::MAX)),
             ));
         }
         quench_runtime::staged::property::receiver(stage, self, object, miss)

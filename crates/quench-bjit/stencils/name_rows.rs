@@ -37,11 +37,10 @@ fn add_row<const A: u8, const CHAINED: bool>(
         slot,
     };
     let link = CHAINED.then(|| (site >> ADD_LINK_AT) & ((1 << ADD_LINK_BITS) - 1));
-    let records = frame.object_records();
     let object = object(site >> ADD_OBJECT_AT);
     let value = frame.tagged(&mut stage, LEFT);
     let done = step_add_site_of::<{ op_kind::ADD_SITE }, _, _>(
-        &mut stage, &mut frame, records, object, edge, link, form, value,
+        &mut stage, &mut frame, object, edge, link, form, value,
     );
     finish_fast(frame, done)
 }

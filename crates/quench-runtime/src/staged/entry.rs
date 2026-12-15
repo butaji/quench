@@ -331,7 +331,7 @@ pub(crate) fn shape_link_matches<S: ArenaStage>(
 }
 
 /// A field read through the cache entry `offset` bytes into the table `entries`, of the object
-/// `object` names in the record table at `records`, whose presence the caller proved
+/// `object` names in the object record table, whose presence the caller proved
 /// (`site_tables`): the data value the entry holds, own or held by the receiver's prototype, or
 /// `None` (leaving at `miss`) where the word is no direct object or the entry is no entry for
 /// the record (`own_entry_value`, `holder_entry_value`).
@@ -355,8 +355,8 @@ fn site_read_in<S: ArenaStage>(
     )
 }
 
-/// The record whose own properties a read of `object` takes: a direct object's in the record table
-/// `records`, or, where the function record table `functions` is present, a function's `Object` (at
+/// The record whose own properties a read of `object` takes: a direct object's in the object record
+/// table, or, where the function record table `functions` is present, a function's `Object` (at
 /// `NATIVE_FUNCTION_LAYOUT.object_offset`), which a cache entry keys by its shape as any object's.
 /// `None` (leaving at `miss`) for any other word.
 #[inline(always)]
@@ -436,7 +436,7 @@ pub(crate) fn site_own_chain<S: ArenaStage>(
 }
 
 /// A field read through the cache entry `offset` bytes into the field cache table `entries`
-/// of the object `object` names in the record table at `records`: the data value the entry
+/// of the object `object` names in the object record table: the data value the entry
 /// holds (`site_read_in`), or `None` (leaving at `miss`) where either table is absent too. The
 /// offset is the row's only per-site operand, so a site is read as the interpreter's cached
 /// read reads it.

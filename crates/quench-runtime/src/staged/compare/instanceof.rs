@@ -11,8 +11,7 @@ use crate::staged::object::instance_decision;
 /// (`Frame::instance_of`: a published watch, or an ordinary walk that runs no guest code) decides it
 /// first where it holds. Else, where the frame holds the constructor's `prototype` as a Stable fact
 /// (`NumericFrame::stable_prototype`) the value's own words decide it by a walk of its prototype links
-/// (`object::instance_decision`), and the VM the pairs they leave; with no such fact, or no object record table
-/// to walk in, it is the VM's decision.
+/// (`object::instance_decision`), and the VM the pairs they leave; with no such fact it is the VM's decision.
 #[inline(always)]
 pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
@@ -32,11 +31,8 @@ pub(super) fn instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     let Some(target) = target else {
         return decided_by_vm(stage, frame, operands, INSTANCEOF_OPERATOR);
     };
-    let Some(records) = frame.object_records(stage) else {
-        return decided_by_vm(stage, frame, operands, INSTANCEOF_OPERATOR);
-    };
     let call = register_decision(operands, INSTANCEOF_OPERATOR)?;
-    stable_instanceof(stage, frame, call, left?, target, records)
+    stable_instanceof(stage, frame, call, left?, target)
 }
 
 /// `instanceof` by a Stable prototype: the value's `words` walk its prototype links (`object::instance_decision`),
@@ -48,9 +44,8 @@ fn stable_instanceof<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     call: GeneralBinary,
     value: S::Word,
     target: S::Word,
-    records: S::Word,
 ) -> Option<S::Cond> {
-    let (decided, holds) = instance_decision(stage, records, value, target);
+    let (decided, holds) = instance_decision(stage, value, target);
     let decision = stage.choose_leaving(
         decided,
         #[inline(always)] |stage| {

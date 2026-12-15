@@ -170,17 +170,8 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    fn heap_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, u64, u64)> {
-        self.frame_heap_records(_stage)
-    }
-
-    /// The live object record table, which an `instanceof` walk and a planned read address.
-    #[inline(always)]
-    fn object_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
-        if let Some(plan) = self.plan {
-            return Some(plan.records);
-        }
-        self.decisions?.records()
+    fn for_in_valid_flags(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
+        self.frame_for_in_valid_flags(_stage)
     }
 
     /// The `typeof` kind of the heap value `word` (`type_of_in_lane`), for a `typeof` row.

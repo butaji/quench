@@ -84,9 +84,8 @@ fn prove_and_keep<S: ArenaStage, F: ElementFrame<S>>(
     writable: bool,
     miss: S::Miss,
 ) -> Option<DenseView<S::Word>> {
-    let records = frame.array_records(stage)?;
-    let objects = frame.indexed_object_records(stage);
-    let view = prove_view(stage, records, objects, base, writable, miss)?;
+    frame.array_records(stage)?;
+    let view = prove_view(stage, base, writable, miss)?;
     frame.keep_view(stage, base, writable, view);
     Some(view)
 }
@@ -117,8 +116,7 @@ fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     key: Operand,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let records = frame.array_records(stage)?;
-    let objects = frame.indexed_object_records(stage);
+    frame.array_records(stage)?;
     let Some(index) = frame.index_offset(stage, key, miss) else {
         return read_host(stage, frame, object, key, miss);
     };
@@ -127,7 +125,7 @@ fn read_any_backing<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
         miss,
         #[inline(always)]
         |stage, _, absent| {
-            super::elements::any_backing_element(stage, records, objects, object, index, absent)
+            super::elements::any_backing_element(stage, object, index, absent)
         },
         #[inline(always)]
         |stage, frame, miss| read_host(stage, frame, object, key, miss),
@@ -398,7 +396,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ElementF
 }
 
 /// The interpreter's replacement of the present element `index` of a direct array among the array
-/// records at `records` with `value`, which the caller's gate proved needs no barrier log: the
+/// records with `value`, which the caller's gate proved needs no barrier log: the
 /// row's store arm without a frame; `false` for any other base, a backing or array that is not
 /// the array's own to write in place, a hole or an index past the elements.
 #[inline(always)]
@@ -409,12 +407,11 @@ pub(crate) fn concrete_record_replace(
     index: usize,
     value: crate::Value,
 ) -> bool {
-    let Some(records) = heap.array_record_base() else { return false };
     if !heap.holds_ordinary_elements(base) {
         return false;
     }
     let mut stage = Concrete::reading(heap);
-    prove_view(&mut stage, records as u64, None, base.to_bits(), true, ())
+    prove_view(&mut stage, base.to_bits(), true, ())
         .and_then(|view| replace_present(&mut stage, view, index as u64, value.to_bits(), ()))
         .is_some()
 }

@@ -183,14 +183,9 @@ impl<const ACC: u8> LaneFrame<ACC> {
     }
 
     #[inline(always)]
-    pub(super) fn frame_heap_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, u64, u64)> {
-        // SAFETY: the running lane's heap, live for the row's step.
-        let heap = unsafe { &*self.heap? }.heap_reads();
-        Some((
-            heap.array_record_base()? as u64,
-            heap.object_record_base()? as u64,
-            quench_runtime::tier_surface::for_in_valid_base(),
-        ))
+    pub(super) fn frame_for_in_valid_flags(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
+        self.heap?;
+        Some(quench_runtime::tier_surface::for_in_valid_base())
     }
 
     /// Reads a function's `arguments.length`: window activations answer their own count (`FLAG_WINDOW`),

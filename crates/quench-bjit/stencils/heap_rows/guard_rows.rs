@@ -43,13 +43,11 @@ fn declared_row(s: S) -> Out {
 fn prototype_row(s: S) -> Out {
     let receiver = hole64::<HOLE_A>();
     let source = word_at(s.frame, hole::<0>());
-    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = step_guard_prototype_of::<{ op_kind::GUARD_PROTOTYPE }, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         source,
-        records,
         receiver & u64::from(u32::MAX),
         receiver >> HELD_LINK_AT,
     );
@@ -61,13 +59,11 @@ fn prototype_row(s: S) -> Out {
 #[inline(always)]
 fn shape_row(s: S, form: Form) -> Out {
     let source = word_at(s.frame, hole::<0>());
-    let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = step_guard_shape_of::<{ op_kind::GUARD_SHAPE }, _, _>(
         &mut bound_stage(&s, 0),
         &mut frame,
         source,
-        records,
         hole64::<HOLE_A>(),
         form,
     );

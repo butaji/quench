@@ -28,11 +28,10 @@ const GLOBAL_SLOT_COUNT: usize = 1;
 /// table is absent or the object's values are not behind its extras in the arena.
 #[inline(always)]
 fn global_layout(stage: &mut Concrete, payload: usize, id: u64) -> Option<Layout<u64, bool>> {
-    let records = word_at(payload, JS_STEP_OBJECT_RECORD_BASE) as u64;
-    if records == 0 {
+    if word_at(payload, JS_STEP_OBJECT_RECORD_BASE) == 0 {
         return None;
     }
-    let record = object::object_record_at(stage, records, id);
+    let record = object::object_record_at(stage, id);
     let inline = object::inline_storage(stage, record);
     object::arena_extras_layout(stage, record, inline, GLOBAL_SLOT_COUNT, ())
 }

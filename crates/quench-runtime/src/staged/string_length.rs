@@ -150,13 +150,13 @@ fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
     stage.select(nonempty, one, zero)
 }
 
-/// The `length` of `value`, a direct array (among the array records at `arrays`) or a direct
+/// The `length` of `value`, a direct array (among the array records) or a direct
 /// string (among the string records in `strings`): `None` (leaving at `miss`) for any other value
 /// or a form neither row reads.
 #[inline(always)]
 pub(crate) fn length_of<S: ArenaStage>(
     stage: &mut S,
-    (arrays, strings): (S::Word, StringBases<S::Word>),
+    strings: StringBases<S::Word>,
     value: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -164,7 +164,7 @@ pub(crate) fn length_of<S: ArenaStage>(
     stage.choose_leaving(
         array,
         #[inline(always)]
-        |stage| super::elements::array_length(stage, arrays, value, miss),
+        |stage| super::elements::array_length(stage, value, miss),
         #[inline(always)]
         |stage| string_length(stage, strings, value, miss),
     )

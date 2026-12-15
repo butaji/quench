@@ -116,7 +116,6 @@ pub(crate) fn step_held_instanceof_of<S: NumericStage + crate::staged::ArenaStag
     stage.guard(held, miss)?;
     let holds = super::super::object::instanceof_by_words(
         stage,
-        words.records,
         words.value,
         words.link,
         miss,
@@ -130,7 +129,6 @@ pub(crate) fn step_held_instanceof_of<S: NumericStage + crate::staged::ArenaStag
 /// value and constructor operands, the constructor identity the site holds and the prototype link it walks for.
 #[derive(Clone, Copy)]
 pub(crate) struct HeldInstanceOf<W> {
-    pub(crate) records: W,
     pub(crate) value: W,
     pub(crate) constructor: W,
     pub(crate) held: W,

@@ -39,6 +39,7 @@ pub(super) fn emit_js_arena_base(builder: &mut Builder<'_>, payload: ir::Value, 
     use quench_runtime::staged::Table;
     let offset = match table {
         Table::ObjectRecords => std::mem::offset_of!(JsStepDispatch, head.object_record_base),
+        Table::ArrayRecords => std::mem::offset_of!(JsStepDispatch, head.array_record_base),
         Table::ExtrasRecords => std::mem::offset_of!(JsStepDispatch, head.extras_record_base),
         Table::FunctionRecords => std::mem::offset_of!(JsStepDispatch, head.function_record_base),
         _ => unreachable!("only heap arena bases live in the dispatch head"),

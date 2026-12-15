@@ -148,13 +148,12 @@ pub(crate) fn step_guard_declared_of<const KIND: u16, S: NumericStage + crate::s
     ))
 }
 
-/// `GuardPrototype`: whether `source` is a direct object of `shape` with prototype `link`, its record in `records` (`step_of`).
+/// `GuardPrototype`: whether `source` is a direct object of `shape` with prototype `link`, (`step_of`).
 #[inline(always)]
 pub(crate) fn step_guard_prototype_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
-    records: S::Word,
     shape: u64,
     link: u64,
 ) -> bool {
@@ -163,20 +162,18 @@ pub(crate) fn step_guard_prototype_of<const KIND: u16, S: NumericStage + crate::
         frame,
         Operation::GuardPrototype {
             source,
-            records,
             shape,
             link,
         },
     ))
 }
 
-/// `GuardShape`: whether `source` is a direct object of `shape` in storage `form`, its record in `records` (`step_of`).
+/// `GuardShape`: whether `source` is a direct object of `shape` in storage `form`, (`step_of`).
 #[inline(always)]
 pub(crate) fn step_guard_shape_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     source: S::Word,
-    records: S::Word,
     shape: u64,
     form: Form,
 ) -> bool {
@@ -185,7 +182,6 @@ pub(crate) fn step_guard_shape_of<const KIND: u16, S: NumericStage + crate::stag
         frame,
         Operation::GuardShape {
             source,
-            records,
             shape,
             form,
         },

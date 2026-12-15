@@ -7,8 +7,7 @@ use super::elements::DenseView;
 use super::{ArithFrame, KeyedStore, PropertyFrame, Stage, value};
 use crate::bytecode::{Operand, Register};
 
-/// The element frame's contract for a stencil. The only method a stencil frame must override is
-/// `array_records`; every other element method refuses by default (`None`, the row's miss edge):
+/// The element frame's contract for a stencil. Every element method refuses by default (`None`, the row's miss edge):
 /// `kept_view`, `array_store_gate`, `index_free_chain` and `proved_view`/`keep_view`. `index_key`,
 /// `index_offset` and `element_probed` carry the stage logic every frame shares (an int32 guard and
 /// the fast-then-host join), so they are not overrides. `index_get_host` is declared on `PropertyFrame`,
@@ -109,16 +108,17 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
         None
     }
 
-    /// The base of the array record table, which an element access addresses.
+    /// The array records the element rows address (`elements::ArrayRecords`, resolved through the
+    /// stage's arenas): a frame binds its stage to them, and `None` where it answers no element read.
     #[inline]
-    fn array_records(&mut self, _stage: &mut S) -> Option<S::Word> {
+    fn array_records(&mut self, _stage: &mut S) -> Option<()> {
         None
     }
 
-    /// An addition needs the live length and prototype even when a span proves
-    /// replacement. A frame can supply these records without rebuilding a view.
+    /// An addition needs the live length and prototype even when a span proves replacement: the
+    /// array records the frame binds for the addition.
     #[inline(always)]
-    fn addition_records(&mut self, stage: &mut S) -> Option<S::Word> {
+    fn addition_records(&mut self, stage: &mut S) -> Option<()> {
         self.array_records(stage)
     }
 
@@ -128,13 +128,6 @@ pub trait ElementFrame<S: Stage>: PropertyFrame<S> + ArithFrame<S> {
     #[inline(always)]
     fn rests_on_ordinary(&self) -> bool {
         false
-    }
-
-    /// The base of the object record table, where an element read finds a direct object's indexed
-    /// store (`elements::indexed_header`): the frame's object records.
-    #[inline(always)]
-    fn indexed_object_records(&mut self, stage: &mut S) -> Option<S::Word> {
-        self.object_records(stage)
     }
 
     /// A wrapping element consumes only ToInt32 of the value. A frame

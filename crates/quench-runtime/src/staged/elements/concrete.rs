@@ -111,7 +111,7 @@ pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, val
 }
 
 /// The interpreter's reading of `append_in_room`: `value` appended to the direct array `array` among
-/// the array records at `record_base` where its backing is writable and has room; false (changing
+/// the array records where its backing is writable and has room; false (changing
 /// nothing) leaves the append to the VM, which grows the backing. A reference passes the write
 /// barrier and a hole is no element, so neither is a word the row appends. This generic reading
 /// checks the array's ordinary elements once (`Heap::holds_ordinary_elements`); a proved row does not.
@@ -124,9 +124,8 @@ pub(crate) fn concrete_append_in_room(
     if value.heap_index().is_some() || value.is_deleted() || !heap.holds_ordinary_elements(array) {
         return false;
     }
-    let Some(record_base) = heap.array_record_base() else { return false };
     let mut stage = Concrete::reading(heap);
-    array_backing(&mut stage, record_base as u64, array.to_bits(), ()).is_some_and(|backing| {
+    array_backing(&mut stage, array.to_bits(), ()).is_some_and(|backing| {
         writable_backing(&mut stage, backing, ()).is_some()
             && append_in_room(&mut stage, backing, value.to_bits(), ()).is_some()
     })
@@ -168,15 +167,14 @@ pub(crate) fn concrete_dense_element(
 }
 
 /// The interpreter's reading of `array_length`: the `length` of the direct array `base` among the
-/// array records at `record_base`, as the int32 it reads as.
+/// array records, as the int32 it reads as.
 #[inline(always)]
 pub(crate) fn concrete_array_length(
     heap: &crate::heap::Heap,
     base: crate::Value,
 ) -> Option<crate::Value> {
-    let record_base = heap.array_record_base()?;
     let mut stage = Concrete::reading(heap);
-    array_length(&mut stage, record_base as u64, base.to_bits(), ()).map(crate::Value::from_bits)
+    array_length(&mut stage, base.to_bits(), ()).map(crate::Value::from_bits)
 }
 
 /// `any_backing_element` on `Concrete`: the interpreter's read of element `index` of `base`.
@@ -186,12 +184,9 @@ pub(crate) fn concrete_record_element(
     base: crate::Value,
     index: usize,
 ) -> Option<crate::Value> {
-    let record_base = heap.array_record_base()?;
     let mut stage = Concrete::reading(heap);
     any_backing_element(
         &mut stage,
-        record_base as u64,
-        None,
         base.to_bits(),
         index as u64,
         (),

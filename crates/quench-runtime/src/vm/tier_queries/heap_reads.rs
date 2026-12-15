@@ -54,8 +54,6 @@ heap_reads! {
     fn string_bases() -> Option<StringBases<u64>>;
     /// The one-unit ASCII strings' base (`Heap::ascii_unit_strings_base`).
     fn ascii_unit_strings_base() -> Option<*const Value>;
-    /// The live array records (`Heap::live_array_records`).
-    fn live_array_records() -> *const ArrayObject;
     /// The live string bases (`Heap::live_string_bases`).
     fn live_string_bases() -> StringBases<u64>;
     /// The native object allocation cursor (`Heap::native_object_cursor`).
@@ -114,8 +112,6 @@ heap_reads! {
     fn environment_run_base() -> *const u64;
     /// The header address of an environment run (`Heap::environment_header_address`).
     fn environment_header_address(run: crate::heap::EnvironmentRun) -> *const usize;
-    /// The live record arena (`Heap::live_object_records`).
-    fn live_object_records() -> *const Object;
     /// The native property values (`Heap::native_property_values`).
     fn native_property_values() -> (*const Value, usize);
     /// A string's contents (`Heap::string`).

@@ -233,7 +233,7 @@ pub(super) fn for_in_next<S: NumericStage, F: NumericFrame<S>>(
     }
 }
 
-/// `EnumeratedGet`: where the frame reads live records (`Frame::heap_records`), the key's listed
+/// `EnumeratedGet`: where the frame reads live records (`Frame::for_in_valid_flags`), the key's listed
 /// slot under the state's memo (`iteration::for_in_keyed_get`); any other read, and a frame that
 /// reads none, take the element read the VM makes.
 #[inline(always)]
@@ -243,7 +243,7 @@ pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     destination: Register,
     [state, base, key]: [Register; 3],
 ) -> Step<S::Word, F::Control> {
-    if let Some((arrays, objects, epoch)) = frame.heap_records(stage) {
+    if let Some(epoch) = frame.for_in_valid_flags(stage) {
         let (state_word, base_word, key_word) = (
             frame.tagged(stage, state),
             frame.tagged(stage, base),
@@ -252,7 +252,6 @@ pub(super) fn enumerated_get<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
         let miss = frame.miss();
         if let Some(value) = for_in_keyed_get(
             stage,
-            (arrays, objects),
             state_word,
             base_word,
             key_word,

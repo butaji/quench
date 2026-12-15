@@ -15,12 +15,10 @@ use crate::staged::{ArenaStage};
 #[inline(always)]
 pub(crate) fn object_writable_header<S: ArenaStage>(
     stage: &mut S,
-    object_records: S::Word,
     base: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (_, record) =
-        crate::staged::object::direct_object_record(stage, base, object_records, miss)?;
+    let (_, record) = crate::staged::object::direct_object_record(stage, base, miss)?;
     let extras = extras_of_record(stage, record, miss)?;
     let run = extras_run(stage, extras);
     let header = element_run(stage, run);

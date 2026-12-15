@@ -399,7 +399,7 @@ mod tests {
             crate::heap::extras_arena::ExtrasArena::default(),
             ElementArena::default(),
         );
-        Concrete::over(Arenas::of(&values, 0, &extras, &elements, runs, 0))
+        Concrete::over(Arenas::of(&values, 0, 0, &extras, &elements, runs, 0))
     }
 
     fn runs_of(values: impl ExactSizeIterator<Item = Value>) -> (EnvironmentRuns, EnvironmentRun) {

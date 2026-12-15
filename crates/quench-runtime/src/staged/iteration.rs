@@ -73,11 +73,10 @@ fn state_word<S: Stage>(stage: &mut S, values: S::Word, index: usize) -> S::Word
 #[inline(always)]
 fn private_backing<S: ArenaStage>(
     stage: &mut S,
-    arrays: S::Word,
     word: S::Word,
     miss: S::Miss,
 ) -> Option<elements::Backing<S::Word>> {
-    let record = elements::array_record(stage, arrays, word);
+    let record = elements::array_record(stage, word);
     let backing = elements::record_backing(stage, record, miss)?;
     let encoded = stage.ugt_imm(backing.length, u64::from(!crate::heap::LEN_FLAGS_MASK));
     let wide = stage.not(encoded);
@@ -92,12 +91,11 @@ fn private_backing<S: ArenaStage>(
 #[inline(always)]
 fn current_state<S: ArenaStage, const WRITE: bool>(
     stage: &mut S,
-    (arrays, objects): (S::Word, S::Word),
     state: S::Word,
     flags: S::Word,
     miss: S::Miss,
 ) -> Option<elements::Backing<S::Word>> {
-    let backing = elements::array_backing(stage, arrays, state, miss)?;
+    let backing = elements::array_backing(stage, state, miss)?;
     if WRITE {
         elements::writable_backing(stage, backing, miss)?;
     }
@@ -106,10 +104,8 @@ fn current_state<S: ArenaStage, const WRITE: bool>(
     let whole = stage.not(short);
     stage.guard(whole, miss)?;
     valid_flag(stage, flags, backing.values, miss)?;
-    let present = stage.ne_imm(objects, 0u32);
-    stage.guard(present, miss)?;
     let object = state_word(stage, backing.values, FOR_IN_OBJECT);
-    let (_, record) = entry::direct_record(stage, objects, object, miss)?;
+    let (_, record) = super::object::direct_object_record(stage, object, miss)?;
     let payload = stage.load_u64(
         Region::Payload.mutable(),
         record,
@@ -131,8 +127,8 @@ fn valid_flag<S: Stage>(stage: &mut S, flags: S::Word, values: S::Word, miss: S:
     super::guard::same_word(stage, live, memo, miss)
 }
 
-/// The next key of the for-in `state` (a direct array among the array records at `arrays`) where its
-/// memo proves the object, a direct plain object among the object records at `objects`, still has the
+/// The next key of the for-in `state` (a direct array among the array records) where its
+/// memo proves the object, a direct plain object among the object records, still has the
 /// snapshot's keys: the state is a writable dense array of its own, the memo's flag is set in the flags
 /// table at `flags`, and the cursor, an int word, names a key. The key is the answer and
 /// the cursor moves past it (an int in place, `elements::replace_element`); `None` (leaving at `miss`,
@@ -141,19 +137,18 @@ fn valid_flag<S: Stage>(stage: &mut S, flags: S::Word, values: S::Word, miss: S:
 #[inline(always)]
 pub(crate) fn for_in_next<S: ArenaStage>(
     stage: &mut S,
-    (arrays, objects): (S::Word, S::Word),
     state: S::Word,
     flags: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let backing = current_state::<S, true>(stage, (arrays, objects), state, flags, miss)?;
+    let backing = current_state::<S, true>(stage, state, flags, miss)?;
     let cursor = state_word(stage, backing.values, FOR_IN_CURSOR);
     let index = value::int_payload(stage, cursor);
     let wide = stage.ugt_imm(index, u64::from(u32::MAX));
     let narrow = stage.not(wide);
     stage.guard(narrow, miss)?;
     let keys = state_word(stage, backing.values, FOR_IN_KEYS);
-    let snapshot = private_backing(stage, arrays, keys, miss)?;
+    let snapshot = private_backing(stage, keys, miss)?;
     let (_, key) = elements::dense_element(stage, snapshot.values, snapshot.length, index, miss)?;
     let next = stage.add_imm(cursor, 1u32);
     let address = stage.add_imm(
@@ -172,22 +167,20 @@ pub(crate) fn for_in_next<S: ArenaStage>(
 /// object whose values extras displaced or a narrow run on a specializer's residual leave at
 /// `miss`, where the general element read decides.
 #[inline(always)]
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn for_in_keyed_get<S: ArenaStage>(
     stage: &mut S,
-    (arrays, objects): (S::Word, S::Word),
     state: S::Word,
     base: S::Word,
     key: S::Word,
     flags: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let backing = current_state::<S, false>(stage, (arrays, objects), state, flags, miss)?;
+    let backing = current_state::<S, false>(stage, state, flags, miss)?;
     let object = state_word(stage, backing.values, FOR_IN_OBJECT);
     super::guard::same_word(stage, object, base, miss)?;
     let index = listed_index(stage, backing.values, miss)?;
-    let slot = listed_slot(stage, arrays, backing.values, (index, key), miss)?;
-    for_in_own_read(stage, objects, base, slot, miss)
+    let slot = listed_slot(stage, backing.values, (index, key), miss)?;
+    for_in_own_read(stage, base, slot, miss)
 }
 
 /// The index of the listed key the cursor names: the cursor already names the key after the one the last
@@ -207,18 +200,17 @@ fn listed_index<S: Stage>(stage: &mut S, values: S::Word, miss: S::Miss) -> Opti
 #[inline(always)]
 fn listed_slot<S: ArenaStage>(
     stage: &mut S,
-    arrays: S::Word,
     values: S::Word,
     (index, key): (S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<S::Word> {
     let keys = state_word(stage, values, FOR_IN_KEYS);
-    let snapshot = private_backing(stage, arrays, keys, miss)?;
+    let snapshot = private_backing(stage, keys, miss)?;
     let (_, listed) =
         elements::dense_element(stage, snapshot.values, snapshot.length, index, miss)?;
     super::guard::same_word(stage, listed, key, miss)?;
     let slots = state_word(stage, values, FOR_IN_SLOTS);
-    let slots = private_backing(stage, arrays, slots, miss)?;
+    let slots = private_backing(stage, slots, miss)?;
     let (_, slot) = elements::dense_element(stage, slots.values, slots.length, index, miss)?;
     let slot = value::int_payload(stage, slot);
     let wide = stage.ugt_imm(slot, u64::from(u16::MAX));
@@ -227,16 +219,15 @@ fn listed_slot<S: ArenaStage>(
     Some(slot)
 }
 
-/// The value at the narrow `slot` of the record `base` names among `objects`, read through its own layout.
+/// The value at the narrow `slot` of the record `base` names among the object records, read through its own layout.
 #[inline(always)]
 fn for_in_own_read<S: ArenaStage>(
     stage: &mut S,
-    objects: S::Word,
     base: S::Word,
     slot: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let (_, record) = entry::direct_record(stage, objects, base, miss)?;
+    let (_, record) = entry::direct_record(stage, base, miss)?;
     let inline = super::object::inline_storage(stage, record);
     let layout = super::object::own_layout(
         stage,
@@ -256,7 +247,7 @@ fn for_in_own_read<S: ArenaStage>(
 }
 
 /// The interpreter's reading of `for_in_next`: the key the step over `state` yields, among the array
-/// records at `arrays` and object records at `objects`, with its flags at `flags`; `None` leaves the
+/// records and object records, with its flags at `flags`; `None` leaves the
 /// step to the VM's full one, which also advances nothing the row did not.
 #[inline(always)]
 #[cfg(not(stencil_build))]
@@ -265,15 +256,8 @@ pub(crate) fn concrete_for_in_next(
     state: crate::Value,
     flags: u64,
 ) -> Option<crate::Value> {
-    let records = (heap.array_record_base()? as u64, heap.object_record_base()? as u64);
     let mut stage = super::Concrete::reading(heap);
-    for_in_next(
-        &mut stage,
-        records,
-        state.to_bits(),
-        flags,
-        (),
-    )
+    for_in_next(&mut stage, state.to_bits(), flags, ())
     .map(crate::Value::from_bits)
 }
 

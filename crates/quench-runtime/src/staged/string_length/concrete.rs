@@ -19,7 +19,7 @@ pub(crate) fn concrete_string_length(heap: &crate::heap::Heap, value: Value) -> 
 
 /// The interpreter's `length_of` of `value`, among the array records and string records of `heap`.
 pub(crate) fn concrete_length_of(heap: &crate::heap::Heap, value: Value) -> Option<Value> {
-    let (arrays, strings) = (heap.array_record_base()?, heap.string_bases()?);
+    let strings = heap.string_bases()?;
     let mut stage = Concrete::reading(heap);
-    length_of(&mut stage, (arrays as u64, strings), value.to_bits(), ()).map(Value::from_bits)
+    length_of(&mut stage, strings, value.to_bits(), ()).map(Value::from_bits)
 }

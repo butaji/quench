@@ -85,23 +85,22 @@ pub(crate) fn step_host_store_of<const KIND: u16, S: NumericStage + crate::stage
     )
 }
 
-/// The record of the direct object `bits` names in the table at `records`, which the entry proved a direct
-/// object: its id masked and scaled into the table, no family test.
+/// The record of the direct object `bits` names, which the entry proved a direct object: its id masked and
+/// scaled into the object records, no family test.
 #[inline(always)]
-fn known_record<S: super::super::Stage + crate::staged::ArenaStage>(stage: &mut S, bits: S::Word, records: S::Word) -> S::Word {
+fn known_record<S: super::super::Stage + crate::staged::ArenaStage>(stage: &mut S, bits: S::Word) -> S::Word {
     let id = super::super::value::direct_object_id(stage, bits);
-    super::super::object::object_record_at(stage, records, id)
+    super::super::object::object_record_at(stage, id)
 }
 
-/// The receiver proof row: `bits` names a direct object and the VM has an object table at `records`
-/// (`object::direct_object_record`); else `miss`.
+/// The receiver proof row: `bits` names a direct object (`object::direct_object_record`); else `miss`.
 #[inline(always)]
 pub(crate) fn step_receiver_proof_of<S: super::super::Stage + crate::staged::ArenaStage>(
     stage: &mut S,
-    (bits, records): (S::Word, S::Word),
+    bits: S::Word,
     miss: S::Miss,
 ) -> Option<()> {
-    super::super::object::direct_object_record(stage, bits, records, miss).map(|_| ())
+    super::super::object::direct_object_record(stage, bits, miss).map(|_| ())
 }
 
 /// The known get: the own slot of the receiver `bits` known to be a direct object (`ic::own_field`, the
@@ -109,10 +108,10 @@ pub(crate) fn step_receiver_proof_of<S: super::super::Stage + crate::staged::Are
 #[inline(always)]
 pub(crate) fn step_known_get_of<S: super::super::Stage + crate::staged::ArenaStage>(
     stage: &mut S,
-    (bits, records): (S::Word, S::Word),
+    bits: S::Word,
     miss: S::Miss,
 ) -> Option<S::Word> {
-    let record = known_record(stage, bits, records);
+    let record = known_record(stage, bits);
     super::super::ic::own_field(stage, record, 0, 0, miss)
 }
 
@@ -121,9 +120,9 @@ pub(crate) fn step_known_get_of<S: super::super::Stage + crate::staged::ArenaSta
 #[inline(always)]
 pub(crate) fn step_known_get_flat_of<S: super::super::Stage + crate::staged::ArenaStage>(
     stage: &mut S,
-    (bits, records): (S::Word, S::Word),
+    bits: S::Word,
 ) -> S::Word {
-    let record = known_record(stage, bits, records);
+    let record = known_record(stage, bits);
     let shaped = super::super::Shaped::by_fact(record, super::super::ShapeFact::entry_guard());
     super::super::ic_flat::own_field_flat(stage, shaped, 0)
 }
@@ -135,7 +134,7 @@ pub(crate) fn step_known_get_flat_of<S: super::super::Stage + crate::staged::Are
 #[inline(always)]
 pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::super::Stage + crate::staged::ArenaStage>(
     stage: &mut S,
-    (bits, records): (S::Word, S::Word),
+    bits: S::Word,
     specialized: Option<S::Word>,
     word: S::Word,
     miss: S::Miss,
@@ -146,7 +145,7 @@ pub(crate) fn step_known_store_of<const INT: bool, const FLAT: bool, S: super::s
     // A Number names no heap record, so it skips the store gate, unless old records keep counts.
     let open = stage.immediate_store_open();
     stage.guard(open, miss)?;
-    let record = known_record(stage, bits, records);
+    let record = known_record(stage, bits);
     let rep = if INT {
         crate::typed_ir::Representation::Int32
     } else {

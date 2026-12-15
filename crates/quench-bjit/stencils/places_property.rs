@@ -13,7 +13,7 @@ use crate::bytecode::{FieldLookup, Operand, Register};
 use crate::codes::{CHAIN_SECOND_AT, HELD_LINK_AT};
 use crate::stage::stage_site;
 use crate::layout::{
-    CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY, JS_STEP_OBJECT_RECORD_BASE,
+    CONTEXT_THIS, JS_STEP_FIELD_ENTRIES, JS_STEP_LOOP_ENTRY,
 };
 use crate::places::{LEFT, Places, site_object};
 use crate::staged::ic::IcOp;
@@ -147,15 +147,6 @@ impl<'a, const N: usize> Frame<Concrete> for PlannedPlaces<'a, N> {
 
     forward_places_locals!();
 
-    /// The object record table, which a row's receiver and prototype reads address; a table the
-    /// process has not reserved leaves.
-    #[inline(always)]
-    fn object_records(&mut self, stage: &mut Concrete) -> Option<u64> {
-        let records = word_at(payload(&self.places.s), JS_STEP_OBJECT_RECORD_BASE);
-        let present = stage.ne_imm(records, 0u32);
-        stage.guard(present, ())?;
-        Some(records)
-    }
 }
 
 impl<'a, const N: usize> crate::staged::AllocationFrame<Concrete> for PlannedPlaces<'a, N> {}
@@ -260,11 +251,11 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
         let Callout::SiteRead { chained } = self.callout else {
             return None;
         };
-        let (entries, records) = field_tables(&self.places.s);
+        let entries = field_entries(&self.places.s);
         // No function record table (`entry::readable_record`): a read of a function's own field misses, so
         // the call that follows runs the interpreter's builtin row (265 Ir) and not a body's native call
         // (`region_call_in_lane`, 1,250 Ir); it takes the table once a body's native call costs no more.
-        let tables = (entries, records, 0);
+        let tables = (entries, 0);
         if chained {
             let offsets = hole64::<HOLE_B>();
             entry::site_chain(
@@ -294,9 +285,9 @@ impl<'a, const N: usize> PropertyFrame<Concrete> for PlannedPlaces<'a, N> {
     ) -> Option<()> {
         match self.callout {
             Callout::SiteStore { gated } => {
-                let tables = field_tables(&self.places.s);
+                let entries = field_entries(&self.places.s);
                 let offset = stage_site(stage);
-                entry::site_store(stage, tables, object, offset, (value, gated, None), miss)
+                entry::site_store(stage, entries, object, offset, (value, gated, None), miss)
             }
             Callout::FlatStore { int } => flat_store(stage, &self.places.s, object, value, int),
             Callout::Plan | Callout::LoopEntry | Callout::SiteRead { .. } => None,
@@ -342,14 +333,10 @@ pub(crate) fn run_lexical<const KIND: u16>(
     step_names_of::<KIND, _, _>(stage, &mut frame, operation)
 }
 
-/// The cache entry tables of the activation: the field entries and the object record table.
+/// The cache entry table of the activation: the field entries.
 #[inline(always)]
-fn field_tables(s: &S) -> (u64, u64) {
-    let base = payload(s);
-    (
-        word_at(base, JS_STEP_FIELD_ENTRIES),
-        word_at(base, JS_STEP_OBJECT_RECORD_BASE),
-    )
+fn field_entries(s: &S) -> u64 {
+    word_at(payload(s), JS_STEP_FIELD_ENTRIES)
 }
 
 /// The flat own-slot store of `value` into the object `object` names (the cache row's store):
@@ -364,8 +351,7 @@ fn flat_store(stage: &mut Concrete, s: &S, object: u64, value: u64, int: bool) -
     let base = payload(s);
     let specialized = stage.stores_specialized(base as u64);
     store_admitted(stage, specialized, ())?;
-    let records = word_at(base, JS_STEP_OBJECT_RECORD_BASE);
-    let (id, record) = direct_object_record(stage, object, records, ())?;
+    let (id, record) = direct_object_record(stage, object, ())?;
     let rep = if int {
         Representation::Int32
     } else {

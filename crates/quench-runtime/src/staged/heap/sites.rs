@@ -31,7 +31,6 @@ fn add_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFra
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
     let Operation::AddSite {
-        records,
         object,
         edge,
         link,
@@ -44,7 +43,6 @@ fn add_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFra
     if const { op_kind::admits(KIND, &[op_kind::ADD_SITE]) } {
         let done = add::site_add(
             stage,
-            records,
             object,
             (edge, link),
             form,

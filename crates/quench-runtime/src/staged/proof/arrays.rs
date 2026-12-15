@@ -12,25 +12,21 @@ use crate::staged::ArenaStage;
 pub struct ArrayRecord<W>(W);
 
 impl<W: Copy> ArrayRecord<W> {
-    /// The single direct-array proof: `base` is a direct array among the records at
-    /// `record_base` (which is present), else leave at `miss`; its record.
+    /// The single direct-array proof: `base` is a direct array among the array records (whose
+    /// family table is present), else leave at `miss`; its record.
     #[inline(always)]
-    pub fn guard<S: Stage<Word = W>>(
+    pub fn guard<S: ArenaStage<Word = W>>(
         stage: &mut S,
-        record_base: W,
         base: W,
         miss: S::Miss,
         _edge: &FactEdge<'_>,
     ) -> Option<Self> {
         let is_array = super::super::value::is_kind(stage, base, super::super::value::Kind::DirectArray);
         stage.guard(is_array, miss)?;
-        let present = stage.ne_imm(record_base, 0u32);
+        let present = super::super::stage::family_base::<S, super::super::elements::ArrayRecords>(stage);
+        let present = stage.ne_imm(present, 0u32);
         stage.guard(present, miss)?;
-        Some(ArrayRecord(super::super::elements::array_record(
-            stage,
-            record_base,
-            base,
-        )))
+        Some(ArrayRecord(super::super::elements::array_record(stage, base)))
     }
     /// The proved record.
     #[inline]

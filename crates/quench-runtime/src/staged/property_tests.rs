@@ -32,7 +32,6 @@ impl PlanSource for Plans {
 /// A frame over a few registers and the heap's object records, whose callouts log their name.
 struct Host<'p> {
     registers: Vec<u64>,
-    records: u64,
     plans: &'p Plans,
     plan_reads: std::cell::Cell<usize>,
     answers: bool,
@@ -43,10 +42,9 @@ struct Host<'p> {
 }
 
 impl<'p> Host<'p> {
-    fn new(records: u64, plans: &'p Plans, registers: Vec<u64>) -> Self {
+    fn new(plans: &'p Plans, registers: Vec<u64>) -> Self {
         Self {
             registers,
-            records,
             plans,
             plan_reads: std::cell::Cell::new(0),
             answers: true,
@@ -98,9 +96,6 @@ impl Frame<Concrete> for Host<'_> {
         (Value::boolean(condition).to_bits(), ())
     }
 
-    fn object_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        Some(self.records)
-    }
 }
 
 impl GlobalFrame<Concrete> for Host<'_> {}
@@ -283,17 +278,13 @@ fn object_of(heap: &mut Heap, values: &[Value]) -> (Value, u32) {
     (object, shape)
 }
 
-pub fn records(heap: &Heap) -> u64 {
-    heap.object_record_base().map_or(0, |base| base as u64)
-}
-
 /// `plan` read from `object` on the concrete stage, by a frame that holds no proof.
 fn read(heap: &Heap, plan: FieldPlan<'static>, object: Value) -> Option<Value> {
     let plans = Plans {
         read: plan,
         store: NO_STORE,
     };
-    let mut frame = Host::new(records(heap), &plans, vec![0]);
+    let mut frame = Host::new(&plans, vec![0]);
     let mut stage = Concrete::reading(heap);
     read_with(
         &mut stage,
@@ -335,7 +326,7 @@ fn read_owned_by(
         read: plan,
         store: NO_STORE,
     };
-    let mut frame = Host::new(records(heap), &plans, vec![0]);
+    let mut frame = Host::new(&plans, vec![0]);
     frame.proven = proven;
     let mut stage = Concrete::reading(heap);
     let lookup = FieldLookup::Atom {
@@ -371,7 +362,7 @@ fn store_step(
         read: FieldPlan::Host { atom: 0, site: 0 },
         store: plan,
     };
-    let mut frame = Host::new(records(heap), &plans, registers);
+    let mut frame = Host::new(&plans, registers);
     let mut stage = Concrete::storing(&*heap);
     let word = match step(&mut stage, &mut frame, operation) {
         Step::Value(word) => Some(Value::from_bits(word)),

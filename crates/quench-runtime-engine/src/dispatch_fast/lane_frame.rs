@@ -16,12 +16,12 @@ use quench_runtime::staged::{
 };
 use quench_runtime::typed_ir::Type;
 
-/// A record and its run ID belong to the same heap. Bind the tables only when
-/// the frame requests records, so a proven span needs neither lookup.
+/// Binds the stage to the lane's heap, whose arenas (the array, object and extras records among them)
+/// the stage's ids resolve against. Bound only when the frame requests records, so a proven span needs
+/// no lookup.
 #[inline(always)]
-fn bind_array_records(stage: &mut Concrete<Arenas>, machine: &Vm) -> u64 {
+fn bind_arenas(stage: &mut Concrete<Arenas>, machine: &Vm) {
     *stage = Concrete::storing_in(machine);
-    machine.heap_reads().live_array_records() as u64
 }
 
 /// How a by-name load's record reads its name once resolved (`name_resolution`).
@@ -226,7 +226,7 @@ pub(crate) struct LaneFrame<const ACC: u8> {
     decisions: Option<Decisions>,
     /// The slots the running function's captures read from (`capture_reads`), for a staged capture read.
     capture_slots: Option<*const usize>,
-    /// The heap whose records a row reads in place (`Frame::heap_records`), where the row is one
+    /// The heap whose records a row reads in place (`Frame::for_in_valid_flags`), where the row is one
     /// that does (`Decoder::Names`).
     heap: Option<*const Vm>,
     /// The running frame's `this` where the lane's context word does not hold it (`this_in_lane`),

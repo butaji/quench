@@ -59,8 +59,8 @@ pub enum IcOp<'a> {
     /// object's shape, so a write to its values retires the read.
     OwnConstant { record: u64, value: u64 },
     /// A direct array's `length` from the receiver's word, its record among the array records
-    /// at `records` (`elements::array_length`); any other receiver or form misses.
-    ArrayLength { records: u64 },
+    /// (`elements::array_length`); any other receiver or form misses.
+    ArrayLength,
     /// A flat string's `length` from the receiver's word, its record among the string records
     /// in `strings` (`string_length::string_length`); any other receiver or form misses.
     StringLength { strings: StringBases<u64> },

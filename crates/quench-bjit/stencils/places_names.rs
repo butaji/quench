@@ -5,7 +5,7 @@
 //! `Frame<Concrete> for Places` is one impl in `places.rs`, so that impl forwards to these methods:
 //! `for_in_next` to `listed_next_key`, `typeof_string` to `typeof_entry` (the lead adds the forwarders).
 
-use crate::layout::{JS_STEP_EMPTY_STRING, JS_STEP_OBJECT_RECORD_BASE};
+use crate::layout::JS_STEP_EMPTY_STRING;
 use crate::places::Places;
 use crate::staged::region::Region;
 use crate::staged::{Concrete, Frame, Register, Stage, iteration};
@@ -13,12 +13,6 @@ use crate::typed_ir::Representation;
 use crate::words::{HOLE_B, hole64, payload, word_at};
 
 impl Places {
-    /// The object record table the object-walking rows read (`JS_STEP_OBJECT_RECORD_BASE`).
-    #[inline(always)]
-    pub(crate) fn object_records(&self) -> u64 {
-        word_at(payload(&self.s), JS_STEP_OBJECT_RECORD_BASE)
-    }
-
     /// The empty string the naming site writes where a function has no name (`JS_STEP_EMPTY_STRING`).
     #[inline(always)]
     pub(crate) fn empty_string(&self) -> u64 {
@@ -26,7 +20,7 @@ impl Places {
     }
 
     /// The fast arm of `ForInNext`: the state's next key where its memo proves the snapshot current
-    /// (`iteration::for_in_next`, over the payload's record tables and epoch, `heap_records`); a state the
+    /// (`iteration::for_in_next`, over the payload's record tables and epoch, `for_in_valid_flags`); a state the
     /// memo does not prove is `None` and leaves the row.
     #[inline(always)]
     pub(crate) fn listed_next_key(
@@ -35,8 +29,8 @@ impl Places {
         state: Register,
     ) -> Option<(u64, Representation)> {
         let state = self.tagged(stage, state);
-        let (arrays, objects, flags) = self.heap_records(stage)?;
-        iteration::for_in_next(stage, (arrays, objects), state, flags, ())
+        let flags = self.for_in_valid_flags(stage)?;
+        iteration::for_in_next(stage, state, flags, ())
             .map(|key| (key, Representation::Tagged))
     }
 

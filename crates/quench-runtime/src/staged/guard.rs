@@ -78,34 +78,31 @@ pub(crate) fn declared<S: Stage>(
     stage.guard(held, miss)
 }
 
-/// `prototype`: `source` is a direct object whose record, found in the object record table `records`, has
-/// exact shape and prototype link `(shape, link)` (`entry::shape_link_matches`, the prototype-held read's
+/// `prototype`: `source` is a direct object whose record has exact shape and prototype link `(shape, link)` (`entry::shape_link_matches`, the prototype-held read's
 /// receiver check). Any other word leaves.
 #[inline(always)]
 pub(crate) fn prototype<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     source: S::Word,
     (shape, link): (u64, u64),
     miss: S::Miss,
 ) -> Option<super::Shaped<S::Word>> {
-    let (_, record) = super::entry::direct_record(stage, records, source, miss)?;
+    let (_, record) = super::entry::direct_record(stage, source, miss)?;
     super::entry::shape_link_matches(stage, record, (shape, link), miss).map(super::Linked::shaped)
 }
 
-/// `shape`: `source` is a direct object whose record, found in the object record table `records`, has exact shape
+/// `shape`: `source` is a direct object whose record has exact shape
 /// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the auxiliary word equal to the
 /// shape, which is a flat run with no storage-form bit (`ic::own_field`'s one compare); `Packed` takes the exact shape
 /// with the inline bit set; `Either` the exact shape alone. Any other word leaves.
 #[inline(always)]
 pub(crate) fn shape<S: ArenaStage>(
     stage: &mut S,
-    records: S::Word,
     source: S::Word,
     (shape, form): (u64, Form),
     miss: S::Miss,
 ) -> Option<super::Shaped<S::Word>> {
-    let (_, record) = super::entry::direct_record(stage, records, source, miss)?;
+    let (_, record) = super::entry::direct_record(stage, source, miss)?;
     let word = super::object::aux_word(stage, record);
     let recorded = match form {
         Form::Arena => word,

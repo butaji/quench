@@ -228,10 +228,7 @@ fn run_own_op<S: ArenaStage>(
 ) -> core::ops::ControlFlow<Option<S::Word>> {
     let read = match *op {
         IcOp::OwnConstant { record: id, value } => own_constant_read(stage, record, id, value, miss),
-        IcOp::ArrayLength { records } => {
-            let records = site_word(stage, records);
-            super::super::elements::array_length(stage, records, record, miss)
-        }
+        IcOp::ArrayLength => super::super::elements::array_length(stage, record, miss),
         IcOp::StringLength { strings } => {
             let strings = StringBases {
                 records: site_word(stage, strings.records),

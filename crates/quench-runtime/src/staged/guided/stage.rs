@@ -430,16 +430,15 @@ impl<S: Stage> Stage for Guided<S> {
 impl<S: ArenaStage> ArenaStage for Guided<S> {
     fn walk_prototypes(
         &mut self,
-        records: Self::Word,
         object: Self::Word,
         target: Self::Word,
         max_depth: u32,
     ) -> (Self::Cond, Self::Cond) {
         let (first, second) = self
             .inner()
-            .walk_prototypes(records.0, object.0, target.0, max_depth);
+            .walk_prototypes(object.0, target.0, max_depth);
         let (first_abstract, second_abstract) =
-            self.abstract_op(|f| f.walk_prototypes(records.1, object.1, target.1, max_depth));
+            self.abstract_op(|f| f.walk_prototypes(object.1, target.1, max_depth));
         ((first, first_abstract), (second, second_abstract))
     }
 

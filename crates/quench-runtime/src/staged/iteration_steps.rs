@@ -53,13 +53,13 @@ fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> O
 /// The element the step of `iterator` by `method` yields, the iterator moved past it: `method` is
 /// `next`, the shared `%ArrayIteratorPrototype%.next` the native table roots, `iterator` a direct
 /// array values iterator not done (among the records at `iterators`), its source a direct array
-/// without extras with a wide backing (among the records at `arrays`: no indexed descriptor,
+/// without extras with a wide backing (among the array records: no indexed descriptor,
 /// arguments map, sparse or encoded elements) and a present element at its position. Anything else leaves at `miss` before any
 /// write: the general step decides it.
 #[inline(always)]
 pub(crate) fn array_values_next<S: ArenaStage>(
     stage: &mut S,
-    (iterators, arrays): (S::Word, S::Word),
+    iterators: S::Word,
     (iterator, method, next): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<S::Word> {
@@ -69,7 +69,7 @@ pub(crate) fn array_values_next<S: ArenaStage>(
     let at = Region::Records.mutable();
     let source = stage.load_u64(at, record, ITERATOR.source_offset as i32);
     let edge = super::FactEdge::core_check_debt();
-    let header = super::proof::ArrayRecord::guard(stage, arrays, source, miss, &edge)?
+    let header = super::proof::ArrayRecord::guard(stage, source, miss, &edge)?
         .plain_header(stage, miss, &edge)?;
     let length = stage.load_u32(
         Region::Elements.mutable(),
@@ -89,19 +89,16 @@ pub(crate) fn array_values_next<S: ArenaStage>(
 }
 
 /// The interpreter's reading of `array_values_next` over the iterator records at `iterators` and
-/// the array records at `arrays` of `heap`; `None` leaves the step to the general one.
+/// the array records of `heap`; `None` leaves the step to the general one.
 #[inline(always)]
 pub fn concrete_array_values_next(
     heap: &crate::heap::Heap,
-    (iterators, arrays): (
-        *const crate::heap::IteratorRecord,
-        *const crate::heap::ArrayObject,
-    ),
+    iterators: *const crate::heap::IteratorRecord,
     (iterator, method, next): (crate::Value, crate::Value, crate::Value),
 ) -> Option<crate::Value> {
     array_values_next(
         &mut Concrete::reading(heap),
-        (iterators as u64, arrays as u64),
+        iterators as u64,
         (iterator.to_bits(), method.to_bits(), next.to_bits()),
         (),
     )

@@ -26,18 +26,19 @@ const LOW_BYTE_MASK: u64 = 0xff;
 const BYTE_REPEAT: u64 = 0x0101_0101_0101_0101;
 
 /// The arena bases the reads of an arena id resolve against, in `Table` order: the property values,
-/// object records, extras records, element runs, environment runs and function records.
+/// object records, array records, extras records, element runs, environment runs and function records.
 #[derive(Clone, Copy)]
-pub struct Arenas([u64; 6]);
+pub struct Arenas([u64; 7]);
 
 impl Arenas {
-    /// The six bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
-    /// property values, object records, extras records, element runs, environment runs and function
-    /// records (zero where the heap has none).
+    /// The seven bases of the arenas an id resolves against, each read as `Heap::reading` reads it: the
+    /// property values, object records, array records, extras records, element runs, environment runs
+    /// and function records (zero where the heap has none).
     #[inline(always)]
     pub(crate) fn of(
         values: &crate::value_vec::ValueArena,
         objects: u64,
+        arrays: u64,
         extras: &crate::heap::extras_arena::ExtrasArena,
         elements: &crate::heap::ElementArena,
         environment: &crate::heap::EnvironmentRuns,
@@ -46,6 +47,7 @@ impl Arenas {
         Self([
             values.values_base() as u64,
             objects,
+            arrays,
             extras.records_base() as u64,
             elements.runs_base() as u64,
             environment.base() as u64,
@@ -116,6 +118,7 @@ impl Concrete<Arenas> {
         Self::over(Arenas::of(
             &heap.properties,
             heap.object_record_base().map_or(0, |base| base as u64),
+            heap.array_record_base().map_or(0, |base| base as u64),
             &heap.extras_arena,
             &heap.element_arena,
             &heap.environment_runs,
@@ -172,10 +175,11 @@ impl ArenaStage for Concrete<Arenas> {
         match table {
             Table::PropertyValues => self.arenas.0[0],
             Table::ObjectRecords => self.arenas.0[1],
-            Table::ExtrasRecords => self.arenas.0[2],
-            Table::ElementRuns => self.arenas.0[3],
-            Table::EnvironmentRuns => self.arenas.0[4],
-            Table::FunctionRecords => self.arenas.0[5],
+            Table::ArrayRecords => self.arenas.0[2],
+            Table::ExtrasRecords => self.arenas.0[3],
+            Table::ElementRuns => self.arenas.0[4],
+            Table::EnvironmentRuns => self.arenas.0[5],
+            Table::FunctionRecords => self.arenas.0[6],
             // A static's address: no field to load.
             Table::Layouts => crate::heap::layouts::table_base() as u64,
         }
