@@ -110,7 +110,7 @@ pub(crate) enum NetServerPhase {
 pub(crate) struct NetServer {
     pub(crate) root: quench_runtime::RootId,
     pub(crate) listener: u64,
-    pub(crate) connections: std::collections::HashSet<u64>,
+    pub(crate) connections: quench_runtime::dense_map::FlatSet<u64>,
     pub(crate) phase: NetServerPhase,
 }
 

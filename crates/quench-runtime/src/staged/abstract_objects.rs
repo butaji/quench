@@ -63,7 +63,7 @@ pub const TIME_VALUE: Atom = Atom::from_raw(u32::MAX - 2);
 /// The program's objects as the solve knows them.
 #[derive(Default)]
 pub struct Objects {
-    borders: HashMap<Site, Type>,
+    indices: HashMap<Site, delegation::Indices>,
     key_rule: crate::bytecode::KeyRule,
     pub(super) views: HashMap<Site, views::View>,
     pub(super) virtual_views: crate::bitset::BitSet,

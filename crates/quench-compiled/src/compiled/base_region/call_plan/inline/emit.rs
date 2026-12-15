@@ -16,10 +16,7 @@ pub(super) struct Emitter<'a> {
 
 impl Emitter<'_> {
     fn register(&self, register: Register) -> Register {
-        self.aliases
-            .iter()
-            .find(|(home, _)| *home == register)
-            .map_or_else(|| self.base.offset(register.raw()), |(_, argument)| *argument)
+        quench_runtime::bytecode::unfold::renamed_register(self.base, &self.aliases, register)
     }
 
     /// The callee's live registers before `pc`, renamed, and `value` where a row reads one the

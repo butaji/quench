@@ -132,8 +132,8 @@ impl Vm {
         call: PlainDateTimeMoreNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        if let Some(index) = temporal_plain_date_time_clock_index(call) {
-            return self.temporal_plain_date_time_clock_getter(p, this, index);
+        if let Some(field) = temporal_plain_date_time_clock_field(call) {
+            return self.temporal_plain_date_time_clock_getter(p, this, field);
         }
         let getter = match call {
             PlainDateTimeMoreNative::DaysInWeekGetter => CalendarGetter::DaysInWeek,
@@ -158,23 +158,15 @@ fn temporal_plain_date_time_week_getter(call: PlainDateTimeFieldNative) -> Calen
     }
 }
 
-/// Positions of the clock fields within a PlainDateTime's time slots.
-const CLOCK_HOUR: usize = 0;
-const CLOCK_MINUTE: usize = 1;
-const CLOCK_SECOND: usize = 2;
-const CLOCK_MILLISECOND: usize = 3;
-const CLOCK_MICROSECOND: usize = 4;
-const CLOCK_NANOSECOND: usize = 5;
-
-/// The time-slot index of a clock getter, or `None` for a calendar getter.
-fn temporal_plain_date_time_clock_index(call: PlainDateTimeMoreNative) -> Option<usize> {
+/// The wall-clock field of a PlainDateTime clock getter, or `None` for a calendar getter.
+fn temporal_plain_date_time_clock_field(call: PlainDateTimeMoreNative) -> Option<ClockField> {
     Some(match call {
-        PlainDateTimeMoreNative::HourGetter => CLOCK_HOUR,
-        PlainDateTimeMoreNative::MinuteGetter => CLOCK_MINUTE,
-        PlainDateTimeMoreNative::SecondGetter => CLOCK_SECOND,
-        PlainDateTimeMoreNative::MillisecondGetter => CLOCK_MILLISECOND,
-        PlainDateTimeMoreNative::MicrosecondGetter => CLOCK_MICROSECOND,
-        PlainDateTimeMoreNative::NanosecondGetter => CLOCK_NANOSECOND,
+        PlainDateTimeMoreNative::HourGetter => ClockField::Hour,
+        PlainDateTimeMoreNative::MinuteGetter => ClockField::Minute,
+        PlainDateTimeMoreNative::SecondGetter => ClockField::Second,
+        PlainDateTimeMoreNative::MillisecondGetter => ClockField::Millisecond,
+        PlainDateTimeMoreNative::MicrosecondGetter => ClockField::Microsecond,
+        PlainDateTimeMoreNative::NanosecondGetter => ClockField::Nanosecond,
         _ => return None,
     })
 }

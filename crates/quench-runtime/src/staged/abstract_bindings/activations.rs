@@ -45,7 +45,10 @@ impl Activation {
 
 #[derive(Default)]
 pub(super) struct Body {
+    /// Lexical bindings see every version. A table belongs only to
+    /// the summary that allocates it, including the first version.
     activation: Activation,
+    summary: Activation,
     prefix: Option<usize>,
 }
 
@@ -53,28 +56,32 @@ impl Abstract {
     pub(in crate::staged) fn enter_once(&mut self, entry: u32) {
         let bindings = self.bindings_mut();
         bindings.once.insert(entry as usize);
-        bindings.bodies[entry as usize].activation = Activation::Entry;
+        let body = &mut bindings.bodies[entry as usize];
+        body.activation = Activation::Entry;
+        body.summary = Activation::Entry;
     }
 
-    /// Versions share lexical storage but can have distinct incoming edges.
-    /// An allocation must be unique across all versions. A call instruction
-    /// needs uniqueness only in the summary that reaches its target.
+    /// A distinct version contributes an edge to the lexical environment
+    /// without contributing an edge to the default summary.
     pub(in crate::staged) fn observe_summary(&mut self, source: u32, body: u32, edge: Option<DirectEdge>) {
-        self.observe_call(source, edge);
         if body != source {
+            self.observe_activation(source, edge, false);
             let bodies = &mut self.bindings_mut().bodies;
             if bodies.len() <= body as usize {
                 bodies.resize_with(body as usize + 1, Body::default);
             }
-            self.observe_call(body, edge);
         }
+        self.observe_call(body, edge);
     }
 
     pub(in crate::staged) fn observe_call(&mut self, source: u32, edge: Option<DirectEdge>) {
-        if !self.bindings_mut().bodies[source as usize]
-            .activation
-            .observe(edge)
-        {
+        self.observe_activation(source, edge, true);
+    }
+
+    fn observe_activation(&mut self, source: u32, edge: Option<DirectEdge>, enters: bool) {
+        let body = &mut self.bindings_mut().bodies[source as usize];
+        let retired = enters && body.summary.observe(edge);
+        if !body.activation.observe(edge) && !retired {
             return;
         }
         if self.bindings().once.contains(source as usize) {
@@ -135,18 +142,27 @@ impl Abstract {
     }
 
     pub(in crate::staged) fn allocated_once(&mut self, owner: u32, pc: u32) -> bool {
-        self.direct_edge(owner, pc).is_some()
+        let activation = self.allocation_activation(owner, pc);
+        activation.is_some_and(|a| self.unique(owner, a))
     }
 
     /// Subscribe before issuing the proof. A second incoming edge must
     /// invalidate downstream users even if the lexical address is unchanged.
     pub(in crate::staged) fn direct_edge(&mut self, summary: u32, pc: u32) -> Option<DirectEdge> {
-        match self.allocation_activation(summary, pc)? {
-            Activation::Entry => {}
-            Activation::Direct(_) => self.watch(Location::Activation(summary)),
-            Activation::Unseen | Activation::Repeated => return None,
+        let body = self.bindings().bodies.get(summary as usize)?;
+        if pc as usize >= body.prefix? {
+            return None;
         }
-        Some(DirectEdge { summary, pc })
+        self.unique(summary, body.summary).then_some(DirectEdge { summary, pc })
+    }
+
+    fn unique(&mut self, owner: u32, activation: Activation) -> bool {
+        match activation {
+            Activation::Entry => {}
+            Activation::Direct(_) => self.watch(Location::Activation(owner)),
+            Activation::Unseen | Activation::Repeated => return false,
+        }
+        true
     }
 
     /// Whether the allocation at `pc` of `owner` runs at most once in each activation of `owner`,
@@ -161,7 +177,7 @@ impl Abstract {
     pub fn runs_once(&self, index: u32) -> bool {
         matches!(
             self.bindings().bodies.get(index as usize),
-            Some(Body { prefix: Some(usize::MAX), activation: Activation::Entry | Activation::Direct(_) })
+            Some(Body { prefix: Some(usize::MAX), activation: Activation::Entry | Activation::Direct(_), .. })
         )
     }
 }
@@ -181,10 +197,12 @@ fn a_second_call_edge_retires_uniqueness_but_preserves_the_local_prefix() {
     let mut stage = Abstract::default();
     stage.bindings_mut().bodies.push(Body {
         activation: Activation::Unseen,
+        summary: Activation::Unseen,
         prefix: Some(4),
     });
     stage.bindings_mut().bodies.push(Body {
         activation: Activation::Entry,
+        summary: Activation::Entry,
         prefix: Some(4),
     });
     let first = stage.direct_edge(1, 2);
@@ -206,16 +224,18 @@ fn equal_call_offsets_in_distinct_summaries_do_not_share_a_direct_edge() {
     let bodies = &mut stage.bindings_mut().bodies;
     bodies.resize_with(5, || Body {
         activation: Activation::Unseen,
+        summary: Activation::Unseen,
         prefix: Some(4),
     });
     bodies[0].activation = Activation::Entry;
+    bodies[0].summary = Activation::Entry;
     let left = stage.direct_edge(0, 0);
     let right = stage.direct_edge(0, 1);
-    stage.observe_summary(1, 3, left);
+    stage.observe_summary(1, 1, left);
     stage.observe_summary(1, 4, right);
     assert!(!stage.allocated_once(1, 0));
 
-    let first = stage.direct_edge(3, 2);
+    let first = stage.direct_edge(1, 2);
     let second = stage.direct_edge(4, 2);
     stage.observe_call(2, first);
     assert!(stage.allocated_once(2, 0));

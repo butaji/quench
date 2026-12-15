@@ -27,6 +27,26 @@ use round_zoned::TemporalDurationRoundZonedVm;
 use total::TemporalDurationTotalVm;
 use units::*;
 
+/// The six wall-clock fields shared by `PlainTime`, `PlainDateTime`, and `ZonedDateTime`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClockField {
+    Hour,
+    Minute,
+    Second,
+    Millisecond,
+    Microsecond,
+    Nanosecond,
+}
+
+impl ClockField {
+    pub(crate) const COUNT: usize = 6;
+
+    /// Extracts this field from a `[hour, minute, second, millisecond, microsecond, nanosecond]` array.
+    pub(crate) const fn read<T: Copy>(self, fields: [T; Self::COUNT]) -> T {
+        fields[self as usize]
+    }
+}
+
 const DURATION_MINUTES_FIELD: usize = 5;
 const DURATION_SECONDS_FIELD: usize = 6;
 const DURATION_MILLISECONDS_FIELD: usize = 7;

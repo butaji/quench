@@ -124,17 +124,18 @@ impl Abstract {
         if atom == self.objects.proto_atom {
             self.redirected(base);
         }
+        let single = self.sites(base.value).len() == 1;
         for site in self.sites(base.value).to_vec() {
-            self.store_site(site, (atom, value, initial, key));
+            if atom == ELEMENTS || atom == super::super::abstract_keys::ANY_KEY {
+                self.extend_indices(site, key, single);
+            }
+            self.store_site(site, (atom, value, initial));
         }
     }
 
     /// Writes `value` into the `atom` cell of one record of `site`: a store that grows the site's
     /// elements or its array shape marks the site modified, and a released site releases the value.
-    fn store_site(&mut self, site: Site, (atom, value, initial, key): (Atom, Slot, bool, Option<Slot>)) {
-        if atom == ELEMENTS || atom == super::super::abstract_keys::ANY_KEY {
-            self.extend_border(site, key);
-        }
+    fn store_site(&mut self, site: Site, (atom, value, initial): (Atom, Slot, bool)) {
         if !initial && self.shape_site(site) && self.objects.modified.insert_growing(site as usize) {
             self.changed(Location::Object(site));
         }

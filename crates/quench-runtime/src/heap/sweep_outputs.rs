@@ -101,8 +101,8 @@ impl StoppedStringSweep<'_> {
                     atoms.forget(record_id);
                     out.dead_bytes += record.payload_bytes();
                     out.dead_texts.push(record.text());
-                    if record.is_parts() {
-                        parts.forget(record_id);
+                    if let Some(slot) = record.parts_slot() {
+                        parts.forget(slot);
                     }
                 }
             });

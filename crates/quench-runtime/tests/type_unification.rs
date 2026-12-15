@@ -432,6 +432,8 @@ fn flat_set_operations_and_sorted_order() {
     assert_eq!(set.pop_last(), Some(5));
     assert_eq!(set.iter().copied().collect::<Vec<_>>(), vec![2, 3, 4]);
     let collected: FlatSet<u32> = [4, 2].into_iter().collect();
+    assert!(collected.is_subset(&set));
+    assert!(!set.is_subset(&collected));
     assert_eq!(collected.into_iter().collect::<Vec<_>>(), vec![2, 4]);
 }
 
@@ -463,4 +465,25 @@ fn wire_error_messages_preserve_snapshot_and_residual_wording() {
         assert_eq!(SnapshotError::from(error).0, snapshot);
         assert_eq!(String::from(error), residual);
     }
+}
+
+#[test]
+fn unfold_renamed_register_honors_aliases_and_offsets() {
+    use quench_runtime::bytecode::{Register, unfold::renamed_register};
+
+    const BASE: u16 = 10;
+    const ALIAS_HOME: u16 = 1;
+    const ALIAS_ARG: u16 = 3;
+    const OFFSET_SRC: u16 = 2;
+
+    let base = Register::from_raw(BASE);
+    let aliases = [(Register::from_raw(ALIAS_HOME), Register::from_raw(ALIAS_ARG))];
+    assert_eq!(
+        renamed_register(base, &aliases, Register::from_raw(ALIAS_HOME)),
+        Register::from_raw(ALIAS_ARG)
+    );
+    assert_eq!(
+        renamed_register(base, &aliases, Register::from_raw(OFFSET_SRC)),
+        base.offset(OFFSET_SRC)
+    );
 }

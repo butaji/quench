@@ -25,7 +25,7 @@ pub(crate) fn summary(rounds: &[RoundRecord], engine: &str) -> EngineSummary {
 /// The upper median of a sample: the element at len / 2 of its sorted values, None when it is empty.
 pub(crate) fn upper_median<T: Copy>(mut values: Vec<T>, compare: impl FnMut(&T, &T) -> Ordering) -> Option<T> {
     values.sort_by(compare);
-    values.get(values.len() / 2).copied()
+    values.get(values.len() / MIDDLE_PAIR).copied()
 }
 
 /// The median of a sample: its middle element, or the mean of the two middle elements when it has an even length.
