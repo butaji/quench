@@ -112,7 +112,7 @@ impl Vm {
                 self.temporal_plain_time_brand(p, this)?;
                 self.temporal_plain_time_with(p, this, args)
             }
-            _ => self.temporal_plain_time_route_getters(p, call, this, args),
+            _ => self.temporal_plain_time_route_getters(p, call, this),
         }
     }
 
@@ -121,7 +121,6 @@ impl Vm {
         p: &ResidualProgram,
         call: PlainTimeNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
             // The fields in `PLAIN_TIME_FIELDS` order: hour, minute, second, millisecond,

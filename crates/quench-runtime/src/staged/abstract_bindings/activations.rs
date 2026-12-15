@@ -5,22 +5,27 @@
 use super::{Abstract, Location};
 use crate::compile::aot_facts::Blocks;
 
-/// The call edge a body is entered from: the caller, and the pc of the call in the caller.
-pub(in crate::staged) type Edge = (u32, u32);
+/// Evidence that a call instruction in this summary executes at most once.
+/// A lexical address alone cannot authorize a direct activation.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::staged) struct DirectEdge {
+    summary: u32,
+    pc: u32,
+}
 
 #[derive(Clone, Copy, Default)]
 pub(super) enum Activation {
     #[default]
     Unseen,
     Entry,
-    Direct(Edge),
+    Direct(DirectEdge),
     Repeated,
 }
 
 impl Activation {
     /// Re-solving one edge supplies the same evidence. A callback, a loop
     /// or a distinct incoming edge permanently widens it to repeated.
-    fn observe(&mut self, edge: Option<Edge>) -> bool {
+    fn observe(&mut self, edge: Option<DirectEdge>) -> bool {
         match (*self, edge) {
             (Self::Unseen, Some(from)) => *self = Self::Direct(from),
             (Self::Direct(old), Some(from)) if old == from => {}
@@ -54,7 +59,7 @@ impl Abstract {
     /// Versions share lexical storage but can have distinct incoming edges.
     /// An allocation must be unique across all versions. A call instruction
     /// needs uniqueness only in the summary that reaches its target.
-    pub(in crate::staged) fn observe_summary(&mut self, source: u32, body: u32, edge: Option<Edge>) {
+    pub(in crate::staged) fn observe_summary(&mut self, source: u32, body: u32, edge: Option<DirectEdge>) {
         self.observe_call(source, edge);
         if body != source {
             let bodies = &mut self.bindings_mut().bodies;
@@ -65,7 +70,7 @@ impl Abstract {
         }
     }
 
-    pub(in crate::staged) fn observe_call(&mut self, source: u32, edge: Option<Edge>) {
+    pub(in crate::staged) fn observe_call(&mut self, source: u32, edge: Option<DirectEdge>) {
         if !self.bindings_mut().bodies[source as usize]
             .activation
             .observe(edge)
@@ -131,14 +136,18 @@ impl Abstract {
     }
 
     pub(in crate::staged) fn allocated_once(&mut self, owner: u32, pc: u32) -> bool {
-        match self.allocation_activation(owner, pc) {
-            Some(Activation::Entry) => true,
-            Some(Activation::Direct(_)) => {
-                self.watch(Location::Activation(owner));
-                true
-            }
-            _ => false,
+        self.direct_edge(owner, pc).is_some()
+    }
+
+    /// Subscribe before issuing the proof. A second incoming edge must
+    /// invalidate downstream users even if the lexical address is unchanged.
+    pub(in crate::staged) fn direct_edge(&mut self, summary: u32, pc: u32) -> Option<DirectEdge> {
+        match self.allocation_activation(summary, pc)? {
+            Activation::Entry => {}
+            Activation::Direct(_) => self.watch(Location::Activation(summary)),
+            Activation::Unseen | Activation::Repeated => return None,
         }
+        Some(DirectEdge { summary, pc })
     }
 
     /// Whether the allocation at `pc` of `owner` runs at most once in each activation of `owner`,
@@ -175,13 +184,42 @@ fn a_second_call_edge_retires_uniqueness_but_preserves_the_local_prefix() {
         activation: Activation::Unseen,
         prefix: Some(4),
     });
-    stage.observe_call(0, Some((1, 2)));
+    stage.bindings_mut().bodies.push(Body {
+        activation: Activation::Entry,
+        prefix: Some(4),
+    });
+    let first = stage.direct_edge(1, 2);
+    stage.observe_call(0, first);
     assert!(stage.allocated_once(0, 3));
     assert!(!stage.allocated_once(0, 4));
-    stage.observe_call(0, Some((1, 2)));
+    stage.observe_call(0, first);
     assert!(stage.allocated_once(0, 3));
-    stage.observe_call(0, Some((1, 3)));
+    let second = stage.direct_edge(1, 3);
+    stage.observe_call(0, second);
     assert!(!stage.allocated_once(0, 3));
     assert!(stage.allocated_per_activation(0, 3));
     assert!(!stage.allocated_per_activation(0, 4));
+}
+
+#[test]
+fn equal_call_offsets_in_distinct_summaries_do_not_share_a_direct_edge() {
+    let mut stage = Abstract::default();
+    let bodies = &mut stage.bindings_mut().bodies;
+    bodies.resize_with(5, || Body {
+        activation: Activation::Unseen,
+        prefix: Some(4),
+    });
+    bodies[0].activation = Activation::Entry;
+    let left = stage.direct_edge(0, 0);
+    let right = stage.direct_edge(0, 1);
+    stage.observe_summary(1, 3, left);
+    stage.observe_summary(1, 4, right);
+    assert!(!stage.allocated_once(1, 0));
+
+    let first = stage.direct_edge(3, 2);
+    let second = stage.direct_edge(4, 2);
+    stage.observe_call(2, first);
+    assert!(stage.allocated_once(2, 0));
+    stage.observe_call(2, second);
+    assert!(!stage.allocated_once(2, 0));
 }

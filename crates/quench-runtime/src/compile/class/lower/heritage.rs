@@ -2,7 +2,6 @@
 //! its constructor, each null where the heritage is `null`.
 
 use super::*;
-use crate::bytecode::{Emit as _, Operations as _};
 
 impl FunctionCompiler<'_, '_> {
     /// Links a class to its heritage: the prototype chain and the constructor's parent.

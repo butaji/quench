@@ -222,3 +222,27 @@ fn find_both(
     assert_eq!(found, range, "{pattern} on {text:?}");
     (found, sticky)
 }
+
+#[test]
+fn capture_names_follow_source_order_through_quantified_groups() {
+    let regex = Regex::with_flags(
+        r"(?:(?<first>a)(b))+(?=(?<second>c))(?<last>c)?",
+        RegExpFlags::parse("").unwrap(),
+    )
+    .unwrap();
+    assert_eq!(regex.names_for_match(), ["first", "", "second", "last"]);
+}
+
+#[test]
+fn identifier_names_borrow_plain_text_and_decode_only_valid_escapes() {
+    use super::identifier_name;
+    use std::borrow::Cow;
+    assert!(matches!(identifier_name("π"), Some(Cow::Borrowed("π"))));
+    for name in [r"a\uD83D\uDE00b", r"a\u{1f600}b"] {
+        assert_eq!(identifier_name(name).as_deref(), Some("a😀b"));
+    }
+    assert_eq!(identifier_name(r"\u0061π\u{62}").as_deref(), Some("aπb"));
+    for bad in [r"\u", r"\u{}", r"\u+123", r"\u{+41}", r"\u000π", r"\uD800", r"\u{110000}", r"\x41"] {
+        assert_eq!(identifier_name(bad), None);
+    }
+}

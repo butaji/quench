@@ -12,7 +12,8 @@ impl Regex {
         let backslash_quantifier_source = normalize_escaped_backslash_quantifiers(&control_source);
         let normalized_source = normalize_new_unicode_scripts(&backslash_quantifier_source);
         let parsed = source::validated_pattern(&allocator, &normalized_source, flags)?;
-        let names = capture_names(&parsed.body);
+        let mut names = Vec::new();
+        collect_names(&parsed.body, &mut names);
         let has_named_groups = names.iter().any(|name| !name.is_empty());
         // The `regex` crate's automata were a second backend here; since the compiled
         // backtracking matcher (`backtrack::Program`) they cost more than they saved (V8-v7
@@ -287,13 +288,6 @@ fn capture_offsets(input: &[Unit], range: Range<usize>, match_end: usize) -> Ran
         },
     };
     start..end
-}
-
-/// The names of the capture groups of `body`, in order: an empty name for each unnamed group.
-fn capture_names(body: &ast::Disjunction<'_>) -> Vec<String> {
-    let mut names = Vec::new();
-    collect_names(body, &mut names);
-    names
 }
 
 /// The compiled matcher of `parsed`, held in a cell that is set once, here.

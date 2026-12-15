@@ -286,7 +286,7 @@ impl Abstract {
         else {
             return match TYPED_ARRAYS.iter().find(|row| row.name == &*name) {
                 Some(row) => Some(self.native_value(row.native)),
-                None => match ErrorClass::named(&name) {
+                None => match ErrorClass::ALL.into_iter().find(|class| class.name() == &*name) {
                     Some(class) => Some(self.native_value(error_native(class))),
                     None => self.host_global(&name),
                 },

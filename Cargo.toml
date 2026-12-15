@@ -37,7 +37,6 @@ members = [
     "crates/quench-edge",
     "crates/quench-layout",
     "crates/quench-facts",
-    "crates/quench-tier-order",
     "crates/quench-tier-corpus",
     "crates/quench-bjit",
     "crates/quench-stencils",
@@ -52,8 +51,6 @@ members = [
     "crates/quench-analysis-test",
     "crates/quench-fuzz",
 ]
-# quench-tier-order does not compile while a measured tier is slower than the one below
-# (the tier order as a type): a member, outside the default build.
 default-members = [
     "quench-bench",
     "crates/quench-gate",

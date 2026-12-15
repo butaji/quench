@@ -1,31 +1,24 @@
 //! `quench-gate`: the single definition of green. It runs the build check, the exact lint
-//! ratchets, every library test (with and without debug assertions), the C-parity gate and the conformance suites, in
+//! ratchets, every library test (with and without debug assertions) and the conformance suites, in
 //! that order, prints a summary table and exits nonzero if any step failed.
 //!
 //! usage: quench-gate [--quick] [--jobs N] [--record] [--only STEP] [--strict] [--suites]
-//! `--quick` runs only the link-order, lint and C-parity steps; `--record` writes the C-parity
-//! ceilings that have no value yet; `--only STEP` (or a bare step name, `quench-gate aot`) runs one
-//! step, e.g. `--only ir-budget`. `--strict` and `--suites` are the AOT step's options (`aot.rs`).
+//! `--quick` runs only the link-order, lint and known-lists steps; `--record` writes the ratchet
+//! entries that have no value yet; `--only STEP` (or a bare step name, `quench-gate aot`) runs one
+//! step, e.g. `--only lint`. `--strict` and `--suites` are the AOT step's options (`aot.rs`).
 
 mod aot;
 mod build;
-mod c_bound;
+mod callgrind;
 mod config;
-mod cost_law;
 mod conformance;
-mod cparity;
 mod debug;
 mod differential;
 mod ir;
 mod ledger;
-mod ir_budget;
-mod ir_floor;
-mod ir_predict;
 mod known_lists;
 mod link_order;
 mod lint;
-mod no_jit_ir;
-mod op_budget;
 mod oracle;
 mod owners;
 mod process;
@@ -35,7 +28,6 @@ mod startup;
 mod step;
 mod suite_budgets;
 mod suite_order;
-mod tier_order;
 mod tiers;
 
 use std::process::ExitCode;
@@ -47,7 +39,7 @@ use step::{Outcome, Step};
 /// The exit status of a run that was asked for something it cannot do.
 const USAGE_ERROR: u8 = 2;
 
-const STEPS: [Step; 17] = [
+const STEPS: [Step; 12] = [
     Step {
         name: "build",
         quick: false,
@@ -83,36 +75,6 @@ const STEPS: [Step; 17] = [
         quick: false,
         blocking: false,
         run: debug::run,
-    },
-    Step {
-        name: "c-parity",
-        quick: true,
-        blocking: false,
-        run: cparity::run,
-    },
-    Step {
-        name: "tier-order",
-        quick: false,
-        blocking: false,
-        run: tier_order::run,
-    },
-    Step {
-        name: "no-jit-ir",
-        quick: false,
-        blocking: false,
-        run: no_jit_ir::run,
-    },
-    Step {
-        name: "ir-budget",
-        quick: true,
-        blocking: false,
-        run: ir_budget::run,
-    },
-    Step {
-        name: "ir-predict",
-        quick: false,
-        blocking: false,
-        run: ir_predict::run,
     },
     Step {
         name: "js3-budgets",

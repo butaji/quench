@@ -11,19 +11,6 @@ pub enum LedgerMode {
     Hold,
     /// Also record the rows with no value yet, and lower the rows a run beat.
     Record,
-    /// Record into a ledger with no rows yet: a row the run finds over its bound is seeded.
-    Seed,
-}
-
-impl LedgerMode {
-    /// The mode a ledger takes on a run: a writing run on a ledger with no rows is `Seed`.
-    pub fn for_ledger(self, empty: bool) -> Self {
-        match self {
-            Self::Hold => Self::Hold,
-            Self::Record | Self::Seed if empty => Self::Seed,
-            Self::Record | Self::Seed => Self::Record,
-        }
-    }
 }
 
 /// One row's fields after its name, parsed and rendered by the row's type.

@@ -6,7 +6,7 @@ use super::Wraps;
 use super::columns::Columns;
 use crate::bitset::{BitRows, BitSet, INLINE_WORDS, slot_bit, words_contain, words_for};
 use crate::bytecode::{Operand, Register, WideInstruction, instruction_successors, reachable_from};
-use super::solved_fold::{Reads, reads};
+use crate::staged::solved_fold::{Reads, reads};
 use smallvec::SmallVec;
 
 /// Each point records only counterexamples. A register in `blocked` has a

@@ -263,7 +263,7 @@ impl LaneView {
         let entries = self.warming().then(|| {
             // SAFETY: as `lane_body`; read only.
             let body = unsafe { &*self.tier().tier_lane.get() };
-            u32::try_from(body.entries).unwrap_or(u32::MAX)
+            body.entries.activations().saturating_u32()
         });
         (
             self.body_state_in_lane(),
@@ -446,7 +446,11 @@ impl LaneView {
         let residual = super::tier_machine::withdraw(memo, codes, &self.entry, self.function);
         self.set_resident(super::tier_machine::resident(memo, codes, self.function));
         // SAFETY: as `lane_body`.
-        unsafe { (*self.tier().tier_lane.get()).entries = 0 };
+        unsafe {
+            let body = &mut *self.tier().tier_lane.get();
+            body.entries = Default::default();
+            body.next_decision_at = quench_rows::cost::Runs::ZERO;
+        }
         let history = self.tier().history.get();
         let body = residual.as_ref().and_then(|residual| residual.body());
         self.tier().history.set(LaneBodyHistory {

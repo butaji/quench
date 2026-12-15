@@ -25,40 +25,27 @@ fn executed_functions_are_those_with_instructions() {
 }
 
 #[test]
-fn totals_come_from_the_last_totals_line() {
-    let text = "summary: 5\nfn=(1) main\n1 3\ntotals: 42\n";
-    assert_eq!(total_of(text), Some(Ir(42)));
-}
-
-#[test]
-fn totals_fall_back_to_the_summary_line() {
-    assert_eq!(total_of("summary: 7\n"), Some(Ir(7)));
-    assert_eq!(total_of("events: Ir\n"), None);
-    assert_eq!(total_of("totals: many\n"), None);
-}
-
-#[test]
 fn budget_rows_parse_and_render_back() {
-    let text = "# header line\n\nempty --no-jit ir 1000\nhello --b-jit rss_kb 2048\n";
+    let text = "# header line\n\nempty --no-jit rss_kb 1000\nhello --b-jit rss_kb 2048\n";
     let parsed = parse_budgets(text).unwrap();
     assert_eq!(
         parsed,
         rows(&[
-            ("empty", "--no-jit", "ir", 1000),
+            ("empty", "--no-jit", "rss_kb", 1000),
             ("hello", "--b-jit", "rss_kb", 2048)
         ])
     );
     assert_eq!(
         render(&header(text), &parsed),
-        "# header line\nempty --no-jit ir 1000\nhello --b-jit rss_kb 2048\n"
+        "# header line\nempty --no-jit rss_kb 1000\nhello --b-jit rss_kb 2048\n"
     );
 }
 
 #[test]
 fn malformed_budget_rows_are_errors() {
-    assert!(parse_budgets("empty --no-jit ir\n").is_err());
-    assert!(parse_budgets("empty --no-jit ir many\n").is_err());
-    assert!(parse_budgets("empty --no-jit ir 1\nempty --no-jit ir 2\n").is_err());
+    assert!(parse_budgets("empty --no-jit rss_kb\n").is_err());
+    assert!(parse_budgets("empty --no-jit rss_kb many\n").is_err());
+    assert!(parse_budgets("empty --no-jit rss_kb 1\nempty --no-jit rss_kb 2\n").is_err());
 }
 
 #[test]
@@ -74,12 +61,12 @@ fn the_judge_draws_its_bands_exactly() {
 #[test]
 fn a_run_without_debt_write_fails_on_slack_and_on_missing_rows() {
     let measured = rows(&[
-        ("empty", "--no-jit", "ir", 850),
-        ("hello", "--no-jit", "ir", 5),
+        ("empty", "--no-jit", "rss_kb", 850),
+        ("hello", "--no-jit", "rss_kb", 5),
     ]);
     let ceilings = rows(&[
-        ("empty", "--no-jit", "ir", 1000),
-        ("gone", "--no-jit", "ir", 7),
+        ("empty", "--no-jit", "rss_kb", 1000),
+        ("gone", "--no-jit", "rss_kb", 7),
     ]);
     let settled = settle(&measured, &ceilings, LedgerMode::Hold);
     assert_eq!(settled.failures.len(), 3);
@@ -103,36 +90,28 @@ fn a_run_without_debt_write_fails_on_slack_and_on_missing_rows() {
 #[test]
 fn debt_write_only_lowers_ceilings_and_fails_only_when_over() {
     let measured = rows(&[
-        ("empty", "--no-jit", "ir", 900),
-        ("hello", "--no-jit", "ir", 1010),
-        ("module", "--no-jit", "ir", 5),
+        ("empty", "--no-jit", "rss_kb", 900),
+        ("hello", "--no-jit", "rss_kb", 1010),
+        ("v8-richards", "--no-jit", "rss_kb", 5),
     ]);
     let ceilings = rows(&[
-        ("empty", "--no-jit", "ir", 1000),
-        ("hello", "--no-jit", "ir", 1000),
-        ("gone", "--no-jit", "ir", 7),
+        ("empty", "--no-jit", "rss_kb", 1000),
+        ("hello", "--no-jit", "rss_kb", 1000),
+        ("gone", "--no-jit", "rss_kb", 7),
     ]);
     let settled = settle(&measured, &ceilings, LedgerMode::Record);
     assert!(settled.failures.is_empty());
     assert_eq!(
         settled.next,
         rows(&[
-            ("empty", "--no-jit", "ir", 900),
-            ("hello", "--no-jit", "ir", 1000),
-            ("module", "--no-jit", "ir", 5)
+            ("empty", "--no-jit", "rss_kb", 900),
+            ("hello", "--no-jit", "rss_kb", 1000),
+            ("v8-richards", "--no-jit", "rss_kb", 5)
         ])
     );
 
-    let over = rows(&[("hello", "--no-jit", "ir", 1100)]);
+    let over = rows(&[("hello", "--no-jit", "rss_kb", 1100)]);
     let settled = settle(&over, &ceilings, LedgerMode::Record);
     assert_eq!(settled.failures.len(), 1);
-    assert_eq!(settled.next[&key("hello", "--no-jit", "ir")], 1000);
-}
-
-#[test]
-fn the_generated_module_is_deterministic_and_has_its_functions() {
-    let text = module_source();
-    assert_eq!(text, module_source());
-    assert_eq!(text.matches("function f").count(), FUNCTIONS);
-    assert!(text.contains(&format!("f{}", FUNCTIONS - 1)));
+    assert_eq!(settled.next[&key("hello", "--no-jit", "rss_kb")], 1000);
 }

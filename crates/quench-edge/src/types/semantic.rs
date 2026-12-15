@@ -482,4 +482,5 @@ impl Lattice for Type {
 }
 
 #[cfg(test)]
+#[path = "semantic/tests.rs"]
 mod tests;

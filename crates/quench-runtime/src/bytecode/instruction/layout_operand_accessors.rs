@@ -240,12 +240,14 @@ macro_rules! layout_operand_accessors {
             #[quench_macros::test_visible]
             #[allow(dead_code)]
             #[inline]
-            pub(crate) fn property_definition_mode(self) -> Option<super::PropertyDefinitionMode> {
+            pub(crate) fn property_definition_mode(
+                self,
+            ) -> Option<$crate::bytecode::PropertyDefinitionMode> {
                 debug_assert_eq!(
                     self.op().immediate_role(),
                     ImmediateRole::PropertyDefinitionMode
                 );
-                super::PropertyDefinitionMode::from_word(self.imm())
+                $crate::bytecode::PropertyDefinitionMode::from_word(self.imm())
             }
 
             #[allow(dead_code)]
@@ -304,7 +306,7 @@ macro_rules! layout_operand_accessors {
             pub(crate) fn environment_clone_index(self) -> usize {
                 debug_assert_eq!(
                     self.op().immediate_role(),
-                    super::ImmediateRole::EnvironmentCloneIndex
+                    crate::bytecode::ImmediateRole::EnvironmentCloneIndex
                 );
                 self.imm() as usize
             }

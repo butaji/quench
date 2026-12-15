@@ -9,7 +9,7 @@ use crate::bytecode::Atom;
 use quench_edge::Lattice;
 use super::abstract_program::Location;
 use super::abstract_errors::ErrorRecord;
-use super::abstract_frame::{Slot, constant_word};
+use super::abstract_frame::{AbstractFrame, Slot, constant_word};
 use super::abstract_stage::{Abstract, Site};
 use super::Allocation;
 use super::Constant;

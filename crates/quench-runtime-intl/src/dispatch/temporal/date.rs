@@ -20,7 +20,7 @@ impl Vm {
                 self.temporal_plain_date_from(p, constructor, args)
             }
             PlainDateNative::TemporalPlainDateCompare => self.temporal_plain_date_compare(p, args),
-            _ => self.temporal_plain_date_route_getters(p, call, this, args),
+            _ => self.temporal_plain_date_route_getters(p, call, this),
         }
     }
 
@@ -29,7 +29,6 @@ impl Vm {
         p: &ResidualProgram,
         call: PlainDateNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
             PlainDateNative::TemporalPlainDateCalendarIdGetter => {
@@ -56,7 +55,7 @@ impl Vm {
             PlainDateNative::TemporalPlainDateDayOfWeekGetter => {
                 self.temporal_plain_date_day_of_week_getter(p, this)
             }
-            _ => self.temporal_plain_date_route_getters_2(p, call, this, args),
+            _ => self.temporal_plain_date_route_getters_2(p, call, this),
         }
     }
 
@@ -65,7 +64,6 @@ impl Vm {
         p: &ResidualProgram,
         call: PlainDateNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
             PlainDateNative::TemporalPlainDateDayOfYearGetter => {

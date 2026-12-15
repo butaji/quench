@@ -3,6 +3,7 @@
 //! decision began (`body_after`).
 
 use super::*;
+use quench_rows::cost::BodyEdge;
 use crate::dispatch_fast::relink_refused_jumps;
 use quench_runtime::vm::engine_types::LaneRow;
 use quench_runtime::vm::tier_machine;
@@ -52,9 +53,15 @@ impl LaneView {
             return false;
         }
         self.settle_retired_body(codes);
-        self.count_entry();
-        // A hot loop's backward jump asks at once: its runs price the compile as paid, and the work prices it again.
-        self.promote(if looped { quench_rows::cost::Runs::MAX } else { self.priced_runs() });
+        // A promotion from the counted prologue already owns this activation.
+        if !self.compiling() {
+            if looped {
+                self.promote(quench_rows::cost::Runs::MAX);
+            } else {
+                self.count_entry(BodyEdge::Root);
+                self.promote(self.priced_runs());
+            }
+        }
         if !self.compiling() {
             return true;
         }
@@ -64,14 +71,11 @@ impl LaneView {
     /// Counts an entry of a body still warming, and lets the cost layer decide its promotion once the count reaches the
     /// entries that decision waits for (`LaneBody::next_decision_at`): whether the body stays warming, so the entry runs
     /// its first record. A promotion the cost layer decided is left to `specialize_lane_body`, which runs it.
-    pub(crate) fn counted_warming_entry(&self) -> bool {
+    pub(crate) fn counted_warming_entry(&self, edge: BodyEdge) -> bool {
         if !self.warming() {
             return false;
         }
-        // SAFETY: as `lane_body`; no lane body runs here.
-        let body = unsafe { &mut *self.tier().tier_lane.get() };
-        body.entries = body.entries.saturating_add(1);
-        if body.entries < body.next_decision_at {
+        if !self.count_entry(edge) {
             return true;
         }
         self.promote(self.priced_runs());
@@ -79,10 +83,10 @@ impl LaneView {
     }
 
     /// Counts an entry of the view's body (`LaneBody::entries`), which prices its next promotion.
-    fn count_entry(&self) {
+    fn count_entry(&self, edge: BodyEdge) -> bool {
         // SAFETY: as `lane_body`; no lane body runs here.
         let body = unsafe { &mut *self.tier().tier_lane.get() };
-        body.entries = body.entries.saturating_add(1);
+        body.entries.observe(edge, body.next_decision_at)
     }
 
     /// The compile a decided promotion began: its work's outcome makes the body (`body_after`). Where the mode's

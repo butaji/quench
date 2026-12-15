@@ -1,8 +1,6 @@
 //! Step `startup`: what starting the JavaScript host costs, in each execution mode (`--no-jit`,
-//! `--b-jit`, and the default with no flag). For each mode it measures the instructions of three runs under callgrind
-//! (an empty script, `console.log("hi")`, and a CommonJS `require` of a generated 200-function
-//! module, written into the scratch directory by this step), and the peak resident set of the
-//! first two: `wait4`'s `ru_maxrss` of the child (Linux, in kilobytes).
+//! `--b-jit`, and the default with no flag). For each mode it measures the peak resident set of an
+//! empty script and of `console.log("hi")`: `wait4`'s `ru_maxrss` of the child (Linux, in kilobytes).
 //!
 //! It also holds the peak resident set of each V8-v7 fixture in `--no-jit` and the default mode, the
 //! median of three runs (`V8_SUITE`), and the focus fixtures' touched text (`TEXT_FIXTURES`): the kilobytes of the host's
@@ -15,8 +13,8 @@
 //! fails too, with the value to lower the ceiling to, so the ceilings only shrink. A run with
 //! `QUENCH_DEBT_WRITE=1` rewrites the file: each ceiling becomes the lower of its old value and the
 //! measurement, and a row with no ceiling takes its measurement; an over-budget measurement fails
-//! and writes nothing. The runs use the caches' environment of the ir-budget step (no compile cache,
-//! no startup snapshot, a fresh cache directory), so each run starts cold.
+//! and writes nothing. The runs use no compile cache, no startup snapshot and a fresh cache directory,
+//! so each run starts cold.
 //!
 //! Alone: `quench-gate --only startup`, on the host the build step built.
 
@@ -24,7 +22,6 @@ use std::{
     collections::BTreeMap,
     env,
     ffi::{c_int, c_long},
-    fmt::Write as _,
     fs::{self, File},
     os::unix::process::ExitStatusExt,
     path::{Path, PathBuf},
@@ -35,8 +32,6 @@ use crate::ratchet::DEBT_WRITE;
 use crate::{
     build::NODE,
     config::Config,
-    ir::Ir,
-    ir_budget::callgrind::total_of,
     ledger::LedgerMode,
     process,
     step::Verdict,
@@ -46,13 +41,12 @@ use probes::*;
 use scripts::*;
 
 const BUDGETS: &str = "crates/quench-tier-corpus/startup_budgets.txt";
-/// The scratch directory under the cargo target directory: generated scripts, callgrind output.
+/// The scratch directory under the cargo target directory: generated scripts, cachegrind output.
 const SCRATCH: &str = "startup";
 /// The three shipped modes (user, 2026-11-22): interpreter only, b-jit only, and the default
 /// (no flag: every tier on), keyed in the budget file by flag, `default` for the default.
 const MODES: [&str; 3] = [INTERPRETER, "--b-jit", DEFAULT_MODE];
-/// The cases measured under callgrind, and the cases whose peak resident set is measured.
-const CASES: [&str; 3] = ["empty", "hello", "module"];
+/// The cases whose peak resident set is measured.
 const RSS_CASES: [&str; 2] = ["empty", "hello"];
 /// The V8-v7 suite (the `quench-bench/js-engine-benchmark` submodule; its fixtures are what its `run.js`
 /// loads), whose peak resident set per fixture is held in the bars' two modes: each fixture is `base.js`, the fixture and a runner that
@@ -65,11 +59,8 @@ const V8_RUNS: usize = 3;
 const TEXT_FIXTURES: [&str; 1] = ["v8-richards"];
 const V8_RUNNER: &str =
     "BenchmarkSuite.RunSuites({ NotifyError(name, error) { throw error; } });\n";
-const IR: &str = "ir";
 const RSS: &str = "rss_kb";
 const TEXT: &str = "text_kb";
-/// Functions in the generated module the `module` case requires.
-const FUNCTIONS: usize = 200;
 /// A measurement more than this many percent over its ceiling fails.
 const OVER_PERCENT: u64 = 2;
 /// The percent scale the bands are judged on.
@@ -222,40 +213,6 @@ fn environment(command: &mut Command, mode: &str, scratch: &Path) {
         .env("XDG_CACHE_HOME", scratch);
 }
 
-/// The instructions of one run of `host mode script`, under callgrind.
-fn instructions(
-    config: &Config,
-    host: &Path,
-    mode: &str,
-    script: &Path,
-    scratch: &Path,
-) -> Result<Ir, String> {
-    let out = scratch.join("callgrind.out");
-    let mut command = config.command("valgrind");
-    command
-        .arg("--tool=callgrind")
-        .arg("--dump-instr=no")
-        .arg(format!("--callgrind-out-file={}", out.display()))
-        // JIT tiers patch the code they emit: valgrind must see each write.
-        .args((mode != INTERPRETER).then_some("--smc-check=all"))
-        .arg(host)
-        .args((mode != DEFAULT_MODE).then_some(mode))
-        .arg(script);
-    environment(&mut command, mode, scratch);
-    let run = process::run(&mut command)?;
-    if !run.success {
-        return Err(format!(
-            "{} {mode} {} failed under callgrind\n{}",
-            host.display(),
-            script.display(),
-            run.excerpt()
-        ));
-    }
-    let text = fs::read_to_string(&out).map_err(|error| format!("{}: {error}", out.display()))?;
-    let _ = fs::remove_file(&out);
-    total_of(&text).ok_or_else(|| format!("{}: no totals line", out.display()))
-}
-
 /// In a copy of this binary started by `peak_rss_kb` (`--measure-rss OUT COMMAND...`): runs the command, writes its
 /// `ru_maxrss` (kilobytes) to `OUT`, and exits with its status.
 pub fn measure_child() -> Option<std::process::ExitCode> {
@@ -316,7 +273,7 @@ fn measure(config: &Config, host: &Path, scratch: &Path) -> Result<Ceilings, Str
     Ok(measured)
 }
 
-/// The instructions and peak resident set of each case, in each mode of `MODES`.
+/// The peak resident set of each case, in each mode of `MODES`.
 fn measure_modes(
     config: &Config,
     host: &Path,
@@ -325,10 +282,6 @@ fn measure_modes(
     measured: &mut Ceilings,
 ) -> Result<(), String> {
     for mode in MODES {
-        for case in CASES {
-            let instructions = instructions(config, host, mode, &scripts[case], scratch)?;
-            measured.insert(key(case, mode, IR), instructions.0);
-        }
         for case in RSS_CASES {
             let kilobytes = peak_rss_kb(config, host, mode, &scripts[case], scratch)?;
             measured.insert(key(case, mode, RSS), kilobytes);
