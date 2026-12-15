@@ -115,7 +115,7 @@ pub(crate) trait TraceSpace {
 }
 
 /// The trace walk of a value of the kind `reference` names, marking it and pushing what it
-/// keeps alive onto `v`. Only the kinds walked here are dispatched.
+/// keeps alive onto `v`. Every kind a value can name is walked here.
 pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
     space: &S,
     value: Value,
@@ -143,7 +143,6 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
         HeapReference::EnvironmentRecord(id) => trace_environment(space, value, id, v),
         HeapReference::WasmGcRecord(id) => trace_wasm_gc(space, value, id, v),
         HeapReference::StringRecord(id) => v.with_parts(|parts| trace_string(space, id, parts.work)),
-        _ => unreachable!("trace_kind walks only the kinds it is dispatched"),
     }
 }
 
