@@ -3,6 +3,7 @@
 
 use super::{Frame, GatheredCall, GlobalName, LocalStep, Protocol, Stage};
 use crate::bytecode::Register;
+use crate::staged::host_edges::HostEdge;
 
 /// A frame's answer to the steps a row leaves to the host; a frame with no host declines each, leaving the
 /// instruction to the interpreter.
@@ -113,6 +114,13 @@ pub trait HostStepFrame<S: Stage>: Frame<S> {
     /// not prove the snapshot current, or the step raised, leaving the instruction to the interpreter.
     #[inline]
     fn for_in_next(&mut self, _stage: &mut S, _state: Register) -> Option<(S::Word, Self::Fact)> {
+        None
+    }
+    /// The host edge `edge` called over `args`, the words of its parameters' wires (`HostEdge::row`), by the caller's
+    /// edge emitter: the word its first result defines with the fact the frame keeps of it, a placeholder where it
+    /// returns none. `None` where the frame has no edges, or the call declines, leaving the instruction to the interpreter.
+    #[inline]
+    fn host_edge(&mut self, _stage: &mut S, _edge: HostEdge, _args: &[S::Word]) -> Option<(S::Word, Self::Fact)> {
         None
     }
     /// ToPropertyKey of the register `source` where its word is no direct string (a row decides those): the key

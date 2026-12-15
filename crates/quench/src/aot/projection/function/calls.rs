@@ -69,12 +69,7 @@ impl Definer<'_, '_, '_> {
         let (program, _) = self.module.set.function(self.source);
         let arguments = site.arguments.registers(&program.method_arguments);
         match self.proven(|proofs| proofs.target_at(self.index, pc)) {
-            Target::Line => self.line(arguments, pc, before),
             Target::Direct(body) => self.direct(pc, site, body, arguments, before),
-            Target::Clock => {
-                let value = self.edge(Edge::TimeValue, &[])[0];
-                self.complete_call(site, None, Some((value, Rep::Float64)), before)
-            }
             // An `Array` construction with a dense length, or an Error record: its record is the storage's.
             Target::Allocated(made) => {
                 let record = self.allocate_made(made, arguments, before)?;
@@ -85,7 +80,8 @@ impl Definer<'_, '_, '_> {
             Target::SuperError(record) => self.super_error(record, site, arguments, before),
             // A finite set of closures is not one body the projection lowers: it refuses as before.
             Target::Among(_) | Target::Ambiguous => Err(Missing::AmbiguousCallee),
-            Target::Unresolved => Err(Missing::UnresolvedCallee),
+            // A line or a clock read is the closed frame's (`ClosedPlans::line`, `ClosedPlans::clock`), never a call here.
+            Target::Line | Target::Clock | Target::Unresolved => Err(Missing::UnresolvedCallee),
         }
     }
 

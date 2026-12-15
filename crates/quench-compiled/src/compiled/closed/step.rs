@@ -30,6 +30,7 @@ pub fn step(
     (plans, facts): (ClosedPlans, &Facts),
     instruction: WideInstruction,
     context: DecodeContext<'_>,
+    edges: Option<&dyn EdgeEmitter>,
 ) -> Result<Option<Stepped>, Residue> {
     let mut plans = plans;
     complete_plans(&mut plans, builder, homes, instruction)?;
@@ -44,7 +45,7 @@ pub fn step(
     let miss = plans
         .trap
         .map_or_else(|| miss_block(builder), |trap| (trap, usize::MAX));
-    let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation)?;
+    let (step, called) = run_row(builder, &mut *homes, (plans, facts), miss, context, operation, edges)?;
     settle(builder, homes, plans, instruction, step, called)
 }
 
@@ -88,8 +89,9 @@ fn run_row(
     miss: (ir::Block, usize),
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
+    edges: Option<&dyn EdgeEmitter>,
 ) -> Result<(staged::Step<ir::Value, Flow>, Option<staged::Invocation>), Residue> {
-    let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation);
+    let (step, called, residue) = execute(builder, homes, (plans, facts), miss.0, context, operation, edges);
     if residue || has_predecessor(builder, miss) {
         return Err(Residue);
     }
@@ -105,6 +107,7 @@ fn execute(
     miss: ir::Block,
     context: DecodeContext<'_>,
     operation: staged::Operation<GuidedWord<Emit<'_, '_>>, EmitProof>,
+    edges: Option<&dyn EdgeEmitter>,
 ) -> (
     staged::Step<ir::Value, Flow>,
     Option<staged::Invocation>,
@@ -120,14 +123,7 @@ fn execute(
         gate: None,
         payload: None,
     };
-    let mut frame = ClosedFrame {
-        homes,
-        miss,
-        residue: false,
-        plans,
-        called: None,
-        context,
-    };
+    let mut frame = ClosedFrame { homes, miss, residue: false, plans, called: None, context, edges };
     let registers = frame.homes.register_count();
     let mut guided = GuidedFrame::new(&mut frame, registers, |frame, register| {
         frame.homes.slot(register)
@@ -167,6 +163,7 @@ fn value_admitted(plans: ClosedPlans) -> bool {
     plans.this
         || plans.slot.is_some()
         || plans.host.is_some()
+        || plans.text.is_some()
         || plans.generic
 }
 

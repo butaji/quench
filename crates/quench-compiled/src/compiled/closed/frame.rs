@@ -31,6 +31,8 @@ pub(super) struct ClosedFrame<'h, H: Homes> {
     pub(super) called: Option<staged::Invocation>,
     /// The program's constants, which a constant operand names.
     pub(super) context: DecodeContext<'h>,
+    /// The caller's host edges (the image's support imports), which the host rows call by id (`EdgeEmitter`).
+    pub(super) edges: Option<&'h dyn EdgeEmitter>,
 }
 
 impl<H: Homes> ClosedFrame<'_, H> {
@@ -214,6 +216,9 @@ impl<H: Homes> staged::CallFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
     ) -> Option<ir::Value> {
         if !self.plans.call {
             return None;
+        }
+        if self.plans.clock || self.plans.line {
+            return self.host_call(stage, site);
         }
         let (math, choice, recognize) = match self.homes.row() {
             Some(row) => (row.math(), row.choice(), row.recognize()),

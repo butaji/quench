@@ -211,69 +211,78 @@ impl<H: Homes> quench_runtime::staged::HostStepFrame<Emit<'_, '_>> for ClosedFra
             staged::LocalStep::Load { slot } if self.plans.environment => {
                 self.homes.local_load(stage.builder, slot)
             }
-            _ => self.plans.host,
+            _ => self.host_word(stage),
         }
     }
     /// The step the caller made at the program's edge (`ClosedPlans::host`).
     fn protocol(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _step: staged::Protocol,
         _operands: [Option<Register>; 2],
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The read the caller made at the program's edge (`ClosedPlans::host`).
     fn enumerated_get(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _base: Register,
         _key: Register,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The deletion the caller made at the program's edge (`ClosedPlans::host`).
     fn delete_reference(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _base: Register,
         _key: Register,
         _strict: bool,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The call the caller made at the program's edge (`ClosedPlans::host`).
     fn gathered_call(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _call: staged::GatheredCall,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The name step the caller made at the program's edge (`ClosedPlans::host`).
     fn global_name(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _name: staged::GlobalName,
         _source: Option<Register>,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The key the caller stepped at the program's edge (`ClosedPlans::host`).
     fn for_in_next(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _state: Register,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
     }
     /// The key the caller converted at the program's edge (`ClosedPlans::host`).
     fn property_key(
         &mut self,
-        _stage: &mut Emit<'_, '_>,
+        stage: &mut Emit<'_, '_>,
         _source: Register,
     ) -> Option<(ir::Value, Rep)> {
-        self.plans.host
+        self.host_word(stage)
+    }
+    /// The call of a host edge by the caller's emitter (`ClosedFrame::edge_call`).
+    fn host_edge(
+        &mut self,
+        stage: &mut Emit<'_, '_>,
+        edge: quench_runtime::staged::host_edges::HostEdge,
+        args: &[ir::Value],
+    ) -> Option<(ir::Value, Rep)> {
+        self.edge_call(stage, edge, args)
     }
 }
 

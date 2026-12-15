@@ -19,6 +19,8 @@ use quench_runtime::staged::{
     self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
 };
 
+mod edges;
+pub use edges::EdgeEmitter;
 mod element_grow;
 pub use element_grow::ElementGrow;
 use element_grow::{store_past_length, write_element};
@@ -135,6 +137,15 @@ pub trait Homes {
     /// The home class `register`'s slot is read as (`RowFacts::guided`): by its representation.
     fn fit(&self, register: Register) -> Fit {
         fit_of(self.fact(register))
+    }
+    /// The registers a call's arguments name, in order, where the caller holds the program's call records (a list's
+    /// registers are the records'); `None` where it holds none.
+    fn call_registers(&self, _arguments: quench_runtime::staged::Arguments) -> Option<Vec<Register>> {
+        None
+    }
+    /// Whether `register` holds a string the row's facts prove is a text (`Proofs::text_at`).
+    fn text_held(&self, _register: Register) -> bool {
+        false
     }
     /// The function's `this`, an object's address, where it has one (a Static fact: no bound test).
     fn this(&mut self, _builder: &mut Builder<'_>) -> Option<ir::Value> {
