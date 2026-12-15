@@ -368,44 +368,34 @@ pub use this_reads::activation_reads_this;
 mod written_once;
 
 pub(crate) use crate::staged::effects::Effects;
-#[path = "bytecode/layouts.rs"]
 mod layouts;
 pub use layouts::*;
 
-#[path = "bytecode/operand_layouts.rs"]
 mod operand_layouts;
 pub use operand_layouts::*;
 
-#[path = "bytecode/opcode_rows.rs"]
 mod opcode_rows;
-#[path = "bytecode/operator_rows.rs"]
 mod operator_rows;
 pub use opcode_rows::*;
 pub use operator_rows::{
     BINARY_ARITHMETIC, BINARY_BITWISE, BINARY_RELATION, DECREMENT, INC_DEC, UNARY,
 };
 
-#[path = "bytecode/declarations.rs"]
 mod declarations;
 pub use declarations::*;
 
-#[path = "bytecode/function_kind.rs"]
 mod function_kind;
 pub use function_kind::*;
 
-#[path = "bytecode/function.rs"]
 mod function;
 pub use function::*;
 
-#[path = "bytecode/function_slots.rs"]
 mod function_slots;
 pub use function_slots::*;
 
-#[path = "bytecode/derived_facts.rs"]
 mod derived_facts;
 pub use derived_facts::*;
 
-#[path = "bytecode/constant_fields.rs"]
 mod constant_fields;
 pub use constant_fields::*;
 
@@ -425,77 +415,57 @@ pub(crate) fn wide_entry_mut(wide: &mut [WideInstruction], packed: Instr) -> &mu
     &mut wide[packed.wide_index()]
 }
 
-#[path = "bytecode/activation_shapes.rs"]
 mod activation_shapes;
 pub(crate) use activation_shapes::*;
 
-#[path = "bytecode/initializer_scan.rs"]
 mod initializer_scan;
 use initializer_scan::*;
 
-#[path = "bytecode/forwarding_shapes.rs"]
 mod forwarding_shapes;
 use forwarding_shapes::*;
 
-#[path = "bytecode/function_globals.rs"]
 mod function_globals;
 
-#[path = "bytecode/function_locals.rs"]
 mod function_locals;
 
-#[path = "bytecode/function_activation.rs"]
 mod function_activation;
 
-#[path = "bytecode/function_calls.rs"]
 mod function_calls;
 
-#[path = "bytecode/function_forwarding.rs"]
 mod function_forwarding;
 
-#[path = "bytecode/function_scopes.rs"]
 mod function_scopes;
 
-#[path = "bytecode/binding_sites.rs"]
 mod binding_sites;
 pub use binding_sites::*;
 
-#[path = "bytecode/site_records.rs"]
 mod site_records;
 pub use site_records::*;
 
-#[path = "bytecode/source_text.rs"]
 mod source_text;
 pub use source_text::*;
 
-#[path = "bytecode/source_layout.rs"]
 mod source_layout;
 pub use source_layout::*;
 
-#[path = "bytecode/program_source.rs"]
 mod program_source;
 pub use program_source::*;
 
-#[path = "bytecode/residual_program.rs"]
 mod residual_program;
 pub use residual_program::*;
 
-#[path = "bytecode/code_buffer.rs"]
 mod code_buffer;
 mod conditions;
 pub(crate) use code_buffer::locals_to_environment;
 pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
 pub use conditions::{ConditionCompiler, ConditionExits, Test};
-#[path = "bytecode/program_builder.rs"]
 mod program_builder;
 pub use program_builder::*;
 
-#[path = "bytecode/residual_records.rs"]
 mod residual_records;
 
-#[path = "bytecode/residual_queries.rs"]
 mod residual_queries;
 
-#[path = "bytecode/arrow_chains.rs"]
 mod arrow_chains;
 pub use arrow_chains::*;
 

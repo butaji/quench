@@ -128,16 +128,10 @@ macro_rules! paired {
     };
 }
 
-#[path = "guided/control.rs"]
 mod control;
-#[path = "guided/frame.rs"]
 mod frame;
 pub use frame::GuidedFrame;
-#[path = "guided/flow.rs"]
 mod flow;
-#[path = "guided/numeric.rs"]
 mod numeric;
-#[path = "guided/spans.rs"]
 mod spans;
-#[path = "guided/stage.rs"]
 mod stage;

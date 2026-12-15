@@ -8,7 +8,6 @@ use crate::vm::specializations::Specializations;
 use std::fmt::Display;
 use std::io::{self, Write};
 
-#[path = "js_jit_report/osr_report.rs"]
 mod osr_report;
 use osr_report::write_osr;
 

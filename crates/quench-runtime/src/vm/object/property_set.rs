@@ -3,9 +3,7 @@
 use super::*;
 use crate::vm::private_slots::refusals::PrivateAccess;
 
-#[path = "property_set/receiver_proxy.rs"]
 mod receiver_proxy;
-#[path = "property_set/shape_writes.rs"]
 mod shape_writes;
 
 impl Vm {

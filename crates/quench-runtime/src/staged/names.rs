@@ -8,13 +8,9 @@ use super::op_kind::{self, kind_group};
 use super::{NumericFrame, NumericStage, Register, Step};
 
 #[cfg(not(stencil_build))]
-#[path = "names/decoders.rs"]
 mod decoders;
-#[path = "names/globals.rs"]
 mod globals;
-#[path = "names/locals.rs"]
 mod locals;
-#[path = "names/routes.rs"]
 mod routes;
 
 #[cfg(not(stencil_build))]

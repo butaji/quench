@@ -5,9 +5,7 @@ use super::*;
 use crate::staged::wasm_emit;
 use wasmparser::{BlockType, Catch, TryTable};
 
-#[path = "control/branch.rs"]
 mod branch;
-#[path = "control/exception.rs"]
 mod exception;
 
 #[derive(Clone, Copy, PartialEq, Eq)]

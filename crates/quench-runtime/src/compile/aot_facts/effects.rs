@@ -1,10 +1,7 @@
 //! What one instruction does to a function's register facts, and to the bindings it writes.
 
-#[path = "effects/numbers.rs"]
 mod numbers;
-#[path = "effects/stores.rs"]
 mod stores;
-#[path = "effects/values.rs"]
 mod values;
 
 use self::stores::{write, writes};

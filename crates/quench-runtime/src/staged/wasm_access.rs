@@ -16,7 +16,6 @@ use crate::WasmType;
 use crate::bytecode::{Class, Register};
 use crate::wasm::memory::{MemoryLoad, MemoryStore};
 
-#[path = "wasm_access/steps.rs"]
 mod steps;
 use steps::{
     direct_load, direct_store, effective_address, generic_load, generic_store, memory_copy,

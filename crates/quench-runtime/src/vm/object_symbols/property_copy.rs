@@ -7,7 +7,6 @@ use crate::api::DescriptorFields;
 use quench_edge::ShapeId;
 use crate::staged::Strict;
 
-#[path = "property_copy/memo.rs"]
 mod memo;
 
 /// The shapes a plain copy reads off its target and source before it writes: the target's

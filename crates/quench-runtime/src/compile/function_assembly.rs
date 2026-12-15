@@ -1,9 +1,7 @@
 //! The phases of `Compiler::compile_function`: a function's binding layout, its prologue, its body
 //! and the record that assembles them.
 use super::*;
-#[path = "function_assembly/emit.rs"]
 mod emit;
-#[path = "function_assembly/record.rs"]
 mod record;
 pub(super) use emit::{emit_function_body, emit_prologue, open_function};
 pub(super) use record::function_record;

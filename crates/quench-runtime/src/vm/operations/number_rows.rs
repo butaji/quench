@@ -366,9 +366,7 @@ pub fn remainder(left: f64, right: f64) -> f64 {
     )
 }
 
-#[path = "number_rows/operator_codes.rs"]
 mod operator_codes;
-#[path = "number_rows/row_kinds.rs"]
 mod row_kinds;
 pub use operator_codes::{
     BINARY_OP_CONCAT, BINARY_OP_EXACT_ADD, BINARY_OP_EXACT_MUL, BINARY_OP_EXACT_SUB,
@@ -380,6 +378,5 @@ pub use operator_codes::{
 #[allow(unused_imports)] // the stencil build's supernode rules name it
 pub(crate) use row_kinds::number_row_kinds;
 
-#[path = "number_rows/operator_families.rs"]
 mod operator_families;
 pub use operator_families::{NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary};

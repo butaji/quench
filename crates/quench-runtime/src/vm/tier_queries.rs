@@ -15,11 +15,9 @@ use std::rc::Rc;
 use quench_edge::ShapeId;
 use quench_rows::{Stamp, Stamps};
 
-#[path = "tier_queries/heap_reads.rs"]
 mod heap_reads;
 pub use heap_reads::HeapReads;
 
-#[path = "tier_queries/heap_writes.rs"]
 mod heap_writes;
 
 impl Vm {

@@ -6,9 +6,7 @@ use crate::vm::pinned::Pinned;
 use quench_rows::cost::{DependencyClass, Unit};
 use quench_edge::ShapeId;
 
-#[path = "lane_methods/inputs.rs"]
 mod inputs;
-#[path = "lane_methods/leaves.rs"]
 mod leaves;
 pub use leaves::LaneLeaves;
 

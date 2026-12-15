@@ -3,7 +3,6 @@
 use super::*;
 use crate::bytecode::RowCompletion;
 
-#[path = "row_execution/runners.rs"]
 mod runners;
 
 impl Vm {

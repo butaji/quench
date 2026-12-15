@@ -5,9 +5,7 @@ use super::{Cell, CellKind, CollectionRecord, Heap};
 use crate::value::Value;
 use std::mem::size_of;
 
-#[path = "memory_stats/direct_flags.rs"]
 mod direct_flags;
-#[path = "memory_stats/live_census.rs"]
 mod live_census;
 use direct_flags::DirectFlags;
 use live_census::LiveCensus;

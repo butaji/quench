@@ -2,7 +2,6 @@
 
 use super::*;
 
-#[path = "frame_pushes/frame_bindings.rs"]
 mod frame_bindings;
 use frame_bindings::bind_wasm_locals;
 
