@@ -2243,7 +2243,6 @@ dependencies = [
 name = "quench-gate"
 version = "0.1.0"
 dependencies = [
- "quench-tier-corpus",
  "serde_json",
 ]
 
@@ -2486,13 +2485,6 @@ dependencies = [
 [[package]]
 name = "quench-tier-corpus"
 version = "0.1.0"
-
-[[package]]
-name = "quench-tier-order"
-version = "0.1.0"
-dependencies = [
- "quench-rows",
-]
 
 [[package]]
 name = "quench-wasm"

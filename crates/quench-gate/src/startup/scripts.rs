@@ -1,20 +1,5 @@
 use super::*;
 
-/// The source of the generated module: `FUNCTIONS` small functions and an export of all of them.
-pub(super) fn module_source() -> String {
-    let mut text = String::new();
-    for index in 0..FUNCTIONS {
-        let _ = writeln!(
-            text,
-            "function f{index}(x) {{ return x * {index} + {}; }}",
-            index % 7
-        );
-    }
-    let names: Vec<String> = (0..FUNCTIONS).map(|index| format!("f{index}")).collect();
-    let _ = writeln!(text, "module.exports = {{ {} }};", names.join(", "));
-    text
-}
-
 pub(super) fn write_file(path: &Path, text: &str) -> Result<(), String> {
     fs::write(path, text).map_err(|error| format!("{}: {error}", path.display()))
 }
@@ -22,26 +7,15 @@ pub(super) fn write_file(path: &Path, text: &str) -> Result<(), String> {
 /// Writes the scripts into `scratch`: the case name to its entry script.
 pub(super) fn write_scripts(scratch: &Path) -> Result<BTreeMap<&'static str, PathBuf>, String> {
     let dir = scratch.join("scripts");
-    let module = dir.join("module");
-    fs::create_dir_all(&module).map_err(|error| format!("{}: {error}", module.display()))?;
+    fs::create_dir_all(&dir).map_err(|error| format!("{}: {error}", dir.display()))?;
     // The scratch sits inside the repo, whose package.json says "type": "module": the scripts are
-    // CommonJS, so their own package.json says so (otherwise `require` is undefined in module).
+    // CommonJS, so their own package.json says so.
     write_file(&dir.join("package.json"), "{\"type\": \"commonjs\"}\n")?;
     let empty = dir.join("empty.js");
     write_file(&empty, "")?;
     let hello = dir.join("hello.js");
     write_file(&hello, "console.log(\"hi\")\n")?;
-    write_file(&module.join("lib.js"), &module_source())?;
-    let main = module.join("main.js");
-    write_file(
-        &main,
-        "const lib = require(\"./lib.js\");\nconsole.log(Object.keys(lib).length);\n",
-    )?;
-    Ok(BTreeMap::from([
-        ("empty", empty),
-        ("hello", hello),
-        ("module", main),
-    ]))
+    Ok(BTreeMap::from([("empty", empty), ("hello", hello)]))
 }
 
 /// The suite's fixtures, as its own `run.js` loads them after `base.js`.

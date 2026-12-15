@@ -7,7 +7,6 @@ publish = false
 description = "The single definition of green: build, lint ratchets, oracle, C-parity and the conformance suites"
 
 [dependencies]
-quench-tier-corpus = { path = "../quench-tier-corpus" }
 serde_json = "1"
 
 [lints]

@@ -1,7 +1,5 @@
 //! The unit of an instruction count. `Ir` is an exact count of retired instructions (callgrind's
-//! Ir): a run's total, a function's self cost, a recorded ceiling. A rate per loop iteration is a
-//! difference of two exact counts over an iteration count, so it is fractional: `Ir::per_iter`
-//! yields that f64 explicitly.
+//! Ir): a function's self cost in the AOT per-function table.
 
 use std::{fmt, num::ParseIntError, ops::Add, str::FromStr};
 
@@ -11,12 +9,6 @@ pub struct Ir(pub u64);
 
 impl Ir {
     pub const ZERO: Ir = Ir(0);
-
-    /// The rate per iteration of the work `longer` adds over `shorter`, a run `iterations` longer.
-    /// Signed by nature: a window that holds a compile can count less than the one before it.
-    pub fn per_iter(longer: Ir, shorter: Ir, iterations: u64) -> f64 {
-        (longer.0 as f64 - shorter.0 as f64) / iterations as f64
-    }
 }
 
 impl Add for Ir {

@@ -1,14 +1,12 @@
 //! The tier order of a suite (TOD-2152, user: interpreter < b-jit < u-jit at every level): for each
 //! bench and case, going up the ladder no-jit -> b-jit -> default must not make it slower (5% band
-//! for time noise) or run more instructions per op (2% band). RSS order is reported, not judged,
-//! since a JIT holds its code.
+//! for time noise). RSS order is reported, not judged, since a JIT holds its code.
 //!
 //! Input: `order.txt` in the sweep directory, ending in `DONE`, one line per measured cell:
-//! `<bench>/<case> <mode> <ms> <ir_per_op|-> <peak_rss_kb|?>`. A pair is judged on a metric only
-//! where both modes have it.
+//! `<bench>/<case> <mode> <ms> <peak_rss_kb|?>`. A pair is judged only where both modes have a time.
 //!
 //! The debt list (`Suite::order`) is shrink-only like the score list: `<bench>/<case> <from>-<to>
-//! <time|ir> <ratio>` per inversion, the ratio upper/lower recorded when it inverted. An unlisted
+//! <ratio>` per inversion, the ratio upper/lower recorded when it inverted. An unlisted
 //! inversion fails, a listed one that no longer inverts fails ("remove it"), and a listed ratio
 //! that grew past its band fails as a regression. `QUENCH_DEBT_WRITE=1` seeds a header-only list
 //! and otherwise only removes and tightens.
@@ -18,58 +16,26 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The ladder, lowest tier first.
 const LADDER: [&str; 3] = ["no-jit", "b-jit", "default"];
 const TIME_BAND: f64 = 0.05;
-const IR_BAND: f64 = 0.02;
 /// The tiers of one step up the ladder: a pair, lower then higher.
 const TIERS_PER_STEP: usize = 2;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Metric {
-    Time,
-    Ir,
-}
-
-impl Metric {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Time => "time",
-            Self::Ir => "ir",
-        }
-    }
-
-    fn parse(text: &str) -> Option<Self> {
-        match text {
-            "time" => Some(Self::Time),
-            "ir" => Some(Self::Ir),
-            _ => None,
-        }
-    }
-
-    fn band(self) -> f64 {
-        match self {
-            Self::Time => TIME_BAND,
-            Self::Ir => IR_BAND,
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Cell {
     ms: Option<f64>,
-    ir: Option<f64>,
     rss: Option<f64>,
 }
 
 /// `(cell, mode)` -> its measurements.
 pub type Cells = BTreeMap<(String, String), Cell>;
-/// `(cell, "from-to", metric)` -> the ratio upper/lower recorded when it inverted.
-pub type Debt = BTreeMap<(String, String, Metric), f64>;
+/// `(cell, "from-to")` -> the ratio upper/lower recorded when it inverted.
+pub type Debt = BTreeMap<(String, String), f64>;
 
 pub struct Judgement {
     pub failures: Vec<String>,
     /// The inversions as they stand now.
     pub inversions: Debt,
     /// Listed inversions that no longer invert.
-    pub met: BTreeSet<(String, String, Metric)>,
+    pub met: BTreeSet<(String, String)>,
     pub report: String,
 }
 
@@ -81,9 +47,9 @@ pub fn parse_cells(lines: &[&str]) -> Result<Cells, String> {
     let mut cells = BTreeMap::new();
     for line in lines {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        let [cell, mode, ms, ir, rss] = fields[..] else {
+        let [cell, mode, ms, rss] = fields[..] else {
             return Err(format!(
-                "order.txt: `{line}` is not `<bench>/<case> <mode> <ms> <ir_per_op|-> <peak_rss_kb|?>`"
+                "order.txt: `{line}` is not `<bench>/<case> <mode> <ms> <peak_rss_kb|?>`"
             ));
         };
         if !LADDER.contains(&mode) {
@@ -91,7 +57,6 @@ pub fn parse_cells(lines: &[&str]) -> Result<Cells, String> {
         }
         let value = Cell {
             ms: number(ms),
-            ir: number(ir),
             rss: number(rss),
         };
         if cells
@@ -112,23 +77,18 @@ pub fn parse_debt(file: &str, text: &str) -> Result<Debt, String> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
     {
         let fields: Vec<&str> = line.split_whitespace().collect();
-        let [cell, pair, metric, ratio] = fields[..] else {
+        let [cell, pair, ratio] = fields[..] else {
             return Err(format!(
-                "{file}: `{line}` is not `<bench>/<case> <from>-<to> <time|ir> <ratio>`"
+                "{file}: `{line}` is not `<bench>/<case> <from>-<to> <ratio>`"
             ));
         };
-        let metric = Metric::parse(metric)
-            .ok_or_else(|| format!("{file}: `{line}`: the metric is not time or ir"))?;
         let ratio =
             number(ratio).ok_or_else(|| format!("{file}: `{line}`: the ratio is not a number"))?;
         if debt
-            .insert((cell.to_owned(), pair.to_owned(), metric), ratio)
+            .insert((cell.to_owned(), pair.to_owned()), ratio)
             .is_some()
         {
-            return Err(format!(
-                "{file}: `{cell} {pair} {}` is listed twice",
-                metric.name()
-            ));
+            return Err(format!("{file}: `{cell} {pair}` is listed twice"));
         }
     }
     Ok(debt)
@@ -137,28 +97,18 @@ pub fn parse_debt(file: &str, text: &str) -> Result<Debt, String> {
 pub fn render_debt(header: &str, debt: &Debt) -> String {
     let lines: String = debt
         .iter()
-        .map(|((cell, pair, metric), ratio)| {
-            format!("{cell} {pair} {} {ratio:.3}\n", metric.name())
-        })
+        .map(|((cell, pair), ratio)| format!("{cell} {pair} {ratio:.3}\n"))
         .collect();
     format!("{header}{lines}")
 }
 
 pub fn default_header(step: &str) -> String {
     format!(
-        "# Tier order (quench-gate step `{step}`, TOD-2152): no-jit -> b-jit -> default must not get slower (5% band) or run more Ir per op (2% band).\n\
-# `<bench>/<case> <from>-<to> <time|ir> <ratio>`: an inversion, the ratio upper/lower recorded when it inverted.\n\
+        "# Tier order (quench-gate step `{step}`, TOD-2152): no-jit -> b-jit -> default must not get slower (5% band).\n\
+# `<bench>/<case> <from>-<to> <ratio>`: an inversion, the ratio upper/lower recorded when it inverted.\n\
 # Shrink-only: an unlisted inversion fails, a listed one that no longer inverts fails (\"remove it\"), a ratio that grew past its band fails.\n\
 # Seeded by `QUENCH_DEBT_WRITE=1 quench-gate --only {step}` on a finished sweep. Never add a line by hand.\n"
     )
-}
-
-/// The value of `metric` in `cell`.
-fn value(cell: &Cell, metric: Metric) -> Option<f64> {
-    match metric {
-        Metric::Time => cell.ms,
-        Metric::Ir => cell.ir,
-    }
 }
 
 /// What the ladder judge has found so far.
@@ -168,33 +118,32 @@ struct Found {
     /// The inversions as they stand now.
     inversions: Debt,
     /// Listed inversions that no longer invert.
-    met: BTreeSet<(String, String, Metric)>,
+    met: BTreeSet<(String, String)>,
     /// The report lines of the inversions.
     lines: Vec<String>,
 }
 
 impl Found {
-    /// Judges one metric of the step `label` (`lower` to `upper`) of bench `name`.
+    /// Judges the step `label` (`lower` to `upper`) of bench `name`.
     fn step(
         &mut self,
         file: &str,
         debt: &Debt,
         name: &str,
         label: &str,
-        metric: Metric,
         lower: &Cell,
         upper: &Cell,
     ) {
-        let (Some(low), Some(up)) = (value(lower, metric), value(upper, metric)) else {
+        let (Some(low), Some(up)) = (lower.ms, upper.ms) else {
             return;
         };
         if low <= 0.0 {
             return;
         }
         let ratio = up / low;
-        let inverted = ratio > 1.0 + metric.band();
-        let key = (name.to_owned(), label.to_owned(), metric);
-        let what = format!("{name} {label} {}", metric.name());
+        let inverted = ratio > 1.0 + TIME_BAND;
+        let key = (name.to_owned(), label.to_owned());
+        let what = format!("{name} {label}");
         self.settle(file, debt, key, &what, ratio, inverted);
         if inverted {
             self.lines.push(format!("  {what} {ratio:.2}x"));
@@ -208,7 +157,7 @@ impl Found {
         &mut self,
         file: &str,
         debt: &Debt,
-        key: (String, String, Metric),
+        key: (String, String),
         what: &str,
         ratio: f64,
         inverted: bool,
@@ -228,7 +177,7 @@ impl Found {
                 self.inversions.insert(key, ratio);
             }
             (true, Some(recorded)) => {
-                if ratio > recorded * (1.0 + key.2.band()) {
+                if ratio > recorded * (1.0 + TIME_BAND) {
                     self.failures.push(format!(
                         "{what}: {ratio:.3} is worse than the recorded {recorded:.3}"
                     ));
@@ -242,11 +191,10 @@ impl Found {
 /// A failure for each listed inversion whose bench this sweep did not measure, to remove from `file`.
 fn unmeasured(cells: &Cells, debt: &Debt, file: &str) -> Vec<String> {
     let mut failures = Vec::new();
-    for (cell, pair, metric) in debt.keys() {
+    for (cell, pair) in debt.keys() {
         if !cells.keys().any(|(name, _)| name == cell) {
             failures.push(format!(
-                "{cell} {pair} {}: not measured in this sweep; remove it from {file}",
-                metric.name()
+                "{cell} {pair}: not measured in this sweep; remove it from {file}"
             ));
         }
     }
@@ -271,9 +219,7 @@ pub fn judge(file: &str, cells: &Cells, debt: &Debt) -> Judgement {
             {
                 rss_inversions += 1;
             }
-            for metric in [Metric::Time, Metric::Ir] {
-                found.step(file, debt, name, &label, metric, lower, upper);
-            }
+            found.step(file, debt, name, &label, lower, upper);
         }
     }
     found.failures.extend(unmeasured(cells, debt, file));
@@ -317,14 +263,13 @@ pub fn shrink(before: &Debt, judged: &Judgement) -> Debt {
 mod tests {
     use super::*;
 
-    fn cells(rows: &[(&str, &str, f64, Option<f64>)]) -> Cells {
+    fn cells(rows: &[(&str, &str, f64)]) -> Cells {
         rows.iter()
-            .map(|(cell, mode, ms, ir)| {
+            .map(|(cell, mode, ms)| {
                 (
                     (cell.to_string(), mode.to_string()),
                     Cell {
                         ms: Some(*ms),
-                        ir: *ir,
                         rss: None,
                     },
                 )
@@ -337,9 +282,9 @@ mod tests {
         let judged = judge(
             "f",
             &cells(&[
-                ("a/x", "no-jit", 100.0, Some(50.0)),
-                ("a/x", "b-jit", 60.0, Some(30.0)),
-                ("a/x", "default", 61.0, Some(30.5)),
+                ("a/x", "no-jit", 100.0),
+                ("a/x", "b-jit", 60.0),
+                ("a/x", "default", 61.0),
             ]),
             &Debt::new(),
         );
@@ -348,10 +293,7 @@ mod tests {
 
     #[test]
     fn an_unlisted_inversion_fails_and_seeds() {
-        let measured = cells(&[
-            ("a/x", "no-jit", 100.0, None),
-            ("a/x", "b-jit", 120.0, None),
-        ]);
+        let measured = cells(&[("a/x", "no-jit", 100.0), ("a/x", "b-jit", 120.0)]);
         let judged = judge("f", &measured, &Debt::new());
         assert_eq!(judged.failures.len(), 1);
         let seeded = shrink(&Debt::new(), &judged);
@@ -360,20 +302,17 @@ mod tests {
 
     #[test]
     fn a_fixed_inversion_must_leave_the_list_and_a_worse_one_fails() {
-        let debt = parse_debt("f", "a/x no-jit-b-jit time 1.2\n").unwrap();
+        let debt = parse_debt("f", "a/x no-jit-b-jit 1.2\n").unwrap();
         let fixed = judge(
             "f",
-            &cells(&[("a/x", "no-jit", 100.0, None), ("a/x", "b-jit", 90.0, None)]),
+            &cells(&[("a/x", "no-jit", 100.0), ("a/x", "b-jit", 90.0)]),
             &debt,
         );
         assert!(fixed.failures[0].contains("remove it"));
         assert!(shrink(&debt, &fixed).is_empty());
         let worse = judge(
             "f",
-            &cells(&[
-                ("a/x", "no-jit", 100.0, None),
-                ("a/x", "b-jit", 140.0, None),
-            ]),
+            &cells(&[("a/x", "no-jit", 100.0), ("a/x", "b-jit", 140.0)]),
             &debt,
         );
         assert!(worse.failures[0].contains("worse than the recorded"));

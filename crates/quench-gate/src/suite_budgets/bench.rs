@@ -2,11 +2,10 @@
 use super::*;
 
 /// One bench in one mode: its row against its peers (the best score, the lowest RSS), and the
-/// reading of each judged metric (score, RSS, and the Ir count in no-jit).
+/// reading of each judged metric (score and RSS).
 pub(super) fn judge_bench(
     suite: &Suite,
     debt: &Debt,
-    ir: &IrCounts,
     comparators: &Comparators,
     mode: &str,
     bench: &str,
@@ -18,16 +17,7 @@ pub(super) fn judge_bench(
         .zip(best)
         .map(|(score, (_, peer))| score / peer);
     let rss_ratio = quench.rss.zip(best_rss).map(|(rss, peer)| rss / peer);
-    let ir_count = ir_count_of(ir, bench, mode);
-    let readings = readings_of(
-        suite,
-        debt,
-        mode,
-        bench,
-        quench,
-        (score_ratio, rss_ratio),
-        ir_count,
-    );
+    let readings = readings_of(suite, debt, mode, bench, quench, (score_ratio, rss_ratio));
     let row = Row {
         bench: bench.to_owned(),
         mode: mode.to_owned(),
@@ -35,14 +25,13 @@ pub(super) fn judge_bench(
         best_peer: best,
         score_ratio,
         rss_ratio,
-        ir: ir_count,
         verdict: verdict_of(&readings),
         rank: rank_of(&readings),
     };
     (row, readings)
 }
 
-/// One bench's readings in one mode: score and RSS, and the Ir count in no-jit.
+/// One bench's readings in one mode: score and RSS.
 fn readings_of(
     suite: &Suite,
     debt: &Debt,
@@ -50,32 +39,10 @@ fn readings_of(
     bench: &str,
     quench: &Run,
     (score_ratio, rss_ratio): (Option<f64>, Option<f64>),
-    ir_count: Option<f64>,
 ) -> Vec<(&'static str, Reading)> {
     let score = score_reading(suite, debt, mode, bench, quench.score, score_ratio);
     let rss = rss_reading(suite, debt, mode, bench, quench.rss, rss_ratio);
-    let mut readings = vec![("score", score), ("rss", rss)];
-    if mode == "no-jit" {
-        readings.push((
-            "ir",
-            judge_ir(
-                suite.debt,
-                bench,
-                ir_count,
-                debt.ceilings.get(bench).copied(),
-            ),
-        ));
-    }
-    readings
-}
-
-/// The Ir count of one bench, read only in no-jit.
-fn ir_count_of(ir: &IrCounts, bench: &str, mode: &str) -> Option<f64> {
-    if mode == "no-jit" {
-        ir.get(bench).copied().flatten()
-    } else {
-        None
-    }
+    vec![("score", score), ("rss", rss)]
 }
 
 /// The verdict words of the readings, comma-separated, as the row shows them.

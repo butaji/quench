@@ -306,7 +306,7 @@ macro_rules! layout_operand_accessors {
             pub(crate) fn environment_clone_index(self) -> usize {
                 debug_assert_eq!(
                     self.op().immediate_role(),
-                    super::ImmediateRole::EnvironmentCloneIndex
+                    crate::bytecode::ImmediateRole::EnvironmentCloneIndex
                 );
                 self.imm() as usize
             }

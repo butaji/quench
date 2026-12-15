@@ -22,7 +22,7 @@ pub(in crate::compile) fn declared_language_in(ty: &TSType<'_>, names: &TypeName
 /// How many alias expansions a name may take before it is open (a cycle is cut here).
 const MAX_ALIAS_DEPTH: u8 = 8;
 
-fn languages(ty: &TSType<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
+pub(super) fn languages(ty: &TSType<'_>, names: &TypeNames<'_>, depth: u8) -> u16 {
     if let Some(set) = keyword_languages(ty).or_else(|| structural_languages(ty)) {
         return set;
     }

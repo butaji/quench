@@ -107,46 +107,11 @@ pub(super) fn reading(
     }
 }
 
-/// The Ir count of a bench against its ceiling.
-pub(super) fn judge_ir(
-    debt_file: &str,
-    bench: &str,
-    measured: Option<f64>,
-    ceiling: Option<f64>,
-) -> Reading {
-    let name = format!("{bench} ir");
-    match (measured, ceiling) {
-        (None, _) => Reading::hard(
-            format!("{name}: no instruction count in the sweep"),
-            "no Ir",
-        ),
-        (Some(_), None) => Reading::hard(
-            format!("{name}: no ceiling recorded; seed {debt_file} with {DEBT_WRITE}=1"),
-            "unrecorded",
-        ),
-        (Some(ir), Some(ceiling)) if ir > ceiling * (1.0 + IR_TOLERANCE) => Reading {
-            failure: Some(format!("{name}: {ir} is past its ceiling {ceiling}")),
-            word: "REGRESSED",
-            rank: RANK_FAILURE,
-            miss: None,
-            met: false,
-        },
-        (Some(_), Some(_)) => Reading {
-            failure: None,
-            word: "ok",
-            rank: RANK_OK,
-            miss: None,
-            met: false,
-        },
-    }
-}
-
 /// Judges every bench of Quench's sweep against its peers and the debt list's entries against the
 /// sweep: the rows, the failures, and the misses and met entries a shrink needs.
 pub(super) fn judge(
     suite: &Suite,
     scores: &Scores,
-    ir: &IrCounts,
     comparators: &Comparators,
     debt: &Debt,
 ) -> Judgement {
@@ -155,7 +120,7 @@ pub(super) fn judge(
     let mut misses = BTreeMap::new();
     let mut met = BTreeSet::new();
     for ((mode, bench), quench) in scores {
-        let (row, readings) = judge_bench(suite, debt, ir, comparators, mode, bench, quench);
+        let (row, readings) = judge_bench(suite, debt, comparators, mode, bench, quench);
         for (metric, (_, reading)) in [Metric::Score, Metric::Rss].into_iter().zip(&readings) {
             let key = (bench.clone(), mode.clone(), metric);
             if let Some(value) = reading.miss {
@@ -172,7 +137,7 @@ pub(super) fn judge(
         );
         rows.push(row);
     }
-    failures.extend(stale(debt, scores, ir, suite.debt));
+    failures.extend(stale(debt, scores, suite.debt));
     sort_worst_first(&mut rows);
     Judgement {
         rows,

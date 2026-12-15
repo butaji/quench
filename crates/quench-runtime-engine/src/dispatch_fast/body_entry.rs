@@ -54,7 +54,11 @@ pub(super) fn tier_prologue_resumed(
     // A body warming between attempts has nothing to enter: the entry is counted and its first record runs.
     if let Some(own) = own
         && vm.programs.js_jit_lane_methods_enabled()
-        && own.counted_warming_entry()
+        && own.counted_warming_entry(if vm.lane_stack.top_frame().is_some_and(|frame| frame.caller_base() == base) {
+            quench_rows::cost::BodyEdge::Recur
+        } else {
+            quench_rows::cost::BodyEdge::Root
+        })
     {
         return Resumed::At(r, base, Carried::script_in(cx, view));
     }

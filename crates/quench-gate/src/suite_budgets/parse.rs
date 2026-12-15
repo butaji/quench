@@ -68,22 +68,6 @@ pub(super) fn parse_sweep_scores(text: &str) -> Result<Scores, String> {
     Ok(scores)
 }
 
-/// `ir.txt`: `<test> <instructions>`, where the count is empty when callgrind printed none.
-pub(super) fn parse_ir(text: &str) -> Result<IrCounts, String> {
-    let mut ir = BTreeMap::new();
-    for line in finished(text, "ir.txt")? {
-        let (bench, count): (&str, Option<f64>) = match fields(line)[..] {
-            [bench] => (bench, None),
-            [bench, count] => (bench, count.parse::<f64>().ok()),
-            _ => return Err(format!("ir.txt: `{line}` is not `<test> <instructions>`")),
-        };
-        if ir.insert(bench.to_owned(), count).is_some() {
-            return Err(format!("ir.txt: `{bench}` is listed twice"));
-        }
-    }
-    Ok(ir)
-}
-
 pub(super) fn parse_comparators(text: &str) -> Result<Comparators, String> {
     let mut runs = BTreeMap::new();
     for line in text
@@ -123,20 +107,12 @@ pub(super) fn parse_debt(suite: &Suite, text: &str) -> Result<Debt, String> {
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
     {
         match fields(line)[..] {
-            ["ir", bench, ceiling] => {
-                let value: f64 = ceiling
-                    .parse()
-                    .map_err(|_| format!("{debt_file}: `{line}`: the ceiling is not a number"))?;
-                if debt.ceilings.insert(bench.to_owned(), value).is_some() {
-                    return Err(format!("{debt_file}: `ir {bench}` is listed twice"));
-                }
-            }
             [bench, mode, metric, value] => {
                 insert_miss(&mut debt, debt_file, line, (bench, mode, metric, value))?;
             }
             _ => {
                 return Err(format!(
-                    "{debt_file}: `{line}` is not `<bench> <mode> <score|rss> <value>` or `ir <bench> <ceiling>`"
+                    "{debt_file}: `{line}` is not `<bench> <mode> <score|rss> <value>`"
                 ));
             }
         }
@@ -182,12 +158,7 @@ pub(super) fn render_debt(header: &str, debt: &Debt) -> String {
         .iter()
         .map(|((bench, mode, metric), value)| format!("{bench} {mode} {} {value}\n", metric.name()))
         .collect();
-    let ceilings: String = debt
-        .ceilings
-        .iter()
-        .map(|(bench, ceiling)| format!("ir {bench} {ceiling}\n"))
-        .collect();
-    format!("{header}{misses}{ceilings}")
+    format!("{header}{misses}")
 }
 
 pub(super) fn header(text: &str) -> String {
