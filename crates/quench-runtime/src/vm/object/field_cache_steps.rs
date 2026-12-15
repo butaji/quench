@@ -7,6 +7,7 @@
 use super::*;
 use crate::code_dependencies::retire_field_cache;
 use quench_rows::Lattice;
+use quench_rows::lattice::rise;
 
 /// A rung of a site's shape set, in the order the set grows.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -67,7 +68,8 @@ impl Vm {
 
 /// Retires the code that read field cache site `site` when a write rose it from `before` to `after` (a step).
 pub(in crate::vm) fn retire_field_step(site: usize, before: Rung, after: Rung) {
-    if after > before {
+    let mut held = before;
+    if rise(&mut held, after, |_, _| true).moved() {
         retire_field_cache(site as u32);
     }
 }

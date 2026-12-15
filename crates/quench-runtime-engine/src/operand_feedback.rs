@@ -22,6 +22,7 @@ use super::quickening::OPERAND_FEEDBACK;
 use super::*;
 use oxc_ast::ast::BinaryOperator;
 use quench_rows::Lattice;
+use quench_rows::lattice::rise;
 use quench_rows::specialization::{Observed, SiteFact, Specialization};
 use quench_runtime::code_dependencies::retire_site_feedback;
 use quench_runtime::vm::specializations::Specializations;
@@ -57,18 +58,19 @@ const NO_GAIN: u32 = 0;
 /// `site` (`retire_site_feedback`); a steady site writes nothing. So a site retires at most `RUNGS - 1` times.
 #[inline]
 fn observe(cell: &std::cell::Cell<OperandKinds>, site: u32, fact: impl FnOnce() -> OperandKinds) {
-    let seen = cell.get();
-    if seen.settled() {
+    let mut held = cell.get();
+    if held.settled() {
         return;
     }
-    let joined = seen.join(fact());
-    if joined == seen {
-        return;
+    if rise(&mut held, fact(), admits).moved() {
+        cell.set(held);
+        retire_site_feedback(site);
     }
-    let rung = RUNG_BY_KINDS[seen.0.count_ones() as usize];
-    let next = if joined.0.count_ones() <= ADMITTED_KINDS[rung] { joined } else { OperandKinds::TOP };
-    cell.set(next);
-    retire_site_feedback(site);
+}
+
+/// Whether a byte holding `joined` is admitted from `held`: its rung's small set may gain to `ADMITTED_KINDS` kinds.
+fn admits(held: &OperandKinds, joined: &OperandKinds) -> bool {
+    joined.0.count_ones() <= ADMITTED_KINDS[RUNG_BY_KINDS[held.0.count_ones() as usize]]
 }
 
 /// The feedback owner (`SpecializedRegion::site_owner`) of the record at `ip` in the active region.
