@@ -43,3 +43,54 @@ impl BitOr for Effects {
         self.union(other)
     }
 }
+
+/// What a call may do to the state a caller's proofs hold, as data: whether it may change an object's shape, form or
+/// prototype link (`reshapes`), and whether it may write a property or environment slot (`writes_slots`). Derived from the
+/// callee body's effect summary; an unknown callee is `UNKNOWN`, all true.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CallEffects {
+    pub reshapes: bool,
+    pub writes_slots: bool,
+}
+
+impl CallEffects {
+    /// A callee whose body is not known: it may do anything the proofs hold against.
+    pub const UNKNOWN: Self = Self {
+        reshapes: true,
+        writes_slots: true,
+    };
+    /// A callee that changes none of the state the proofs hold.
+    pub const NONE: Self = Self {
+        reshapes: false,
+        writes_slots: false,
+    };
+
+    pub const fn union(self, other: Self) -> Self {
+        Self {
+            reshapes: self.reshapes | other.reshapes,
+            writes_slots: self.writes_slots | other.writes_slots,
+        }
+    }
+
+    /// Whether the call changes nothing the proofs hold, so a fact held across it stays held.
+    pub const fn is_none(self) -> bool {
+        !self.reshapes && !self.writes_slots
+    }
+}
+
+#[cfg(test)]
+mod call_effects_tests {
+    use super::CallEffects;
+
+    #[test]
+    fn unions_keep_the_wider_effect() {
+        let slots = CallEffects {
+            reshapes: false,
+            writes_slots: true,
+        };
+        assert!(CallEffects::NONE.is_none());
+        assert!(!slots.is_none());
+        assert_eq!(slots.union(CallEffects::NONE), slots);
+        assert_eq!(slots.union(CallEffects::UNKNOWN), CallEffects::UNKNOWN);
+    }
+}

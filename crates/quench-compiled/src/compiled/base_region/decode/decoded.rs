@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::compiled::base_region::arg_facts::ArgFacts;
+use quench_rows::effects::CallEffects;
 
 /// An operand: a register of the activation or a constant `Value` word.
 #[derive(Clone, Copy)]
@@ -185,6 +186,9 @@ pub struct Decoded {
     /// The facts a call row proves of its arguments (`ArgFacts::of_call`, settled by `proofs::prove`): the key its callee's
     /// variant is selected by. `UNKNOWN` on every other row.
     pub arg_facts: ArgFacts,
+    /// What the call row's callee may do to the proofs a caller holds (`Callees::call_effects`). `UNKNOWN` on every
+    /// other row, which runs no call.
+    pub call: CallEffects,
 }
 
 impl Decoded {
@@ -229,6 +233,7 @@ impl Decoded {
         int_b: false,
         own_step: None,
         arg_facts: ArgFacts::UNKNOWN,
+        call: CallEffects::UNKNOWN,
     };
 
     pub fn number(
@@ -348,6 +353,15 @@ impl Decoded {
     /// run guest code that changes a Stable fact.
     pub fn makes_calls(&self) -> bool {
         matches!(self.step, Some(Step::Call(_))) || self.step.is_some_and(Step::runs_helper)
+    }
+
+    /// Whether the row may change a Stable fact the code holds: a call whose callee may reshape or write a slot
+    /// (`call`), or a helper step the interpreter runs (`makes_calls`). A pure call keeps the facts held.
+    pub fn breaks_facts(&self) -> bool {
+        match self.step {
+            Some(Step::Call(_)) => !self.call.is_none(),
+            _ => self.makes_calls(),
+        }
     }
 
     /// Whether the plan gives the row an inline-cache row ahead of its site row (`plan::ic_plan`): a site read or store

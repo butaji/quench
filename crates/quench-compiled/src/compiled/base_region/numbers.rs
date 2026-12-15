@@ -246,10 +246,10 @@ fn solve(
     quench_runtime::dataflow::solve(&mut RowFlow { edges, seeds, step })
 }
 
-/// The rows before which no call may have run since the code's entry, on every path (`Decoded::makes_calls`, the
-/// only rows that can change a Stable fact the code took, so the only reason it reads the invalidation word): a row
-/// holding such a fact needs no check of that word there (`Heap::Live`). A row's own check renews the state for the
-/// rows after it. Only the span's header starts fresh: a resumed entry (`entries`) starts unknown.
+/// The rows before which no call may have changed a Stable fact the code took, on every path (`Decoded::breaks_facts`, the
+/// only rows that can change one, so the only reason it reads the invalidation word): a row holding such a fact needs no
+/// check of that word there (`Heap::Live`). A row's own check renews the state for the rows after it. Only the span's
+/// header starts fresh: a resumed entry (`entries`) starts unknown.
 pub fn facts_fresh(
     span: &Span,
     decoded: &[Decoded],
@@ -270,7 +270,7 @@ pub fn facts_fresh(
         |row| if row == header { fresh() } else { Held::new(1) },
         |k, held| {
             let row = &decoded[k];
-            if !row.makes_calls() && (held.contains(0) || row.holds_stable()) {
+            if !row.breaks_facts() && (held.contains(0) || row.holds_stable()) {
                 fresh()
             } else {
                 Held::new(1)

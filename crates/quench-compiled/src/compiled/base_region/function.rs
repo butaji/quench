@@ -343,7 +343,7 @@ fn entry_facts(
 ) -> EntryFacts {
     let (spec, stitched) = (ctx.spec, ctx.stitched);
     let invalidation = spec.known.invalidation.filter(|_| {
-        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::makes_calls)
+        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::breaks_facts)
     });
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).

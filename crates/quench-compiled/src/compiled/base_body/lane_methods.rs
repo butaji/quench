@@ -269,7 +269,8 @@ impl Vm {
         let inline_body = |callee: &DirectCallee| {
             self.inlinable_callee(program, callee.callee, callee.target.function)
         };
-        Callees::of(code, candidates, &inline_body, stable, natives)
+        let effects_of = |callee: &DirectCallee| program.call_effects(callee.target.function);
+        Callees::of(code, candidates, &inline_body, &effects_of, stable, natives)
     }
 
     /// The realm a stitch finds its inlined callees in: the active one, which its entry proves active.

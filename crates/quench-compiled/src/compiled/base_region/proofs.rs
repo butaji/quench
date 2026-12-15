@@ -94,9 +94,11 @@ fn may_reshape(row: &Decoded) -> bool {
         )
     });
     (row.heap.is_some() && !reads_alone)
-        || row
-            .step
-            .is_some_and(|step| !matches!(step, Step::Guard(_) | Step::Leave | Step::Allocate))
+        || match row.step {
+            Some(Step::Call(_)) => row.call.reshapes,
+            Some(step) => !matches!(step, Step::Guard(_) | Step::Leave | Step::Allocate),
+            None => false,
+        }
         || row.add.is_some()
         || row.name.is_some()
         || row.instanceof.is_some()
@@ -106,14 +108,19 @@ fn may_reshape(row: &Decoded) -> bool {
         || row.checked
 }
 
-/// Whether `row` may rewrite the run's stores word: code that may run in a nested run (a call, a helper, an `instanceof`,
-/// a checked conversion, a declined store's step). An allocation runs no guest code and rewrites no object, so it clears
-/// nothing.
+/// Whether `row` runs code that may rewrite the run's stores word through a nested run: a call whose callee may write a
+/// slot (`Decoded::call`), or a helper step. An allocation runs no guest code and rewrites no object, so it clears nothing.
+fn runs_clearing_code(row: &Decoded) -> bool {
+    match row.step {
+        Some(Step::Call(_)) => row.call.writes_slots,
+        _ => row.makes_calls() && row.step != Some(Step::Allocate),
+    }
+}
+
+/// Whether `row` may rewrite the run's stores word: code that may run in a nested run (`runs_clearing_code`, an
+/// `instanceof`, a checked conversion, a declined store's step).
 fn clears_stores(row: &Decoded) -> bool {
-    (row.makes_calls() && row.step != Some(Step::Allocate))
-        || row.instanceof.is_some()
-        || row.checked
-        || row.declined.is_some()
+    runs_clearing_code(row) || row.instanceof.is_some() || row.checked || row.declined.is_some()
 }
 
 /// The receiver register an inline-cache access names.
@@ -152,7 +159,7 @@ fn after(row: &Decoded, before: &Proved) -> Proved {
     }
     if clears_stores(row) {
         proved.stores = false;
-        proved.released |= row.makes_calls();
+        proved.released |= runs_clearing_code(row);
     }
     // A recheck re-reads the stores word before the store, so the flag holds after it.
     if recheck_store(row, before) {

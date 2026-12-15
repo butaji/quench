@@ -29,6 +29,14 @@ impl Function {
         self.code.iter().map(|&packed| self.widened(packed))
     }
 
+    /// What a call of this function may do to a caller's proofs: the union of its instructions' effect rows
+    /// (`staged::effects::Effects::call_effects`).
+    pub fn call_effects(&self) -> quench_rows::effects::CallEffects {
+        self.instructions().fold(quench_rows::effects::CallEffects::NONE, |summary, instruction| {
+            summary.union(instruction.effect().call_effects())
+        })
+    }
+
     /// The instruction at `pc` in fixed-width form.
     #[inline]
     pub fn instruction_at(&self, pc: usize) -> WideInstruction {

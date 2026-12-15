@@ -59,7 +59,7 @@ fn called(
         returning,
         ..CallShape::of(pc, instruction, form)
     });
-    Decoded::step(Step::Call(shape), Some(shape.result))
+    super::calls::called_row(sites, pc, shape)
 }
 
 /// The register a `Return` without result flags returns, where it is one of the function's own.
