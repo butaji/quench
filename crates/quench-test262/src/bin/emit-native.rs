@@ -272,11 +272,10 @@ fn write_expected_negative(
         "test":path,"variant":variant.name(),"expected_phase":metadata.negative_phase,"expected_type":metadata.negative_type,
         "observed_type":"SyntaxError","observed_site":observed_site,
         "diagnostic":error.to_string(),"native_objects":0});
-    fs::write(
-        root.join(quench_test262::NATIVE_COMPILE_REPORT_FILENAME),
-        serde_json::to_vec_pretty(&report).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    quench_test262::reporting::write_pretty_json(
+        &root.join(quench_test262::NATIVE_COMPILE_REPORT_FILENAME),
+        &report,
+    )?;
     println!(
         "compiled expected negative {} {:?}",
         path.display(),
@@ -371,10 +370,6 @@ fn link_native(
         "payload_minimal": false, "support_artifacts": sdk.report(),
         "dynamic_interface": audit.dynamic_interface, "payload_reduction": payload,
     });
-    fs::write(
-        root.join("link-report.json"),
-        serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())?;
+    quench_test262::reporting::write_pretty_json(&root.join("link-report.json"), &report)?;
     fs::rename(staged, executable).map_err(|error| error.to_string())
 }

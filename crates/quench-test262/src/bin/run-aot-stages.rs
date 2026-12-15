@@ -1,5 +1,6 @@
 //! Separately linked Test262 qualification, preserving the existing stage and
 //! metadata authorities. Durable variant records precede aggregate summaries.
+use quench_test262::reporting::write_pretty_json;
 use quench_test262::{discover_js_files, resolve_stages, ResolvedStage, TestMetadata, TestVariant};
 use serde_json::{json, Value};
 use std::{
@@ -137,21 +138,13 @@ fn run_stage(run: &Run, stage: &ResolvedStage, stages: &[ResolvedStage]) -> Resu
         }
     }
     let summary = stage_summary(run, stage, files.len(), &records);
-    fs::write(
-        stage_run.root.join("report.json"),
-        serde_json::to_vec_pretty(&summary).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    write_pretty_json(&stage_run.root.join("report.json"), &summary)?;
     Ok(summary)
 }
 
 fn write_plan(stage_root: &Path, files: &[(PathBuf, TestMetadata)]) -> Result<(), String> {
     let plan = files.iter().map(|(path,metadata)| json!({"path":path,"variants":metadata.variants().iter().map(|variant|variant.name()).collect::<Vec<_>>()})).collect::<Vec<_>>();
-    fs::write(
-        stage_root.join("plan.json"),
-        serde_json::to_vec_pretty(&plan).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())
+    write_pretty_json(&stage_root.join("plan.json"), &Value::Array(plan))
 }
 
 fn stage_summary(run: &Run, stage: &ResolvedStage, files: usize, records: &[Value]) -> Value {
@@ -186,11 +179,7 @@ fn run_variant(
         variant,
         &evidence,
     )?;
-    fs::write(
-        case_root.join("record.json"),
-        serde_json::to_vec_pretty(&record).map_err(|e| e.to_string())?,
-    )
-    .map_err(|e| e.to_string())?;
+    write_pretty_json(&case_root.join("record.json"), &record)?;
     println!(
         "stage={} file={}/{} variant={} outcome={}",
         stage_run.stage.id,

@@ -2,19 +2,15 @@ use std::{
     env,
     path::{Path, PathBuf},
     process::{Command, ExitCode, Stdio},
-    sync::{
-        Mutex,
-        atomic::{AtomicUsize, Ordering},
-    },
     thread,
     time::Duration,
 };
 
-use quench_test262::ratchet::{DEFAULT_RATCHET, PassSet};
+use quench_test262::ratchet::{PassSet, RATCHET_VARIABLE, ratchet_path};
 use quench_test262::waivers::Waivers;
 use quench_test262::{
     HarnessCache, ResolvedStage, Test262Runner, Test262RuntimeHost, Verdict,
-    required_timeout_ms, resolve_stages, worker_jobs,
+    required_timeout_ms, resolve_stages, test262_root, worker_jobs,
 };
 
 const MAX_CASES_PER_BATCH: usize = 100;
@@ -223,12 +219,10 @@ impl Totals {
 
 /// The baseline pass set: required when `TEST262_RATCHET` names one, else optional.
 fn ratchet_baseline() -> Result<Option<PassSet>, String> {
-    let ratchet_path = env::var_os("TEST262_RATCHET")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(DEFAULT_RATCHET));
+    let path = ratchet_path();
     // An explicitly selected baseline must exist; the historical default is optional.
-    if ratchet_path.exists() || env::var_os("TEST262_RATCHET").is_some() {
-        Ok(Some(PassSet::read(&ratchet_path)?))
+    if path.exists() || env::var_os(RATCHET_VARIABLE).is_some() {
+        Ok(Some(PassSet::read(&path)?))
     } else {
         Ok(None)
     }
@@ -276,9 +270,7 @@ fn parse_args() -> Result<Args, String> {
         max_failures: DEFAULT_MAX_FAILURES,
         list: false,
         help: false,
-        root: env::var_os("TEST262_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("tests/test262")),
+        root: test262_root(),
     };
     let mut range_option_seen = false;
     let mut positionals = Vec::new();
@@ -418,11 +410,7 @@ fn write_outcome_report(
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    std::fs::write(
-        path,
-        serde_json::to_vec_pretty(&report).map_err(|error| error.to_string())?,
-    )
-    .map_err(|error| error.to_string())
+    quench_test262::reporting::write_pretty_json(&path, &report)
 }
 
 fn run_test_worker() -> ExitCode {
@@ -430,9 +418,7 @@ fn run_test_worker() -> ExitCode {
         eprintln!("FAIL: --test-worker requires a test path");
         return ExitCode::from(2);
     };
-    let root = env::var_os("TEST262_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("tests/test262"));
+    let root = test262_root();
     let mut runner = Test262Runner::new(Test262RuntimeHost::default());
     let mut harness = HarnessCache::new(root.join("harness"));
     match runner.run_file_with_cache(path, &mut harness) {

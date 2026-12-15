@@ -1,6 +1,16 @@
-use std::{env, path::PathBuf};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicUsize, Ordering},
+    },
+    thread,
+};
 
-use crate::{HarnessCache, StageReport, TestMetadata, Verdict};
+use quench_runtime::ExecutionMode;
+
+use crate::{HarnessCache, StageReport, Test262Runner, Test262RuntimeHost, TestMetadata, Verdict};
 
 const DEFAULT_TEST262_ROOT: &str = "tests/test262";
 
@@ -144,6 +154,69 @@ pub fn script_source(source: &str, strict: bool) -> std::borrow::Cow<'_, str> {
 }
 
 /// Runner threads: `TEST262_JOBS` when positive, else the host's available parallelism.
+/// The runner and harness cache one case process runs with, in `mode`, with the dynamic-source
+/// support it asks for.
+pub fn case_runner(
+    root: &Path,
+    mode: ExecutionMode,
+    dynamic_source: bool,
+) -> Result<(Test262Runner<Test262RuntimeHost>, HarnessCache), String> {
+    let host = Test262RuntimeHost::new(mode).with_native_support(
+        dynamic_source.then_some(quench_runtime::NativeImageSupport::DynamicSource),
+    )?;
+    Ok((
+        Test262Runner::new(host),
+        HarnessCache::new(root.join("harness")),
+    ))
+}
+
+/// Why `parallel_map` could not return one result per item.
+pub enum PoolFailure {
+    WorkerPanicked,
+    ResultsPoisoned,
+    /// The item at this index was never claimed, so it has no result.
+    Omitted(usize),
+}
+
+/// `work` applied to every item on `jobs` threads that claim items in input order; the results
+/// keep the input order.
+pub fn parallel_map<T: Sync, R: Send>(
+    items: &[T],
+    jobs: usize,
+    work: impl Fn(&T) -> R + Sync,
+) -> Result<Vec<R>, PoolFailure> {
+    let cursor = AtomicUsize::new(0);
+    let slots = Mutex::new((0..items.len()).map(|_| None).collect::<Vec<Option<R>>>());
+    let mut panicked = false;
+    thread::scope(|scope| {
+        let handles = (0..jobs)
+            .map(|_| {
+                scope.spawn(|| {
+                    loop {
+                        let index = cursor.fetch_add(1, Ordering::Relaxed);
+                        let Some(item) = items.get(index) else {
+                            break;
+                        };
+                        let result = work(item);
+                        slots.lock().expect("parallel results poisoned")[index] = Some(result);
+                    }
+                })
+            })
+            .collect::<Vec<_>>();
+        panicked = handles.into_iter().any(|handle| handle.join().is_err());
+    });
+    if panicked {
+        return Err(PoolFailure::WorkerPanicked);
+    }
+    slots
+        .into_inner()
+        .map_err(|_| PoolFailure::ResultsPoisoned)?
+        .into_iter()
+        .enumerate()
+        .map(|(index, slot)| slot.ok_or(PoolFailure::Omitted(index)))
+        .collect()
+}
+
 pub fn worker_jobs() -> usize {
     std::env::var("TEST262_JOBS")
         .ok()

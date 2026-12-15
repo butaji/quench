@@ -6,8 +6,8 @@ use std::{
 };
 
 use quench_test262::{
-    AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, Verdict,
-    TestVariant, VariantOutcome, take_dynamic_source, take_execution_mode, test262_root,
+    AOT_FLAG, HarnessCache, NO_JIT_FLAG, Test262Runner, Test262RuntimeHost, TestVariant, Verdict,
+    VariantOutcome, case_runner, take_dynamic_source, take_execution_mode, test262_root,
 };
 
 fn main() -> ExitCode {
@@ -40,14 +40,10 @@ fn run() -> ExitCode {
         Err(code) => return code,
     };
     let root = test262_root();
-    let host = match Test262RuntimeHost::new(mode).with_native_support(
-        dynamic_source.then_some(quench_runtime::NativeImageSupport::DynamicSource),
-    ) {
-        Ok(host) => host,
+    let (mut runner, mut harness) = match case_runner(&root, mode, dynamic_source) {
+        Ok(parts) => parts,
         Err(error) => return fail(error),
     };
-    let mut runner = Test262Runner::new(host);
-    let mut harness = HarnessCache::new(root.join("harness"));
     match run_outcomes(&mut runner, &mut harness, &path, selected) {
         Ok(outcomes) => match quench_test262::aggregate_variants(&outcomes) {
             Verdict::Pass => ExitCode::SUCCESS,

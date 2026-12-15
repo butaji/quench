@@ -19,9 +19,9 @@ pub mod bounded_run;
 pub mod reporting;
 mod runner_support;
 pub use runner_support::{
-    WORK_BATCH, cached_harness as harness_sources, negative as classify_test_outcome,
-    outcome as execution_outcome, required_timeout_ms, script_source, select_files, test262_root,
-    test262_root_or, worker_jobs,
+    PoolFailure, WORK_BATCH, cached_harness as harness_sources, case_runner, negative as classify_test_outcome,
+    outcome as execution_outcome, parallel_map, required_timeout_ms, script_source, select_files,
+    test262_root, test262_root_or, worker_jobs,
 };
 pub mod runtime_host;
 mod stages;

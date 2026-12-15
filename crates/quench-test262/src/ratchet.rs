@@ -1,10 +1,18 @@
 //! Immutable pass expectations shared by full and focused runner checks.
-use std::{collections::BTreeSet, fs, path::Path};
+use std::{collections::BTreeSet, env, fs, path::{Path, PathBuf}};
 
 pub const RATCHET_SCHEMA_VERSION: u64 = 1;
 pub const RATCHET_ENGINE: &str = "quench";
 
 pub const DEFAULT_RATCHET: &str = "target/test262-quench-ratchet.json";
+pub const RATCHET_VARIABLE: &str = "TEST262_RATCHET";
+
+/// The expected pass set file: `TEST262_RATCHET`, else the default path.
+pub fn ratchet_path() -> PathBuf {
+    env::var_os(RATCHET_VARIABLE)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(DEFAULT_RATCHET))
+}
 
 /// Stable test identity used by reports and both ratchet scopes.
 pub fn relative_test_path(path: &Path, test_root: &Path) -> String {
