@@ -53,7 +53,9 @@ fn engine_for(
     mode: Mode,
     args: &[RootId],
 ) -> Result<(Result<Engine, Failure>, usize, usize), RootedError> {
-    if mode.is_zstd() {
+    if let Mode::Zlib(zlib) = mode {
+        initialize_zlib(c, zlib, args)
+    } else if mode.is_zstd() {
         let params = parameter_values(c, args)?;
         let pledge = pledged_size(c, args.get(ZSTD_PLEDGED_SIZE_ARG).copied())?;
         let dictionary = dictionary_bytes(c, args.get(ZSTD_DICTIONARY_ARG).copied())?;
@@ -63,7 +65,7 @@ fn engine_for(
             ZSTD_STATE_ARG,
             ZSTD_CALLBACK_ARG,
         ))
-    } else if matches!(mode, Mode::BrotliCompress | Mode::BrotliDecompress) {
+    } else {
         let params = parameter_values(c, args)?;
         let dictionary = dictionary_bytes(c, args.get(BROTLI_DICTIONARY_ARG).copied())?;
         Ok((
@@ -71,8 +73,6 @@ fn engine_for(
             BROTLI_STATE_ARG,
             BROTLI_CALLBACK_ARG,
         ))
-    } else {
-        initialize_zlib(c, mode, args)
     }
 }
 
@@ -192,7 +192,7 @@ fn flag(c: &Context<'_>, args: &[RootId], index: usize) -> bool {
 
 fn initialize_zlib(
     c: &mut Context<'_>,
-    mode: Mode,
+    mode: ZlibMode,
     args: &[RootId],
 ) -> Result<(Result<Engine, Failure>, usize, usize), RootedError> {
     let values = args

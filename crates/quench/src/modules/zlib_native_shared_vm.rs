@@ -11,7 +11,7 @@ pub(crate) use init::initialize;
 pub(crate) use transfer::{poll, write, write_sync};
 
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use super::zlib_constants::Mode;
+use super::zlib_constants::{Mode, ZlibMode};
 use super::zlib_native_codec::{Codec as Engine, Failure};
 use crate::host::NodeHost;
 use crate::modules::js::weak_position;
@@ -87,11 +87,11 @@ pub(crate) fn create(
         .copied()
         .ok_or_else(|| RootedError::host("compression mode missing"))?;
     let value = c.to_number(value)?;
-    let mode = Mode::ZLIB
+    let mode = ZlibMode::ALL
         .into_iter()
         .find(|mode| *mode as i32 as f64 == value)
         .ok_or_else(|| type_error(c, "Invalid zlib mode"))?;
-    create_handle(c, handle, mode)
+    create_handle(c, handle, Mode::Zlib(mode))
 }
 pub(crate) fn create_brotli_encoder(
     c: &mut Context<'_>,

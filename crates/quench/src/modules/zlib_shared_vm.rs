@@ -308,7 +308,7 @@ fn public_classes(
 ) -> Result<Vec<(&'static str, RootId)>, RootedError> {
     let mut classes = Vec::with_capacity(PUBLIC_CLASSES.len());
     for (name, mode) in PUBLIC_CLASSES {
-        let mode_value = c.number(mode as i32 as f64);
+        let mode_value = c.number(mode.number() as f64);
         let data = c.array_rooted(&[mode_value])?;
         let constructor = c.host_constructor_named_with_data(
             crate::host::shared_vm::operation!("zlibConstruct"),

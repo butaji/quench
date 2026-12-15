@@ -1,7 +1,7 @@
 //! node_zlib.cc `ZlibContext`: one owned zlib stream driven through the zlib C API, from
 //! the linked Node zlib when the host provides it and from libz-rs otherwise.
 use super::{Failure, FailureCode, Step};
-use crate::modules::zlib_constants::Mode;
+use crate::modules::zlib_constants::ZlibMode;
 use std::{
     ffi::{c_int, c_uint, CStr},
     ptr,
@@ -36,17 +36,12 @@ const GZIP_PADDING: u8 = 0;
 
 /// The windowBits zlib takes for `mode`: gzip and auto-detect offsets select their wrappers,
 /// and raw deflate/inflate take a negative window.
-fn window_bits(mode: &Mode, bits: i32) -> i32 {
+fn window_bits(mode: ZlibMode, bits: i32) -> i32 {
     match mode {
-        Mode::Gzip | Mode::Gunzip => bits + GZIP_WINDOW_OFFSET,
-        Mode::Unzip => bits + AUTO_WINDOW_OFFSET,
-        Mode::DeflateRaw | Mode::InflateRaw => -bits,
-        Mode::Deflate
-        | Mode::Inflate
-        | Mode::BrotliDecompress
-        | Mode::BrotliCompress
-        | Mode::ZstdCompress
-        | Mode::ZstdDecompress => bits,
+        ZlibMode::Gzip | ZlibMode::Gunzip => bits + GZIP_WINDOW_OFFSET,
+        ZlibMode::Unzip => bits + AUTO_WINDOW_OFFSET,
+        ZlibMode::DeflateRaw | ZlibMode::InflateRaw => -bits,
+        ZlibMode::Deflate | ZlibMode::Inflate => bits,
     }
 }
 
@@ -73,7 +68,7 @@ pub(crate) fn version() -> String {
 pub(crate) struct Codec {
     stream: Box<z_stream>,
     /// The current mode: `Unzip` becomes `Inflate` or `Gunzip` once the header is read.
-    mode: Mode,
+    mode: ZlibMode,
     encoding: bool,
     dictionary: Vec<u8>,
     reject_garbage_after_end: bool,
@@ -101,7 +96,7 @@ impl Drop for Codec {
 
 impl Codec {
     pub(in crate::modules) fn new(
-        mode: Mode,
+        mode: ZlibMode,
         bits: i32,
         level: i32,
         memory: i32,
@@ -109,8 +104,8 @@ impl Codec {
         dictionary: Option<Vec<u8>>,
         reject_garbage_after_end: bool,
     ) -> Result<Self, Failure> {
-        let encoding = matches!(mode, Mode::Deflate | Mode::DeflateRaw | Mode::Gzip);
-        let window = window_bits(&mode, bits);
+        let encoding = matches!(mode, ZlibMode::Deflate | ZlibMode::DeflateRaw | ZlibMode::Gzip);
+        let window = window_bits(mode, bits);
         // z_stream's null allocator pair selects the library allocator. The box is
         // stable because zlib keeps a pointer back to this exact stream.
         let mut codec = Self {
@@ -176,19 +171,12 @@ impl Codec {
         }
         let (data, length) = (self.dictionary.as_ptr(), self.dictionary.len() as c_uint);
         self.err = match self.mode {
-            Mode::Deflate | Mode::DeflateRaw => unsafe {
+            ZlibMode::Deflate | ZlibMode::DeflateRaw => unsafe {
                 deflateSetDictionary(&mut *self.stream, data, length)
             },
             // Other inflate modes load the dictionary when inflate asks for it.
-            Mode::InflateRaw => unsafe { inflateSetDictionary(&mut *self.stream, data, length) },
-            Mode::Inflate
-            | Mode::Gzip
-            | Mode::Gunzip
-            | Mode::Unzip
-            | Mode::BrotliDecompress
-            | Mode::BrotliCompress
-            | Mode::ZstdCompress
-            | Mode::ZstdDecompress => Z_OK,
+            ZlibMode::InflateRaw => unsafe { inflateSetDictionary(&mut *self.stream, data, length) },
+            ZlibMode::Inflate | ZlibMode::Gzip | ZlibMode::Gunzip | ZlibMode::Unzip => Z_OK,
         };
         if self.err != Z_OK {
             return Err(self.error("Failed to set dictionary"));
@@ -198,7 +186,7 @@ impl Codec {
 
     /// `ResetStream`.
     pub(crate) fn reset(&mut self) -> Result<(), Failure> {
-        if matches!(self.mode, Mode::Gzip) && !self.stream_complete && self.output_emitted {
+        if matches!(self.mode, ZlibMode::Gzip) && !self.stream_complete && self.output_emitted {
             return Err(Failure {
                 errno: Z_STREAM_ERROR,
                 code: FailureCode::Node(crate::modules::codes::ZLIB_INCOMPLETE_FRAME),
@@ -206,17 +194,13 @@ impl Codec {
             });
         }
         self.err = match self.mode {
-            Mode::Deflate | Mode::DeflateRaw | Mode::Gzip => unsafe {
+            ZlibMode::Deflate | ZlibMode::DeflateRaw | ZlibMode::Gzip => unsafe {
                 deflateReset(&mut *self.stream)
             },
-            Mode::Inflate | Mode::InflateRaw | Mode::Gunzip => unsafe {
+            ZlibMode::Inflate | ZlibMode::InflateRaw | ZlibMode::Gunzip => unsafe {
                 inflateReset(&mut *self.stream)
             },
-            Mode::Unzip
-            | Mode::BrotliDecompress
-            | Mode::BrotliCompress
-            | Mode::ZstdCompress
-            | Mode::ZstdDecompress => Z_OK,
+            ZlibMode::Unzip => Z_OK,
         };
         if self.err != Z_OK {
             return Err(self.error("Failed to reset stream"));
@@ -229,7 +213,7 @@ impl Codec {
     /// `SetParams`: only the deflate streams change parameters mid-stream.
     pub(crate) fn params(&mut self, level: i32, strategy: i32) -> Result<(), Failure> {
         self.err = match self.mode {
-            Mode::Deflate | Mode::DeflateRaw => {
+            ZlibMode::Deflate | ZlibMode::DeflateRaw => {
                 // deflateParams first runs deflate(Z_BLOCK), which rejects a null output
                 // buffer. Node's stream still names its last output buffer; after the
                 // flush lib/zlib.js waits for, nothing is pending, so an empty one serves.
@@ -240,15 +224,11 @@ impl Codec {
                 self.stream.next_out = ptr::null_mut();
                 status
             }
-            Mode::Inflate
-            | Mode::Gzip
-            | Mode::Gunzip
-            | Mode::InflateRaw
-            | Mode::Unzip
-            | Mode::BrotliDecompress
-            | Mode::BrotliCompress
-            | Mode::ZstdCompress
-            | Mode::ZstdDecompress => Z_OK,
+            ZlibMode::Inflate
+            | ZlibMode::Gzip
+            | ZlibMode::Gunzip
+            | ZlibMode::InflateRaw
+            | ZlibMode::Unzip => Z_OK,
         };
         if self.err != Z_OK && self.err != Z_BUF_ERROR {
             return Err(self.error("Failed to set parameters"));
@@ -294,7 +274,7 @@ impl Codec {
             self.deflate_chunk();
             return;
         }
-        if matches!(self.mode, Mode::Unzip) {
+        if matches!(self.mode, ZlibMode::Unzip) {
             self.detect_gzip_magic(input);
         }
         self.err = unsafe { inflate(&mut *self.stream, self.flush) };
@@ -322,20 +302,20 @@ impl Codec {
         let mut next = self.consumed(input);
         while self.gzip_id_bytes_read < GZIP_HEADER.len() && next < input.len() {
             if input[next] != GZIP_HEADER[self.gzip_id_bytes_read] {
-                self.mode = Mode::Inflate;
+                self.mode = ZlibMode::Inflate;
                 break;
             }
             self.gzip_id_bytes_read += 1;
             next += 1;
         }
         if self.gzip_id_bytes_read == GZIP_HEADER.len() {
-            self.mode = Mode::Gunzip;
+            self.mode = ZlibMode::Gunzip;
         }
     }
 
     /// A stream that asks for a dictionary gets the caller's, then inflates again.
     fn retry_with_dictionary(&mut self) {
-        if !matches!(self.mode, Mode::InflateRaw)
+        if !matches!(self.mode, ZlibMode::InflateRaw)
             && self.err == Z_NEED_DICT
             && !self.dictionary.is_empty()
         {
@@ -358,7 +338,7 @@ impl Codec {
     /// After a complete gunzip member, inflate each further member the input starts.
     fn skip_trailing_members(&mut self, input: &[u8]) {
         while self.stream.avail_in > 0
-            && matches!(self.mode, Mode::Gunzip)
+            && matches!(self.mode, ZlibMode::Gunzip)
             && self.err == Z_STREAM_END
             && !self.reject_garbage_after_end
             && input[self.consumed(input)] != GZIP_PADDING
