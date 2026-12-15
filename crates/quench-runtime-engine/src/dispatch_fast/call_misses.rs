@@ -16,6 +16,44 @@ fn linked_step(cx: *mut LaneContext, call: LinkedCall<'_>) -> Option<(Registers,
     }
 }
 
+/// Compose a trailing pack with a returning array call. The array cannot
+/// escape the frame. Only commit once the linked entry accepts the window.
+pub(super) fn forward_return_window(
+    cx: *mut LaneContext,
+    r: Registers,
+    ip: Ip,
+    i: &LaneInstruction,
+) -> Option<Resumed> {
+    if i.returns_from_frame() || inlined_views::may_be_inlined(ip) {
+        return None;
+    }
+    // SAFETY: the running non-returning call owns this register window and
+    // has a successor in the same (non-inlined) view.
+    let (args, pc) = unsafe { (call_window_in_lane(r, i), record_pc(cx, ip)) };
+    let callee = r.get(Register::from_raw(i.b));
+    let passed = unsafe { vm(cx) }.borrowed_return_window(callee, args)?;
+    let body = running_body_in_lane(cx);
+    let next = body.widened(*body.code.get(pc + 1)?);
+    let site = quench_runtime::staged::GatheredCall::applied_from(next, Register::from_raw(i.a))?;
+    if !site.returns {
+        return None;
+    }
+    let successor = following(ip);
+    // SAFETY: the successor was decoded as an array call above. Check the
+    // live operands before using its link and completion for the activation.
+    let consumer = unsafe { &*successor };
+    if (consumer.a, consumer.b, consumer.c) != (next.a(), next.b(), next.c()) {
+        return None;
+    }
+    let count = u16::try_from(passed.len()).ok()?;
+    let mut slot = None;
+    let call = passed_linked_binding_in_lane(
+        cx, (r, successor), consumer, (passed.as_ptr(), count, count), &mut slot,
+    )?;
+    let (registers, base) = linked_step(cx, call)?;
+    Some(Resumed::At(registers, base, Carried::script(cx)))
+}
+
 miss_projection! {
     /// `new Array(...values)` of an intrinsic `Array`, which allocates without running guest
     /// code: the array of the values passed, or for one Number argument the array of that

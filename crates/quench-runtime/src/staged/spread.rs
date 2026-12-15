@@ -63,6 +63,21 @@ impl GatheredCall {
         Some((site, first))
     }
 
+    /// The supplied temporary is used only as this call's argument array.
+    /// Its elements may be forwarded if the array itself is dead after the call.
+    #[cfg(not(stencil_build))]
+    #[inline]
+    pub fn applied_from(instruction: WideInstruction, temp: Register) -> Option<super::Invocation> {
+        let (plain, returning) = instruction.split_return();
+        let (call, result) = decode::<(), ()>(plain)?.gathered_call()?;
+        let (mut site, array) = call.applied(result)?;
+        if array != temp || call.callee == temp || call.receiver == Some(temp) {
+            return None;
+        }
+        site.returns = returning;
+        Some(site)
+    }
+
     /// The registers the VM reads, in the order its call takes them: the callee, the receiver, then the
     /// argument registers.
     pub fn operands(self) -> Operands {

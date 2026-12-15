@@ -174,6 +174,20 @@ impl Vm {
         self.heap.alloc_fresh_array(Value::NULL, elements)
     }
 
+    /// A trailing pack whose result consists of the unchanged argument window.
+    /// With one return the channel is already reset, so a failed consumer can
+    /// still execute the original pack with all of its inputs intact.
+    #[inline]
+    pub fn borrowed_return_window<'a>(&self, callee: Value, args: &'a [Value]) -> Option<&'a [Value]> {
+        if self.last_return_count() != 1
+            || args.is_empty()
+            || self.resolve_host_intrinsic(callee)? != HostIntrinsic::PackTrailingReturns
+        {
+            return None;
+        }
+        Some(args)
+    }
+
     /// `PackTrailingReturns` of `args`, whose last is the first value of the call before it.
     fn intrinsic_pack_trailing_returns(&mut self, args: &[Value]) -> Option<Value> {
         let (window, extra) = crate::staged::host_rows::trailing_returns(
