@@ -57,6 +57,37 @@ impl FieldCache {
         }
     }
 
+    /// The entry of a data field at `slot` that `holder`, the immediate prototype of receivers of
+    /// exact shape `receiver`, holds (`holder_id` its layout). `None` for the empty shape: every
+    /// object without properties starts there whatever its prototype, so the shape does not fix
+    /// the link the entry reads `holder` through. Every holder entry is made here.
+    #[inline(always)]
+    pub(in crate::vm) fn holder_entry(
+        receiver: ShapeId,
+        holder: ShapeId,
+        slot: SlotIndex,
+        holder_id: LayoutId,
+    ) -> Option<Self> {
+        (receiver.raw() != object::EMPTY_SHAPE.raw()).then_some(Self {
+            receiver: receiver.raw(),
+            holder: holder.raw(),
+            slot,
+            holder_id: holder_id.raw(),
+        })
+    }
+
+    /// `self`, a holder entry, as a lane record's hint: its receiver and holder named by their
+    /// layout ids (`Object::hint_layout`), which prove the storage form and the prototype link too.
+    #[inline(always)]
+    pub(in crate::vm) fn formed_holder(self, receiver: LayoutId, holder: LayoutId) -> Self {
+        Self {
+            receiver: receiver.raw(),
+            holder: holder.raw(),
+            holder_id: NO_FIELD_HOLDER_LAYOUT,
+            ..self
+        }
+    }
+
     /// The entry of an own data field at `slot` of `receiver`, which keeps the receiver's layout
     /// id beside its shape. The layout is left out where the receiver is not of its exact shape
     /// (a dictionary or exotic receiver), since the id then names more than the entry's shape.

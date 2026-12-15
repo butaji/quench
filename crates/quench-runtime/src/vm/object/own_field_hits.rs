@@ -158,12 +158,9 @@ impl Vm {
             .object_record_id()
             .map(|id| self.heap.object_record_by_id(id));
         match holder {
-            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(entry.holder)) => FieldCache {
-                receiver: receiver.hint_layout().raw(),
-                holder: holder.hint_layout().raw(),
-                holder_id: NO_FIELD_HOLDER_LAYOUT,
-                ..entry
-            },
+            Some(holder) if cached_holder_matches(holder, &self.heap.extras_arena, ShapeId::from_raw(entry.holder)) => {
+                entry.formed_holder(receiver.hint_layout(), holder.hint_layout())
+            }
             _ => entry,
         }
     }
