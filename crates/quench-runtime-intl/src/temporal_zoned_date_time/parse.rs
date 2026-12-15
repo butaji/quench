@@ -396,7 +396,7 @@ pub(super) fn parse_offset_nanoseconds(value: &str) -> Option<i128> {
     if !quench_temporal::valid_date_time_offset(value) {
         return None;
     }
-    let sign = if value.starts_with('-') { -1 } else { 1 };
+    let sign = quench_temporal::offset_sign(value).unwrap_or(1);
     let (clock, fraction) = value
         .split_once(['.', ','])
         .map_or((value, None), |(clock, fraction)| (clock, Some(fraction)));

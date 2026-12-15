@@ -189,11 +189,7 @@ pub(crate) fn local_epoch_from_iso_fields(
     time: [u32; 6],
 ) -> i128 {
     i128::from(crate::temporal_date::days_from_iso_date(date)) * NANOSECONDS_PER_DAY
-        + time
-            .iter()
-            .zip(crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES)
-            .map(|(field, scale)| i128::from(*field) * scale)
-            .sum::<i128>()
+        + crate::temporal_date_arithmetic::join_time_nanos(time)
 }
 
 pub(crate) fn zoned_date_time_fields(epoch: i128, zone: &str) -> Option<[i32; 9]> {

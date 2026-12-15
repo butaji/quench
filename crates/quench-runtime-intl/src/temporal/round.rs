@@ -1,5 +1,5 @@
 use super::*;
-use crate::option_read::get_option;
+use crate::option_read::{get_option, read_option, read_string_option};
 
 /// The options of `Duration.prototype.round` once read and validated.
 pub(super) struct DurationRoundOptions {
@@ -204,22 +204,10 @@ impl Vm {
         p: &ResidualProgram,
         options: Value,
     ) -> Result<RawRoundOptions, JsError> {
-        let largest_atom = self.intern_atom("largestUnit");
-        let largest = self.get_property(p, options, largest_atom)?;
-        let largest_text = if largest.is_undefined() {
-            None
-        } else {
-            Some(self.to_string(p, largest)?)
-        };
+        let largest_text = read_string_option(self, p, options, "largestUnit")?;
         let relative_to = self.read_round_relative(p, options)?;
         let (increment, mode) = self.read_round_increment_and_mode(p, options)?;
-        let smallest_atom = self.intern_atom("smallestUnit");
-        let smallest = self.get_property(p, options, smallest_atom)?;
-        let smallest_text = if smallest.is_undefined() {
-            None
-        } else {
-            Some(self.to_string(p, smallest)?)
-        };
+        let smallest_text = read_string_option(self, p, options, "smallestUnit")?;
         Ok(RawRoundOptions {
             smallest_text,
             largest_text,
@@ -234,8 +222,7 @@ impl Vm {
         p: &ResidualProgram,
         options: Value,
     ) -> Result<Option<TemporalRelativeDate>, JsError> {
-        let relative_atom = self.intern_atom("relativeTo");
-        let relative = self.get_property(p, options, relative_atom)?;
+        let relative = read_option(self, p, options, "relativeTo")?;
         if relative.is_undefined() {
             return Ok(None);
         }
@@ -247,8 +234,7 @@ impl Vm {
         p: &ResidualProgram,
         options: Value,
     ) -> Result<(f64, RoundingMode), JsError> {
-        let increment_atom = self.intern_atom("roundingIncrement");
-        let increment = self.get_property(p, options, increment_atom)?;
+        let increment = read_option(self, p, options, "roundingIncrement")?;
         let increment = if increment.is_undefined() {
             1.0
         } else {

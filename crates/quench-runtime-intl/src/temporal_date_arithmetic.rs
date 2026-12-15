@@ -18,6 +18,28 @@ pub(super) const TIME_UNIT_NANOSECOND_SCALES: [i128; 6] = [
     1,
 ];
 
+/// The six time fields of nanoseconds since midnight, largest unit first.
+pub(super) fn split_time_nanos(nanoseconds: i128) -> [i128; 6] {
+    let mut time = [0_i128; 6];
+    let mut remainder = nanoseconds;
+    for (slot, scale) in time.iter_mut().zip(TIME_UNIT_NANOSECOND_SCALES) {
+        *slot = remainder / scale;
+        remainder %= scale;
+    }
+    time
+}
+
+/// The nanoseconds since midnight of six time fields, largest unit first.
+pub(super) fn join_time_nanos<T: Copy + Into<i128>>(time: [T; 6]) -> i128 {
+    time.into_iter()
+        .zip(TIME_UNIT_NANOSECOND_SCALES)
+        .map(|(value, scale)| {
+            let value: i128 = value.into();
+            value * scale
+        })
+        .sum()
+}
+
 /// The sub-day part of a duration record (hours through nanoseconds), in nanoseconds.
 fn subday_nanos(duration: &[f64; 10]) -> i128 {
     duration[DURATION_HOURS_FIELD..]

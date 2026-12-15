@@ -90,8 +90,11 @@ impl Vm {
         let mode = parsed.rounding_mode.unwrap_or(DEFAULT_ROUND_MODE);
         let quantum = scale * increment;
         Ok(
-            quench_temporal::round_temporal_nanoseconds(date_time_nanoseconds(time), quantum, mode)
-                * quantum,
+            quench_temporal::round_temporal_nanoseconds(
+                crate::temporal_date_arithmetic::join_time_nanos(time),
+                quantum,
+                mode,
+            ) * quantum,
         )
     }
 
@@ -107,7 +110,8 @@ impl Vm {
             .zip(crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES)
             .map(|(value, scale)| *value as i128 * scale)
             .sum::<i128>();
-        let time_nanos = date_time_nanoseconds(time) + duration_time_nanos;
+        let time_nanos =
+            crate::temporal_date_arithmetic::join_time_nanos(time) + duration_time_nanos;
         let carry_days = time_nanos.div_euclid(crate::temporal_date_arithmetic::NANOS_PER_DAY);
         let remainder = time_nanos.rem_euclid(crate::temporal_date_arithmetic::NANOS_PER_DAY);
         let days = i64::try_from(
@@ -149,23 +153,13 @@ impl Vm {
         nanoseconds: i128,
     ) -> Result<[i32; TIME_COMPONENT_COUNT], JsError> {
         let mut time = [0_i32; TIME_COMPONENT_COUNT];
-        let mut remainder = nanoseconds;
-        for (index, scale) in crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES
-            .into_iter()
-            .enumerate()
+        for (slot, value) in time
+            .iter_mut()
+            .zip(crate::temporal_date_arithmetic::split_time_nanos(nanoseconds))
         {
-            time[index] = i32::try_from(remainder / scale)
+            *slot = i32::try_from(value)
                 .map_err(|_| self.range_error(p, "Invalid PlainDateTime time".into()))?;
-            remainder %= scale;
         }
         Ok(time)
     }
-}
-
-/// The nanoseconds since midnight of a PlainDateTime's time fields.
-fn date_time_nanoseconds(time: [u32; TIME_COMPONENT_COUNT]) -> i128 {
-    time.iter()
-        .zip(crate::temporal_date_arithmetic::TIME_UNIT_NANOSECOND_SCALES)
-        .map(|(value, scale)| i128::from(*value) * scale)
-        .sum::<i128>()
 }
