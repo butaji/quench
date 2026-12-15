@@ -127,7 +127,7 @@ impl Vm {
             .map(|load| NativeFieldLoad {
                 function_shape: load
                     .shape()
-                    .is_some_and(|shape| functions.contains(shape as usize)),
+                    .is_some_and(|shape| functions.contains(shape.index())),
                 formed,
                 ..load
             })

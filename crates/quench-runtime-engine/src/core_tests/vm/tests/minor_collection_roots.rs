@@ -104,7 +104,7 @@ fn rootless_shapes_survive_collection_and_shape_compaction() {
     let mut vm = Vm::new(TestHost::default());
     let atom = vm.intern_atom("survivor");
     let live_shape = vm.transition_shape(0, atom);
-    assert!(!vm.shapes[live_shape as usize].facts.may_have_gc_roots());
+    assert!(!vm.shapes[live_shape.index()].facts.may_have_gc_roots());
     let owner =
         vm.heap
             .alloc_object_with_properties(Value::NULL, live_shape, &[Value::integer(42)]);

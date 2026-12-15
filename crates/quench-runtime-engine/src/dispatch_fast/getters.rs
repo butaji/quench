@@ -72,6 +72,7 @@ impl GetterAnswer<Concrete> for LaneGetterAnswer<'_> {
                         entry,
                         entry,
                         returning_field_first_kind::<NOT_LEAF>(vm(cx), code, &*entry),
+                        crate::dispatch_fast::rewrite::UNCONDITIONAL,
                     )
                 };
             }

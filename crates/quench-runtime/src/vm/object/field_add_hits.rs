@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::staged::Form;
+use quench_edge::{ShapeId, LayoutId};
 
 impl Vm {
     /// The add `cached_field_add_hit` makes for a lane: an ordinary record's cached add,
@@ -352,7 +353,7 @@ impl Vm {
     /// learned, had. One way only, so receivers of both kinds never move the entry back and
     /// forth.
     #[inline(always)]
-    fn adopts_wide_run_layout(layout: u32, transition: Transition) -> bool {
+    fn adopts_wide_run_layout(layout: LayoutId, transition: Transition) -> bool {
         Object::layout_is_wide_run(layout) && !Object::layout_is_wide_run(transition.layouts[0])
     }
 
@@ -367,10 +368,10 @@ impl Vm {
     fn adopt_wide_run_add_layouts(
         &mut self,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         atom: Atom,
         link: Option<ProtoLink>,
-        layout: u32,
+        layout: LayoutId,
     ) {
         let set = self.field.add_indices.get(site);
         if set == NO_FIELD_ADD_SET {

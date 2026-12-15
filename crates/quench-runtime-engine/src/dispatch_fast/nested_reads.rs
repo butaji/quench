@@ -1,6 +1,7 @@
 //! dispatch_fast: nested reads.
 #![allow(unused_imports)]
 use super::*;
+use quench_edge::LayoutId;
 
 /// The bit a formed nested record's slot and base start at in its `mode` word (`nested_mode`).
 const NESTED_SLOT_SHIFT: u32 = 32;
@@ -203,7 +204,7 @@ unsafe fn formed_nested_handler(
     r: Registers,
     ip: Ip,
     base: quench_runtime::bytecode::FieldBase,
-    second_layout: u32,
+    second_layout: LayoutId,
 ) -> Option<LaneRow> {
     // Each hop's class is its object's layout's (a flat run of tagged words or packed inline values,
     // `nested_hop_class`), whose words the row then reads with no decode.
@@ -222,11 +223,11 @@ unsafe fn formed_nested_handler(
 /// The `mode` word of a formed nested record: the intermediate object's layout id (bits 0..32) and its slot
 /// (32..48), and the site's base (48..64), which the formed row reads with no site or cache lookup.
 pub(super) const fn nested_mode(
-    layout: u32,
+    layout: LayoutId,
     slot: u16,
     base: quench_runtime::bytecode::FieldBase,
 ) -> u64 {
-    layout as u64 | (slot as u64) << NESTED_SLOT_SHIFT | (base.0 as u64) << NESTED_BASE_SHIFT
+    layout.raw() as u64 | (slot as u64) << NESTED_SLOT_SHIFT | (base.0 as u64) << NESTED_BASE_SHIFT
 }
 
 /// The second hop and base `nested_mode` packed.

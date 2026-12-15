@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::heap::Object;
+use quench_edge::ShapeId;
 
 /// Entries of `Vm::in_presences`: a power of two, enough for the receiver shapes and keys a program's `in`s test.
 pub(crate) const IN_PRESENCES: usize = 64;
@@ -14,7 +15,7 @@ pub(crate) const IN_PRESENCES: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InPresence {
     pub(crate) atom: Atom,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub link: u32,
     pub present: bool,
     /// The exact shape of the receiver's prototype (its own where it has none): the holder whose values a code holding
@@ -29,7 +30,7 @@ pub struct InPresence {
 }
 
 /// The `Vm::in_presences` entry a receiver of `shape` asked about `atom` takes.
-fn presence_index(shape: u32, atom: Atom) -> usize {
+fn presence_index(shape: ShapeId, atom: Atom) -> usize {
     (shape ^ atom) as usize % IN_PRESENCES
 }
 
@@ -80,7 +81,7 @@ impl Vm {
     fn presence_chain(
         &mut self,
         proto: Value,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<(u32, u8, crate::heap::ChainCell)> {
         let holder = self
             .heap

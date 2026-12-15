@@ -1,4 +1,5 @@
 use super::*;
+use quench_edge::ShapeId;
 
 fn exercise_native_header(mut buffer: PropertyBuffer) {
     let root = &mut buffer as *mut PropertyBuffer;
@@ -127,7 +128,7 @@ fn exhausted_reservation_uses_dictionaries_and_reuses_released_ranges() {
     let length = bytes / size_of::<Value>();
     let mut arena = ValueArena::default();
     arena.values = buffer;
-    arena.register_shape(1, length);
+    arena.register_shape(ShapeId::from_raw(1), length);
     let values = vec![Value::heap(17); length];
     let first = arena.with_values(1, &values);
     assert!(!first.is_dictionary());

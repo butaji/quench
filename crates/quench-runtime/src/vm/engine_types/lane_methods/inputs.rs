@@ -7,6 +7,7 @@ use crate::heap::{GlobalFact, GlobalLayoutFact};
 use crate::vm::program_store::ProgramId;
 use crate::vm::tier_queries::FactWatch;
 use std::rc::Rc;
+use quench_edge::ShapeId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Input {
@@ -128,7 +129,7 @@ mod tests {
         assert_eq!(StableFacts::default().inputs().next(), None);
         let fact = InstanceofFact {
             link: 1,
-            shape: 2,
+            shape: ShapeId::from_raw(2),
             slot: 3,
             holder: 4,
             chain: PrototypeChain { link: 5, depth: 1 },

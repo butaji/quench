@@ -24,7 +24,7 @@ impl Vm {
         // Exact shapes: a match proves a layout outside dictionary storage, so each hit
         // reads its slot flat (`Object::exact_shape`).
         // The hint is a layout id (`form_hint`); the entries record exact shapes.
-        if hint.receiver == receiver.hint_shape() {
+        if hint.receiver == receiver.hint_layout().raw() {
             // SAFETY: as for `cached_field_hit`; the hint is one of the site's own entries.
             let value = unsafe {
                 self.heap

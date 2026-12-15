@@ -1,18 +1,20 @@
 //! Shape growth, dictionary marks, property attributes, descriptors and index-free chain proofs.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub(in crate::vm) fn append_shape(
         &mut self,
-        parent: u32,
+        parent: ShapeId,
         transition: ShapeTransition,
         storage_len: usize,
-    ) -> u32 {
-        let next = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
+    ) -> ShapeId {
+        let next = self.shape_ids.mint();
         let child = self.grown_shape(parent, transition, storage_len);
+        debug_assert_eq!(next.index(), self.shapes.len());
         self.shapes.push(child);
-        let parent_length = self.shapes[parent as usize].storage_len();
+        let parent_length = self.shapes[parent.index()].storage_len();
         self.heap
             .register_property_shape(next, storage_len, Some((parent, parent_length)));
         next
@@ -23,22 +25,22 @@ impl Vm {
     /// the transition.
     fn grown_shape(
         &mut self,
-        parent: u32,
+        parent: ShapeId,
         transition: ShapeTransition,
         storage_len: usize,
     ) -> Shape {
         let dictionary_trigger = match transition {
             ShapeTransition::Dictionary { trigger } => Some(trigger),
-            _ => self.shapes[parent as usize].dictionary_trigger(),
+            _ => self.shapes[parent.index()].dictionary_trigger(),
         };
-        let parent_facts = self.shapes[parent as usize].facts;
+        let parent_facts = self.shapes[parent.index()].facts;
         // The object that grew has moved to the child, so the parent's lookup index moves
         // with it, extended by the transition, and so do the long walks it has spent toward
         // one; an object left on the parent rebuilds it after `SHAPE_INDEX_LONG_WALKS` long
         // walks. Otherwise every intermediate shape of a growing wide object (the global
         // object during bootstrap) kept a full index, or each one walked its whole chain anew.
-        let long_walks = self.shapes[parent as usize].long_walks();
-        let lookup_index = self.shapes[parent as usize]
+        let long_walks = self.shapes[parent.index()].long_walks();
+        let lookup_index = self.shapes[parent.index()]
             .lookup_index
             .take()
             .and_then(|index| index.extended_by(transition));
@@ -60,12 +62,12 @@ impl Vm {
     /// child of each shape while that child is an `Add` of one more slot, and takes the length
     /// the chain reaches, clamped to `length..=PREDICTED_RUN_CAP_FACTOR * length`, as a size
     /// class. Walked only on a move, which already copies the run, never on an add that stays.
-    pub(in crate::vm) fn predicted_run_capacity(&self, shape: u32, length: usize) -> usize {
+    pub(in crate::vm) fn predicted_run_capacity(&self, shape: ShapeId, length: usize) -> usize {
         let cap = length * crate::value_vec::PREDICTED_RUN_CAP_FACTOR;
         let mut extent = length;
         let mut cursor = shape;
         while extent < cap {
-            let entry = &self.shapes[cursor as usize];
+            let entry = &self.shapes[cursor.index()];
             if entry.facts.children() != 1 || entry.is_dictionary() {
                 break;
             }
@@ -100,29 +102,29 @@ impl Vm {
     }
 
     #[inline]
-    pub fn shape_is_dictionary(&self, shape: u32) -> bool {
-        self.shapes[shape as usize].is_dictionary()
+    pub fn shape_is_dictionary(&self, shape: ShapeId) -> bool {
+        self.shapes[shape.index()].is_dictionary()
     }
     /// Whether a property of `shape` may be an accessor: a dictionary shape keeps its
     /// attributes outside its transitions, any other knows from its chain (`ShapeFacts`).
     #[inline(always)]
-    pub fn shape_may_have_accessors(&self, shape: u32) -> bool {
-        let entry = &self.shapes[shape as usize];
+    pub fn shape_may_have_accessors(&self, shape: ShapeId) -> bool {
+        let entry = &self.shapes[shape.index()];
         entry.is_dictionary() || entry.facts.accessors()
     }
     /// Whether a property of `shape` may be an accessor with a setter (`ShapeFacts::ACCESSOR_PAIRS`):
     /// a dictionary shape keeps its attributes outside its transitions, any other knows from
     /// its chain.
     #[inline(always)]
-    pub(in crate::vm) fn shape_may_have_accessor_pairs(&self, shape: u32) -> bool {
-        let entry = &self.shapes[shape as usize];
+    pub(in crate::vm) fn shape_may_have_accessor_pairs(&self, shape: ShapeId) -> bool {
+        let entry = &self.shapes[shape.index()];
         entry.is_dictionary() || entry.facts.accessor_pairs()
     }
     /// Whether a property of `shape` may be keyed by a symbol or private name (`ShapeFacts::HAS_SYMBOL_KEY`):
     /// a dictionary shape keeps its keys outside its transitions, any other knows from its chain.
     #[inline(always)]
-    pub(in crate::vm) fn shape_may_have_symbol_keys(&self, shape: u32) -> bool {
-        let entry = &self.shapes[shape as usize];
+    pub(in crate::vm) fn shape_may_have_symbol_keys(&self, shape: ShapeId) -> bool {
+        let entry = &self.shapes[shape.index()];
         entry.facts.is_dictionary() || entry.facts.has_symbol_key()
     }
     #[quench_macros::test_visible]
@@ -137,7 +139,7 @@ impl Vm {
         if self.shape_is_dictionary(shape) {
             return;
         }
-        let storage_len = self.shapes[shape as usize].storage_len();
+        let storage_len = self.shapes[shape.index()].storage_len();
         let dictionary_shape =
             self.append_shape(shape, ShapeTransition::Dictionary { trigger }, storage_len);
         self.heap.set_object_shape(object, dictionary_shape);

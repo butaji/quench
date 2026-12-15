@@ -16,6 +16,7 @@
 //! write (a shape transition, a prototype change) costs a hash, two loads and a compare in the
 //! common case.
 
+use quench_edge::LayoutId;
 use rustc_hash::FxHashMap;
 #[cfg(not(any(
     all(target_arch = "x86_64", target_os = "linux"),
@@ -146,11 +147,11 @@ pub fn table_base() -> *const u64 {
 
 /// The header word of layout `id`.
 #[inline(always)]
-pub(crate) fn word(id: u32) -> u64 {
-    debug_assert!((id as usize) < LAYOUT_CAPACITY);
+pub(crate) fn word(id: LayoutId) -> u64 {
+    debug_assert!(id.index() < LAYOUT_CAPACITY);
     // SAFETY: every id came from `intern`, below the capacity, and its entry was written
     // before the id was handed out and never changes (`Table`).
-    unsafe { *table_base().add(id as usize) }
+    unsafe { *table_base().add(id.index()) }
 }
 
 /// The auxiliary word (shape and storage form) of layout `id`: the low half of its header word
@@ -158,8 +159,8 @@ pub(crate) fn word(id: u32) -> u64 {
 /// guards, so the residual tests none of its bits. A word past the table (a cleared hint's
 /// sentinel) names no layout: its auxiliary word is 0.
 #[inline(always)]
-pub fn auxiliary(id: u32) -> u32 {
-    if id as usize >= LAYOUT_CAPACITY {
+pub fn auxiliary(id: LayoutId) -> u32 {
+    if id.index() >= LAYOUT_CAPACITY {
         return 0;
     }
     word(id) as u32
@@ -167,14 +168,14 @@ pub fn auxiliary(id: u32) -> u32 {
 
 /// The layout id of the header `word`.
 #[inline(always)]
-pub(crate) fn intern(word: u64) -> u32 {
+pub(crate) fn intern(word: u64) -> LayoutId {
     if word == 0 {
-        return 0;
+        return LayoutId::from_raw(0);
     }
     let slot = crate::fibonacci::slot(word, CACHE_BITS);
     // Acquire pairs with `intern_slow`'s Release store to `CACHE[slot]`, establishing happens-before
     // for the non-atomic table read in `self::word(id)`.
-    let id = CACHE[slot].load(Ordering::Acquire);
+    let id = LayoutId::from_raw(CACHE[slot].load(Ordering::Acquire));
     if self::word(id) == word {
         return id;
     }
@@ -183,10 +184,10 @@ pub(crate) fn intern(word: u64) -> u32 {
 
 #[cold]
 #[inline(never)]
-fn intern_slow(word: u64, slot: usize) -> u32 {
+fn intern_slow(word: u64, slot: usize) -> LayoutId {
     let mut map = MAP.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let map = map.get_or_insert_with(FxHashMap::default);
-    let id = *map.entry(word).or_insert_with(|| {
+    let raw = *map.entry(word).or_insert_with(|| {
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         assert!((id as usize) < LAYOUT_CAPACITY, "object layout table full");
         // SAFETY: a fresh id below the capacity: no reader can name it yet (`Table`).
@@ -195,8 +196,8 @@ fn intern_slow(word: u64, slot: usize) -> u32 {
         id
     });
     // Release publishes the written table entry at `id` to readers loading `CACHE[slot]` with Acquire.
-    CACHE[slot].store(id, Ordering::Release);
-    id
+    CACHE[slot].store(raw, Ordering::Release);
+    LayoutId::from_raw(raw)
 }
 
 #[cfg(test)]
@@ -205,8 +206,8 @@ mod tests {
 
     #[test]
     fn interning_is_stable_and_reads_back() {
-        assert_eq!(intern(0), 0);
-        assert_eq!(word(0), 0);
+        assert_eq!(intern(0), LayoutId::from_raw(0));
+        assert_eq!(word(LayoutId::from_raw(0)), 0);
         let a = intern(0x1234_5678_9abc_def0);
         let b = intern(0x0fed_cba9_8765_4321);
         assert_ne!(a, b);

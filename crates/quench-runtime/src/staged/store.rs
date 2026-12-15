@@ -280,7 +280,7 @@ fn staged_own_store(
 }
 
 #[cfg(not(stencil_build))]
-/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_shape`)
+/// `concrete_own_store` of a hinted store. A hinted store's layout id (`Object::hint_layout`)
 /// names the shape and the form: one compare of the record's own word, then the form the id's
 /// entry tells picks the arm, as `own_store` does for a hint, without its second compare.
 ///

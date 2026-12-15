@@ -3,6 +3,7 @@
 use super::subject_readers::push_reader;
 use super::*;
 use crate::heap::ProtoLink;
+use quench_edge::{ShapeId, LayoutId};
 
 /// Prototypes an inherited field load may traverse to its holder, or to the end of the chain
 /// for an absent name. Node's stream objects (an `IncomingMessage` above `Readable`, `Stream`,
@@ -48,7 +49,7 @@ pub struct InheritedFieldCache {
     /// The layout id (`heap::layouts`) of a receiver the proof last answered, or
     /// `NO_PROVED_LAYOUT`: its header word holds the receiver shape and the prototype link,
     /// so a receiver of that layout matches both on one compare. Reset with each new proof.
-    pub proved_layout: u32,
+    pub proved_layout: LayoutId,
     pub proved_holder: Value,
     /// The value a `Slot` answer read under the current proof, held while `constant_watch`
     /// is published (`heap::watch_prototype_values` of the holder): a use then reads it
@@ -76,38 +77,42 @@ impl InternedChains {
         &words[offset..offset + len]
     }
 
-    fn hash(shapes: &[u32]) -> u64 {
+    /// The hash of a chain's shape words, as `[u32]` hashes them: its length, then each word.
+    fn hash(words: impl ExactSizeIterator<Item = u32>) -> u64 {
         use std::hash::{Hash, Hasher};
         let mut hasher = rustc_hash::FxHasher::default();
-        shapes.hash(&mut hasher);
+        words.len().hash(&mut hasher);
+        for word in words {
+            word.hash(&mut hasher);
+        }
         hasher.finish()
     }
 
     /// The offset of `shapes`, interned first where no chain held them yet; an empty chain
     /// names offset zero and holds nothing.
-    pub(crate) fn intern(&mut self, shapes: &[u32]) -> u32 {
+    pub(crate) fn intern(&mut self, shapes: &[ShapeId]) -> u32 {
         if shapes.is_empty() {
             return 0;
         }
-        let hash = Self::hash(shapes);
+        let hash = Self::hash(shapes.iter().map(|shape| shape.raw()));
         let words = &self.words;
-        if let Some(&offset) = self
-            .index
-            .find(hash, |&offset| Self::at(words, offset) == shapes)
-        {
+        if let Some(&offset) = self.index.find(hash, |&offset| {
+            Self::at(words, offset).iter().copied().eq(shapes.iter().map(|shape| shape.raw()))
+        }) {
             return offset;
         }
         self.words.push(shapes.len() as u32);
         let offset = u32::try_from(self.words.len()).expect("interned chains fit u32");
-        self.words.extend_from_slice(shapes);
+        self.words.extend(shapes.iter().map(|shape| shape.raw()));
         let words = &self.words;
-        self.index
-            .insert_unique(hash, offset, |&offset| Self::hash(Self::at(words, offset)));
+        self.index.insert_unique(hash, offset, |&offset| {
+            Self::hash(Self::at(words, offset).iter().copied())
+        });
         offset
     }
 
-    /// The `len` shapes interned at `offset`; empty for an offset no chain of that length
-    /// starts at.
+    /// The `len` shape words interned at `offset` (`ShapeId::raw`); empty for an offset no
+    /// chain of that length starts at.
     #[inline(always)]
     pub(crate) fn get(&self, offset: u32, len: usize) -> &[u32] {
         self.words
@@ -160,7 +165,7 @@ impl Dependencies {
     /// it yet; an empty chain names none. Chains repeat across sites and receiver shapes
     /// (one class hierarchy's), so the table grows by the distinct chains only, however
     /// often a site records.
-    pub(crate) fn intern_inherited_chain(&mut self, shapes: &[u32]) -> u32 {
+    pub(crate) fn intern_inherited_chain(&mut self, shapes: &[ShapeId]) -> u32 {
         self.table_mut().inherited_chains.intern(shapes)
     }
 

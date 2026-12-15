@@ -10,6 +10,7 @@ use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Ob
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
+use quench_edge::ShapeId;
 
 #[path = "tier_queries/heap_reads.rs"]
 mod heap_reads;
@@ -127,7 +128,7 @@ impl Vm {
     /// The slots a literal of `shape` and `len` values reserves: the size its shape tree predicts
     /// objects of that shape grow to (`predicted_run_capacity`), as a moved run reserves it.
     #[inline]
-    pub(in crate::vm) fn literal_slots(&self, shape: u32, len: usize) -> usize {
+    pub(in crate::vm) fn literal_slots(&self, shape: ShapeId, len: usize) -> usize {
         self.predicted_run_capacity(shape, len)
     }
 
@@ -214,7 +215,7 @@ impl Vm {
 
     /// Adds `value` as the next property of `object`, which moves to `shape` (`Heap::property_add`).
     #[inline(always)]
-    pub fn add_property(&mut self, object: Value, value: Value, shape: u32) {
+    pub fn add_property(&mut self, object: Value, value: Value, shape: ShapeId) {
         self.heap.property_add(object, value, shape)
     }
 
@@ -230,7 +231,7 @@ impl Vm {
     #[inline(always)]
     pub fn admit_slot_writes(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         writes: crate::typed_ir::Type,
     ) -> bool {
@@ -394,7 +395,7 @@ impl Vm {
 impl<'a> FactWatch<'a> {
     /// Retires `code` when a shape departs (`Heap::subscribe_shape`); `false` where the table is full.
     #[inline(always)]
-    pub fn subscribe_shape(&mut self, shape: u32, code: &Rc<dyn DependentCode>) -> bool {
+    pub fn subscribe_shape(&mut self, shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
         self.heap.subscribe_shape(shape, code)
     }
     /// Retires `code` when a slot's observation changes (`Heap::subscribe_slot_observation`).

@@ -17,6 +17,9 @@ pub enum SiteFact {
     /// The storage form the site's receiver was seen in (a row family's form index: flat, inline, behind extras):
     /// a quickened field row's fact.
     Form(u16),
+    /// The site's operands that the int32 solve proves int32, one bit per operand (bit 0 the left, bit 1 the right):
+    /// a proven operator or comparison row's fact.
+    IntKinds(u16),
 }
 
 /// What an edge observed at a site, for a fact to be checked against.
@@ -27,6 +30,7 @@ pub enum Observed {
     Target(u32),
     Int(i32),
     Form(u16),
+    IntKinds(u16),
 }
 
 impl Sealed for SiteFact {}
@@ -41,6 +45,7 @@ impl Holds for SiteFact {
             SiteFact::Shape(fact) => matches!(*seen, Observed::Shape(seen) if fact == seen),
             SiteFact::Target(fact) => matches!(*seen, Observed::Target(seen) if fact == seen),
             SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
+            SiteFact::IntKinds(fact) => matches!(*seen, Observed::IntKinds(seen) if fact & seen == fact),
             SiteFact::Operands(fact) => matches!(*seen, Observed::Operands(seen) if fact & seen == seen),
             SiteFact::Range { signed, bits } => {
                 matches!(*seen, Observed::Int(seen) if fits(i64::from(seen), signed, bits))
@@ -67,6 +72,7 @@ const OPERANDS: u32 = 1;
 const TARGET: u32 = 2;
 const RANGE: u32 = 3;
 const FORM: u32 = 4;
+const INT_KINDS: u32 = 5;
 
 impl SiteFact {
     /// The fact as one word, the id a `Proof` and `Facts::holds` name it by: kind in the top two bits, payload below.
@@ -78,6 +84,7 @@ impl SiteFact {
             SiteFact::Target(target) => (TARGET, target),
             SiteFact::Range { signed, bits } => (RANGE, (signed as u32) << u8::BITS | bits as u32),
             SiteFact::Form(form) => (FORM, form as u32),
+            SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
     }

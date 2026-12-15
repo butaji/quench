@@ -16,7 +16,7 @@ fn shape_compaction_preserves_creation_metadata_without_property_slots() {
     assert!(provenance::shape_function_length_reconfigured(
         &rebuilt, shape
     ));
-    assert_eq!(rebuilt[shape as usize].storage_len(), 1);
+    assert_eq!(rebuilt[shape.index()].storage_len(), 1);
     assert_eq!(super::active_shape_attributes(&rebuilt, shape).len(), 1);
 }
 

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::heap::ElementArena;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Return live JavaScript objects whose internal prototype chain contains `prototype`.
@@ -265,7 +266,7 @@ impl Heap {
 
     #[quench_macros::test_visible]
     /// Changes a published object's shape, retiring target-shape readers first.
-    pub(crate) fn set_object_shape(&mut self, value: Value, shape: u32) {
+    pub(crate) fn set_object_shape(&mut self, value: Value, shape: ShapeId) {
         let (object, arena, extras) = self
             .object_and_arena_mut(value)
             .expect("shape owner is an object");
@@ -273,7 +274,7 @@ impl Heap {
     }
 
     /// A detached object may be a clone of a published one; notify conservatively.
-    pub(crate) fn set_detached_object_shape(&mut self, object: &mut Object, shape: u32) {
+    pub(crate) fn set_detached_object_shape(&mut self, object: &mut Object, shape: ShapeId) {
         object.set_shape(shape, &mut self.properties, &mut self.extras_arena);
     }
 

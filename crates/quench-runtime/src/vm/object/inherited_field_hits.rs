@@ -1,6 +1,7 @@
 //! Inherited and holder-cell field hits, and per-site field tier queries.
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 impl Vm {
     /// The data field a direct object's immediate prototype holds at the site's primary
@@ -258,8 +259,8 @@ impl Vm {
     fn adopt_proved_receiver_layout(
         &mut self,
         index: u32,
-        layout: u32,
-        shape: u32,
+        layout: LayoutId,
+        shape: ShapeId,
         link: ProtoLink,
     ) -> Option<()> {
         let entry = self.heap.dependencies_mut().inherited_mut(index);

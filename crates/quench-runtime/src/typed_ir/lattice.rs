@@ -2,7 +2,7 @@
 //! a direct-object shape, or a function identity or body. Pure order and data, with no heap or VM
 //! behind it: the runtime's `typed_ir` re-exports it, and the b-jit stencils include this same file
 //! so both tiers fold the same facts.
-use crate::typed_ir::{IntRange, Lattice};
+use crate::typed_ir::{IntRange, Lattice, ShapeId};
 use crate::{Value, ValueType};
 
 /// One authority for a semantic type. Refined cases determine their language
@@ -13,7 +13,7 @@ pub enum TypeKind {
     Int(IntRange),
     DirectObjectFamily,
     NullableDirectObjectFamily(u16),
-    DirectObjectShape { shape: u32, nullish: u16 },
+    DirectObjectShape { shape: ShapeId, nullish: u16 },
     FunctionIdentity(Value),
     FunctionBody(u32),
 }
@@ -205,7 +205,7 @@ impl Type {
     /// This fact lasts only within a layout-preserving, no-safepoint region;
     /// feedback alone and canonical tagged bits cannot establish it.
     #[inline]
-    pub const fn direct_object(shape: u32) -> Self {
+    pub const fn direct_object(shape: ShapeId) -> Self {
         Self(TypeKind::DirectObjectShape { shape, nullish: 0 })
     }
 
@@ -235,7 +235,7 @@ impl Type {
         }
     }
 
-    pub fn object_shape(self) -> Option<u32> {
+    pub fn object_shape(self) -> Option<ShapeId> {
         match self.0 {
             TypeKind::DirectObjectShape { shape, nullish: 0 } => Some(shape),
             _ => None,

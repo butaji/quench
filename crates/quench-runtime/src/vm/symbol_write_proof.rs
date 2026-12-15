@@ -7,6 +7,7 @@
 //! cell; a change to a prototype off the chain leaves it.
 
 use super::Value;
+use quench_edge::ShapeId;
 
 /// Direct-mapped entries: a power of two. Node's stream constructors write about a dozen
 /// distinct symbol keys through a handful of prototype chains per request; 64 entries hold
@@ -46,7 +47,7 @@ pub(super) struct SymbolWriteProofs {
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SiteSymbolWrite {
     site: usize,
-    shape: u32,
+    shape: ShapeId,
     key: Value,
     cell: crate::heap::ChainCell,
     step: SymbolWriteStep,
@@ -94,7 +95,7 @@ impl SymbolWriteProofs {
     /// The step site `site` last made writing `key` to a receiver of `shape`, while its cell
     /// holds.
     #[inline(always)]
-    pub(super) fn site_step(&self, site: usize, shape: u32, key: Value) -> Option<SymbolWriteStep> {
+    pub(super) fn site_step(&self, site: usize, shape: ShapeId, key: Value) -> Option<SymbolWriteStep> {
         let first = Self::site_entry(site);
         (first..first + SITE_WRITE_WAYS)
             .filter_map(|index| self.sites.get(index))
@@ -108,7 +109,7 @@ impl SymbolWriteProofs {
     pub(super) fn record_site_step(
         &self,
         site: usize,
-        shape: u32,
+        shape: ShapeId,
         key: Value,
         cell: crate::heap::ChainCell,
         step: SymbolWriteStep,

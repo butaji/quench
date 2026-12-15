@@ -5,6 +5,7 @@ use super::{Atom, Value, Vm};
 use crate::code_dependencies::SlotDependency;
 use crate::heap::{GlobalCell, GlobalFact, GlobalLayoutFact};
 use crate::typed_ir::Type;
+use quench_edge::ShapeId;
 
 /// A global object's own data property that a lane body stores to, or loads for a `typeof`,
 /// at a slot it holds under the global object's layout (`GlobalLayoutFact`) and the slot's
@@ -60,7 +61,7 @@ pub enum ReceiverLink {
     Array(u32),
     /// A Map or Set of the exact shape and prototype link the read's cache observed, whose prototype
     /// holds the member (`elements::collection_of`).
-    Collection { shape: u32, link: u32 },
+    Collection { shape: ShapeId, link: u32 },
 }
 
 /// What a lane body's by-name global read takes when it is compiled (`Vm::lane_global_reads`).
@@ -300,7 +301,7 @@ impl Vm {
         let (ty, dependency) = self.observed_slot_type(hint.receiver, hint.slot);
         Some(GlobalSlot {
             slot: hint.slot,
-            storage_len: self.shapes.get(hint.receiver as usize)?.storage_len(),
+            storage_len: self.shapes.get(ShapeId::from_raw(hint.receiver).index())?.storage_len(),
             ty,
             dependency,
             layout: crate::heap::global_layout_fact(table)?,

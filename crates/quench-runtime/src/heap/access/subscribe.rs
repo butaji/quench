@@ -6,12 +6,13 @@ use crate::code_dependencies::{DependentCode, PrototypeChain, SlotDependency};
 use crate::heap::{Heap, INHERITED_FIELD_CACHE_MAX_DEPTH, ProtoLink};
 use crate::value::Value;
 use std::rc::Rc;
+use quench_edge::ShapeId;
 
 /// The subjects of one chain's prototypes, nearest first (`Heap::chain_subjects`).
 pub(crate) type ChainSubjects = smallvec::SmallVec<[u32; INHERITED_FIELD_CACHE_MAX_DEPTH]>;
 
 impl Heap {
-    pub fn subscribe_shape(&mut self, shape: u32, code: &Rc<dyn DependentCode>) -> bool {
+    pub fn subscribe_shape(&mut self, shape: ShapeId, code: &Rc<dyn DependentCode>) -> bool {
         self.properties.subscribe_shape(shape, code)
     }
 

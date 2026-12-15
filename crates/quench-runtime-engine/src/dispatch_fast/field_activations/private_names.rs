@@ -1,6 +1,7 @@
 //! dispatch_fast: the private names a lane field access resolves: a site's brand and scope in the running
 //! function, and the hints its records keep.
 use super::*;
+use quench_edge::ShapeId;
 
 /// The brand of private name `atom` at the record `ip`, whose home follows the running
 /// function and the environment its frame would capture from: the lane's frame, or a
@@ -66,7 +67,7 @@ pub(crate) fn hint_private_field(
     vm: &Vm,
     ip: Ip,
     atom: quench_runtime::bytecode::Atom,
-    shape: u32,
+    shape: ShapeId,
     slot: usize,
 ) {
     if vm.private.classes.unique_name(atom)

@@ -4,6 +4,7 @@ use super::*;
 use crate::HostExecutionContext;
 use crate::bitset::BitSet;
 use std::collections::VecDeque;
+use quench_edge::LayoutId;
 
 const PROMISE_CAPABILITY_RESOLVE: &str = "\0quench:promise-capability-resolve";
 const PROMISE_CAPABILITY_REJECT: &str = "\0quench:promise-capability-reject";
@@ -18,7 +19,7 @@ use crate::{ModuleSource, module_identity::ModuleIdentity};
 /// constructor, retires one of its cells (`Vm::chain_cell`); either retires it, as does a
 /// collection that frees one. A use reads no slot: a layout id, two watches and two cells.
 pub(super) struct PromiseSpeciesProof {
-    layout: u32,
+    layout: LayoutId,
     /// The cells of the chain from the receiver's prototype to the holder, and of the
     /// constructor, whose own `@@species` the proof read.
     cells: [crate::heap::ChainCell; 2],
@@ -32,7 +33,7 @@ pub(super) struct PromiseSpeciesProof {
 /// prototype's cell its layout (`Vm::chain_cell`), and the watch on the prototype's values
 /// (`heap::watch_prototype_values`) those values, which a write to them retires.
 pub(super) struct PromiseThenMemo {
-    layout: u32,
+    layout: LayoutId,
     /// The holder's values, `then` among them: published while they hold.
     watch: crate::heap::PrototypeValueWatch,
     cell: crate::heap::ChainCell,

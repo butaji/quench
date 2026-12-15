@@ -3,6 +3,7 @@ use super::*;
 use crate::staged::string_replace::{self, Piece};
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use quench_edge::ShapeId;
 
 mod ascii;
 mod escape;
@@ -125,7 +126,7 @@ impl ExecProofs {
 
     /// The proof for RegExps of `shape` whose cell still holds.
     #[inline(always)]
-    pub(super) fn find(&self, shape: u32) -> Option<RegExpExecProof> {
+    pub(super) fn find(&self, shape: ShapeId) -> Option<RegExpExecProof> {
         self.entries.iter().find_map(|entry| {
             entry
                 .get()
@@ -155,7 +156,7 @@ impl ExecProofs {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct RegExpExecProof {
-    pub(super) shape: u32,
+    pub(super) shape: ShapeId,
     pub(super) cell: crate::heap::ChainCell,
     exec_slot: usize,
 }

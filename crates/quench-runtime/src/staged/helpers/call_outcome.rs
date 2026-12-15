@@ -15,6 +15,9 @@
 pub trait CallProtocol {
     /// A row a sibling dispatch or a requicken names (the interpreter's `LaneRow`).
     type Row;
+    /// The proof token a requicken carries for the facts its row assumes (the interpreter's `Assumes<N>`; `()` for a
+    /// compiled tier, which erases it).
+    type Assumed: Copy;
     /// A leave from the lane (the interpreter's `LaneExit`; a compiled tier's stop word).
     type Exit;
     /// A call's value (the interpreter's `Value`; a compiled tier's word).
@@ -38,8 +41,8 @@ pub enum Then<Row> {
 pub enum CallOutcome<P: CallProtocol> {
     /// Dispatch the row as a sibling, carrying the view the handler names.
     Sibling(P::Row),
-    /// Set the record to the row, then continue as `Then` says.
-    Requicken(P::Row, Then<P::Row>),
+    /// Set the record to the row on its proof token, then continue as `Then` says.
+    Requicken(P::Row, Then<P::Row>, P::Assumed),
     /// Return the frame's record: a frame call's record, or the record a native activation returned at.
     Frame(P::Frame),
     /// Leave the lane for this reason.
@@ -68,6 +71,7 @@ pub struct Word;
 
 impl CallProtocol for Word {
     type Row = ();
+    type Assumed = ();
     type Exit = u64;
     type Value = u64;
     type Resumed = ();

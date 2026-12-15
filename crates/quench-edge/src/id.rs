@@ -91,6 +91,11 @@ impl<F: IdFamily> IdMint<F> {
         Self { next: 0, family: PhantomData }
     }
 
+    /// A mint whose next id is `next`: the ids below it are taken, as a table of that many entries holds them.
+    pub const fn resumed(next: u32) -> Self {
+        Self { next, family: PhantomData }
+    }
+
     /// Mints the next dense id of the family.
     pub fn mint(&mut self) -> Id<F> {
         let id = Id::new(self.next);
@@ -123,5 +128,7 @@ pub type SiteId = Id<Site>;
 pub type FrameId = Id<Frame>;
 /// The mint of registry frame ids.
 pub type FrameMint = IdMint<Frame>;
+/// The mint of shape ids: the shape table's index of each shape, minted in creation order.
+pub type ShapeMint = IdMint<Shape>;
 /// The id of a dependency's owner space.
 pub type SpaceId = Id<Space>;

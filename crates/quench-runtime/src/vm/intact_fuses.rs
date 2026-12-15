@@ -5,6 +5,7 @@
 use super::property_key::PropertyKey;
 use super::*;
 use crate::code_dependencies::{FuseKey, IntactFuse};
+use quench_edge::ShapeId;
 
 impl Vm {
     /// Whether `fuse` holds in the current realm: its holder keeps the key as an own data
@@ -142,7 +143,7 @@ impl Vm {
     /// Whether arrays of layout `shape` iterate by their elements: the shape is the one the
     /// realm's array iterator was proved for, or lacks an own `@@iterator`, and both the array
     /// iterator and its `next` are intact.
-    fn shape_iteration_intact(&mut self, shape: u32) -> bool {
+    fn shape_iteration_intact(&mut self, shape: ShapeId) -> bool {
         (self.shape.array_iteration == Some(shape) || self.array_shape_lacks_iterator(shape))
             && self.fuse_intact(IntactFuse::ArrayIterator)
             && self.fuse_intact(IntactFuse::ArrayIteratorNext)
@@ -207,7 +208,7 @@ impl Vm {
     /// its properties (no dictionary) until shape compaction renumbers the shapes.
     #[cold]
     #[inline(never)]
-    fn array_shape_lacks_iterator(&mut self, shape: u32) -> bool {
+    fn array_shape_lacks_iterator(&mut self, shape: ShapeId) -> bool {
         let Some(symbol) = self.well_known_symbols.get(WellKnownSymbol::Iterator) else {
             return false;
         };

@@ -2,6 +2,7 @@
 
 use super::*;
 use quench_runtime::tier_surface::PlainPropertyStorage;
+use quench_edge::{ShapeId, LayoutId};
 
 #[quench_macros::ext(CompiledClassProtosVm)]
 impl Vm {
@@ -90,14 +91,14 @@ impl Vm {
         &self,
         code: &[WideInstruction],
         (register, shape, instance): (Register, u32, Value),
-    ) -> Option<u32> {
+    ) -> Option<LayoutId> {
         let data = self.object_data(instance)?;
         let arena = data.plain_property_storage() == Some(PlainPropertyStorage::Arena);
         (arena && self.sites_hold_shape(code, register, shape)).then(|| data.layout_id())
     }
 
     /// Whether every cache site `code` makes of `register` holds `shape` as an own field.
-    fn sites_hold_shape(&self, code: &[WideInstruction], register: Register, shape: u32) -> bool {
+    fn sites_hold_shape(&self, code: &[WideInstruction], register: Register, shape: ShapeId) -> bool {
         code.iter()
             .filter(|instruction| {
                 let read = matches!(

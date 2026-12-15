@@ -3,6 +3,7 @@
 use super::ascii::AsciiReplace;
 use super::replacement::{ReplaceResult, has_substitution};
 use super::*;
+use quench_edge::ShapeId;
 
 /// The `(search, replacement)` arguments of `String.prototype.replace`.
 const REPLACE_ARGUMENTS: usize = 2;
@@ -119,7 +120,7 @@ impl Vm {
     fn steady_layouts_proven(
         &mut self,
         proto: Value,
-        receiver_shape: u32,
+        receiver_shape: ShapeId,
         symbol: Value,
         native: Native,
     ) -> Option<bool> {

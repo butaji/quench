@@ -2,13 +2,14 @@
 //! admission a native writer's domain takes before it stores raw.
 use crate::heap::Heap;
 use crate::typed_ir::{LayoutSet, Referent, SlotObservation, SlotType};
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Admit a generated writer's domain before execution. Widening retires readers
     /// and declines the writer before its raw stores; the next admission sees the wider domain.
     pub(crate) fn admit_slot_writes(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         writes: crate::typed_ir::Type,
     ) -> bool {
@@ -25,7 +26,7 @@ impl Heap {
     /// the stores into the slot still widen it.
     pub(crate) fn seed_declared_slot(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         slot: usize,
         ty: crate::typed_ir::Type,
         initial: crate::Value,
@@ -41,7 +42,7 @@ impl Heap {
 
     /// One observation supplies both the type and layout of a field. A missing
     /// observation authorizes only a tagged value with no layout assumption.
-    pub(crate) fn slot_facts(&self, shape: u32, slot: usize) -> SlotObservation {
+    pub(crate) fn slot_facts(&self, shape: ShapeId, slot: usize) -> SlotObservation {
         self.properties
             .tracked_slot(shape, slot)
             .unwrap_or_else(|| SlotObservation::new(SlotType::Tagged, Referent::Unseen))
@@ -49,12 +50,12 @@ impl Heap {
 
     #[quench_macros::test_visible]
     /// The recorded content type, or `Type::ANY` for an untracked or absent slot.
-    pub(crate) fn slot_type(&self, shape: u32, slot: usize) -> crate::typed_ir::Type {
+    pub(crate) fn slot_type(&self, shape: ShapeId, slot: usize) -> crate::typed_ir::Type {
         self.slot_facts(shape, slot).ty()
     }
 
     /// The one layout of every direct object held in the slot, when known.
-    pub fn slot_layout(&self, shape: u32, slot: usize) -> Option<LayoutSet> {
+    pub fn slot_layout(&self, shape: ShapeId, slot: usize) -> Option<LayoutSet> {
         self.slot_facts(shape, slot).layout()
     }
 

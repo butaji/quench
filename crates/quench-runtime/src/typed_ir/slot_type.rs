@@ -1,6 +1,7 @@
 //! Compact types of slot contents, joined by every store before it lands (`ValueArena::owner_types`).
 use super::{LayoutSet, Type, TypeKind};
 use crate::{Value, ValueType};
+use quench_edge::ShapeId;
 use quench_rows::Lattice;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -265,14 +266,14 @@ pub enum Referent {
     /// No store has joined a referent yet.
     Unseen,
     /// Every value is a direct object of one of `layouts`, whose shape is `shape`.
-    Layouts { layouts: LayoutSet, shape: u32 },
-    Shape(u32),
+    Layouts { layouts: LayoutSet, shape: ShapeId },
+    Shape(ShapeId),
     Mixed,
 }
 
 impl Referent {
     /// The referent of `layouts` direct objects of `shape`: the shape alone where the layouts are `Many` (unknown).
-    fn with_layouts(layouts: LayoutSet, shape: u32) -> Self {
+    fn with_layouts(layouts: LayoutSet, shape: ShapeId) -> Self {
         match layouts {
             LayoutSet::Many => Self::Shape(shape),
             LayoutSet::Set { .. } => Self::Layouts { layouts, shape },

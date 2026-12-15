@@ -1,6 +1,7 @@
 //! Array and literal construction, prototype-free property reads and length reads.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// A fresh array of the active realm holding `length` holes: `MakeArray`'s result.
@@ -119,7 +120,7 @@ impl Vm {
             .alloc_object_pair(self.proto.object, shape, first, second)
     }
     #[inline(always)]
-    pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> u32 {
+    pub fn object_site_shape(&mut self, program: &ResidualProgram, site: usize) -> ShapeId {
         self.object_site_header(program, site).shape()
     }
 
@@ -229,7 +230,7 @@ impl Vm {
     }
     /// The shape an empty object reaches by adding `atoms` as data properties in order: the
     /// transitions an object literal with those keys walks.
-    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> u32 {
+    pub(in crate::vm) fn literal_shape(&mut self, atoms: &[Atom]) -> ShapeId {
         atoms.iter().fold(EMPTY_SHAPE, |shape, atom| {
             self.transition_shape(shape, *atom)
         })

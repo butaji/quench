@@ -12,6 +12,7 @@
 use crate::heap::mutation::Integrity;
 use super::*;
 use crate::api::DescriptorFields;
+use quench_edge::ShapeId;
 
 /// A shape-held property's state: the slot value (unused by an accessor) and its attributes.
 #[derive(Clone, Copy, PartialEq)]
@@ -36,7 +37,7 @@ impl SlotProperty {
 /// key, slot and attributes, and its slot values. Shape compaction keeps the shape alive.
 struct SealedHolder {
     holder: Value,
-    shape: u32,
+    shape: ShapeId,
     values: Box<[Value]>,
     /// The sealed shape's symbol keys and accessor functions (`Vm::shape_roots`): fixed once
     /// sealed, so derived then rather than walked at every collection, and per holder, so
@@ -78,7 +79,7 @@ impl StartupIntrinsics {
     /// Follows shape compaction (`mapping` from old to new shape ids).
     pub(super) fn remap_shapes(&mut self, mapping: &[u32]) {
         for holder in &mut self.holders {
-            holder.shape = mapping[holder.shape as usize];
+            holder.shape = mapping[holder.shape.index()];
         }
     }
 }
@@ -134,7 +135,7 @@ impl Vm {
             )
     }
 
-    fn shape_roots(&self, shape: u32) -> Box<[Value]> {
+    fn shape_roots(&self, shape: ShapeId) -> Box<[Value]> {
         let mut roots = Vec::new();
         for (key, attributes) in super::gc::active_shape_attributes(&self.shapes, shape)
             .into_iter()
@@ -198,7 +199,7 @@ impl Vm {
     fn sealed_holder(&self, holder: Value) -> Option<SealedHolder> {
         let object = self.object_data(holder)?;
         let shape = object.shape();
-        let values = (0..self.shapes[shape as usize].storage_len())
+        let values = (0..self.shapes[shape.index()].storage_len())
             .map(|slot| {
                 self.heap
                     .property_get(object, slot)

@@ -1,6 +1,7 @@
 //! Ordinary object and array records: their header, storage forms and native layout facts.
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 /// The header words of an object with prototype `proto` and inline storage of `shape`, as
 /// `Object::with_property_storage` sets them: derived once by a construct plan, so each
@@ -8,7 +9,7 @@ use super::*;
 #[derive(Clone, Copy)]
 pub struct InlineObjectHeader {
     /// The interned header (`Object::layout`).
-    pub(super) layout: u32,
+    pub(super) layout: LayoutId,
 }
 
 /// An object literal site's header (`Vm::object_site_header`): the interned layout word. Entry 0
@@ -17,11 +18,11 @@ impl crate::vm::site_table::SiteEntry for InlineObjectHeader {
     type Stored = u32;
     #[inline]
     fn store(self) -> u32 {
-        self.layout
+        self.layout.raw()
     }
     #[inline]
     fn load(layout: u32) -> Self {
-        Self { layout }
+        Self { layout: LayoutId::from_raw(layout) }
     }
 }
 
@@ -34,21 +35,21 @@ impl InlineObjectHeader {
 
     /// The inline shape this header stores.
     #[inline]
-    pub(crate) fn shape(self) -> u32 {
-        ValueVec::from_parts(0, super::super::layouts::word(self.layout) as u32).auxiliary()
+    pub(crate) fn shape(self) -> ShapeId {
+        ValueVec::from_parts(0, super::super::layouts::word(self.layout) as u32).shape()
     }
 
     /// The header of an object of layout `layout`, an empty receiver template's
     /// (`Vm::edge_receiver`).
-    pub(crate) fn of_layout(layout: u32) -> Self {
+    pub(crate) fn of_layout(layout: LayoutId) -> Self {
         Self { layout }
     }
 
     /// No receiver's header: an unplanned entry's, which no construction reads.
-    pub(crate) const EMPTY: Self = Self { layout: 0 };
+    pub(crate) const EMPTY: Self = Self { layout: LayoutId::from_raw(0) };
 
     #[inline]
-    pub fn of(proto: Value, shape: u32) -> Self {
+    pub fn of(proto: Value, shape: ShapeId) -> Self {
         // Undefined values are narrow, so inline storage of them has no extras or arena to make.
         let object = Object::with_inline_values(proto, shape, &[])
             .expect("undefined inline values are narrow");
@@ -61,7 +62,7 @@ impl InlineObjectHeader {
     /// arena run (`Object::from_run_header`), as `Object::with_property_storage` sets them
     /// apart from the run's position.
     #[inline]
-    pub fn of_run(proto: Value, shape: u32, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
+    pub fn of_run(proto: Value, shape: ShapeId, extras: &mut ExtrasArena, elements: &mut ElementArena) -> Self {
         Self::of_storage(proto, ValueVec::from_parts(0, shape), extras, elements)
     }
 

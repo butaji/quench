@@ -33,9 +33,10 @@ pub(crate) fn derive_lane_view<'live>(
     lane.specialize_sites(function_id, sites, (diagnostics, tiers), specializations);
     lane.specialize_script_handlers();
     lane.specialize_operators(function_id);
-    let fused = lane.fuse_records();
+    let edge = super::quickening::SiteEdge::new(specializations, function_id);
+    let fused = lane.fuse_records(edge);
     lane.fall_back_hazards(fused);
-    lane.specialize_tail(super::quickening::SiteEdge::new(specializations, function_id));
+    lane.specialize_tail(edge);
     lane.run_entries();
     lane.into_view(heap, sites, tiers)
 }

@@ -1,6 +1,7 @@
 //! Construct plans: a constructor's receiver allocated finished, its initializer stores made at once.
 use super::*;
 use quench_runtime::staged::plan_fields::{FieldClass, field_value};
+use quench_edge::ShapeId;
 pub(crate) mod adds;
 pub(crate) mod nested;
 #[path = "construct_plan/planned.rs"]
@@ -172,7 +173,7 @@ impl ConstructPlan {
     pub(crate) fn with_recorded(
         &self,
         fields: &Self,
-        shape: u32,
+        shape: ShapeId,
         forwarded: ForwardedResolution,
     ) -> Self {
         Self {
@@ -376,7 +377,7 @@ fn publish_added_plan(
     callee: Value,
     planned: Option<ConstructPlan>,
     this: Value,
-    source_shape: u32,
+    source_shape: ShapeId,
 ) {
     let Some(plan) = planned else {
         return;
@@ -391,7 +392,7 @@ fn publish_added_plan(
 }
 
 /// The construction plan of `callee` before its stores are known, from the template's prototype and shape.
-fn initial_construct_plan(callee: Value, prototype: Value, source_shape: u32) -> ConstructPlan {
+fn initial_construct_plan(callee: Value, prototype: Value, source_shape: ShapeId) -> ConstructPlan {
     ConstructPlan {
         callee,
         callee_layout: (0, 0),
@@ -409,8 +410,8 @@ fn publish_construct_plan(
     index: usize,
     mut plan: ConstructPlan,
     this: Value,
-    source_shape: u32,
-    layout: (u32, usize),
+    source_shape: ShapeId,
+    layout: (ShapeId, usize),
 ) {
     plan.callee_layout = layout;
     plan.shape = vm

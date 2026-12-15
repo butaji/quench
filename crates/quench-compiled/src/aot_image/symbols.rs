@@ -17,6 +17,7 @@ use quench_runtime::bytecode::ResidualProgram;
 use quench_runtime::vm::{DataAttributes, PropertyKey, Vm};
 use rustc_hash::FxHashMap;
 use std::hash::Hash;
+use quench_edge::ShapeId;
 #[path = "symbols/guards.rs"]
 mod guards;
 use guards::{GUARD_ACCESS_SHIFT, GUARD_SLOT_BITS, NO_LAYOUT};
@@ -357,7 +358,7 @@ fn prototype_of(vm: &mut Vm, function: u32) -> Option<Value> {
 
 /// The shape of shape recipe `key`: the empty object of its prototype, as its constructor's
 /// construction names it, then each field added in order, along the VM's transitions.
-fn shape(image: &AotImage, vm: &mut Vm, key: u32) -> Option<u32> {
+fn shape(image: &AotImage, vm: &mut Vm, key: u32) -> Option<ShapeId> {
     let recipe = image.shapes.get(key as usize)?;
     let prototype = match recipe.prototype {
         Some(prototype) => heap_value(image, vm, prototype)?,

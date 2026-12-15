@@ -146,8 +146,8 @@ impl FieldSite {
 
     /// Publishes the site's shape fact (`SiteFact::Shape`) at receiver `shape`: the fact resting on `Dep::shape`,
     /// which the registry retires with the shape. `false` where the edge refuses it or the stamp is stale.
-    pub(super) fn publish_shape(self, shape: u32) -> bool {
-        self.publish(Dep::shape(ShapeId::from_raw(shape)), SiteFact::Shape(shape), Observed::Shape(shape))
+    pub(super) fn publish_shape(self, shape: ShapeId) -> bool {
+        self.publish(Dep::shape(shape), SiteFact::Shape(shape), Observed::Shape(shape))
     }
 
     /// Publishes the site's target fact (`SiteFact::Target`) naming hint entry `index`, for a hint whose encoding is

@@ -1,6 +1,7 @@
 //! Promise species: the constructor a reaction derives, its proof, and `Promise.resolve` for a constructor.
 
 use super::*;
+use quench_edge::LayoutId;
 
 impl Vm {
     /// Whether `promise`'s species steps provably answer the intrinsic `%Promise%`: its
@@ -92,7 +93,7 @@ impl Vm {
     /// cannot be made.
     fn species_proof(
         &mut self,
-        layout: u32,
+        layout: LayoutId,
         prototype: Value,
         hops: u8,
         holder: Value,

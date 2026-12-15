@@ -3,7 +3,9 @@ use super::*;
 use crate::dispatch_fast::rewrite;
 use super::quickening::{OPERAND_KINDS, PROGRAM_TEXT, SiteEdge};
 use quench_rows::Dep;
+use quench_rows::guard::{Cons, IntKind, Nil};
 use quench_rows::specialization::{Observation, Observed, SiteFact};
+use super::int_steps::int_observation;
 
 #[path = "operator_specialization/proved_arrays.rs"]
 mod proved_arrays;
@@ -340,13 +342,19 @@ fn specialize_proven_operator(
     };
     let speculative = speculative_register(kinds, pc, left) || speculative_register(kinds, pc, right);
     let dependency = if speculative { OPERAND_KINDS } else { PROGRAM_TEXT };
+    let Some(ints) = kinds.and_then(|kinds| int_observation(edge, pc, dependency, kinds, (left, right))) else {
+        return;
+    };
+    let Some(assumed) = ints.discharge::<Cons<IntKind, Nil>>() else {
+        return;
+    };
     let Some(proven) = project_operator(site, edge, 0, proven_form, dependency) else {
         return;
     };
     if speculative {
         speculating.push((pc as u32, proven.row, generic));
     }
-    rewrite::draft::<rewrite::Quicken>(record, proven.row, rewrite::UNCONDITIONAL);
+    rewrite::draft::<rewrite::QuickenIntKinds>(record, proven.row, assumed);
 }
 
 /// The proven operand form of a record at `pc` (`OPERANDS_PROVEN`, `OPERANDS_PROVEN_INT32`): the kinds

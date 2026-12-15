@@ -2,6 +2,7 @@
 //! from the image's recipes in the VM that runs it.
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 /// The bits of a guard key below its recipe (`guard_key`): the access, then the slot.
 pub(super) const GUARD_SLOT_BITS: u32 = 12;
@@ -128,7 +129,7 @@ pub fn guarded_shape(
     .then_some((shape, slot, ty))
 }
 
-fn admit_access_class(vm: &mut Vm, shape: u32, slot: u16, access: GuardAccess) {
+fn admit_access_class(vm: &mut Vm, shape: ShapeId, slot: u16, access: GuardAccess) {
     if let Some(stored) = access.stored().or_else(|| access.read()) {
         vm.admit_slot_writes(shape, usize::from(slot), stored);
     }
@@ -144,7 +145,7 @@ const _: () = assert!(NO_LAYOUT as usize >= quench_runtime::tier_surface::layout
 /// values in that run, so the id is the class's one representation, and a compare of a record's
 /// own word with it proves the shape, the form and the link. `None` where the guard does not
 /// resolve, or the recipe is of a construction whose fields may stay inline.
-pub fn guarded_layout(image: &AotImage, vm: &mut Vm, key: u32) -> Option<u32> {
+pub fn guarded_layout(image: &AotImage, vm: &mut Vm, key: u32) -> Option<LayoutId> {
     let (shape, _, _) = guarded_shape(image, vm, key)?;
     let recipe = image.shapes.get((key >> GUARD_SLOT_BITS) as usize)?;
     if recipe.fields.len()

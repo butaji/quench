@@ -1,6 +1,7 @@
 //! On-stack replacement: compiled OSR regions, their facts, exits, resume tables and diagnostics.
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// Where a body lives: its region and its byte offset there.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -197,10 +198,10 @@ pub struct Live {
 pub struct OsrFacts {
     /// Shape IDs the code embeds, the receiver's included. Shape compaction retires this code
     /// through its lane view before execution can resume with remapped IDs.
-    pub shape_dependencies: Vec<u32>,
+    pub shape_dependencies: Vec<ShapeId>,
     /// Holder shapes: their layout is read without the receiver-shape guard, so their
     /// departure discards the compile.
-    pub departure_shapes: Vec<u32>,
+    pub departure_shapes: Vec<ShapeId>,
     pub slot_dependencies: Vec<crate::code_dependencies::SlotDependency>,
     /// The heap identities the code names (a call's callee), which its publication keeps alive.
     pub roots: crate::folded_roots::FoldedRoots,

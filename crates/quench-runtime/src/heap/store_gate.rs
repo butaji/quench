@@ -4,6 +4,7 @@ use super::{Heap, Object};
 use crate::Value;
 use quench_rows::Lattice;
 use crate::staged::StagedRecordSpace;
+use quench_edge::ShapeId;
 
 impl Heap {
     /// Whether a store of `value` into record `record_id` of `space` needs neither the arena's
@@ -66,7 +67,7 @@ impl Heap {
     /// observation: slot values are tracked and the slot's observed type already holds the value's
     /// class and the value's referent (`ValueArena::slot_observation`), so `note_shape_value` would widen nothing.
     #[inline(always)]
-    pub(crate) fn add_observation_holds(&self, shape: u32, slot: usize, value: Value) -> bool {
+    pub(crate) fn add_observation_holds(&self, shape: ShapeId, slot: usize, value: Value) -> bool {
         self.properties.tracks()
             && !value.is_deleted()
             && slot < self.properties.shape_length(shape)

@@ -2,6 +2,7 @@
 
 use super::super::{DEFAULT_PROPERTY_ATTRIBUTES, property_key::PropertyKey};
 use super::*;
+use quench_edge::ShapeId;
 
 /// The `source` text of `promoted_locals_preserve_order_and_survive_collection`.
 const PROMOTED_LOCALS_PRESERVE_ORDER_AND_SURVIVE_COLLECTION_SOURCE: &str = r#"
@@ -216,7 +217,7 @@ fn alloc_empty_environment(vm: &mut Vm) -> Value {
 
 /// A method cache entry at `shape` calling function `function` of the main program, which
 /// closes over `environment`.
-fn user_method_cache(shape: u32, function: u32, environment: Value) -> MethodCache {
+fn user_method_cache(shape: ShapeId, function: u32, environment: Value) -> MethodCache {
     MethodCache {
         shape,
         atom: 0,

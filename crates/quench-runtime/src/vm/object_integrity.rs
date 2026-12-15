@@ -1,6 +1,7 @@
 use crate::heap::mutation::Integrity;
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 
 mod extensibility_integrity;
 mod property_deletion;
@@ -347,7 +348,7 @@ impl Vm {
 
     /// Whether each own property of the non-extensible ordinary object `target`, of shape `shape`,
     /// is non-configurable, and non-writable too when `freeze`.
-    fn ordinary_integrity_level_holds(&self, target: Value, shape: u32, freeze: bool) -> bool {
+    fn ordinary_integrity_level_holds(&self, target: Value, shape: ShapeId, freeze: bool) -> bool {
         let named_ok = self.own_named_keys(target).into_iter().all(|atom| {
             let attributes = self
                 .property_attributes(target, PropertyKey::string(atom))

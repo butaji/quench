@@ -4,6 +4,7 @@ use super::*;
 use crate::typed_ir::Referent;
 use crate::{Value, value_vec::ValueArena};
 use std::cell::Cell;
+use quench_edge::ShapeId;
 
 #[test]
 fn retirement_sets_the_invalidation_word_running_code_reads() {
@@ -123,12 +124,12 @@ fn readers_are_weak_selective_deduplicated_and_recycled() {
 fn slot_widening_and_census_reset_retire_owner_readers() {
     let mut arena = ValueArena::default();
     arena.track();
-    arena.register_derived_shape(1, 1, None);
-    arena.register_derived_shape(2, 2, Some((1, 1)));
+    arena.register_derived_shape(ShapeId::from_raw(1), 1, None);
+    arena.register_derived_shape(ShapeId::from_raw(2), 2, Some((ShapeId::from_raw(1), 1)));
     arena.note_slot_value(1, 0, Value::integer(1), Referent::Unseen);
     let code: Rc<dyn DependentCode> = Rc::new(Code(Cell::new(true), Cell::default()));
     let dependency = SlotDependency {
-        shape: 2,
+        shape: ShapeId::from_raw(2),
         slot: 0,
         ty: Type::INT32,
         layout: None,

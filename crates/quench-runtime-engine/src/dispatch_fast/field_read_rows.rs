@@ -3,6 +3,7 @@
 use super::*;
 use super::field_tier_rows::single_tier_row;
 use super::quickening::{FieldSite, field_site_at};
+use quench_edge::LayoutId;
 
 script_handler! {
     /// The polymorphic row's miss (`POLYMORPHIC_SITE`): a site whose entries moved to the hash
@@ -306,7 +307,7 @@ fn own_cell_row(cx: *mut LaneContext, ip: Ip, at: FieldSite, i: &LaneInstruction
 
 /// The row of a receiver whose layout `layout` holds its own slot. A tagged arena run is a fixed
 /// form: its row folds the layout's form test and the slot load.
-fn cell_layout_row(base: u16, layout: u32, at: FieldSite) -> LaneRow {
+fn cell_layout_row(base: u16, layout: LayoutId, at: FieldSite) -> LaneRow {
     use quench_runtime::value_vec::{EXTRAS_FORM, INLINE_FORM, NARROW_FORM};
     let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & (EXTRAS_FORM | INLINE_FORM | NARROW_FORM);
     if form == 0 {

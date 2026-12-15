@@ -2,6 +2,7 @@
 
 use super::*;
 use quench_rows::specialization::{SiteFact, Specialization};
+use quench_edge::ShapeId;
 
 /// The identity slots of the in-place native rows: one per builtin row, then one per Math row,
 /// then one per lean row.
@@ -45,9 +46,9 @@ pub struct ConstructPlan {
     pub callee: Value,
     /// The callee's own layout that fixes where its `prototype` lives
     /// (`Vm::function_prototype_layout`), which a construct reads it through.
-    pub callee_layout: (u32, usize),
+    pub callee_layout: (ShapeId, usize),
     pub prototype: Value,
-    pub shape: u32,
+    pub shape: ShapeId,
     /// The receiver's header (`ConstructPlan::derive_header`): of inline storage when its
     /// fields fit the inline slots, else of an arena run.
     pub header: InlineObjectHeader,
@@ -166,7 +167,7 @@ pub struct NestedField {
 #[repr(C)]
 pub struct FieldOperand {
     pub imm: u32,
-    pub shape: u32,
+    pub shape: ShapeId,
 }
 
 /// The cache tier a single-read `GetField` site's entries call for, to which a miss of its
@@ -197,7 +198,7 @@ pub enum FieldSiteTier {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OwnConstant {
     pub object: Value,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub value: Value,
 }
 
@@ -232,7 +233,7 @@ pub struct NativeFieldLoad {
     /// Whether a live function record had the receiver shape when the plan was made: a read
     /// then proves a readable record (an object or a function's), never a direct object.
     pub function_shape: bool,
-    /// For an own read, the layout id (`Object::hint_shape`) of the receivers the site's lane
+    /// For an own read, the layout id (`Object::hint_layout`) of the receivers the site's lane
     /// record last answered: the read guards it in one compare of the record's own word,
     /// proving the shape and the storage form, and reads that form's layout, a fact of the id,
     /// with no test (`IcOp::GuardLayout`).
@@ -248,10 +249,10 @@ pub struct NativeFieldLoad {
 
 impl NativeFieldLoad {
     /// The receiver shape the load reads: the payload of its `SiteFact::Shape`; `None` for any other fact.
-    pub fn shape(&self) -> Option<u32> {
+    pub fn shape(&self) -> Option<ShapeId> {
         match self.specialization.fact() {
             SiteFact::Shape(shape) => Some(shape),
-            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) => None,
+            SiteFact::Operands(_) | SiteFact::Target(_) | SiteFact::Range { .. } | SiteFact::Form(_) | SiteFact::IntKinds(_) => None,
         }
     }
 }
@@ -306,9 +307,9 @@ pub struct PreparedShape {
 
 pub const EMPTY_CONSTRUCT_PLAN: ConstructPlan = ConstructPlan {
     callee: Value::UNDEFINED,
-    callee_layout: (0, 0),
+    callee_layout: (ShapeId::from_raw(0), 0),
     prototype: Value::UNDEFINED,
-    shape: 0,
+    shape: ShapeId::from_raw(0),
     header: InlineObjectHeader::EMPTY,
     kind: ConstructPlanKind::Passed,
     fields: 0,

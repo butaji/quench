@@ -2,6 +2,7 @@ use super::property_key::PropertyKey;
 use super::*;
 use crate::api::DescriptorFields;
 use crate::bytecode::PropertyDefinitionMode;
+use quench_edge::ShapeId;
 
 /// The fields of a property descriptor object (ECMA-262 PropertyDescriptor's six).
 const DESCRIPTOR_FIELDS: usize = 6;
@@ -12,8 +13,8 @@ const DESCRIPTOR_FIELDS: usize = 6;
 /// attributes (dictionary shapes are left out), so the layout holds for every such object.
 #[derive(Clone, Copy)]
 pub(in crate::vm) struct DescriptorLayout {
-    shape: u32,
-    prototype_shape: u32,
+    shape: ShapeId,
+    prototype_shape: ShapeId,
     slots: [Option<u32>; DESCRIPTOR_FIELDS],
 }
 

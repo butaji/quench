@@ -47,7 +47,7 @@ const _: () = assert!(std::mem::size_of::<FieldStub>() == 20);
 #[derive(Clone, Copy)]
 struct Resident {
     slot: u32,
-    shape: u32,
+    shape: ShapeId,
 }
 
 /// The table (`Specializations::stubs`): empty until its first entry, and `written` while any
@@ -63,12 +63,12 @@ pub(super) struct FieldStubs {
 impl FieldStubs {
     /// The entry recorded for a read of `atom` from a receiver of exact shape `shape`, if any.
     #[inline(always)]
-    pub(super) fn get(&self, shape: u32, atom: Atom) -> Option<FieldCache> {
+    pub(super) fn get(&self, shape: ShapeId, atom: Atom) -> Option<FieldCache> {
         // An empty table has no entry at any index, so the probe needs no test of its own.
         let stub = self
             .entries
             .get(shape_key_index(shape, atom, FIELD_STUB_BITS))?;
-        (stub.entry.receiver == shape && stub.atom == atom).then_some(stub.entry)
+        (stub.entry.receiver == shape.raw() && stub.atom == atom).then_some(stub.entry)
     }
 
     /// Records `entry` for reads of `atom`, in place of the entry its index held, enrolled as a
@@ -79,11 +79,13 @@ impl FieldStubs {
         if self.entries.is_empty() {
             self.entries = vec![FieldStub::EMPTY; FIELD_STUB_ENTRIES].into_boxed_slice();
         }
-        let slot = shape_key_index(entry.receiver, atom, FIELD_STUB_BITS) as u32;
+        // The entry's receiver word is its exact shape's raw id (`FieldCache::own`).
+        let shape = ShapeId::from_raw(entry.receiver);
+        let slot = shape_key_index(shape, atom, FIELD_STUB_BITS) as u32;
         self.evict(registry, slot);
-        let dependency = Dep::shape(ShapeId::from_raw(entry.receiver));
+        let dependency = Dep::shape(shape);
         let stamp = Stamp { dependency, generation: registry.generation(dependency) };
-        let residue = Resident { slot, shape: entry.receiver };
+        let residue = Resident { slot, shape };
         let Ok(resident) = lifecycle::publish(residue, &[stamp], registry) else {
             return;
         };
@@ -137,7 +139,7 @@ impl FieldStubs {
 /// free, and its number may name another frame now, so only a frame still resting is released.
 fn release_resting(registry: &mut Dependencies, resident: &Entry<Live, Resident>) {
     let frame = resident.frame();
-    if registry.resting_on(Dep::shape(ShapeId::from_raw(resident.residual().shape))).any(|resting| resting == frame) {
+    if registry.resting_on(Dep::shape(resident.residual().shape)).any(|resting| resting == frame) {
         registry.release(frame);
     }
 }

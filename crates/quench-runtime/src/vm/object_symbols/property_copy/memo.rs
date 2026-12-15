@@ -2,6 +2,7 @@
 //! cells that prove them.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// Records the shape a memoizing plain copy into `target` reached, for the next copy of the
@@ -66,7 +67,7 @@ impl Vm {
     pub(super) fn initialize_recorded_copy(
         &mut self,
         target: Value,
-        shape: u32,
+        shape: ShapeId,
         copies: &PlainCopies,
     ) {
         let values = copies
@@ -81,7 +82,7 @@ impl Vm {
     pub(in crate::vm) fn initialize_plain_copy(
         &mut self,
         target: Value,
-        shape: u32,
+        shape: ShapeId,
         values: &[Value],
     ) {
         self.heap
@@ -93,8 +94,8 @@ impl Vm {
     /// or some slot's encoding differs.
     fn plain_copy_words_epoch(
         &self,
-        source_shape: u32,
-        shape: u32,
+        source_shape: ShapeId,
+        shape: ShapeId,
         slots: &EnumerableSlots,
     ) -> Option<u64> {
         (slots.contiguous()

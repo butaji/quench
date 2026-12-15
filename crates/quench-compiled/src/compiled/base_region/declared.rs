@@ -17,7 +17,6 @@ use super::arg_facts::{ArgFacts, ExactShape};
 use super::function::{ClassProto, ShapeProto};
 use super::*;
 use quench_runtime::ValueType;
-use quench_edge::{LayoutId, ShapeId};
 use quench_runtime::bytecode::{Function, Operand};
 use quench_runtime::staged::value::language_typeof_index;
 use quench_runtime::typed_ir::Type;
@@ -202,7 +201,7 @@ pub fn shape_protos(key: &ArgFacts, shapes: &[ShapeProto]) -> Vec<ShapeProto> {
                     && key.guarantees_shape(
                         param,
                         ExactShape {
-                            shape: ShapeId::from_raw(proto.shape),
+                            shape: proto.shape,
                             link: None,
                             layout: None,
                         },
@@ -226,7 +225,7 @@ pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassPr
             key.guarantees_shape(
                 proto.param,
                 ExactShape {
-                    shape: ShapeId::from_raw(proto.shape),
+                    shape: proto.shape,
                     link: Some(proto.link),
                     layout: None,
                 },
@@ -237,9 +236,9 @@ pub fn class_prototypes(function: &Function, key: &ArgFacts, resolved: &[ClassPr
                 key.guarantees_shape(
                     proto.param,
                     ExactShape {
-                        shape: ShapeId::from_raw(proto.shape),
+                        shape: proto.shape,
                         link: None,
-                        layout: Some(LayoutId::from_raw(*layout)),
+                        layout: Some(*layout),
                     },
                 )
             }),

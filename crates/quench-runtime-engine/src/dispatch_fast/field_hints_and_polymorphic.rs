@@ -1,6 +1,7 @@
 //! dispatch_fast: field hints and polymorphic.
 #![allow(unused_imports)]
 use super::*;
+use quench_edge::ShapeId;
 
 /// Makes the own field entry `entry` the hint of the field read/store record at `ip`
 /// (`LaneInstruction::field_hint`). A held loop header's `call_link` names its site
@@ -44,7 +45,7 @@ pub(super) fn set_prototype_hint(cx: *mut LaneContext, ip: Ip, hold: impl FnOnce
 /// the registry retires the hint with the assumption it rests on (`Vm::retire_dependency`). A hint
 /// whose site refuses the fact is not written; the record keeps its generic hint.
 #[inline(always)]
-pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: u32, link: u16) {
+pub(super) fn set_record_hint(cx: *mut LaneContext, ip: Ip, shape: ShapeId, link: u16) {
     if holds_loop_site(ip) {
         return;
     }

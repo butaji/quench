@@ -1,6 +1,7 @@
 //! The VM's proved facts about intrinsics and prototype chains (`RuntimeProofs`).
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// Proved facts about intrinsics and prototype chains, each retired when what it read changes.
 #[quench_macros::test_visible]
@@ -28,7 +29,7 @@ pub struct RuntimeProofs {
     /// data `prototype` at the paired slot, direct-mapped by shape; derived from shapes, so
     /// field-cache invalidation clears them.
     pub(super) instanceof_constructor_layouts:
-        [Option<(u32, usize)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
+        [Option<(ShapeId, usize)>; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
     /// What `key in object` answered of receiver shapes and keys (`in_presence`), direct-mapped; derived from
     /// shapes, so field-cache invalidation clears it.
     pub(super) in_presences: [Option<in_presence::InPresence>; in_presence::IN_PRESENCES],

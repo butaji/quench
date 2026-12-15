@@ -5,13 +5,14 @@
 #![allow(dangerous_implicit_autorefs)]
 
 use super::*;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Object {
     /// The record's two stored words, `(payload, layout)`, as they are written. A fresh empty
     /// object's pair depends only on its prototype, so generated allocation copies it
     /// (`JsStepDispatch::empty_object_layout`).
     pub fn stored_words(&self) -> (u64, u32) {
-        (self.head.payload, self.head.layout)
+        (self.head.payload, self.head.layout.raw())
     }
 
     /// An object of header words `meta` and `auxiliary` (`layout`) and `payload`.
@@ -45,7 +46,7 @@ impl Object {
     /// The interned layout id (`heap::layouts`): equal ids mean equal prototype links, flags,
     /// shapes and storage forms, so one compare proves what comparing each would.
     #[inline]
-    pub fn layout_id(&self) -> u32 {
+    pub fn layout_id(&self) -> LayoutId {
         self.layout
     }
 
@@ -236,7 +237,7 @@ impl Object {
         let integrity = self.meta() & VALUE_VEC_INTEGRITY_BITS;
         let (position, aux) = match self.meta() & (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) {
             OBJECT_INLINE_STORAGE => (
-                ValueVec::inline_property_storage(0).into_parts().0 & VALUE_VEC_START_BITS,
+                ValueVec::inline_property_storage(ShapeId::from_raw(0)).into_parts().0 & VALUE_VEC_START_BITS,
                 self.aux(),
             ),
             bits if bits == (OBJECT_INLINE_STORAGE | OBJECT_ARRAY) => (
@@ -258,7 +259,7 @@ impl Object {
         elements: &mut ElementArena,
     ) {
         let previous = self.shape();
-        let next = properties.auxiliary();
+        let next = properties.shape();
         if previous != next {
             arena.note_shape_transition(previous, next);
         } else if self.is_array() || self.properties(extras).into_parts() != properties.into_parts() {
@@ -316,7 +317,7 @@ impl Object {
     /// `exact_shape`, which leaves the form out.
     #[inline(always)]
     pub(crate) fn guard_word(&self) -> u64 {
-        u64::from(self.layout)
+        u64::from(self.layout.raw())
     }
 
     #[quench_macros::test_visible]
@@ -325,7 +326,7 @@ impl Object {
     /// its exact shape, storage form, prototype link and flags. The auxiliary word a hint names
     /// is `heap::layouts::auxiliary(hint)`.
     #[inline(always)]
-    pub(crate) fn hint_shape(&self) -> u32 {
+    pub(crate) fn hint_layout(&self) -> LayoutId {
         debug_assert_eq!(
             self.aux() & crate::value_vec::STORAGE_FORM,
             self.storage_form()
@@ -374,10 +375,10 @@ impl Object {
         plain.then_some(self.payload as usize)
     }
     /// `hinted_plain_start` of a narrow run (`value_vec::NARROW_FORM`): the run's first word
-    /// where the layout id equals `hint` (`hint_shape`), a narrow form without inline storage
+    /// where the layout id equals `hint` (`hint_layout`), a narrow form without inline storage
     /// or extras, so slot `i` is half `i` of the run counted in `u32`s from twice that word.
     #[inline(always)]
-    pub(crate) fn formed_narrow_start(&self, hint: u32) -> Option<usize> {
+    pub(crate) fn formed_narrow_start(&self, hint: LayoutId) -> Option<usize> {
         use crate::value_vec::{NARROW_FORM, STORAGE_FORM};
         let narrow = self.layout == hint
             && super::layouts::auxiliary(hint) & STORAGE_FORM == NARROW_FORM

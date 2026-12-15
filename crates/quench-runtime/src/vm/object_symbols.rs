@@ -2,6 +2,7 @@ use super::enumerable_key_memo::EnumerableSlots;
 use super::operations::ArrayLikeElementKind;
 use super::property_key::PropertyKey;
 use super::*;
+use quench_edge::ShapeId;
 
 mod property_copy;
 mod symbol_set;
@@ -83,7 +84,7 @@ impl Vm {
 
     /// The own symbol keys of an ordinary `object` of `shape`, in order: the shape's symbol keys
     /// the object still holds, but the host's private ones.
-    fn ordinary_own_symbol_keys(&self, object: Value, shape: u32) -> Vec<Value> {
+    fn ordinary_own_symbol_keys(&self, object: Value, shape: ShapeId) -> Vec<Value> {
         self.shape_keys(shape)
             .iter()
             .filter_map(|key| key.symbol_value())

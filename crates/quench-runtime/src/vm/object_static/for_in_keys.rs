@@ -8,6 +8,7 @@ use crate::staged::iteration::{
     FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next,
 };
 use crate::vm::enumerable_key_memo::EnumerableSlots;
+use quench_edge::ShapeId;
 
 mod chain_walk;
 
@@ -84,7 +85,7 @@ impl ForInMemo {
 /// over such a receiver needs no lookup (`Vm::for_in_snapshot_current`). No script reaches
 /// the array, so loops share it.
 struct ForInOwnKeys {
-    shape: u32,
+    shape: ShapeId,
     epoch: u64,
     keys: Value,
     /// The array of each snapshot key's slot in `shape` (`staged::iteration::FOR_IN_SLOTS`): an int,
@@ -106,7 +107,7 @@ struct ForInOwnKeys {
 
 impl ForInOwnKeys {
     /// The snapshot array, while it holds the keys of `shape` in `epoch`.
-    fn keys(&self, shape: u32, epoch: u64) -> Option<Value> {
+    fn keys(&self, shape: ShapeId, epoch: u64) -> Option<Value> {
         (self.shape == shape && self.epoch == epoch).then_some(self.keys)
     }
 }

@@ -1,6 +1,7 @@
 //! Field-miss records: the data value a miss resolves to and the shaped entry it records.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The part of `get_field_miss` that reads a data property of a shaped receiver or its
@@ -71,7 +72,7 @@ impl Vm {
         &mut self,
         site: usize,
         cache: InheritedFieldCache,
-        shapes: &[u32; INHERITED_FIELD_CACHE_MAX_DEPTH],
+        shapes: &[ShapeId; INHERITED_FIELD_CACHE_MAX_DEPTH],
     ) {
         if self.field_cache_records(site) {
             self.note_field_cache_write(site);

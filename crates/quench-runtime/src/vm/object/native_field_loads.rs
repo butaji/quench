@@ -4,6 +4,7 @@ use super::*;
 use quench_edge::ShapeId;
 use quench_rows::Dep;
 use quench_rows::specialization::{Observed, Site, SiteFact, Specialization};
+use quench_edge::LayoutId;
 
 impl Vm {
     /// The primary holderless shape and slot the field cache proves for this bytecode site,
@@ -234,7 +235,7 @@ impl Vm {
 
     /// The layout id an entry keeps in `FieldCache::holder_id`, `None` where it keeps none.
     /// For an own entry it is the receiver's layout (`formed`), for a holder entry the holder's.
-    fn entry_layout_id(entry: FieldCache) -> Option<u32> {
+    fn entry_layout_id(entry: FieldCache) -> Option<LayoutId> {
         (entry.holder_id != NO_FIELD_HOLDER_LAYOUT).then_some(entry.holder_id)
     }
 
@@ -250,7 +251,7 @@ impl Vm {
         }
         let holder = (entry.holder != NO_FIELD_HOLDER).then_some(entry.holder);
         let owner = holder.unwrap_or(entry.receiver);
-        let storage_len = self.shapes.get(owner as usize)?.storage_len();
+        let storage_len = self.shapes.get(ShapeId::from_raw(owner).index())?.storage_len();
         if usize::from(entry.slot) >= storage_len {
             return None;
         }
@@ -276,12 +277,12 @@ impl Vm {
 
     /// The specialization of cache site `site` to receiver `shape` (`SiteFact::Shape`), resting on that shape
     /// (`Dep::shape`), which the native loads of the site carry; `None` where `observe` refuses it.
-    fn field_shape_specialization(&self, site: u16, shape: u32) -> Option<Specialization> {
+    fn field_shape_specialization(&self, site: u16, shape: ShapeId) -> Option<Specialization> {
         self.specializations()
             .borrow()
             .observe(
                 Site::cache(self.active.program.raw(), u32::from(site)),
-                Dep::shape(ShapeId::from_raw(shape)),
+                Dep::shape(shape),
                 (SiteFact::Shape(shape), Observed::Shape(shape)),
             )
             .map(|observation| *observation.specialization())
@@ -291,7 +292,7 @@ impl Vm {
     /// an ahead image's guessed field read is (`aot_image::symbols::guarded_shape`): `None` where no
     /// store has typed the slot yet. A type within Number is a dependency of the reader (`SlotDependency`).
     #[inline]
-    pub fn tagged_slot_type(&self, shape: u32, slot: u16) -> Option<crate::typed_ir::Type> {
+    pub fn tagged_slot_type(&self, shape: ShapeId, slot: u16) -> Option<crate::typed_ir::Type> {
         let ty = self.heap.slot_type(shape, usize::from(slot));
         (ty != crate::typed_ir::Type::NEVER).then_some(ty)
     }

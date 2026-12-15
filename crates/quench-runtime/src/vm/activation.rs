@@ -1,5 +1,6 @@
 use super::program_store::ProgramId;
 use crate::Value;
+use quench_edge::LayoutId;
 
 mod frame_cold;
 pub mod frame_record;
@@ -156,7 +157,7 @@ pub struct TrapCheck {
     /// The target's layout id when the pre-check ran, for a key its layout alone answers
     /// (a name other than an array's `length`): the same layout after the trap answers as
     /// the pre-check did. 0, which no object's layout is, where the check is made again.
-    pub layout: u32,
+    pub layout: LayoutId,
 }
 
 impl CallCompletion {

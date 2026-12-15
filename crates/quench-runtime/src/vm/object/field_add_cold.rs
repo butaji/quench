@@ -3,6 +3,7 @@
 use super::field_cache_steps::retire_field_step;
 use super::*;
 use crate::vm::private_slots::refusals::PrivateAccess;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The store of a private name `atom` on `object`, which no proxy mediates: a new private field needs an extensible object.
@@ -182,7 +183,7 @@ impl Vm {
         site: usize,
         atom: Atom,
         source: (u32, u32),
-        target_shape: u32,
+        target_shape: ShapeId,
         slot: usize,
         prototype_guard: &AddPrototypeGuard,
     ) {
@@ -403,7 +404,7 @@ impl Vm {
         &mut self,
         object: Value,
         atom: Atom,
-        shape: u32,
+        shape: ShapeId,
         guard: AddPrototypeGuard,
     ) {
         let Some(target_shape) = self.heap.object_record(object).map(Object::shape) else {
@@ -414,7 +415,7 @@ impl Vm {
         };
         if target_shape == shape
             || self.shape_is_dictionary(target_shape)
-            || slot != self.shapes[shape as usize].storage_len()
+            || slot != self.shapes[shape.index()].storage_len()
         {
             return;
         }

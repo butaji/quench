@@ -200,7 +200,7 @@ impl ValueArena {
     pub(super) fn narrows_to_fewer_words(&self, vector: ValueVec, length: usize) -> bool {
         let source = vector.start();
         capacity_class(narrow_words(length)) < capacity_class(length)
-            && !self.widened_shapes.contains(vector.auxiliary() as usize)
+            && !self.widened_shapes.contains(vector.shape().index())
             && self.values[source..source + length]
                 .iter()
                 .all(|value| value.to_narrow().is_some())

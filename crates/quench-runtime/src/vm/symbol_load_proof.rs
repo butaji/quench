@@ -13,6 +13,7 @@ use super::property_key::PropertyKey;
 use super::shape_memo::{ZeroedEntries, shape_key_index};
 use super::{Value, Vm};
 use std::cell::{Cell, OnceCell};
+use quench_edge::LayoutId;
 
 /// Direct-mapped entries: a power of two. Node's streams and Fastify's request and reply
 /// objects read a few dozen symbol keys per request, and host natives read named keys on
@@ -93,7 +94,7 @@ const TAG_KEY_SHIFT: u32 = 32;
 
 impl FactEntry {
     #[inline(always)]
-    fn tag(layout: u32, key32: u32) -> u64 {
+    fn tag(layout: LayoutId, key32: u32) -> u64 {
         u64::from(layout) | u64::from(key32) << TAG_KEY_SHIFT
     }
 
@@ -188,7 +189,7 @@ pub(super) const SITE_OWN_READ_ENTRIES: usize = 1 << 9;
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct SiteOwnRead {
     site: usize,
-    layout: u32,
+    layout: LayoutId,
     key: Value,
     slot: u32,
 }
@@ -196,7 +197,7 @@ struct SiteOwnRead {
 impl SymbolLoadProofs {
     /// The answer a proof for `key` on a receiver of `layout` holds.
     #[inline(always)]
-    pub(super) fn answer(&self, layout: u32, key: PropertyKey) -> Option<SymbolLoadAnswer> {
+    pub(super) fn answer(&self, layout: LayoutId, key: PropertyKey) -> Option<SymbolLoadAnswer> {
         let key32 = key.key32()?;
         let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
         let entry = self.entries.slot(index)?.get();
@@ -209,7 +210,7 @@ impl SymbolLoadProofs {
     /// The answer word of the entry for `key32` on a receiver of `layout`: the one probe a
     /// generic load makes, an own slot answered from it at once.
     #[inline(always)]
-    pub(super) fn word(&self, layout: u32, key32: u32) -> Option<FactWord> {
+    pub(super) fn word(&self, layout: LayoutId, key32: u32) -> Option<FactWord> {
         let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
         let entry = self.entries.slot(index)?.get();
         (entry.tag == FactEntry::tag(layout, key32)).then_some(FactWord(entry.answer))
@@ -218,7 +219,7 @@ impl SymbolLoadProofs {
     /// The record id of the holder the entry for `key32` on `layout` names, where its answer
     /// (checked by the caller) is an inherited one or a getter.
     #[inline(always)]
-    pub(super) fn holder(&self, layout: u32, key32: u32) -> Option<u32> {
+    pub(super) fn holder(&self, layout: LayoutId, key32: u32) -> Option<u32> {
         self.entries
             .holder(shape_key_index(
                 layout,
@@ -233,7 +234,7 @@ impl SymbolLoadProofs {
     /// the entry under their subjects (`heap::Dependencies::prove_fact`).
     pub(super) fn record_with_holder(
         &self,
-        layout: u32,
+        layout: LayoutId,
         key: PropertyKey,
         answer: SymbolLoadAnswer,
         holder: u32,
@@ -247,7 +248,7 @@ impl SymbolLoadProofs {
     /// plus one (0 for none), and the entry it took.
     pub(super) fn record_accessor(
         &self,
-        layout: u32,
+        layout: LayoutId,
         key32: u32,
         hops: u8,
         slot: u32,
@@ -264,7 +265,7 @@ impl SymbolLoadProofs {
         })
     }
 
-    fn store(&self, layout: u32, key32: u32, word: u64, holder: u32) -> u32 {
+    fn store(&self, layout: LayoutId, key32: u32, word: u64, holder: u32) -> u32 {
         let entries = self.entries.table();
         let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
         entries.at(index).set(FactEntry {
@@ -287,7 +288,7 @@ impl SymbolLoadProofs {
 
     /// Records that a receiver of `layout` lacks `key32` among its own names, where no entry
     /// for the pair says more (any other answer implies it).
-    pub(super) fn record_absent_own(&self, layout: u32, key32: u32) {
+    pub(super) fn record_absent_own(&self, layout: LayoutId, key32: u32) {
         let index = shape_key_index(layout, key32, SYMBOL_LOAD_PROOF_ENTRIES.trailing_zeros());
         let tag = FactEntry::tag(layout, key32);
         let entry = self.entries.table().at(index);
@@ -301,7 +302,7 @@ impl SymbolLoadProofs {
 
     /// The own data slot site `site` last read `key` from on a receiver of `layout`.
     #[inline(always)]
-    pub(super) fn site_own_slot(&self, site: usize, layout: u32, key: Value) -> Option<u32> {
+    pub(super) fn site_own_slot(&self, site: usize, layout: LayoutId, key: Value) -> Option<u32> {
         self.sites
             .get(site_index(site))
             .filter(|read| read.site == site && read.layout == layout && read.key == key)
@@ -313,7 +314,7 @@ impl SymbolLoadProofs {
     pub(super) fn record_site_own_slot(
         &self,
         site: usize,
-        layout: u32,
+        layout: LayoutId,
         key: Value,
         property: PropertyKey,
     ) {

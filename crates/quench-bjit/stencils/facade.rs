@@ -77,6 +77,10 @@ mod int_range;
 mod int_type;
 #[path = "../../quench-edge/src/lattice.rs"]
 mod lattice_trait;
+// The edge's dense ids (`ShapeId`), included unchanged for the lattice's direct-object shape.
+#[path = "../../quench-edge/src/id.rs"]
+#[allow(dead_code)]
+mod edge_id;
 #[path = "../../quench-runtime/src/typed_ir/lattice.rs"]
 mod lattice;
 #[path = "../../quench-runtime/src/typed_ir/representation.rs"]
@@ -92,6 +96,7 @@ pub(crate) mod typed_ir {
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
     pub(crate) use super::lattice_trait::Lattice;
+    pub(crate) use super::edge_id::ShapeId;
     pub(crate) use super::representation::Representation;
 }
 

@@ -212,7 +212,7 @@ impl<'a, 'live> Lane<'a, 'live> {
     }
 
     /// The fusion passes, then the compare proofs. Returns the fused spans.
-    pub(super) fn fuse_records(&mut self) -> Vec<(usize, usize)> {
+    pub(super) fn fuse_records(&mut self, edge: crate::dispatch_fast::quickening::SiteEdge<'_>) -> Vec<(usize, usize)> {
         // Adjacent generated rows the staged pair list names run as one generated record.
         // Wasm records fuse too (a bit-field extraction then its i32 operator).
         // Records that read the accumulator wait for the pass at the end, past the
@@ -229,6 +229,7 @@ impl<'a, 'live> Lane<'a, 'live> {
         });
         if let Some(kinds) = self.spec.int_kinds.as_ref() {
             int_steps::prove_compare_jumps(
+                edge,
                 self.facts.constants,
                 &mut self.scanned.records,
                 kinds,

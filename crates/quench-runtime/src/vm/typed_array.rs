@@ -1,4 +1,5 @@
 use super::*;
+use quench_edge::LayoutId;
 
 /// The index of the third argument, the optional end of a range.
 const END_ARGUMENT_INDEX: usize = 2;
@@ -29,7 +30,7 @@ const TYPED_ARRAY_GEOMETRY_ENTRIES: usize = 8;
 struct TypedArrayGeometryProof {
     /// The receiver's layout id (`Object::layout_id`): its own shape, which proved itself
     /// neither a dictionary nor holding the name, and its prototype, one fact compared once.
-    layout: u32,
+    layout: LayoutId,
     atom: Atom,
     cell: crate::heap::ChainCell,
     /// The intrinsic accessor's native (`Vm::pure_native_getter`), fixed with the getter.
@@ -39,9 +40,9 @@ struct TypedArrayGeometryProof {
 /// The proof slot of `atom` read from a receiver of layout `layout`: a lookup and the proof
 /// it finds share it.
 #[inline(always)]
-fn geometry_slot(atom: Atom, layout: u32) -> usize {
+fn geometry_slot(atom: Atom, layout: LayoutId) -> usize {
     const { assert!(TYPED_ARRAY_GEOMETRY_ENTRIES.is_power_of_two()) };
-    ((atom as usize) ^ (layout as usize)) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
+    ((atom as usize) ^ (layout.index())) & (TYPED_ARRAY_GEOMETRY_ENTRIES - 1)
 }
 
 #[derive(Default)]

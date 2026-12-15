@@ -1,6 +1,7 @@
 //! Promise reactions: `then` and resolution in lanes, and `catch`, `try` and `finally`.
 
 use super::*;
+use quench_edge::LayoutId;
 
 impl Vm {
     pub(in crate::vm) fn promise_for_value(
@@ -131,7 +132,7 @@ impl Vm {
         &mut self,
         prototype: Value,
         key: PropertyKey,
-        layout: u32,
+        layout: LayoutId,
         then: Value,
     ) -> Option<PromiseThenMemo> {
         let holder = self.heap.object(prototype)?;

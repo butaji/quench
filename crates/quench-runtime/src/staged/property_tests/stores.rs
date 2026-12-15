@@ -199,7 +199,7 @@ fn a_layout_plan_stores_in_place_under_its_layout_id_and_leaves_any_other_receiv
     let id = heap
         .record_object_value(object)
         .expect("record")
-        .hint_shape();
+        .hint_layout();
     let plan = StorePlan::Layout {
         id,
         slot: 0,

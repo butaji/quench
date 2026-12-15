@@ -4,6 +4,7 @@
 use super::steady::{ExecStart, exec_finish, exec_start_int};
 use super::*;
 use crate::code_dependencies::IntactFuse;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `steady_regexp_call` of a flat ASCII subject searched in place, decided in one look at
@@ -137,7 +138,7 @@ impl Vm {
     /// in a data slot, `RegExpExecProof`), and the exec fuse holds for that prototype, so the
     /// slot still holds the intrinsic. A `false` is no answer: the full proof decides.
     #[inline(always)]
-    fn steady_exec_holds(&self, proto: Value, shape: u32) -> bool {
+    fn steady_exec_holds(&self, proto: Value, shape: ShapeId) -> bool {
         let Some(intrinsics) = self
             .realm
             .intrinsics
@@ -166,7 +167,7 @@ impl Vm {
     fn steady_index_store(
         &self,
         object: &crate::heap::Object,
-        shape: u32,
+        shape: ShapeId,
         flags: RegExpFlags,
     ) -> Option<(IndexStore, ExecStart)> {
         let slot = self

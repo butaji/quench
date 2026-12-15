@@ -1,6 +1,7 @@
 //! Vm object get: species diagnostics.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// `constructor[@@species]`. Every intrinsic `get [Symbol.species]` returns its receiver
@@ -52,7 +53,7 @@ impl Vm {
     /// getter (`ShapeAttributes::slot_getter` on a non-dictionary shape).
     #[cold]
     #[inline(never)]
-    pub(super) fn prove_species_slot(&self, constructor: Value, shape: u32) -> Option<Value> {
+    pub(super) fn prove_species_slot(&self, constructor: Value, shape: ShapeId) -> Option<Value> {
         let key = PropertyKey::symbol(self.well_known_symbols.get(WellKnownSymbol::Species)?);
         if let Some(slot) = self.property_shape_slot(shape, key)
             && !self.shape_is_dictionary(shape)

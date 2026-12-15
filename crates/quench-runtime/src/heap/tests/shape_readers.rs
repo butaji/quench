@@ -5,6 +5,7 @@ use crate::{
     code_dependencies::{DependentCode, SlotDependency},
     typed_ir::Type,
 };
+use quench_edge::ShapeId;
 
 #[test]
 fn shape_departures_retire_readers_through_each_storage_path() {
@@ -212,7 +213,7 @@ fn subscribe_publication_reader(heap: &mut Heap) -> Rc<dyn DependentCode> {
     let reader: Rc<dyn DependentCode> = Rc::new(PublicationReader(std::cell::Cell::new(true), Default::default()));
     assert!(heap.subscribe_slot(
         SlotDependency {
-            shape: 1,
+            shape: ShapeId::from_raw(1),
             slot: 0,
             ty: Type::INT32,
             layout: None,
@@ -289,16 +290,16 @@ fn an_unchanged_slot_cannot_republish_a_departed_referent_shape() {
     heap.alloc_object_with_properties(Value::NULL, 4, &[stable]);
     heap.track_slot_representations(&layouts);
     let dependency = SlotDependency {
-        shape: 1,
+        shape: ShapeId::from_raw(1),
         slot: 0,
-        ty: Type::direct_object(2),
+        ty: Type::direct_object(ShapeId::from_raw(2)),
         layout: heap.slot_layout(1, 0),
     };
     let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
     assert!(heap.subscribe_slot_observation(dependency, &reader));
     assert!(heap.subscribe_shape(2, &reader));
     heap.set_object_shape(target, 3);
-    assert_eq!(heap.slot_type(4, 0), Type::direct_object(3));
+    assert_eq!(heap.slot_type(4, 0), Type::direct_object(ShapeId::from_raw(3)));
     assert!(!reader.is_published());
     let later: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
     assert!(!heap.subscribe_slot_observation(dependency, &later));
@@ -306,7 +307,7 @@ fn an_unchanged_slot_cannot_republish_a_departed_referent_shape() {
     assert_eq!(heap.slot_layout(1, 0), None);
     assert_eq!(heap.unrepresented_slots(), 0);
     heap.track_slot_representations(&layouts);
-    assert_eq!(heap.slot_type(1, 0), Type::direct_object(3));
+    assert_eq!(heap.slot_type(1, 0), Type::direct_object(ShapeId::from_raw(3)));
     assert_eq!(heap.unrepresented_slots(), 0);
 }
 
@@ -321,9 +322,9 @@ fn a_prototype_relink_revokes_only_the_referent_layout() {
     heap.mark_prototype(parent);
     heap.track_slot_representations(&layouts);
     let original = SlotDependency {
-        shape: 1,
+        shape: ShapeId::from_raw(1),
         slot: 0,
-        ty: Type::direct_object(2),
+        ty: Type::direct_object(ShapeId::from_raw(2)),
         layout: heap.slot_layout(1, 0),
     };
     assert!(original.layout.is_some());

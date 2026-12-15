@@ -142,7 +142,7 @@ impl crate::staged::requicken_trait::Requicken for StencilStage {
     type Row = ();
 
     #[inline(always)]
-    fn requicken(&mut self, _record: (), _to: (), _miss: ()) -> Option<()> {
+    fn requicken<A: Copy>(&mut self, _record: (), _to: (), _assumed: A, _miss: ()) -> Option<()> {
         None
     }
 }

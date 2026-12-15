@@ -1,6 +1,7 @@
 //! The mark callback's visit of one object's shape (`ParallelShapeTrace::append`).
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl ParallelShapeTrace<'_> {
     // Called once per marked object: a shape already seen with no owned roots to add is the
@@ -10,13 +11,13 @@ impl ParallelShapeTrace<'_> {
         &self,
         trace_kind: GcTraceKind,
         owner: Value,
-        shape: u32,
+        shape: ShapeId,
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
         let (word, mask) = (
-            shape as usize / u64::BITS as usize,
-            1_u64 << (shape % u64::BITS),
+            shape.index() / u64::BITS as usize,
+            1_u64 << (shape.index() % u64::BITS as usize),
         );
         if !prototype
             && trace_kind != GcTraceKind::VerifyFull
@@ -33,15 +34,15 @@ impl ParallelShapeTrace<'_> {
         &self,
         trace_kind: GcTraceKind,
         owner: Value,
-        shape: u32,
+        shape: ShapeId,
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
         // The constructor bit follows the shape bit for every shape: set, a non-prototype
         // holder has nothing to add, so a shape already seen costs one load.
         let (word, mask) = (
-            shape as usize / u64::BITS as usize,
-            1_u64 << (shape % u64::BITS),
+            shape.index() / u64::BITS as usize,
+            1_u64 << (shape.index() % u64::BITS as usize),
         );
         if prototype
             || trace_kind == GcTraceKind::VerifyFull

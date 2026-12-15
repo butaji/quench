@@ -16,7 +16,7 @@ mod reals;
 pub use reals::Reals;
 mod representation;
 pub use lattice::{ANY_LANGUAGES, Languages, Type, TypeKind, language_bit};
-pub use quench_edge::Lattice;
+pub use quench_edge::{Lattice, ShapeId};
 pub use representation::Representation;
 mod layout_set;
 mod slot_type;

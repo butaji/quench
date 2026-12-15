@@ -4,13 +4,14 @@ use super::Object;
 use crate::heap::extras_arena::ExtrasArena;
 use crate::value::Value;
 use crate::value_vec::{INLINE_PROPERTY_COUNT, ValueArena, ValueVec};
+use quench_edge::ShapeId;
 
 #[test]
 fn out_of_line_extras_preserve_inline_values_and_clone_state() {
     let inline: [Value; INLINE_PROPERTY_COUNT] =
         std::array::from_fn(|slot| Value::integer(11 + 2 * slot as i32));
     let mut object =
-        Object::with_property_storage(Value::NULL, ValueVec::inline_property_storage(7), inline);
+        Object::with_property_storage(Value::NULL, ValueVec::inline_property_storage(ShapeId::from_raw(7)), inline);
     object.set_arguments_object();
     assert!(object.is_arguments_object());
     assert_eq!(object.shape(), 7);

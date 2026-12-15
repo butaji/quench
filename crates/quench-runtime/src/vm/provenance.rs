@@ -1,6 +1,7 @@
 //! Immutable creation names share the shape's lifetime and property transitions.
 use super::shape_memo::shape_key_index;
 use super::*;
+use quench_edge::ShapeId;
 
 #[path = "provenance/constructed_names.rs"]
 mod constructed_names;
@@ -22,7 +23,7 @@ pub(super) struct FunctionNameShapes {
 }
 
 impl FunctionNameShapes {
-    fn get(&self, shape: u32, name: Atom) -> Option<u32> {
+    fn get(&self, shape: ShapeId, name: Atom) -> Option<u32> {
         self.entries
             .get(shape_key_index(
                 shape,
@@ -33,7 +34,7 @@ impl FunctionNameShapes {
             .map(|(_, _, named)| named)
     }
 
-    fn record(&self, shape: u32, name: Atom, named: u32) {
+    fn record(&self, shape: ShapeId, name: Atom, named: u32) {
         self.entries.set(
             shape_key_index(shape, name, FUNCTION_NAME_SHAPE_ENTRIES.trailing_zeros()),
             (shape, name, named),
@@ -51,7 +52,7 @@ impl FunctionNameShapes {
 /// renumber shapes or reuse a dead constructor's cell and so clears every entry.
 #[derive(Clone, Copy)]
 pub(super) struct ConstructedShape {
-    shape: u32,
+    shape: ShapeId,
     constructor: Value,
     new_target_is_base: bool,
     constructed: u32,
@@ -63,7 +64,7 @@ pub(super) const CONSTRUCTED_SHAPE_ENTRIES: usize = 64;
 impl ConstructedShape {
     /// An entry no construction matches: no constructor is `undefined`.
     pub(super) const EMPTY: Self = Self {
-        shape: u32::MAX,
+        shape: ShapeId::MAX,
         constructor: Value::UNDEFINED,
         new_target_is_base: false,
         constructed: u32::MAX,
@@ -74,7 +75,7 @@ impl ConstructedShape {
         // Heap handles differ in their low payload bits; the shape separates one
         // constructor's bases.
         let handle = self.constructor.heap_index().unwrap_or_default() as usize;
-        (handle ^ self.shape as usize) & (CONSTRUCTED_SHAPE_ENTRIES - 1)
+        (handle ^ self.shape.index()) & (CONSTRUCTED_SHAPE_ENTRIES - 1)
     }
 
     #[inline]
@@ -89,7 +90,7 @@ impl ConstructedShape {
 /// replays first: its function name, a reconfigured name or length, what constructed it.
 pub(super) fn metadata_transitions(
     shapes: &[Shape],
-    shape: u32,
+    shape: ShapeId,
 ) -> impl Iterator<Item = ShapeTransition> {
     let (function_name, constructed_name, name_reconfigured) = shape_names(shapes, shape);
     [
@@ -110,12 +111,12 @@ pub(super) fn metadata_transitions(
 
 pub(super) fn shape_names(
     shapes: &[Shape],
-    shape: u32,
+    shape: ShapeId,
 ) -> (Option<Atom>, Option<(Value, bool)>, bool) {
     let (mut function, mut constructed) = (None, None);
     let mut current = Some(shape);
     while let Some(id) = current {
-        let shape = &shapes[id as usize];
+        let shape = &shapes[id.index()];
         match shape.transition {
             ShapeTransition::FunctionName { name } if function.is_none() => function = Some(name),
             ShapeTransition::Constructed {
@@ -129,14 +130,14 @@ pub(super) fn shape_names(
     (
         function,
         constructed,
-        shapes[shape as usize].facts.name_reconfigured(),
+        shapes[shape.index()].facts.name_reconfigured(),
     )
 }
 
 /// Whether a function at `shape` still holds the native `name` (or `length`) info that a named
 /// read of that key makes visible: it is named and that key is not reconfigured.
-fn native_info_intact(shapes: &[Shape], shape: u32, name: bool) -> bool {
-    let facts = shapes[shape as usize].facts;
+fn native_info_intact(shapes: &[Shape], shape: ShapeId, name: bool) -> bool {
+    let facts = shapes[shape.index()].facts;
     facts.function_named()
         && !if name {
             facts.name_reconfigured()
@@ -145,8 +146,8 @@ fn native_info_intact(shapes: &[Shape], shape: u32, name: bool) -> bool {
         }
 }
 
-pub(super) fn shape_function_length_reconfigured(shapes: &[Shape], shape: u32) -> bool {
-    shapes[shape as usize].facts.length_reconfigured()
+pub(super) fn shape_function_length_reconfigured(shapes: &[Shape], shape: ShapeId) -> bool {
+    shapes[shape.index()].facts.length_reconfigured()
 }
 
 impl Vm {
@@ -224,7 +225,7 @@ impl Vm {
         let Ok(slot) = u16::try_from(slot) else {
             return;
         };
-        let plain = |vm: &Self, shape: u32| !vm.shape_is_dictionary(shape);
+        let plain = |vm: &Self, shape: ShapeId| !vm.shape_is_dictionary(shape);
         if after != before
             && plain(self, before)
             && plain(self, after)
@@ -259,14 +260,14 @@ impl Vm {
         self.append_function_name(function, shape, name);
     }
 
-    fn append_function_name(&mut self, function: Value, shape: u32, name: Atom) {
+    fn append_function_name(&mut self, function: Value, shape: ShapeId, name: Atom) {
         let named = self.function_name_shape(shape, name);
         self.heap.set_object_shape(function, named);
     }
 
     /// `shape` with the original function name `name` recorded (`ShapeTransition::FunctionName`),
     /// through the transitions it remembers (`function_name_shapes`).
-    pub(super) fn function_name_shape(&mut self, shape: u32, name: Atom) -> u32 {
+    pub(super) fn function_name_shape(&mut self, shape: ShapeId, name: Atom) -> ShapeId {
         if let Some(named) = self.shape.function_name.get(shape, name) {
             return named;
         }

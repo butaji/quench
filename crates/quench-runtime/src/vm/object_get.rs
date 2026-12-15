@@ -3,6 +3,7 @@ use super::*;
 use crate::heap::PrivateBrand;
 use crate::vm::private_slots::refusals::PrivateAccess;
 use std::ops::ControlFlow;
+use quench_edge::ShapeId;
 
 mod chain_steps;
 mod function_reflection;
@@ -25,7 +26,7 @@ mod species_diagnostics;
 /// than a chain's cell.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct SpeciesSlotProof {
-    shape: u32,
+    shape: ShapeId,
     slot: usize,
 }
 

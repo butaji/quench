@@ -1,6 +1,7 @@
 //! RegExp builtins: builtin layout.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub(super) fn regexp_builtin_receiver_matcher(
@@ -42,7 +43,7 @@ impl Vm {
         symbol: Value,
         realm: Value,
         proto: Value,
-        receiver_shape: u32,
+        receiver_shape: ShapeId,
     ) -> Option<Option<Value>> {
         let layout = self.regexp.symbol_layouts.iter().find(|layout| {
             layout.symbol == symbol
@@ -285,7 +286,7 @@ impl Vm {
     pub(super) fn prove_regexp_exec(
         &self,
         intrinsics: &RegExpIntrinsics,
-        shape: u32,
+        shape: ShapeId,
     ) -> Option<usize> {
         let exec = PropertyKey::string(self.atom.runtime.regexp_exec);
         if self.property_shape_slot(shape, exec).is_some() {

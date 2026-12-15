@@ -3,6 +3,7 @@
 use super::*;
 use crate::compiled::base_region::arg_facts::{ArgFacts, Forget, ReturnFact};
 use quench_rows::effects::CallEffects;
+use quench_edge::ShapeId;
 
 /// An operand: a register of the activation or a constant `Value` word.
 #[derive(Clone, Copy)]
@@ -20,7 +21,7 @@ pub enum Source {
 /// from the link the answer was read through, whose layouts it holds (Stable facts).
 #[derive(Clone, Copy)]
 pub struct Folded {
-    pub shape: u32,
+    pub shape: ShapeId,
     pub link: u32,
     pub holder: u32,
     pub depth: u8,
@@ -45,7 +46,7 @@ impl Folded {
 /// slot's byte offset in the prototype's arena run (`Heap::IcGetHolder`'s holes 2 to 4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HolderArm {
-    pub shape: u32,
+    pub shape: ShapeId,
     pub holder: u32,
     pub offset: u64,
 }

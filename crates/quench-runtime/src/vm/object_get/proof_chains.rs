@@ -1,6 +1,7 @@
 //! Vm object get: proof chains.
 
 use super::*;
+use quench_edge::LayoutId;
 
 #[path = "proof_chains/chain_cells.rs"]
 mod chain_cells;
@@ -268,7 +269,7 @@ impl Vm {
     /// `next` (`Next`). `None` where a read the walk needs is missing.
     fn prove_link_step(
         &mut self,
-        layout: u32,
+        layout: LayoutId,
         key: PropertyKey,
         prototype: Value,
         depth: u8,
@@ -348,7 +349,7 @@ impl Vm {
     /// `depth`-th prototype holds it and the chain's subjects hold the entry.
     fn prove_accessor_link(
         &mut self,
-        layout: u32,
+        layout: LayoutId,
         key: PropertyKey,
         prototype: Value,
         depth: u8,
@@ -375,7 +376,7 @@ impl Vm {
     /// it recorded the answer.
     pub(super) fn prove_symbol_chain(
         &mut self,
-        layout: u32,
+        layout: LayoutId,
         key: PropertyKey,
         prototype: Value,
         depth: u8,
@@ -410,7 +411,7 @@ impl Vm {
     /// The rewrite takes the same entry, which the chain's subjects already hold.
     pub(super) fn refine_getter_fact(
         &self,
-        layout: u32,
+        layout: LayoutId,
         key: PropertyKey,
         depth: u8,
         slot: u32,

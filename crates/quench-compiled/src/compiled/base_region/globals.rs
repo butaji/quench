@@ -27,6 +27,7 @@ use quench_runtime::code_dependencies::SlotDependency;
 use quench_runtime::tier_surface::{GlobalFact, GlobalLayoutFact};
 use quench_runtime::typed_ir::Type;
 use quench_runtime::vm::global_facts::{GlobalRead, GlobalSlot, LexicalSlot, StableCell};
+use quench_edge::ShapeId;
 
 /// The global object's slot a row holds: the fact the VM took (`Vm::stable_global_slot`) and the
 /// record id the object is named by.
@@ -301,8 +302,8 @@ pub fn held_slot_types(decoded: &[Decoded]) -> Box<[SlotDependency]> {
 
 /// The exact shapes of the objects a row's typed object read (`Decoded::typed` of one exact shape) loads: the object in
 /// the slot leaves its shape with no store into the slot, so the code holds each shape (`StableFacts::shapes`).
-pub fn held_object_shapes(decoded: &[Decoded]) -> Box<[u32]> {
-    let mut shapes: Vec<u32> = decoded
+pub fn held_object_shapes(decoded: &[Decoded]) -> Box<[ShapeId]> {
+    let mut shapes: Vec<ShapeId> = decoded
         .iter()
         .filter_map(|row| row.typed?.ty.object_shape())
         .collect();

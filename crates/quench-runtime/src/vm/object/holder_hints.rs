@@ -1,6 +1,7 @@
 //! Holder, string and number hints: operands, hit tests and the steps that hold them.
 
 use super::*;
+use quench_edge::LayoutId;
 
 /// Each field of the record's mode holds a one-based hint index. Empty arms
 /// remain available for insertion, and a retired arm can reuse its allocation.
@@ -146,13 +147,13 @@ impl Vm {
         (!(self.proto_mutated_after_nil() && self.has_metatable(data))).then_some(data)
     }
 
-    /// The layout id (`Object::hint_shape`) of any receiver with an object part a hint reads
+    /// The layout id (`Object::hint_layout`) of any receiver with an object part a hint reads
     /// (`hinted_receiver`): a direct object or array, a function, a collection, DataView or
     /// buffer. A generated read row guards it with `IcOp::GuardLayout`, one compare that
     /// proves the shape, form and prototype link of a function's or cell's record too.
-    pub(in crate::vm) fn receiver_layout_hint(&self, object: Value) -> Option<u32> {
+    pub(in crate::vm) fn receiver_layout_hint(&self, object: Value) -> Option<LayoutId> {
         self.hinted_receiver(object)
-            .map(crate::heap::Object::hint_shape)
+            .map(crate::heap::Object::hint_layout)
     }
 
     /// Makes `value`, which the immediate prototype of the direct object or array `object`

@@ -1,5 +1,6 @@
 use crate::Value;
 use crate::bitset::BitSet;
+use quench_edge::ShapeId;
 use crate::code_dependencies::{self as deps, space};
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
 use crate::typed_ir::{Referent, SlotObservation, SlotType};
@@ -272,16 +273,17 @@ impl ValueVec {
     }
 
     #[inline]
-    pub(crate) const fn inline_property_storage(shape: u32) -> Self {
+    pub(crate) const fn inline_property_storage(shape: ShapeId) -> Self {
         Self {
             start: INLINE_PROPERTY_START,
-            auxiliary: shape,
+            auxiliary: shape.raw(),
         }
     }
 
+    /// The shape the packed auxiliary word encodes (`set_shape`).
     #[inline]
-    pub(crate) const fn auxiliary(self) -> u32 {
-        self.auxiliary & SHAPE_MASK
+    pub(crate) const fn shape(self) -> ShapeId {
+        ShapeId::from_raw(self.auxiliary & SHAPE_MASK)
     }
 
     /// The auxiliary word with its dictionary and exotic bits, without its storage form (nor the
@@ -305,9 +307,10 @@ impl ValueVec {
     }
 
     #[inline]
-    pub(crate) fn set_auxiliary(&mut self, value: u32) {
+    pub(crate) fn set_shape(&mut self, shape: ShapeId) {
         // The last shape stays unused, so a dictionary vector's exact auxiliary
         // (`exact_auxiliary`) never equals the all-ones sentinel caches record as "none".
+        let value = shape.raw();
         assert!(value < SHAPE_LIMIT, "object shape table exhausted");
         self.auxiliary = (self.auxiliary & !SHAPE_MASK) | value;
     }
@@ -409,7 +412,7 @@ pub(crate) struct ValueArena {
     /// its `shape_chains` index in `chain_owners`, which names, per slot, the shape that added
     /// it. A child that appends a slot at its parent's chain end shares that chain.
     shape_chains: Vec<u32>,
-    chain_owners: Vec<u32>,
+    chain_owners: Vec<ShapeId>,
     /// Per owner shape, compact content types, maintained by every store: a host write joins its
     /// value's class before it lands (`note_slot_value`, `note_shape_value`, `note_plan_values`,
     /// publication's `join_object_slot_values`), a native raw write is admitted before it is

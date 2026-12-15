@@ -7,6 +7,7 @@
 //! makes no shape per delete and offers no hint (`Vm::owned_shape_edits_in_place`).
 use super::*;
 use crate::snapshot::{SnapshotError, SnapshotResult};
+use quench_edge::ShapeId;
 
 /// The deletes and descriptor edits of an owned dictionary that make a shape of their own.
 const SHAPE_MAKING_EDITS: u8 = 8;
@@ -46,7 +47,7 @@ fn facts_with(facts: ShapeFacts, slots: &[SlotEntry]) -> ShapeFacts {
 /// The owned dictionary after `parent` of `storage_len` slots, which `index` holds: one shape
 /// however many there are, as its index, not its chain, holds them.
 fn owned_dictionary_shape(
-    parent: u32,
+    parent: ShapeId,
     facts: ShapeFacts,
     storage_len: usize,
     index: Box<ShapeLookupIndex>,
@@ -65,8 +66,8 @@ fn owned_dictionary_shape(
 
 /// The slots of owned dictionary `shape` from its index, which holds what its chain does not.
 /// Read by collections, which only read initialized indexes.
-pub(in crate::vm) fn owned_slots(shapes: &[Shape], shape: u32) -> Option<Vec<SlotEntry>> {
-    let entry = &shapes[shape as usize];
+pub(in crate::vm) fn owned_slots(shapes: &[Shape], shape: ShapeId) -> Option<Vec<SlotEntry>> {
+    let entry = &shapes[shape.index()];
     is_owned(entry)
         .then(|| entry.lookup_index.get())
         .flatten()
@@ -78,27 +79,31 @@ pub(in crate::vm) fn owned_slots(shapes: &[Shape], shape: u32) -> Option<Vec<Slo
 pub(in crate::vm) fn rebuild_owned_dictionary(
     old_shapes: &[Shape],
     old_accessors: &[ShapeAccessors],
-    old_shape: u32,
+    old_shape: ShapeId,
     shapes: &mut Vec<Shape>,
+    ids: &mut ShapeMint,
     accessors: &mut Vec<ShapeAccessors>,
-    parent: u32,
-) -> Option<u32> {
+    parent: ShapeId,
+) -> Option<ShapeId> {
     let slots: Vec<SlotEntry> = (owned_slots(old_shapes, old_shape)?.into_iter())
         .map(|entry| {
             entry.map(|(key, attributes)| (key, attributes.rehomed(old_accessors, accessors)))
         })
         .collect();
     let (facts, index) = (
-        facts_with(shapes[parent as usize].facts, &slots),
+        facts_with(shapes[parent.index()].facts, &slots),
         Box::new(ShapeLookupIndex::from_slots(&slots)),
     );
+    let id = ids.mint();
     shapes.push(owned_dictionary_shape(parent, facts, slots.len(), index));
-    Some(u32::try_from(shapes.len() - 1).expect("object shape table exhausted"))
+    Some(id)
 }
 
 /// Every owned dictionary's slots, for a snapshot.
-pub(in crate::vm) fn owned_dictionaries(shapes: &[Shape]) -> Vec<(u32, Vec<SlotEntry>)> {
-    (0..shapes.len() as u32)
+pub(in crate::vm) fn owned_dictionaries(shapes: &[Shape]) -> Vec<(ShapeId, Vec<SlotEntry>)> {
+    // The table's entries are its ids: each index is the dense id the table minted it.
+    (0..shapes.len())
+        .map(|index| ShapeId::from_raw(index as u32))
         .filter_map(|id| Some((id, owned_slots(shapes, id)?)))
         .collect()
 }
@@ -107,11 +112,11 @@ pub(in crate::vm) fn owned_dictionaries(shapes: &[Shape]) -> Vec<(u32, Vec<SlotE
 /// descriptors introduced.
 pub(in crate::vm) fn restore_owned_dictionaries(
     shapes: &mut [Shape],
-    owned: Vec<(u32, Vec<SlotEntry>)>,
+    owned: Vec<(ShapeId, Vec<SlotEntry>)>,
 ) -> SnapshotResult<()> {
     for (id, slots) in owned {
         let shape = shapes
-            .get_mut(id as usize)
+            .get_mut(id.index())
             .ok_or_else(|| SnapshotError("snapshot dictionary names no shape".into()))?;
         shape.facts = facts_with(shape.facts, &slots);
         shape.lookup_index = OnceCell::from(Box::new(ShapeLookupIndex::from_slots(&slots)));
@@ -130,10 +135,10 @@ impl Vm {
     /// and the next round made again.
     pub(in crate::vm) fn owned_dictionary_edit(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         transition: ShapeTransition,
-    ) -> Option<u32> {
-        if !is_owned(&self.shapes[shape as usize]) {
+    ) -> Option<ShapeId> {
+        if !is_owned(&self.shapes[shape.index()]) {
             return None;
         }
         let added = match transition {
@@ -141,12 +146,12 @@ impl Vm {
             ShapeTransition::Delete { .. } | ShapeTransition::Descriptor { .. } => 0,
             _ => return None,
         };
-        if self.shapes[shape as usize].lookup_index.get().is_none() {
+        if self.shapes[shape.index()].lookup_index.get().is_none() {
             let index = Box::new(derive_shape_lookup_index(&self.shapes, shape));
-            self.shapes[shape as usize].lookup_index = OnceCell::from(index);
+            self.shapes[shape.index()].lookup_index = OnceCell::from(index);
         }
         if added == 0 {
-            let index = self.shapes[shape as usize]
+            let index = self.shapes[shape.index()]
                 .lookup_index
                 .get_mut()
                 .expect("an owned dictionary has its index");
@@ -155,21 +160,21 @@ impl Vm {
             }
             index.edits += 1;
         }
-        let storage_len = self.shapes[shape as usize].storage_len() + added;
+        let storage_len = self.shapes[shape.index()].storage_len() + added;
         Some(self.append_shape(shape, transition, storage_len))
     }
 
     /// `transition` applied to owned dictionary `shape` in place: its index and facts change,
     /// and it stays `shape`, which offers no hint (`owned_shape_edits_in_place`).
-    fn edit_owned_in_place(&mut self, shape: u32, transition: ShapeTransition) -> u32 {
-        let index = self.shapes[shape as usize]
+    fn edit_owned_in_place(&mut self, shape: ShapeId, transition: ShapeTransition) -> ShapeId {
+        let index = self.shapes[shape.index()]
             .lookup_index
             .take()
             .expect("an owned dictionary has its index");
         let index = index
             .extended_by(transition)
             .expect("an owned dictionary deletes only keys it holds");
-        let entry = &mut self.shapes[shape as usize];
+        let entry = &mut self.shapes[shape.index()];
         entry.lookup_index = OnceCell::from(index);
         entry.facts = entry.facts.extended_by(transition);
         shape
@@ -177,8 +182,8 @@ impl Vm {
 
     /// Whether `shape` is an owned dictionary past its shape-making edits, which its deletes and
     /// descriptor edits change in place: no hint may name it (`Vm::own_data_field_hint`).
-    pub(in crate::vm) fn owned_shape_edits_in_place(&self, shape: u32) -> bool {
-        let entry = &self.shapes[shape as usize];
+    pub(in crate::vm) fn owned_shape_edits_in_place(&self, shape: ShapeId) -> bool {
+        let entry = &self.shapes[shape.index()];
         is_owned(entry)
             && entry
                 .lookup_index
@@ -190,11 +195,11 @@ impl Vm {
     /// dictionary mode when it leads there, and cached under `key` unless it is owned.
     pub(in crate::vm) fn append_transition_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         key: Option<ShapeTransitionKey>,
         transition: ShapeTransition,
         next_storage_len: usize,
-    ) -> u32 {
+    ) -> ShapeId {
         let mut next = self.append_shape(shape, transition, next_storage_len);
         // A property-count dictionary stands for the add in the cache (`shape_transitions::origin`),
         // so every object taking it shares it; a deletion-pattern one is its object's own.
@@ -205,7 +210,7 @@ impl Vm {
                 next_storage_len,
             );
         }
-        if let Some(key) = key.filter(|_| !is_owned(&self.shapes[next as usize])) {
+        if let Some(key) = key.filter(|_| !is_owned(&self.shapes[next.index()])) {
             self.shape
                 .transitions
                 .insert(&mut self.shapes, shape, key, next);
@@ -222,13 +227,13 @@ impl Vm {
     /// The deletes and vacated rebuilds on `shape`'s chain, counted back to the last shape
     /// without any (`ShapeFacts::deletions`) and capped past `SHARED_DELETIONS`. Walked only
     /// when a delete makes a shape the transition cache did not hold.
-    fn chain_deletions(&self, shape: u32) -> usize {
+    fn chain_deletions(&self, shape: ShapeId) -> usize {
         let mut count = 0;
         let mut cursor = Some(shape);
         while let Some(id) = cursor
             && count <= SHARED_DELETIONS
         {
-            let entry = &self.shapes[id as usize];
+            let entry = &self.shapes[id.index()];
             if !entry.facts.deletions() {
                 break;
             }
@@ -240,10 +245,10 @@ impl Vm {
 
     fn dictionary_step(
         &self,
-        shape: u32,
+        shape: ShapeId,
         transition: ShapeTransition,
     ) -> Option<DictionaryTrigger> {
-        let entry = &self.shapes[shape as usize];
+        let entry = &self.shapes[shape.index()];
         let storage_len = entry.storage_len();
         match transition {
             _ if entry.is_dictionary() => None,
@@ -276,14 +281,14 @@ impl Vm {
     /// properties in definition order, once most of its slots are vacated. Adds append slots,
     /// so an object used as a map otherwise kept one for every key it ever held: its storage,
     /// for-in and collections grew with every add, however few properties it kept.
-    pub(in crate::vm) fn pack_owned_dictionary(&mut self, object: Value, shape: u32) {
-        let storage_len = self.shapes[shape as usize].storage_len();
-        if !is_owned(&self.shapes[shape as usize])
+    pub(in crate::vm) fn pack_owned_dictionary(&mut self, object: Value, shape: ShapeId) {
+        let storage_len = self.shapes[shape.index()].storage_len();
+        if !is_owned(&self.shapes[shape.index()])
             || !mostly_vacated(storage_len, self.shape_entry_count(shape))
         {
             return;
         }
-        let Some(mut index) = self.shapes[shape as usize].lookup_index.take() else {
+        let Some(mut index) = self.shapes[shape.index()].lookup_index.take() else {
             return;
         };
         let values = self.packed_values(object, &mut index);
@@ -291,21 +296,22 @@ impl Vm {
         let parent = provenance::metadata_transitions(&self.shapes, shape)
             .collect::<Vec<_>>()
             .into_iter()
-            .fold(0, |parent, transition| {
+            .fold(ROOT_SHAPE, |parent, transition| {
                 self.append_cached_shape_transition(parent, transition)
             });
-        let packed_shape = u32::try_from(self.shapes.len()).expect("object shape table exhausted");
+        let packed_shape = self.shape_ids.mint();
         let child = owned_dictionary_shape(
             parent,
-            self.shapes[shape as usize].facts,
+            self.shapes[shape.index()].facts,
             values.len(),
             index,
         );
+        debug_assert_eq!(packed_shape.index(), self.shapes.len());
         self.shapes.push(child);
         self.heap.register_property_shape(
             packed_shape,
             values.len(),
-            Some((parent, self.shapes[parent as usize].storage_len())),
+            Some((parent, self.shapes[parent.index()].storage_len())),
         );
         self.heap
             .initialize_object_properties(object, packed_shape, &values);

@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::heap::element_arena::ElementRun;
+use quench_edge::LayoutId;
 
 mod indexed_store;
 
@@ -25,7 +26,7 @@ impl ArrayObject {
         // The layout depends on the prototype alone: the last one's is kept, so a run of new
         // arrays (every literal of one realm) interns nothing.
         #[thread_local]
-        static mut LAST: [(u32, u32); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, 0); LAYOUT_MEMO_ENTRIES];
+        static mut LAST: [(u32, LayoutId); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, LayoutId::from_raw(0)); LAYOUT_MEMO_ENTRIES];
         let meta = Object::encode_array_proto(prototype) | OBJECT_ARRAY;
         let at = crate::fibonacci::slot32(meta, LAYOUT_MEMO_ENTRIES.trailing_zeros());
         // SAFETY: this thread's own memo; no reference to it outlives the read.
@@ -77,13 +78,13 @@ impl ArrayObject {
         // Without extras before or after, the array form is a function of the object's layout
         // alone (its payload ends as the empty position): the last ones are kept.
         #[thread_local]
-        static mut LAST: [(u32, u32); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, 0); LAYOUT_MEMO_ENTRIES];
+        static mut LAST: [(u32, LayoutId); LAYOUT_MEMO_ENTRIES] = [(u32::MAX, LayoutId::from_raw(0)); LAYOUT_MEMO_ENTRIES];
         let input = object.layout;
-        let at = crate::fibonacci::slot32(input, LAYOUT_MEMO_ENTRIES.trailing_zeros());
+        let at = crate::fibonacci::slot32(input.raw(), LAYOUT_MEMO_ENTRIES.trailing_zeros());
         let plain = !object.has_extras();
         // SAFETY: this thread's own memo; no reference to it outlives the read.
         let (key, layout) = unsafe { (*std::ptr::addr_of!(LAST))[at] };
-        if plain && key == input {
+        if plain && key == input.raw() {
             debug_assert!(
                 object
                     .inline_properties(extras)
@@ -101,7 +102,7 @@ impl ArrayObject {
         if plain && !object.has_extras() {
             debug_assert_eq!({ object.payload }, u64::from(EMPTY_POSITION));
             // SAFETY: as above.
-            unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (input, object.layout) };
+            unsafe { (*std::ptr::addr_of_mut!(LAST))[at] = (input.raw(), object.layout) };
         }
         Self::attach(object, elements, extras)
     }
@@ -119,7 +120,7 @@ impl ArrayObject {
                     .is_some_and(|values| values.iter().all(|value| value.is_undefined()))
             );
             let mut properties = ValueVec::new();
-            properties.set_auxiliary(current.auxiliary());
+            properties.set_shape(current.shape());
             properties.preserve_integrity_from(current);
             object.initialize_properties(properties, extras, arena);
         }

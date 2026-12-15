@@ -1,4 +1,5 @@
 use super::*;
+use quench_edge::ShapeId;
 
 /// The forwarding layers `Vm::forwarded_call` peels from one call: an uncurried builtin is
 /// two (its bound `call`, then `call`); more is left to the general call path, which needs
@@ -185,7 +186,7 @@ impl Vm {
 
     /// The slots of a bound function's three words in `shape`'s layout: the layout
     /// `bound_parts_layout` keeps when it is `shape`'s, else found by name once per shape.
-    fn bound_parts_slots(&self, shape: u32) -> Option<[u16; 3]> {
+    fn bound_parts_slots(&self, shape: ShapeId) -> Option<[u16; 3]> {
         match self.shape.bound_parts_layout.get() {
             Some((layout, slots)) if layout == shape => Some(slots),
             _ => {

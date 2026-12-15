@@ -1,6 +1,7 @@
 //! TypedArray builtins: geometry.
 
 use super::*;
+use quench_edge::{ShapeId, LayoutId};
 
 impl Vm {
     /// A read of a geometry name (`AtomClass::VIRTUAL_FIELD`) from typed array, DataView,
@@ -51,8 +52,8 @@ impl Vm {
     #[inline(never)]
     pub(super) fn prove_geometry_getter(
         &mut self,
-        layout: u32,
-        shape: u32,
+        layout: LayoutId,
+        shape: ShapeId,
         prototype: Value,
         atom: Atom,
     ) -> Option<Native> {

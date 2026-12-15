@@ -4,6 +4,7 @@ use super::*;
 use crate::vm::memo_entry::MemoEntry;
 use crate::vm::pinned::Pinned;
 use quench_rows::cost::{DependencyClass, Unit};
+use quench_edge::ShapeId;
 
 #[path = "lane_methods/inputs.rs"]
 mod inputs;
@@ -182,7 +183,7 @@ pub struct LaneTier {
 #[derive(Default)]
 pub struct LaneDependencies {
     pub slots: Vec<crate::code_dependencies::SlotDependency>,
-    pub departure_shapes: Vec<u32>,
+    pub departure_shapes: Vec<ShapeId>,
     /// The field cache sites whose shape sets the loads read (`NativeFieldLoad::cache`): a step of one retires the code.
     pub field_caches: Vec<u32>,
     /// The direct callees' bodies, whose entries the code calls: a change of a Stable fact one of

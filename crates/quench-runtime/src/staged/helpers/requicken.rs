@@ -48,7 +48,7 @@ impl Requicken for Concrete {
     type Row = LaneRow;
 
     #[inline(always)]
-    fn requicken(&mut self, record: LaneRecord, to: LaneRow, _miss: ()) -> Option<()> {
+    fn requicken<A: Copy>(&mut self, record: LaneRecord, to: LaneRow, _assumed: A, _miss: ()) -> Option<()> {
         // SAFETY: the `LaneRecord` contract, which the lane that built `record` holds.
         unsafe { switch(record, to) };
         Some(())

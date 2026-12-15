@@ -1,5 +1,6 @@
 use super::array_view::{Match, Search};
 use super::*;
+use quench_edge::ShapeId;
 
 mod fill_copy_and_delete;
 mod push_and_append;
@@ -16,7 +17,7 @@ mod type_checks;
 /// clears it with the field caches.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct ArraySpeciesProof {
-    shape: u32,
+    shape: ShapeId,
     prototype: Value,
     constructor: Option<Value>,
 }

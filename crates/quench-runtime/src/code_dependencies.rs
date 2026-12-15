@@ -7,6 +7,7 @@ use crate::{
     typed_ir::{LayoutSet, Type},
 };
 use std::rc::{Rc, Weak};
+use quench_edge::ShapeId;
 
 pub trait DependentCode {
     fn is_published(&self) -> bool;
@@ -187,7 +188,7 @@ impl<T: 'static> RootedCode for PublishedCode<T> {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SlotDependency {
-    pub shape: u32,
+    pub shape: ShapeId,
     pub slot: u16,
     pub ty: Type,
     /// The layouts every value of the slot is a direct object of, where the code relies on them.
@@ -216,7 +217,7 @@ pub struct PrototypeChain {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct InstanceofFact {
     pub link: u32,
-    pub shape: u32,
+    pub shape: ShapeId,
     pub(crate) slot: u16,
     pub holder: u32,
     pub chain: PrototypeChain,

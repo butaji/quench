@@ -3,6 +3,7 @@
 use super::*;
 use crate::bitset::BitSet;
 use crate::heap::mutation::Integrity;
+use quench_edge::ShapeId;
 
 thread_local! {
     /// Shapes for which a stored layout may be stale. A reset of one heap cannot
@@ -221,25 +222,27 @@ impl Object {
     }
 
     #[inline]
-    pub fn shape(&self) -> u32 {
-        ValueVec::from_parts(0, self.aux()).auxiliary()
+    pub fn shape(&self) -> ShapeId {
+        ValueVec::from_parts(0, self.aux()).shape()
     }
     /// The shape with its dictionary and exotic bits (`ValueVec::exact_auxiliary`): a cache
     /// entry, which records only shapes, matches it exactly when it matches the shape of an
     /// ordinary object outside dictionary storage.
     #[inline(always)]
-    pub fn exact_shape(&self) -> u32 {
-        ValueVec::from_parts(0, self.aux()).exact_auxiliary()
+    pub fn exact_shape(&self) -> ShapeId {
+        ShapeId::from_raw(ValueVec::from_parts(0, self.aux()).exact_auxiliary())
     }
     /// The shape with its exotic bit and without its dictionary bit: a recorded shape
     /// matches it exactly when it matches the shape of an ordinary object, in whatever
     /// storage (`ValueVec::EXOTIC_ACCESS`).
     #[inline(always)]
-    pub(crate) fn ordinary_shape(&self) -> u32 {
-        self.aux()
-            & !(crate::value_vec::DICTIONARY_STORAGE
-                | crate::value_vec::STORAGE_FORM
-                | crate::value_vec::CONSTANT_FORM)
+    pub(crate) fn ordinary_shape(&self) -> ShapeId {
+        ShapeId::from_raw(
+            self.aux()
+                & !(crate::value_vec::DICTIONARY_STORAGE
+                    | crate::value_vec::STORAGE_FORM
+                    | crate::value_vec::CONSTANT_FORM),
+        )
     }
 
     /// An in-place layout change (prototype, integrity, storage, mark or extras).
@@ -250,15 +253,15 @@ impl Object {
 
     /// Both shape departures and in-place changes invalidate a stored layout.
     /// Withdraw the fact before notifying readers, including any active frames.
-    pub(crate) fn retire_shape_layout(shape: u32) {
+    pub(crate) fn retire_shape_layout(shape: ShapeId) {
         LAYOUT_UNSTABLE.with(|set| {
-            set.borrow_mut().insert_growing(shape as usize);
+            set.borrow_mut().insert_growing(shape.index());
         });
-        crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, shape);
+        crate::code_dependencies::retire(crate::code_dependencies::space::SHAPE, shape.raw());
     }
 
-    pub(crate) fn layout_unstable(shape: u32) -> bool {
-        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape as usize))
+    pub(crate) fn layout_unstable(shape: ShapeId) -> bool {
+        LAYOUT_UNSTABLE.with(|set| set.borrow().contains(shape.index()))
     }
 
     /// Whether code holds this object's values as constants (`value_vec::CONSTANT_FORM`).
@@ -298,7 +301,7 @@ impl Object {
     #[inline(always)]
     pub(crate) fn set_shape(
         &mut self,
-        shape: u32,
+        shape: ShapeId,
         arena: &mut ValueArena,
         extras: &mut ExtrasArena,
     ) {

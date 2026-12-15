@@ -142,10 +142,12 @@ use quench_runtime::vm::specializations::Specializations;
 /// A holderless load of `shape` at slot 0, minted as its cache site's shape specialization; `None` where the
 /// specialization is refused (a shape id past the fact's payload, such as a dictionary or missing receiver).
 fn shape_field_load(shape: u32) -> Option<NativeFieldLoad> {
+    // The test names its shapes by their raw ids, as an image's table does.
+    let shape = ShapeId::from_raw(shape);
     let specialization = *Specializations::default()
         .observe(
             Site::cache(0, 0),
-            Dep::shape(ShapeId::from_raw(shape)),
+            Dep::shape(shape),
             (SiteFact::Shape(shape), Observed::Shape(shape)),
         )?
         .specialization();

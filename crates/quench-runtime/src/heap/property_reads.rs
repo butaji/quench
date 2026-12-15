@@ -1,6 +1,7 @@
 //! Property reads and the write barrier: sparse reads, flat and shaped slot reads, and the field hits the caches use.
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Heap {
     #[inline]
@@ -114,7 +115,7 @@ impl Heap {
     pub(crate) unsafe fn own_field_hit(
         &self,
         object: &Object,
-        shape: u32,
+        shape: ShapeId,
         slot: u16,
     ) -> Option<Value> {
         // SAFETY: the caller's; the staged hit takes the arena form first, on one compare.
@@ -135,7 +136,7 @@ impl Heap {
     pub(crate) unsafe fn global_field_hit(
         &self,
         object: &Object,
-        shape: u32,
+        shape: ShapeId,
         slot: u16,
     ) -> Option<Value> {
         unsafe {
@@ -147,7 +148,7 @@ impl Heap {
             )
         }
     }
-    /// `own_field_hit` through a lane record's own-field hint (`Object::hint_shape`): `None`
+    /// `own_field_hit` through a lane record's own-field hint (`Object::hint_layout`): `None`
     /// on another exact shape or storage form.
     /// # Safety
     /// As for `own_field_hit`.

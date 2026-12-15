@@ -16,7 +16,7 @@ use crate::typed_ir::{Representation, Type};
 /// are plain (no extras, no narrow run); `None` (leaving at `miss`) otherwise. The word tells
 /// the storage form by its form bits (`object::storage_form`).
 ///
-/// A `hinted` store's `shape` is a lane record's hint, a layout id (`Object::hint_shape`):
+/// A `hinted` store's `shape` is a lane record's hint, a layout id (`Object::hint_layout`):
 /// one compare of the record's own word proves the shape and the form, which the id names, so
 /// the values are plain with no test, and the word is the id. Any other `shape` is a recorded
 /// one, which the word equals without its form bits, and the extras bit is tested apart.

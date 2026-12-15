@@ -34,7 +34,7 @@ pub(crate) fn settle_name_record(view: &LaneView, pc: usize, op: Op, lands: bool
     // SAFETY: `pc` is a record of the view, whose records live while its program does.
     let ip = unsafe { view.records().add(pc) };
     // SAFETY: `view`'s first record is the base of the view holding `ip`.
-    unsafe { requicken_at(view.records(), ip, handler) };
+    unsafe { requicken_at(view.records(), ip, handler, crate::dispatch_fast::rewrite::UNCONDITIONAL) };
 }
 
 /// The miss arm of a by-name read of kind `KIND` at `FLAG_PROBE`: its scope is left to the general path's read.

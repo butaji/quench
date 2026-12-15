@@ -73,7 +73,7 @@ mod tests {
         let record = heap.object(object).unwrap();
         let guard = record.guard_word();
         let header = crate::heap::layouts::word(guard as u32);
-        assert_eq!(guard as u32, record.hint_shape());
+        assert_eq!(guard as u32, record.hint_layout().raw());
         assert_eq!(
             header as u32 & !crate::staged::ic::FORM_BITS,
             record.exact_shape()

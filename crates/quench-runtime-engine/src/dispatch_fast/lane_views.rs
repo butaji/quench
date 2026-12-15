@@ -177,7 +177,7 @@ impl LaneView {
         (recompiles > 0 && self.warming()) || self.optimize_due()
     }
 
-    /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_shape`)
+    /// The own-field hint of the field record at `pc`, as the layout id (`Object::hint_layout`)
     /// of the receiver it last answered: what a specializer guards in one compare to read the
     /// record's storage form with no test (`NativeFieldLoad::formed`).
     /// `None` where the record holds no own hint, or is no hinted field record.

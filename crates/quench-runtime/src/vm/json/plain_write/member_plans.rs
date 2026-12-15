@@ -3,6 +3,7 @@
 //! (`Vm::json_plain_members`).
 
 use super::*;
+use quench_edge::ShapeId;
 
 impl Vm {
     /// The members of `value`'s (shape, prototype), derived on the first object of it: its
@@ -45,7 +46,7 @@ impl Vm {
     fn json_member_plan(
         &mut self,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
         w: &mut JsonWriter,
     ) -> Option<std::rc::Rc<[JsonMember]>> {
         // `json_plain_plan` decided that `value` is not a boxed primitive.

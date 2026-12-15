@@ -5,6 +5,7 @@ use super::super::Vm;
 use crate::ext_traits::*;
 use quench_runtime::test_host::TestHost;
 use quench_runtime::{Engine, Value};
+use quench_edge::ShapeId;
 #[path = "osr_retirement_tests/receiver_shapes.rs"]
 mod receiver_shapes;
 #[path = "osr_retirement_tests/typed_and_array_loops.rs"]
@@ -42,7 +43,7 @@ fn sum_and_objects(vm: &mut Vm) -> (Value, Value, Value) {
     (get("sum"), get("anchor"), get("list"))
 }
 
-fn depart(vm: &mut Vm, anchor: Value, shape: u32, round: i32) -> u32 {
+fn depart(vm: &mut Vm, anchor: Value, shape: ShapeId, round: i32) -> u32 {
     let atom = vm.intern_atom(&format!("extra-{round}"));
     let next = vm.transition_shape(shape, atom);
     vm.heap.property_add(anchor, Value::integer(round), next);

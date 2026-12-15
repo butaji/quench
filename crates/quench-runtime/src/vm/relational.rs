@@ -1,5 +1,6 @@
 use crate::heap::ProtoLink;
 use std::cmp::Ordering;
+use quench_edge::ShapeId;
 
 impl Vm {
     pub(super) fn compare_relational(
@@ -441,8 +442,8 @@ pub(super) fn compare_bigint_values(
 
 /// The `Vm::instanceof_constructor_layouts` entry a constructor of `shape` takes.
 #[inline]
-pub(super) fn instanceof_layout_index(shape: u32) -> usize {
-    shape as usize % INSTANCEOF_CONSTRUCTOR_LAYOUTS
+pub(super) fn instanceof_layout_index(shape: ShapeId) -> usize {
+    shape.index() % INSTANCEOF_CONSTRUCTOR_LAYOUTS
 }
 
 /// The `Vm::instanceof_inheriting_holders` entry of `holder`, by its cell.

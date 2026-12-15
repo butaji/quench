@@ -2,6 +2,7 @@
 //! attributes and roots of each shape's chain, and the mark bits set per shape.
 
 use super::*;
+use quench_edge::ShapeId;
 
 /// Parallel GC readers need only the immutable shape transition metadata.
 /// `Shape` also contains `Cell` and `OnceCell` caches, which this view never
@@ -30,13 +31,14 @@ impl ParallelShapeTrace<'_> {
     /// The mark callback sees every reachable object's shape, including shapes
     /// without symbol or accessor roots. Sweep needs no per-object shape list.
     /// Read the bitmap only after the mark workers have joined.
-    pub(super) fn live_shapes(&self) -> Vec<u32> {
+    pub(super) fn live_shapes(&self) -> Vec<ShapeId> {
         let mut shapes = Vec::new();
         for (word_index, word) in self.marked_shapes.iter().enumerate() {
             let mut marked = word.load(Ordering::Relaxed);
             while marked != 0 {
                 let bit = marked.trailing_zeros() as usize;
-                shapes.push((word_index * u64::BITS as usize + bit) as u32);
+                // The mark bitmap is indexed by table position: each marked bit is a shape's id.
+                shapes.push(ShapeId::from_raw((word_index * u64::BITS as usize + bit) as u32));
                 marked &= marked - 1;
             }
         }
@@ -55,14 +57,14 @@ impl ParallelShapeTrace<'_> {
     pub(super) fn append_shape_edges(
         &self,
         trace_kind: GcTraceKind,
-        shape: u32,
+        shape: ShapeId,
         prototype: bool,
         roots: &mut Vec<Value>,
     ) {
         let (index, verify, mask) = (
-            shape as usize,
+            shape.index(),
             trace_kind == GcTraceKind::VerifyFull,
-            1_u64 << (shape % u64::BITS),
+            1_u64 << (index % u64::BITS as usize),
         );
         let word = index / u64::BITS as usize;
         // SAFETY: the shape table is borrowed immutably until all workers join.
@@ -85,17 +87,17 @@ impl ParallelShapeTrace<'_> {
 
 pub(super) fn chain_shape_attributes(
     shapes: &[Shape],
-    shape: u32,
+    shape: ShapeId,
 ) -> Vec<Option<(property_key::PropertyKey, ShapeAttributes)>> {
     // Both vectors are sized exactly: collections call this for every rooted shape.
-    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id as usize].parent());
+    let ancestors = || std::iter::successors(Some(shape), |&id| shapes[id.index()].parent());
     let mut chain = Vec::with_capacity(ancestors().count());
     chain.extend(ancestors());
     chain.reverse();
 
-    let mut entries = Vec::with_capacity(shapes[shape as usize].storage_len());
+    let mut entries = Vec::with_capacity(shapes[shape.index()].storage_len());
     for id in chain {
-        match shapes[id as usize].transition {
+        match shapes[id.index()].transition {
             ShapeTransition::Add {
                 key, attributes, ..
             } => {
@@ -126,7 +128,7 @@ pub(super) fn chain_shape_attributes(
 fn append_shape_roots(
     shapes: &[Shape],
     accessors: &[ShapeAccessors],
-    shape: u32,
+    shape: ShapeId,
     roots: &mut Vec<Value>,
 ) {
     roots.extend(
@@ -183,7 +185,7 @@ impl Vm {
                 ShapeTransition::Constructed { constructor, .. } => constructor,
                 _ => shape
                     .parent()
-                    .map(|parent| constructors[parent as usize])
+                    .map(|parent| constructors[parent.index()])
                     .unwrap_or(Value::UNDEFINED),
             };
             constructors.push(constructor);

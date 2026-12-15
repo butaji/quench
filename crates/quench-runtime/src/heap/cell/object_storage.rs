@@ -7,6 +7,7 @@
 use super::*;
 use crate::heap::side_arena::NO_PART;
 use crate::typed_ir::Referent;
+use quench_edge::ShapeId;
 
 impl Object {
     /// Releases a dead object's storage in `arena` (`ValueArena::release`), and answers
@@ -181,7 +182,7 @@ impl Object {
     /// An object of `proto` and inline `shape` holding `values`, at most the inline slots and
     /// `undefined` past them; `None` when a value has no narrow form.
     #[inline(always)]
-    pub(crate) fn with_inline_values(proto: Value, shape: u32, values: &[Value]) -> Option<Self> {
+    pub(crate) fn with_inline_values(proto: Value, shape: ShapeId, values: &[Value]) -> Option<Self> {
         debug_assert!(values.len() <= INLINE_PROPERTY_COUNT);
         // A loop over the fixed bound unrolls to element moves, where one over `values`
         // becomes a `memcpy` call.
@@ -427,7 +428,7 @@ impl Object {
         extras: &mut ExtrasArena,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
         referent: Referent,
     ) {
         properties.note_shape_value(shape, slot, value, referent);
@@ -446,7 +447,7 @@ impl Object {
         extras: &mut ExtrasArena,
         slot: usize,
         value: Value,
-        shape: u32,
+        shape: ShapeId,
         referent: Referent,
     ) {
         properties.note_shape_value(shape, slot, value, referent);
