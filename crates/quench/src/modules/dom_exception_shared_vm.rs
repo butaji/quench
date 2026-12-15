@@ -65,19 +65,19 @@ impl View {
 }
 
 const MEMBERS: [Member; 3] = [
-    Member::Accessor(
+    Member::accessor(
         NAME,
         crate::host::shared_vm::marked_operation!("domExceptionGet"),
         None,
         View::Name as u8 as f64,
     ),
-    Member::Accessor(
+    Member::accessor(
         MESSAGE,
         crate::host::shared_vm::marked_operation!("domExceptionGet"),
         None,
         View::Message as u8 as f64,
     ),
-    Member::Accessor(
+    Member::accessor(
         "code",
         crate::host::shared_vm::marked_operation!("domExceptionGet"),
         None,
@@ -101,7 +101,7 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error = get(c, global, "Error")?;
     let error_prototype = get(c, error, "prototype")?;
     c.set_prototype_rooted(prototype, error_prototype)?;
-    install_members(c, prototype, &MEMBERS, Attrs::ENUMERABLE)?;
+    install_members(c, prototype, &MEMBERS, Attrs::ENUMERABLE, &[])?;
     for holder in [constructor, prototype] {
         for (index, (_, constant)) in LEGACY_CODES.iter().enumerate() {
             let value = c.number((index + 1) as f64);

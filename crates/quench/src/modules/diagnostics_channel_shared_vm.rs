@@ -22,10 +22,10 @@ mod tracing;
 use super::event_target_shared_vm::{queue_uncaught, require_new};
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::{
-    host::shared_vm::{MarkedOperation, marked_operation},
+    host::shared_vm::marked_operation,
     modules::js::node_state,
 };
-use quench_runtime::{DescriptorFields, RootId, RootedError, ValueType};
+use quench_runtime::{RootId, RootedError, ValueType};
 use std::collections::HashMap;
 
 pub(crate) use channels::{
