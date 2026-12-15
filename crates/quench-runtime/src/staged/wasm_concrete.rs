@@ -388,6 +388,46 @@ macro_rules! scalar_operators {
 }
 pub(crate) use scalar_operators;
 
+/// The operators of a `MachineStage` whose `Exit` is a `JsError`: `scalar_operators`, with the trap
+/// raised as a JavaScript error of `WasmTrap`.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! js_exit_operators {
+    () => {
+        $crate::scalar_operators! {}
+
+        fn trap_when(&mut self, flag: u64, trap: $crate::WasmTrap) -> Result<(), $crate::JsError> {
+            if flag == 0 {
+                Ok(())
+            } else {
+                Err($crate::JsError::wasm_trap_error(trap))
+            }
+        }
+    };
+}
+pub(crate) use js_exit_operators;
+
+/// The rejection of a stage whose `Exit` is a `JsError`: a validation failure where `flag` is 1.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! js_reject_when {
+    () => {
+        #[inline(always)]
+        fn reject_when(
+            &mut self,
+            flag: u64,
+            reason: &'static str,
+        ) -> Result<(), $crate::JsError> {
+            if flag == 0 {
+                Ok(())
+            } else {
+                Err($crate::JsError::validation(reason.into()))
+            }
+        }
+    };
+}
+pub(crate) use js_reject_when;
+
 /// The scalar primitives of a stage over machine state: `scalar_operators`, with `trap_when` as
 /// `ConcreteWasm` makes it.
 macro_rules! scalar_stage {

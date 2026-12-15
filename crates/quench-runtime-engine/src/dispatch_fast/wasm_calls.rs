@@ -124,15 +124,7 @@ quench_runtime::projection!(LaneCall<'_> => Concrete);
 impl MachineStage for LaneCall<'_> {
     type Exit = JsError;
 
-    quench_runtime::scalar_operators! {}
-
-    fn trap_when(&mut self, flag: u64, trap: quench_runtime::WasmTrap) -> Result<(), JsError> {
-        if flag == 0 {
-            Ok(())
-        } else {
-            Err(JsError::wasm_trap_error(trap))
-        }
-    }
+    quench_runtime::js_exit_operators! {}
 }
 
 impl WasmNativeEntry for LaneCall<'_> {
