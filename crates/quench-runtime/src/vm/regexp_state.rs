@@ -16,9 +16,9 @@ pub struct RegExpState {
     pub(super) object_header: Option<(Value, crate::heap::InlineObjectHeader)>,
     /// A RegExp receiver shape verified to hold an own writable data `lastIndex` at the paired
     /// slot; derived from shapes, so field-cache invalidation clears it.
-    pub(super) last_index_layouts: Vec<(u32, u32)>,
+    pub(super) last_index_layouts: Vec<(quench_edge::ShapeId, quench_rows::SlotIndex)>,
     /// Derived from shapes, so field-cache invalidation clears it.
-    pub(super) builtin_layouts: Vec<regexp::RegExpBuiltinLayout>,
+    pub(super) builtin_layouts: Vec<regexp::RegExpLayout>,
     /// Derived from shapes, so field-cache invalidation clears it.
-    pub(super) symbol_layouts: Vec<regexp::RegExpSymbolLayout>,
+    pub(super) symbol_layouts: Vec<regexp::RegExpLayout<regexp::SymbolMethod>>,
 }

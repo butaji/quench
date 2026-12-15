@@ -166,12 +166,7 @@ impl Vm {
         shape: ShapeId,
         flags: RegExpFlags,
     ) -> Option<(IndexStore, ExecStart)> {
-        let slot = self
-            .regexp
-            .last_index_layouts
-            .iter()
-            .find(|(cached, _)| *cached == shape)?
-            .1 as usize;
+        let slot = self.cached_last_index(shape)?.index();
         let last_index = if slot < crate::value_vec::INLINE_PROPERTY_COUNT {
             object.inline_property(self.heap.extras_arena(), slot)
         } else {

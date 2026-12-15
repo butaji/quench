@@ -41,10 +41,7 @@ impl Vm {
             .object_data(template.anchor)
             .expect("RegExp result template anchor is an object")
             .shape();
-        let mut properties = [Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT];
-        properties[template.index_slot.index()] = index;
-        properties[template.input_slot.index()] = input;
-        properties[template.groups_slot.index()] = groups;
+        let properties = template.slots.values(index, input, groups);
         self.heap
             .initialize_object_properties(result, shape, &properties);
     }
@@ -78,15 +75,18 @@ impl Vm {
         if self.shapes[shape.index()].storage_len() != REGEXP_RESULT_PROPERTY_COUNT {
             return Ok(());
         }
-        self.record_result_template(result, shape, [index_slot, input_slot, groups_slot]);
+        self.record_result_template(result, shape, RegExpResultSlots {
+            index: index_slot,
+            input: input_slot,
+            groups: groups_slot,
+        });
         Ok(())
     }
 
     /// Makes an anchor object of `result`'s prototype and `shape`, and records it with the
     /// `index`, `input` and `groups` slots as the realm's result template.
-    fn record_result_template(&mut self, result: Value, shape: ShapeId, slots: [usize; 3]) {
+    fn record_result_template(&mut self, result: Value, shape: ShapeId, slots: RegExpResultSlots) {
         let globals = self.realm.globals;
-        let [index_slot, input_slot, groups_slot] = slots;
         let proto = self
             .object_data(result)
             .expect("RegExp result is an array")
@@ -97,12 +97,7 @@ impl Vm {
             &[Value::UNDEFINED; REGEXP_RESULT_PROPERTY_COUNT],
         );
         if let Some(intrinsics) = self.realm.intrinsics.regexp_intrinsics.get_mut(&globals) {
-            intrinsics.result_template = Some(RegExpResultTemplate {
-                anchor,
-                index_slot,
-                input_slot,
-                groups_slot,
-            });
+            intrinsics.result_template = Some(RegExpResultTemplate { anchor, slots });
         }
     }
 }

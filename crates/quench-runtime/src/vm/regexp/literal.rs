@@ -307,7 +307,7 @@ impl Vm {
         program: ProgramId,
         site_index: usize,
         object: Value,
-    ) -> Option<(Value, u32)> {
+    ) -> Option<(Value, ShapeId)> {
         let (receiver, realm, constructor, holder_shape) = self
             .programs
             .regexp_literal_argument(program, site_index)?
@@ -333,7 +333,7 @@ impl Vm {
     /// `exec`, `flags` and flag getters the builtins, its `constructor` the realm's RegExp, whose
     /// `@@species` is the intrinsic getter. The caller holds the share on that shape's values
     /// after these reads, with no write between them.
-    fn regexp_argument_share_proof(&mut self, object: Value) -> Option<(Value, u32)> {
+    fn regexp_argument_share_proof(&mut self, object: Value) -> Option<(Value, ShapeId)> {
         use crate::code_dependencies::IntactFuse;
         let constructor = self.regexp_intrinsic_constructor();
         if !self.fuse_intact_at(IntactFuse::RegExpSpecies, constructor) {

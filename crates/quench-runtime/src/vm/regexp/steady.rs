@@ -281,15 +281,8 @@ impl Vm {
             return None;
         };
         let shape = object.shape();
-        let slot = match self
-            .regexp
-            .last_index_layouts
-            .iter()
-            .find(|(cached, _)| *cached == shape)
-        {
-            Some(&(_, slot)) => slot as usize,
-            None => self.regexp_last_index_slot_miss(receiver, shape)?.index(),
-        };
+        let slot = self.cached_last_index(shape)
+            .or_else(|| self.regexp_last_index_slot_miss(receiver, shape))?.index();
         let Some(Cell::RegExp { object, meta }) = self.heap.get(receiver) else {
             return None;
         };

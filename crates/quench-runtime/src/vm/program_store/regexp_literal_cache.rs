@@ -13,7 +13,7 @@ use crate::vm::cache_dependents::HeldCache;
 pub(crate) struct RegExpArgumentShare {
     pub(crate) object: Value,
     /// The layout `object` was proved under: its shape and prototype.
-    pub(crate) receiver: (u32, Value),
+    pub(crate) receiver: (ShapeId, Value),
     pub(crate) frame: usize,
     pub(crate) realm: Value,
     pub(crate) constructor: Value,

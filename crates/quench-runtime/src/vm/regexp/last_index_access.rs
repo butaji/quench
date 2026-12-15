@@ -7,17 +7,17 @@ use super::*;
 use quench_edge::ShapeId;
 
 impl Vm {
+    #[inline(always)]
+    pub(super) fn cached_last_index(&self, shape: ShapeId) -> Option<SlotIndex> {
+        self.regexp.last_index_layouts.iter().find_map(|&(cached, slot)| (cached == shape).then_some(slot))
+    }
+
     /// The slot of `receiver`'s own writable data `lastIndex`, proven once per receiver shape.
     #[inline(always)]
     pub(super) fn regexp_last_index_slot(&mut self, receiver: Value) -> Option<SlotIndex> {
         let shape = self.object_data(receiver)?.shape();
-        if let Some(&(_, slot)) = self
-            .regexp
-            .last_index_layouts
-            .iter()
-            .find(|(cached, _)| *cached == shape)
-        {
-            return Some(SlotIndex::from_word(slot));
+        if let Some(slot) = self.cached_last_index(shape) {
+            return Some(slot);
         }
         self.regexp_last_index_slot_miss(receiver, shape)
     }
@@ -30,15 +30,10 @@ impl Vm {
             return None;
         };
         let shape = object.shape();
-        if let Some(&(_, slot)) = self
-            .regexp
-            .last_index_layouts
-            .iter()
-            .find(|(cached, _)| *cached == shape)
-        {
+        if let Some(slot) = self.cached_last_index(shape) {
             return Some((
-                SlotIndex::from_word(slot),
-                self.heap.property_get(object, slot as usize)?,
+                slot,
+                self.heap.property_get(object, slot.index())?,
             ));
         }
         let slot = self.regexp_last_index_slot_miss(receiver, shape)?;
@@ -56,7 +51,7 @@ impl Vm {
         &mut self,
         receiver: Value,
         shape: ShapeId,
-    ) -> Option<usize> {
+    ) -> Option<SlotIndex> {
         let key = PropertyKey::string(self.atom.runtime.last_index);
         let (_, slot) = self.object_property_slot(receiver, key)?;
         let attributes = self.property_attributes(receiver, key)?;
@@ -66,7 +61,7 @@ impl Vm {
         remember_shape_proof(
             &mut self.regexp.last_index_layouts,
             REGEXP_RECEIVER_SHAPES,
-            (shape, slot.word()),
+            (shape, slot),
         );
         Some(slot)
     }
