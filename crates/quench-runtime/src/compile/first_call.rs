@@ -15,7 +15,7 @@ use oxc_ast_visit::Visit;
 use program_shape::ParsedProgramShape;
 mod append;
 mod stub_strictness;
-use stub_strictness::{arrow_forwarding_stub_strict, forwarding_stub_strict};
+use stub_strictness::arrow_forwarding_stub_strict;
 mod room;
 mod template;
 mod window;
@@ -347,7 +347,7 @@ impl Compiler<'_> {
         context: replay::PlainFunctionContext,
     ) -> u32 {
         self.first_call.room.add_stub(function.span.end - function.span.start);
-        let strict = forwarding_stub_strict(function, context.inherited_strict);
+        let strict = Self::function_is_strict(context.inherited_strict, function);
         let name = function.id.as_ref().map(|id| id.name.as_str());
         let source_span = self.source_span(function.span);
         let own = StubOwn {
