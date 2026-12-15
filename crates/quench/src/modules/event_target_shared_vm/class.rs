@@ -28,6 +28,9 @@ impl Attrs {
     /// Writable, enumerable and configurable: a method Node assigns to its prototype.
     pub(in crate::modules) const ENUMERABLE: Self =
         Self::of(&[Attr::Writable, Attr::Enumerable, Attr::Configurable]);
+    /// Enumerable and configurable: an accessor Node defines on `process`.
+    pub(in crate::modules) const ENUMERABLE_ACCESSOR: Self =
+        Self::of(&[Attr::Enumerable, Attr::Configurable]);
 
     /// The set holding `attrs`.
     pub(in crate::modules) const fn of(attrs: &[Attr]) -> Self {
@@ -365,6 +368,28 @@ impl Member {
             naming: AccessorName::Keyed,
         })
     }
+}
+
+/// Defines one `{ get, set }` accessor at `key` from functions that already exist (`set`: `None`
+/// installs `undefined`), with `attrs`.
+pub(in crate::modules) fn install_accessor_values(
+    c: &mut Context<'_>,
+    holder: RootId,
+    key: RootId,
+    get: RootId,
+    set: Option<RootId>,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let set = match set {
+        Some(set) => set,
+        None => c.undefined(),
+    };
+    let accessor = Member::AccessorValues {
+        key: Key::Rooted(key),
+        get: Some(0),
+        set: Some(1),
+    };
+    install_members(c, holder, &[accessor], attrs, &[get, set])
 }
 
 /// Defines `members` on `holder` with `attrs` for each member, as Node's classes define them

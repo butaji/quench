@@ -2,7 +2,9 @@
 //! lib/internal/process/per_thread.js and lib/internal/process/finalization.js), defined
 //! together on the first read of any of them (`process_surface::LAZY_MEMBERS`).
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{
+    install_accessor_values, install_members, Attrs, DataValue, Key, Member,
+};
 use crate::modules::js::{arg, functions, get, node_state, Context};
 use quench_runtime::{RootId, RootedError};
 
@@ -49,30 +51,6 @@ fn process(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         .process
         .module
         .ok_or_else(|| RootedError::host("process is not initialized"))
-}
-
-fn accessor(
-    c: &mut Context<'_>,
-    target: RootId,
-    key: RootId,
-    get: RootId,
-    set: Option<RootId>,
-) -> Result<(), RootedError> {
-    let set = match set {
-        Some(set) => set,
-        None => c.undefined(),
-    };
-    install_members(
-        c,
-        target,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[get, set],
-    )
 }
 
 /// A startup intrinsic: `globalThis[constructor]`, or a member of its prototype.
@@ -126,7 +104,7 @@ fn define_source_maps_enabled(c: &mut Context<'_>, process: RootId) -> Result<()
         crate::host::shared_vm::operation!("processSourceMapsEnabled"),
         "get",
     )?;
-    accessor(c, process, key, getter, None)
+    install_accessor_values(c, process, key, getter, None, Attrs::ENUMERABLE_ACCESSOR)
 }
 
 /// `allowedNodeEnvironmentFlags`: an accessor pair that becomes data once read.
@@ -140,7 +118,7 @@ fn define_allowed_flags(c: &mut Context<'_>, process: RootId) -> Result<(), Root
         crate::host::shared_vm::operation!("processAllowedFlagsSet"),
         "set",
     )?;
-    accessor(c, process, key, getter, Some(setter))
+    install_accessor_values(c, process, key, getter, Some(setter), Attrs::ENUMERABLE_ACCESSOR)
 }
 
 /// `finalization`: an accessor pair over one cell, which holds the API once read.
@@ -157,7 +135,7 @@ fn define_finalization(c: &mut Context<'_>, process: RootId) -> Result<(), Roote
         "set",
         cell,
     )?;
-    accessor(c, process, key, getter, Some(setter))
+    install_accessor_values(c, process, key, getter, Some(setter), Attrs::ENUMERABLE_ACCESSOR)
 }
 
 /// `process.getActiveResourcesInfo()`: the active requests (none are tracked), handles,

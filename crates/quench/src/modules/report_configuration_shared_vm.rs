@@ -5,7 +5,9 @@
 //!
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
-use crate::modules::event_target_shared_vm::{Attr, Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, Key, Member, install_accessor_values, install_members,
+};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
     Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, node_state,
@@ -206,32 +208,8 @@ fn store(context: &mut Context<'_>, update: Update) {
 pub(crate) fn install(context: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let getter =
         context.host_function_named(crate::host::shared_vm::operation!("processReport"), "get")?;
-    accessor(context, process, "report", getter, None)
-}
-
-fn accessor(
-    context: &mut Context<'_>,
-    object: RootId,
-    name: &str,
-    get: RootId,
-    set: Option<RootId>,
-) -> Result<(), RootedError> {
-    let set = match set {
-        Some(set) => set,
-        None => context.undefined(),
-    };
-    let key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
-        &[get, set],
-    )
+    let key = context.string_rooted("report");
+    install_accessor_values(context, process, key, getter, None, Attrs::ENUMERABLE_ACCESSOR)
 }
 
 /// The `builtin_cache` key of the report object.
@@ -287,7 +265,8 @@ fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             &format!("set {}", setting.property),
             data,
         )?;
-        accessor(context, report, setting.property, get, Some(set))?;
+        let key = context.string_rooted(setting.property);
+        install_accessor_values(context, report, key, get, Some(set), Attrs::ENUMERABLE_ACCESSOR)?;
     }
     Ok(report)
 }

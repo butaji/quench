@@ -1,5 +1,5 @@
 use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{call_method, get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError};
 use std::path::{Path, PathBuf};
@@ -77,31 +77,6 @@ fn name_function(
     let key = context.string_rooted("name");
     let name = context.string_rooted(name);
     define_data(context, function, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)
-}
-
-fn accessor(
-    context: &mut NativeContext<'_>,
-    object: RootId,
-    name: &str,
-    getter: RootId,
-    setter: Option<RootId>,
-) -> Result<(), RootedError> {
-    let setter = match setter {
-        Some(setter) => setter,
-        None => context.undefined(),
-    };
-    let key = context.string_rooted(name);
-    install_members(
-        context,
-        object,
-        &[Member::AccessorValues {
-            key: Key::Rooted(key),
-            get: Some(0),
-            set: Some(1),
-        }],
-        Attrs::of(&[]),
-        &[getter, setter],
-    )
 }
 
 pub(crate) fn construct(
