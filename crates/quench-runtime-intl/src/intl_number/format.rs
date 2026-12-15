@@ -290,6 +290,11 @@ fn exponent_text(text: String, exponent: i32, locale: &str) -> String {
     format!("{text}E{exponent}")
 }
 
+/// The hidden option slot `key` of `object`, or `default` where the slot holds none.
+fn hidden_option_or<T: OptionEnum>(vm: &Vm, object: Value, key: &str, default: T) -> T {
+    hidden_option(vm, object, key).unwrap_or(default)
+}
+
 #[quench_macros::ext(IntlNumberFormatVm)]
 impl Vm {
     pub(super) fn intl_number_format_format(
@@ -318,12 +323,7 @@ impl Vm {
         })
     }
 
-    /// The hidden option slot `key` of `object`, or `default` where the slot holds none.
-fn hidden_option_or<T: OptionEnum>(vm: &Vm, object: Value, key: &str, default: T) -> T {
-    hidden_option(vm, object, key).unwrap_or(default)
-}
-
-/// Reads the formatter's hidden slots that shape the digits, with their defaults.
+    /// Reads the formatter's hidden slots that shape the digits, with their defaults.
     fn format_settings(&self, this: Value) -> FormatSettings {
         FormatSettings {
             minimum_fraction_digits: self

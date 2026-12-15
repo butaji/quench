@@ -55,7 +55,7 @@ impl Vm {
             CalendarProjectionNative::TemporalPlainYearMonthEquals => {
                 self.plain_year_month_equals(p, this, args)
             }
-            _ => self.temporal_calendar_projection_route_getters(p, call, this, args),
+            _ => self.temporal_calendar_projection_route_getters(p, call, this),
         }
     }
 
@@ -64,7 +64,6 @@ impl Vm {
         p: &ResidualProgram,
         call: CalendarProjectionNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
             CalendarProjectionNative::TemporalPlainMonthDayCalendarIdGetter => {
@@ -91,7 +90,7 @@ impl Vm {
             CalendarProjectionNative::TemporalPlainYearMonthEraGetter => {
                 self.plain_year_month_era(p, this)
             }
-            _ => self.temporal_calendar_projection_route_getters_2(p, call, this, args),
+            _ => self.temporal_calendar_projection_route_getters_2(p, call, this),
         }
     }
 
@@ -100,7 +99,6 @@ impl Vm {
         p: &ResidualProgram,
         call: CalendarProjectionNative,
         this: Value,
-        args: &[Value],
     ) -> Result<Value, JsError> {
         match call {
             CalendarProjectionNative::TemporalPlainYearMonthEraYearGetter => {
