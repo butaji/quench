@@ -4,11 +4,8 @@ use super::net_shared_vm as net;
 use crate::host::NodeHost;
 use crate::modules::js::{Context, THIRD_ARGUMENT, get, node_state, set};
 use quench_runtime::{HostWeakRoot, RootId, RootedError};
-use std::{
-    cell::Cell,
-    collections::{HashMap, VecDeque},
-    rc::Rc,
-};
+use quench_runtime::dense_map::FlatMap;
+use std::{cell::Cell, collections::VecDeque, rc::Rc};
 #[path = "stream_binding/requests.rs"]
 mod requests;
 
@@ -18,7 +15,7 @@ pub(crate) use requests::{connect_wrap, connect4, connect6, shutdown, shutdown_w
 
 #[derive(Default)]
 pub(crate) struct State {
-    pub(crate) readers: HashMap<u64, RootId>,
+    pub(crate) readers: FlatMap<u64, RootId>,
     pub(crate) requests: VecDeque<(RootId, PendingRequest)>,
     identities: Vec<RequestBrand>,
     array: Option<RootId>,

@@ -14,7 +14,8 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{Context, call_method, get, node_state, number_option, set};
 use quench_runtime::{RootId, RootedError};
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use quench_runtime::dense_map::FlatMap;
+use std::collections::{HashMap, VecDeque};
 
 /// The environment variable naming a worker's id (Node's cluster child marker).
 pub(crate) const WORKER_ID_VARIABLE: &str = "NODE_UNIQUE_ID";
@@ -66,14 +67,14 @@ pub(crate) struct SharedServer {
 #[derive(Default)]
 pub(crate) struct State {
     sequence: u32,
-    pending: HashMap<u32, Pending>,
+    pending: FlatMap<u32, Pending>,
     module: Option<RootId>,
     worker_prototype: Option<RootId>,
     // Primary.
     next_id: u32,
     initialized: bool,
     policy_frozen: Option<f64>,
-    workers: BTreeMap<u32, RootId>,
+    workers: FlatMap<u32, RootId>,
     servers: HashMap<String, SharedServer>,
     disconnect_callbacks: Vec<RootId>,
     // Worker.

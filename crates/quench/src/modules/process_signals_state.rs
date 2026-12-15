@@ -51,7 +51,9 @@ pub(crate) fn signal_number(name: &str) -> Option<libc::c_int> {
 #[cfg(target_os = "linux")]
 mod platform {
     use super::{signal_number, SIGNALS};
-    use std::collections::{BTreeMap, HashMap, VecDeque};
+    use crate::handle_table::HandleTable;
+    use quench_runtime::dense_map::FlatMap;
+    use std::collections::VecDeque;
     use std::io::{self, Read};
     use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
     use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
@@ -179,9 +181,8 @@ mod platform {
     struct Hub {
         reader: std::fs::File,
         _writer: OwnedFd,
-        previous: HashMap<libc::c_int, libc::sigaction>,
-        subscribers: BTreeMap<u64, Subscriber>,
-        next_id: u64,
+        previous: FlatMap<libc::c_int, libc::sigaction>,
+        subscribers: HandleTable<Subscriber>,
     }
     impl Hub {
         fn new() -> io::Result<Self> {
@@ -198,27 +199,21 @@ mod platform {
             Ok(Self {
                 reader,
                 _writer: writer,
-                previous: HashMap::new(),
-                subscribers: BTreeMap::new(),
-                next_id: 1,
+                previous: FlatMap::new(),
+                subscribers: HandleTable::new(),
             })
         }
         fn subscribe(&mut self) -> io::Result<u64> {
-            let id = self.next_id;
-            self.next_id = id
-                .checked_add(1)
-                .ok_or_else(|| io::Error::other("signal subscriber identifiers exhausted"))?;
-            self.subscribers.insert(
-                id,
-                Subscriber {
-                    names: Vec::new(),
-                    pending: VecDeque::new(),
-                },
-            );
-            Ok(id)
+            Ok(self.subscribers.insert(Subscriber {
+                names: Vec::new(),
+                pending: VecDeque::new(),
+            }))
         }
         fn watch(&mut self, id: u64, name: &str, signal: libc::c_int) -> io::Result<()> {
-            if self.subscribers[&id]
+            if self
+                .subscribers
+                .get(id)
+                .expect("registered signal subscriber")
                 .names
                 .iter()
                 .any(|(candidate, _, _)| candidate == name)
@@ -229,7 +224,7 @@ mod platform {
             // Keep restoration order sound: our saved predecessor owns native
             // faults even when a listener is registered before the first tier-up.
             <quench_runtime::NativeFaultHandler as quench_layers::engine::NativeFaultHandlerOps1>::prepare(signal);
-            if let std::collections::hash_map::Entry::Vacant(e) = self.previous.entry(signal) {
+            if !self.previous.contains_key(&signal) {
                 let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
                 let mut previous: libc::sigaction = unsafe { std::mem::zeroed() };
                 if unsafe { libc::sigaction(signal, std::ptr::null(), &mut previous) } != 0 {
@@ -245,10 +240,10 @@ mod platform {
                 if unsafe { libc::sigaction(signal, &action, std::ptr::null_mut()) } != 0 {
                     return Err(io::Error::last_os_error());
                 }
-                e.insert(previous);
+                self.previous.insert(signal, previous);
             }
             self.subscribers
-                .get_mut(&id)
+                .get_mut(id)
                 .unwrap()
                 .names
                 .push((name.to_owned(), signal, sequence));
@@ -316,7 +311,7 @@ mod platform {
     }
     impl Drop for Hub {
         fn drop(&mut self) {
-            for (signal, previous) in self.previous.drain() {
+            for (signal, previous) in std::mem::take(&mut self.previous) {
                 unsafe {
                     libc::sigaction(signal, &previous, std::ptr::null_mut());
                 }
@@ -371,7 +366,7 @@ mod platform {
             };
             if let Ok(mut guard) = HUB.lock() {
                 if let Some(hub) = guard.as_mut() {
-                    if let Some(subscriber) = hub.subscribers.get_mut(&id) {
+                    if let Some(subscriber) = hub.subscribers.get_mut(id) {
                         subscriber
                             .names
                             .retain(|(candidate, _, _)| name.is_some_and(|name| candidate != name));
@@ -396,7 +391,7 @@ mod platform {
             hub.poll()?;
             Ok(hub
                 .subscribers
-                .get_mut(&id)
+                .get_mut(id)
                 .unwrap()
                 .pending
                 .drain(..)
@@ -410,7 +405,7 @@ mod platform {
             };
             if let Ok(mut guard) = HUB.lock() {
                 if let Some(hub) = guard.as_mut() {
-                    hub.subscribers.remove(&id);
+                    hub.subscribers.remove(id);
                     hub.restore_unused();
                     if hub.subscribers.is_empty() {
                         *guard = None;
