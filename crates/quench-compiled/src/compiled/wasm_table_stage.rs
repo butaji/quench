@@ -191,11 +191,11 @@ impl WasmTable for Emitter<'_, '_> {
         let equal = self.operate(Binary::Equal, Width::I64, signature, expected);
         let builder = &mut self.body.core.builder;
         let (relate, join) = (builder.create_block(), builder.create_block());
-        wasm_table_rules::branch(self.machine(), equal, (join, &[]), (relate, &[]));
+        wasm_table_rules::branch_if(self.machine(), equal, (join, &[]), (relate, &[]));
         self.body.core.builder.set_cold_block(relate);
         self.enter(relate);
         otherwise(self)?;
-        wasm_table_rules::jump(self.machine(), join, &[]);
+        wasm_table_rules::goto(self.machine(), join, &[]);
         self.enter(join);
         Ok(self.constant(Width::I32, 1))
     }
@@ -305,6 +305,6 @@ impl Emitter<'_, '_> {
         let (args, out) = self.spill_arguments(instruction, signature);
         let status = self.call_through_vm(pc, table, signature_index, row, (args, out));
         let bits = self.result_bits(signature, out);
-        wasm_table_rules::jump(self.machine(), done, &[status, bits]);
+        wasm_table_rules::goto(self.machine(), done, &[status, bits]);
     }
 }

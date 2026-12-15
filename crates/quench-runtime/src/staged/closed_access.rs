@@ -6,24 +6,12 @@
 //! calls these keeps the plumbing that is Cranelift alone (blocks, stack slots, exception tables).
 #![cfg(not(stencil_build))]
 
-use super::machine::{
-    Binary, EntrySource, Lane, MachineAccess, MachineFlow, MachineScalar, Relation, Staged,
-    Unary,
-};
+use super::emitted_words::constant;
+use super::machine::{Lane, MachineAccess, MachineScalar, Relation, Staged, Unary};
 use super::sealed::Held;
 
 /// Bytes of one word of a call's argument record: a trampoline loads word `n` from `n` times this.
 pub const RECORD_WORD_BYTES: u32 = 8;
-
-/// A machine's `lane` constant whose bits are `bits` (an int32 or a binary64's IEEE bits).
-pub fn lane_constant<M: MachineScalar>(m: &mut M, lane: Lane, bits: i64) -> M::Word {
-    m.raw_const(Staged::WITNESS, lane, bits)
-}
-
-/// The low int32 of the 64-bit word `word` (an int32-or-absent's low half, `ValueLayout::ABSENT_INT32`).
-pub fn narrow_int32<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
-    m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), word)
-}
 
 /// The flag that `word` is nonzero, as a word of `i8` (a condition's byte).
 pub fn is_nonzero<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
@@ -34,11 +22,6 @@ pub fn is_nonzero<M: MachineScalar>(m: &mut M, word: M::Word) -> M::Word {
 pub fn wide_in_bounds<M: MachineScalar>(m: &mut M, wide: M::Word, length: M::Word) -> M::Word {
     let bound = m.raw_unary(Staged::WITNESS, Unary::ZeroExtend(Lane::I64), length);
     m.raw_compare(Staged::WITNESS, Relation::UnsignedLess, wide, bound)
-}
-
-/// The int32 index of the 64-bit key `wide`, where it lies within an array's int32 length.
-pub fn narrowed_index<M: MachineScalar>(m: &mut M, wide: M::Word) -> M::Word {
-    m.raw_unary(Staged::WITNESS, Unary::Narrow(Lane::I32), wide)
 }
 
 /// Stores each of `arguments` into the argument record `slot`, word `n` at `n` times `RECORD_WORD_BYTES`.
@@ -54,27 +37,6 @@ pub fn call<M: MachineAccess>(m: &mut M, callee: M::Function, arguments: &[M::Wo
     m.call_function(Staged::WITNESS, callee, arguments)
 }
 
-/// The function a class set's dispatch table `table` holds for the class word `word`: the set is exact, so the word
-/// indexes an entry, and the entry at `table + word * bytes` is read `lowest` classes back (the lowest class's bias is
-/// the load's displacement, so the address is one operand). One load and one indirect call of `signature`.
-#[allow(clippy::too_many_arguments)]
-pub fn table_call<M: MachineAccess>(
-    m: &mut M,
-    source: impl EntrySource,
-    flags: M::Flags,
-    (table, lowest): (M::Word, i64),
-    bytes: i64,
-    word: M::Word,
-    signature: M::Signature,
-    arguments: &[M::Word],
-) -> Vec<M::Word> {
-    let offset = m.raw_binary_imm(Staged::WITNESS, Binary::Mul, word, bytes);
-    let entry = m.raw_binary(Staged::WITNESS, Binary::Add, table, offset);
-    let bias = i32::try_from(lowest * bytes).unwrap_or(i32::MAX);
-    let callee = m.entry_target(Staged::WITNESS, source, flags, entry, -bias);
-    m.call_signature(Staged::WITNESS, signature, callee, arguments)
-}
-
 /// The element word an element at `held` holds for `word`: every element takes a word at its index, an int32
 /// sign-extended, a binary64 its bits, a boolean its byte widened.
 pub fn element_word<M: MachineScalar>(m: &mut M, held: Held, word: M::Word) -> M::Word {
@@ -86,14 +48,9 @@ pub fn element_word<M: MachineScalar>(m: &mut M, held: Held, word: M::Word) -> M
     }
 }
 
-/// Continues where `flag` is nonzero, else where it is 0, each with no arguments.
-pub fn branch_if<M: MachineFlow>(m: &mut M, flag: M::Word, taken: M::Block, otherwise: M::Block) {
-    m.branch_if(Staged::WITNESS, flag, (taken, &[]), (otherwise, &[]));
-}
-
 /// Initialize a word-rounded activation slot before any view can read it.
 pub fn clear_words<M: MachineAccess>(m: &mut M, slot: M::Slot, words: u32) {
-    let zero = lane_constant(m, Lane::I64, 0);
+    let zero = constant(m, Lane::I64, 0);
     for word in 0..words {
         let offset = (word * RECORD_WORD_BYTES) as i32;
         m.slot_store(Staged::WITNESS, slot, Lane::I64, zero, offset);

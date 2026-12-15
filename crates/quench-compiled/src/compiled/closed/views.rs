@@ -5,8 +5,8 @@ use super::*;
 use staged::abstract_frame::Effect;
 use staged::abstract_objects::ViewAccess;
 use staged::abstract_stage::Site;
-use staged::closed_access::{RECORD_WORD_BYTES, clear_words, narrow_int32};
-use staged::emitted_words::slot_address;
+use staged::closed_access::{RECORD_WORD_BYTES, clear_words};
+use staged::emitted_words::{narrow, slot_address};
 
 /// Bound both stack growth per frame and the number of initialization stores.
 const LOCAL_BYTES: u32 = 4096;
@@ -99,7 +99,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         let values = slot_address(stage.machine(), slot, access.offset());
         let word = access.load(stage, values, index, self.miss)?;
         if access.integer() && stage.builder.func().dfg.value_type(word) == ir::types::I64 {
-            return Some(narrow_int32(stage.machine(), word));
+            return Some(narrow(stage.machine(), word));
         }
         Some(word)
     }
