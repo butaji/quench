@@ -1,7 +1,29 @@
 //! Kept `arguments` values, dynamic scope access, and the plain local slots of a function.
 
-use super::control_flow::{Algebra, fold};
+use super::control_flow::{Algebra, Dataflow, fold, solve};
 use super::*;
+
+/// Whether a pass reaches an instruction by a path of one or more edges: the fact is set by a pass
+/// and carried across every successor, so the pass's own pc is reached only through a cycle.
+struct PassReach<'a> {
+    passes: &'a [usize],
+}
+
+impl Dataflow for PassReach<'_> {
+    type Fact = bool;
+
+    fn entry(&self) -> bool {
+        false
+    }
+
+    fn transfer(&mut self, pc: usize, _instruction: &WideInstruction, before: &bool) -> bool {
+        *before || self.passes.contains(&pc)
+    }
+
+    fn join(&self, a: &bool, b: &bool) -> bool {
+        *a || *b
+    }
+}
 
 /// The uses of one local slot's `arguments` binding, as the fold algebra of `scan_arguments_uses`.
 /// A load's use is decided by the instruction after it, so a load is held until the next pc.
@@ -133,31 +155,14 @@ impl Function {
         slot: u16,
         passes: &[usize],
     ) -> bool {
-        let successors = (!self.handlers.is_empty()).then(|| Successors::of(self, instructions));
-        let successors_of = |pc: usize, work: &mut Vec<usize>| match &successors {
-            Some(successors) => work.extend(successors.at(pc).map(|(next, _)| next)),
-            None => crate::bytecode::for_each_instruction_successor(pc, instructions[pc], |next| {
-                work.push(next)
-            }),
-        };
-        let mut reached = crate::bitset::BitSet::new(instructions.len());
-        let mut work = Vec::new();
-        passes
+        let successors = Successors::of(self, instructions);
+        let reached = solve(instructions, &successors, PassReach { passes });
+        instructions
             .iter()
-            .for_each(|&pass| successors_of(pass, &mut work));
-        while let Some(pc) = work.pop() {
-            let Some(instruction) = instructions.get(pc) else {
-                continue;
-            };
-            if !reached.insert(pc) {
-                continue;
-            }
-            if addresses_local_slot(instruction, slot) {
-                return false;
-            }
-            successors_of(pc, &mut work);
-        }
-        true
+            .zip(&reached)
+            .all(|(instruction, reached)| {
+                !matches!(reached, Some(true)) || !addresses_local_slot(instruction, slot)
+            })
     }
 
     /// Whether the function itself can reach bindings by name at run time: it was created

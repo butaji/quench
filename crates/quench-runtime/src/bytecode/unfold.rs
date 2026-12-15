@@ -16,8 +16,8 @@
 //! such a callee does not unfold; nor does one an instruction of which names a field no rename
 //! covers (a local slot, an environment), or one that passes more arguments than the call has.
 use super::{
-    FieldBase, FieldLayout, Function, ImmediateLayout, ImmediateRole, InstructionField, Op,
-    Operand, Register, WideInstruction,
+    Algebra, Dataflow, FieldBase, FieldLayout, Function, ImmediateLayout, ImmediateRole,
+    InstructionField, Op, Operand, Register, Successors, WideInstruction, fold_code,
 };
 use crate::bitset::BitSet;
 
@@ -161,12 +161,18 @@ pub fn unfold(callee: Body<'_>, site: Site) -> Result<Unfolded, Refused> {
             crate::staged::meaning::move_instruction(site.base + home, site.window + argument),
         );
     }
-    for (pc, instruction) in live_code(code, &unfolding.reached) {
-        unfolding.instruction(pc as u32, instruction, &starts, &mut out)?;
-    }
+    let emitted = fold_code(
+        code,
+        Emit {
+            unfolding: &unfolding,
+            starts: &starts,
+            out,
+            failed: None,
+        },
+    )?;
     Ok(Unfolded {
-        code: out.code,
-        origin: out.origin,
+        code: emitted.code,
+        origin: emitted.origin,
         aliases: unfolding.aliases,
         registers: callee.registers,
     })
@@ -188,14 +194,84 @@ fn split_parameters<'h>(
     (copied, aliases)
 }
 
-/// The registers still unwritten at a pc once `incoming` joins what is known there, or `None` when
-/// nothing new is known.
-fn join_unwritten(known: Option<&BitSet>, incoming: BitSet) -> Option<BitSet> {
-    let Some(known) = known else {
-        return Some(incoming);
-    };
-    let mut joined = known.clone();
-    joined.union_with(&incoming).then_some(joined)
+/// The registers some path from a callee's entry has not written yet, as `Unfolding::initialized`
+/// reads them: a may-analysis, so paths join by union.
+struct Unwritten {
+    entry: BitSet,
+}
+
+impl Dataflow for Unwritten {
+    type Fact = BitSet;
+
+    fn entry(&self) -> BitSet {
+        self.entry.clone()
+    }
+
+    fn transfer(&mut self, _pc: usize, instruction: &WideInstruction, before: &BitSet) -> BitSet {
+        unwritten_after(before, *instruction)
+    }
+
+    fn join(&self, a: &BitSet, b: &BitSet) -> BitSet {
+        let mut joined = a.clone();
+        joined.union_with(b);
+        joined
+    }
+}
+
+/// The emission of the reached callee instructions at their starts, as a fold algebra: a
+/// parameter copy comes first in `out`, and the first instruction that refuses ends it.
+struct Emit<'a> {
+    unfolding: &'a Unfolding,
+    starts: &'a [u32],
+    out: Out,
+    failed: Option<Refused>,
+}
+
+impl Algebra for Emit<'_> {
+    type Out = Result<Out, Refused>;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        if self.failed.is_some() || !self.unfolding.reached.contains(pc) {
+            return;
+        }
+        if let Err(refused) =
+            self.unfolding
+                .instruction(pc as u32, instruction, self.starts, &mut self.out)
+        {
+            self.failed = Some(refused);
+        }
+    }
+
+    fn finish(self) -> Self::Out {
+        match self.failed {
+            Some(refused) => Err(refused),
+            None => Ok(self.out),
+        }
+    }
+}
+
+/// The local index each callee pc starts at, as a fold algebra: the instruction's length is
+/// added after its start only where control reaches it.
+struct Starts<'a> {
+    unfolding: &'a Unfolding,
+    at: u32,
+    starts: Vec<u32>,
+}
+
+impl Algebra for Starts<'_> {
+    type Out = Vec<u32>;
+
+    fn instr(&mut self, pc: usize, instruction: WideInstruction) {
+        self.starts.push(self.at);
+        if self.unfolding.reached.contains(pc) {
+            self.at += self.unfolding.length_at(pc, instruction);
+        }
+    }
+
+    fn finish(mut self) -> Vec<u32> {
+        self.starts.push(self.at);
+        self.starts
+    }
 }
 
 /// The registers unwritten after `instruction` runs from the unwritten set `merged`.
@@ -261,31 +337,34 @@ impl Unfolding {
         (pc + 1..self.len).any(|later| self.reached.contains(later))
     }
 
+    /// The local instructions the reached callee instruction at `pc` takes, its completion included.
+    fn length_at(&self, pc: usize, instruction: WideInstruction) -> u32 {
+        let a_is_register =
+            instruction.op().field_layout(InstructionField::A) == FieldLayout::Register;
+        let value = if a_is_register {
+            instruction.register_a()
+        } else {
+            instruction.a() & super::REGISTER_MASK
+        };
+        length(
+            instruction,
+            Completion::Elide {
+                last: !self.reached_after(pc),
+            },
+            self.register(value) == self.site.result,
+        )
+    }
+
     /// The local index each callee pc starts at, after `leading` copies, and the end.
     fn starts(&self, code: &[WideInstruction], leading: u32) -> Vec<u32> {
-        let mut at = leading;
-        let mut starts = Vec::with_capacity(code.len() + 1);
-        for (pc, instruction) in code.iter().enumerate() {
-            starts.push(at);
-            if self.reached.contains(pc) {
-                let a_is_register =
-                    instruction.op().field_layout(InstructionField::A) == FieldLayout::Register;
-                let value = if a_is_register {
-                    instruction.register_a()
-                } else {
-                    instruction.a() & super::REGISTER_MASK
-                };
-                at += length(
-                    *instruction,
-                    Completion::Elide {
-                        last: !self.reached_after(pc),
-                    },
-                    self.register(value) == self.site.result,
-                );
-            }
-        }
-        starts.push(at);
-        starts
+        fold_code(
+            code,
+            Starts {
+                unfolding: self,
+                at: leading,
+                starts: Vec::with_capacity(code.len() + 1),
+            },
+        )
     }
 
     /// Refuses a callee that reads a register some path from its entry has not written (the call writes the parameter homes).
@@ -299,26 +378,17 @@ impl Unfolding {
         let entry = BitSet::from_fn(size, |register| {
             !homes.iter().any(|(_, home)| usize::from(*home) == register)
         });
-        let mut unwritten: Vec<Option<BitSet>> = vec![None; code.len()];
-        let mut work = vec![(0usize, entry)];
-        while let Some((pc, incoming)) = work.pop() {
-            let Some(instruction) = code.get(pc).copied() else {
-                continue;
-            };
-            let Some(merged) = join_unwritten(unwritten[pc].as_ref(), incoming) else {
-                continue;
-            };
-            if reads(instruction).into_iter().any(|register| {
-                let index = usize::from(register);
-                index >= merged.len() || merged.contains(index)
-            }) {
-                return Err(Refused::Uninitialized);
-            }
-            let out = unwritten_after(&merged, instruction);
-            unwritten[pc] = Some(merged);
-            super::for_each_instruction_successor(pc, instruction, |next| {
-                work.push((next, out.clone()))
-            });
+        let unwritten = super::solve(code, &Successors::plain(code), Unwritten { entry });
+        let refused = code.iter().zip(&unwritten).any(|(instruction, merged)| {
+            merged.as_ref().is_some_and(|merged| {
+                reads(*instruction).into_iter().any(|register| {
+                    let index = usize::from(register);
+                    index >= merged.len() || merged.contains(index)
+                })
+            })
+        });
+        if refused {
+            return Err(Refused::Uninitialized);
         }
         Ok(())
     }
