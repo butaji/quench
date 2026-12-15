@@ -1,7 +1,8 @@
 //! Generic `for..in` iterator loop and loop break-stack compilation.
 
 use super::Compiler;
-use super::scope::{LoopFrame, VarStorage};
+use super::scope::{LoopFrame, ScopeKind, VarStorage};
+use super::stmt::Flow;
 use crate::ast::{Block, Expr};
 use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -14,7 +15,7 @@ const ITER_RESULT_OFFSET: u16 = 4;
 
 impl Compiler {
     pub(super) fn compile_for_in(&mut self, vars: &[String], iters: &[Expr], body: &Block) {
-        self.push_scope(false);
+        self.push_scope(ScopeKind::Block);
         let (fn_st, state_st, ctrl_st) = (
             self.fn_mut().alloc_var_storage("", false),
             self.fn_mut().alloc_var_storage("", false),
@@ -25,7 +26,7 @@ impl Compiler {
         self.compile_local_assign_storages(&storages, iters);
         self.fn_mut().mark_close_slot(close_slot);
         let (loop_idx, head) = (self.push_loop(), self.fn_mut().code.pc());
-        self.push_scope(true);
+        self.push_scope(ScopeKind::Loop);
         let body_scope = self.fn_mut().scopes.len() - 1;
         let var_storages: Vec<VarStorage> = vars
             .iter()
@@ -37,8 +38,8 @@ impl Compiler {
             .collect();
         self.invoke_for_in_iter((fn_st, state_st, ctrl_st), &var_storages);
         let j_exit = self.emit_for_in_nil_check(var_storages[0], ctrl_st);
-        let terminated = self.compile_block_stmts(&body.stmts);
-        self.close_loop_body(terminated, body_scope, head);
+        let flow = self.compile_block_stmts(&body.stmts);
+        self.close_loop_body(flow, body_scope, head);
         self.exit_loop(loop_idx, &[j_exit]);
         self.pop_scope();
     }

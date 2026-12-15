@@ -2,7 +2,7 @@
 
 use super::Compiler;
 use super::expr::peel_parens;
-use super::scope::{HELPER_TAKE_EXTRA, HELPER_TAKE_EXTRA1, VarLookup, resolve_var};
+use super::scope::{Helper, VarLookup, resolve_var};
 use crate::ast::{BinOp, Expr, LValue};
 use crate::error::{LuaError, LuaErrorKind};
 use quench_runtime::bytecode::Emit as _;
@@ -223,12 +223,12 @@ impl Compiler {
                 let helper = self.fn_mut().alloc_reg();
                 const SINGLE_EXTRA_TARGET_COUNT: usize = 2;
                 if regs.len() == SINGLE_EXTRA_TARGET_COUNT {
-                    self.emit_load_helper(HELPER_TAKE_EXTRA1, helper);
+                    self.emit_load_helper(Helper::TakeExtra1, helper);
                     self.compile_call_expr(call, regs[0], false);
                     self.emit_direct_call(helper, 0, 0, regs[1], false);
                 } else {
                     let extra = self.fn_mut().alloc_reg();
-                    self.emit_load_helper(HELPER_TAKE_EXTRA, helper);
+                    self.emit_load_helper(Helper::TakeExtra, helper);
                     self.compile_call_expr(call, regs[0], false);
                     self.emit_direct_call(helper, 0, 0, extra, false);
                     let idx_r = self.fn_mut().alloc_reg();

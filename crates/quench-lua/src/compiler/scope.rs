@@ -11,26 +11,49 @@ use rustc_hash::FxHashSet;
 
 /// Unique prefix for hidden VM helper bindings omitted during global table iteration.
 pub(crate) const INTERNAL_HELPER_PREFIX: &str = "\0host:qlua_";
-pub(super) const HELPER_RET: &str = "\0host:qlua_ret";
-pub(super) const HELPER_RET_TAIL: &str = "\0host:qlua_ret_tail";
-pub(super) const HELPER_RET_SPREAD: &str = "\0host:qlua_ret_spread";
-pub(super) const HELPER_TAKE_EXTRA: &str = "\0host:qlua_take_extra";
-pub(super) const HELPER_TAKE_EXTRA1: &str = "\0host:qlua_take_extra1";
-pub(super) const HELPER_PACK_TAIL: &str = "\0host:qlua_pack_tail";
-pub(super) const HELPER_PACK_SPREAD: &str = "\0host:qlua_pack_spread";
-pub(super) const HELPER_APPEND_TAIL: &str = "\0host:qlua_append_tail";
-pub(super) const HELPER_APPEND_SPREAD: &str = "\0host:qlua_append_spread";
-pub(super) const HELPER_NAMES: [&str; 9] = [
-    HELPER_RET,
-    HELPER_RET_TAIL,
-    HELPER_RET_SPREAD,
-    HELPER_TAKE_EXTRA,
-    HELPER_TAKE_EXTRA1,
-    HELPER_PACK_TAIL,
-    HELPER_PACK_SPREAD,
-    HELPER_APPEND_TAIL,
-    HELPER_APPEND_SPREAD,
-];
+/// A VM helper the compiled code calls through a hidden binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Helper {
+    Ret,
+    RetTail,
+    RetSpread,
+    TakeExtra,
+    TakeExtra1,
+    PackTail,
+    PackSpread,
+    AppendTail,
+    AppendSpread,
+}
+
+impl Helper {
+    /// Every helper, in declaration order.
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Ret,
+        Self::RetTail,
+        Self::RetSpread,
+        Self::TakeExtra,
+        Self::TakeExtra1,
+        Self::PackTail,
+        Self::PackSpread,
+        Self::AppendTail,
+        Self::AppendSpread,
+    ];
+
+    /// The hidden binding name the helper is stored under.
+    pub(crate) const fn binding(self) -> &'static str {
+        match self {
+            Self::Ret => "\0host:qlua_ret",
+            Self::RetTail => "\0host:qlua_ret_tail",
+            Self::RetSpread => "\0host:qlua_ret_spread",
+            Self::TakeExtra => "\0host:qlua_take_extra",
+            Self::TakeExtra1 => "\0host:qlua_take_extra1",
+            Self::PackTail => "\0host:qlua_pack_tail",
+            Self::PackSpread => "\0host:qlua_pack_spread",
+            Self::AppendTail => "\0host:qlua_append_tail",
+            Self::AppendSpread => "\0host:qlua_append_spread",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug)]
 pub(super) enum VarStorage {
@@ -46,13 +69,20 @@ pub(super) struct LocalVar {
     pub(super) captured: bool,
 }
 
+/// Whether a lexical scope is a loop body, whose variables each iteration gets its own copy of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ScopeKind {
+    Block,
+    Loop,
+}
+
 #[derive(Clone, Debug)]
 pub(super) struct LexScope {
     pub(super) block_id: u32,
     pub(super) vars: Vec<LocalVar>,
     pub(super) close_slots: Vec<u16>,
     pub(super) close_try_starts: Vec<u32>,
-    pub(super) loop_scope: bool,
+    pub(super) kind: ScopeKind,
     pub(super) saved_next_reg: Register,
 }
 
@@ -69,7 +99,7 @@ impl LexScope {
             vars: Vec::new(),
             close_slots: Vec::new(),
             close_try_starts: Vec::new(),
-            loop_scope: false,
+            kind: ScopeKind::Block,
             saved_next_reg: promoted + 1,
         }
     }
@@ -147,7 +177,7 @@ pub(super) struct FnState {
     pub(super) env_owned_slots: Vec<u16>,
     pub(super) env_clones: Vec<EnvironmentClone>,
     pub(super) code: CodeBuffer,
-    pub(super) helper_atoms: [Option<Atom>; HELPER_NAMES.len()],
+    pub(super) helper_atoms: [Option<Atom>; Helper::ALL.len()],
     pub(super) captured_names: FxHashSet<String>,
     pub(super) has_gotos: bool,
     pub(super) local_registers: Vec<LocalRegister>,
@@ -184,7 +214,7 @@ impl FnState {
             env_owned_slots: Vec::new(),
             env_clones: Vec::new(),
             code: CodeBuffer::default(),
-            helper_atoms: [None; HELPER_NAMES.len()],
+            helper_atoms: [None; Helper::ALL.len()],
             captured_names: scan.captured,
             has_gotos: scan.has_gotos,
             local_registers: Vec::new(),
@@ -234,7 +264,7 @@ impl FnState {
         }
     }
 
-    pub(super) fn push_scope(&mut self, loop_scope: bool) {
+    pub(super) fn push_scope(&mut self, kind: ScopeKind) {
         let block_id = self.next_block_id;
         self.next_block_id += 1;
         self.scopes.push(LexScope {
@@ -242,7 +272,7 @@ impl FnState {
             vars: Vec::new(),
             close_slots: Vec::new(),
             close_try_starts: Vec::new(),
-            loop_scope,
+            kind,
             saved_next_reg: self.next_reg,
         });
     }
@@ -265,7 +295,7 @@ impl FnState {
 
     pub(super) fn push_var(&mut self, name: String, storage: VarStorage, is_const: bool) {
         let top = self.scopes.last_mut().expect("at least one scope");
-        if top.loop_scope
+        if top.kind == ScopeKind::Loop
             && let VarStorage::Slot(slot) = storage
             && !self.env_owned_slots.contains(&slot)
         {
@@ -304,7 +334,7 @@ impl FnState {
     fn collect_kept_loop_slots(&self, scope_idx: usize) -> Vec<u16> {
         self.scopes[..scope_idx]
             .iter()
-            .filter(|s| s.loop_scope)
+            .filter(|s| s.kind == ScopeKind::Loop)
             .flat_map(|s| s.vars.iter())
             .filter_map(|v| match v.storage {
                 VarStorage::Slot(slot) if v.captured && self.env_owned_slots.contains(&slot) => {

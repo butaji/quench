@@ -4,7 +4,8 @@
 
 use super::Compiler;
 use super::loops_num_scan::static_range;
-use super::scope::VarStorage;
+use super::scope::{ScopeKind, VarStorage};
+use super::stmt::Flow;
 use crate::ast::{Block, Expr};
 use quench_runtime::bytecode::{Emit as _, Pc, Register};
 
@@ -22,7 +23,7 @@ impl Compiler {
         step: Option<&Expr>,
         body: &Block,
     ) {
-        self.push_scope(false);
+        self.push_scope(ScopeKind::Block);
         let window = self.fn_mut().alloc_regs(LOOP_WINDOW_REGISTERS);
         self.compile_expr_single(start, window);
         self.compile_expr_single(stop, window + 1);
@@ -64,7 +65,7 @@ impl Compiler {
         body: &Block,
         head: Pc,
     ) {
-        self.push_scope(true);
+        self.push_scope(ScopeKind::Loop);
         let body_scope = self.fn_mut().scopes.len() - 1;
         if self.fn_mut().is_captured(var) {
             let storage = self.fn_mut().alloc_var_storage(var, false);
@@ -74,7 +75,7 @@ impl Compiler {
             self.fn_mut()
                 .push_var(var.to_owned(), VarStorage::Reg(visible), true);
         }
-        if self.compile_block_stmts(&body.stmts) {
+        if self.compile_block_stmts(&body.stmts) == Flow::Ends {
             self.pop_scope_unwind_only();
             return;
         }

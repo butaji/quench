@@ -16,7 +16,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SUITE = HERE / "suite"
 sys.path.insert(0, str(HERE))
-from run import cases  # noqa: E402
+from run import QUENCH_MODES, cases  # noqa: E402
+from tiers import TIERS  # noqa: E402
+sys.path.insert(0, str(HERE.parents[1] / "tools" / "lib"))
+from callgrind import profile_total  # noqa: E402
 
 MARKED_NOW = ("const __irMark = process.__irMark;\n"
               "const now = () => { __irMark(); return process.hrtime.bigint(); };")
@@ -31,13 +34,6 @@ def marked_driver(ds):
     return dst.name
 
 
-def part_ir(path):
-    for line in open(path):
-        if line.startswith("summary:") or line.startswith("totals:"):
-            return int(line.split()[1])
-    return 0
-
-
 def measure(engine, ds, case, n, reps, warmup, quench):
     out = Path(tempfile.mkdtemp(prefix=f"ir-{ds}-{case}-{engine}-"))
     base = ["valgrind", "--tool=callgrind", "--smc-check=all", "--fair-sched=yes", f"--callgrind-out-file={out}/cg.out"]
@@ -50,8 +46,7 @@ def measure(engine, ds, case, n, reps, warmup, quench):
                            cwd=cwd, check=True)
         argv = base + ["--dump-before=*clock_gettime*", "./driver_ir"]
     else:
-        mode = {"q-no-jit": ["--no-jit"], "q-b-jit": ["--b-jit"], "q-default": []}[engine]
-        argv = base + ["--smc-check=all", "--dump-before=quench_ir_mark", quench, *mode,
+        argv = base + ["--smc-check=all", "--dump-before=quench_ir_mark", quench, *TIERS[engine[2:]],
                        "--expose-gc", marked_driver(ds)]
         cwd = SUITE / ds / "node"
         cache = HERE / "results" / ".xdg"
@@ -62,7 +57,7 @@ def measure(engine, ds, case, n, reps, warmup, quench):
     p = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True)
     rows = [json.loads(l) for l in p.stdout.splitlines() if l.startswith("{")]
     parts = sorted(glob.glob(f"{out}/cg.out.*"), key=lambda f: int(f.rsplit(".", 1)[1]))
-    irs = [part_ir(f) for f in parts]
+    irs = [profile_total(f) for f in parts]
     # Parts are numbered from 1; the timed regions are parts 2, 4, ...; with warmup reps
     # the first 2*warmup*regions_per_rep are warm-up, so keep only the last reps' share.
     timed = irs[1::2]
@@ -83,7 +78,7 @@ def measure(engine, ds, case, n, reps, warmup, quench):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--engines", default="c,q-no-jit,q-b-jit,q-default")
+    ap.add_argument("--engines", default=",".join(["c", *(f"q-{m}" for m in QUENCH_MODES)]))
     ap.add_argument("--ds", required=True)
     ap.add_argument("--cases", default="")
     ap.add_argument("--n", type=int, default=20000)

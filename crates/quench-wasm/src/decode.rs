@@ -106,30 +106,48 @@ pub fn js_api_features() -> WasmFeatures {
     core_features() | WasmFeatures::LEGACY_EXCEPTIONS | WasmFeatures::THREADS
 }
 
+/// The proposal directory a spec-suite path names, as the suite's features need it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Proposal {
+    Threads,
+    CustomPageSizes,
+    CustomDescriptors,
+    WideArithmetic,
+    /// Any other proposal, which the core features cover.
+    Other,
+}
+
 /// Features the official suite uses for a `.wast` path.
 pub fn features_for_path(path: impl AsRef<Path>) -> WasmFeatures {
     let path = path.as_ref();
     let text = path.to_string_lossy().replace('\\', "/");
     match proposal_from_path(&text) {
-        Some("threads") => (WasmFeatures::WASM2 | WasmFeatures::THREADS)
+        Some(Proposal::Threads) => (WasmFeatures::WASM2 | WasmFeatures::THREADS)
             .difference(WasmFeatures::REFERENCE_TYPES)
             .difference(WasmFeatures::MULTI_MEMORY),
-        Some("custom-page-sizes") => {
+        Some(Proposal::CustomPageSizes) => {
             core_features() | WasmFeatures::CUSTOM_PAGE_SIZES | WasmFeatures::MEMORY64
         }
-        Some("custom-descriptors") => core_features() | WasmFeatures::CUSTOM_DESCRIPTORS,
-        Some("wide-arithmetic") => core_features() | WasmFeatures::WIDE_ARITHMETIC,
-        Some(_) => core_features(),
+        Some(Proposal::CustomDescriptors) => core_features() | WasmFeatures::CUSTOM_DESCRIPTORS,
+        Some(Proposal::WideArithmetic) => core_features() | WasmFeatures::WIDE_ARITHMETIC,
+        Some(Proposal::Other) => core_features(),
         None if text.contains("/legacy/") => core_features() | WasmFeatures::LEGACY_EXCEPTIONS,
         None => core_features(),
     }
 }
 
-fn proposal_from_path(path: &str) -> Option<&str> {
+/// The proposal named by the directory after the first `proposals` component of `path`.
+fn proposal_from_path(path: &str) -> Option<Proposal> {
     let mut parts = path.split('/');
     while let Some(part) = parts.next() {
         if part == "proposals" {
-            return parts.next();
+            return Some(match parts.next()? {
+                "threads" => Proposal::Threads,
+                "custom-page-sizes" => Proposal::CustomPageSizes,
+                "custom-descriptors" => Proposal::CustomDescriptors,
+                "wide-arithmetic" => Proposal::WideArithmetic,
+                _ => Proposal::Other,
+            });
         }
     }
     None

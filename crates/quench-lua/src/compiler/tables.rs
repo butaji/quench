@@ -2,7 +2,7 @@
 
 use super::Compiler;
 use super::expr::peel_parens;
-use super::scope::HELPER_APPEND_TAIL;
+use super::scope::Helper;
 use crate::ast::{Expr, LValue, LocalAttr, Stmt, TableField};
 use quench_runtime::bytecode::{Atom, ProgramBuilder, Register};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -205,12 +205,12 @@ impl Compiler {
         let start_arg = self.fn_mut().alloc_reg();
         let first_arg = self.fn_mut().alloc_reg();
         let out_reg = self.fn_mut().alloc_reg();
-        let helper_name = if matches!(expr, Expr::Vararg(_)) {
-            super::scope::HELPER_APPEND_SPREAD
+        let helper = if matches!(expr, Expr::Vararg(_)) {
+            Helper::AppendSpread
         } else {
-            HELPER_APPEND_TAIL
+            Helper::AppendTail
         };
-        self.emit_load_helper(helper_name, helper_reg);
+        self.emit_load_helper(helper, helper_reg);
         self.fn_mut().code.emit_move(tbl_arg, tbl);
         let c_start = self.prog.const_exact_int(start_idx);
         self.fn_mut().code.emit_load_const(start_arg, c_start);

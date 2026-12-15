@@ -26,8 +26,8 @@ impl Compiler {
             .emit_store_local(tmp, 0, 0, u32::from(env_slot));
         main_fn.next_reg = tmp;
         self.fn_stack.push(main_fn);
-        let terminated = self.compile_block_stmts(&block.stmts);
-        self.finish_body_and_return(terminated);
+        let flow = self.compile_block_stmts(&block.stmts);
+        self.finish_body_and_return(flow);
         if let Some(error) = self.error.take() {
             self.fn_stack.pop();
             return Err(error);

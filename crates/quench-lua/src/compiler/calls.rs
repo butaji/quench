@@ -1,9 +1,7 @@
 //! Function call, method call, CallArray, and multi-return tail emission.
 
 use super::Compiler;
-use super::scope::{
-    HELPER_PACK_SPREAD, HELPER_PACK_TAIL, HELPER_RET, HELPER_RET_SPREAD, HELPER_RET_TAIL,
-};
+use super::scope::Helper;
 use crate::ast::{CallExpr, Expr};
 use quench_runtime::bytecode::{CallResult, RETURN_NO_VALUES, RETURN_ONE_VALUE, Register, Window};
 use quench_runtime::bytecode::{Emit as _, Operations as _};
@@ -89,8 +87,8 @@ impl Compiler {
         let tail = fixed.base + fixed.count;
         let helper = self.fn_mut().alloc_reg();
         let (spread, call_tail) = match result {
-            CallResult::To(_) => (HELPER_PACK_SPREAD, HELPER_PACK_TAIL),
-            CallResult::Returned(_) => (HELPER_RET_SPREAD, HELPER_RET_TAIL),
+            CallResult::To(_) => (Helper::PackSpread, Helper::PackTail),
+            CallResult::Returned(_) => (Helper::RetSpread, Helper::RetTail),
         };
         match last {
             Expr::Call(call) => {
@@ -154,10 +152,10 @@ impl Compiler {
         let (helper_name, args) = if open {
             let array = self.argument_window(1);
             self.emit_open_values(window, values, this, CallResult::To(array.base));
-            (HELPER_RET_SPREAD, array)
+            (Helper::RetSpread, array)
         } else {
             self.emit_arguments(window, values);
-            (HELPER_RET, window)
+            (Helper::Ret, window)
         };
         self.emit_close_list(close);
         let helper = self.fn_mut().alloc_reg();
@@ -182,15 +180,12 @@ impl Compiler {
         )
     }
 
-    pub(super) fn emit_load_helper(&mut self, name: &'static str, dst: Register) {
-        let idx = super::scope::HELPER_NAMES
-            .iter()
-            .position(|&h| h == name)
-            .expect("registered compiler helper");
+    pub(super) fn emit_load_helper(&mut self, helper: Helper, dst: Register) {
+        let idx = helper as usize;
         let atom = match self.fn_mut().helper_atoms[idx] {
             Some(atom) => atom,
             None => {
-                let atom = self.prog.intern(name);
+                let atom = self.prog.intern(helper.binding());
                 self.fn_mut().helper_atoms[idx] = Some(atom);
                 atom
             }

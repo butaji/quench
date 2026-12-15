@@ -1,8 +1,8 @@
 //! Lua 5.4 math library (`math.*`) using exact 64-bit integer / float64 semantics.
 
 use super::helpers::{
-    ARG_2, LuaNum, alloc_lua_bytes, bad_arg, check_arg, float_as_exact_i64, opt_float_arg,
-    opt_lua_num,
+    ARG_2, LuaNum, alloc_lua_bytes, bad_arg, check_arg, float_as_exact_i64, lua_num_as_f64,
+    opt_float_arg, opt_lua_num,
 };
 use quench_runtime::staged::host_rows::Extremum;
 use quench_runtime::staged::math::{
@@ -149,8 +149,8 @@ pub(crate) fn host_math_fmod(cx: &mut NativeContext<'_>, _this: RootId, args: &[
             Ok(cx.exact_int64(rem))
         }
         _ => {
-            let fx = match a { LuaNum::Int(x) => x as f64, LuaNum::Float(f) => f };
-            let fy = match b { LuaNum::Int(y) => y as f64, LuaNum::Float(f) => f };
+            let fx = lua_num_as_f64(a);
+            let fy = lua_num_as_f64(b);
             Ok(cx.float64(float_remainder_truncated(fx, fy)))
         }
     }

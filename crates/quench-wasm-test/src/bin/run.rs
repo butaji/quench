@@ -359,7 +359,7 @@ fn directive_outcomes(file: &Path, results: Vec<quench_wasm_test::DirectiveResul
         .map(|(index, result)| {
             json!({
                 "path": format!("{}#directive={index}", file.display()), "file": file, "stage": "wasm", "directive_index": index, "line": result.line,
-                "kind": result.kind, "outcome": if result.passed { "pass" } else { "failed" },
+                "kind": result.kind.as_str(), "outcome": if result.passed { "pass" } else { "failed" },
                 "expected": result.expected, "got": result.got,
             })
         })

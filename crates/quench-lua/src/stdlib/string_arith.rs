@@ -1,6 +1,6 @@
 //! Lua 5.4 string arithmetic coercion metamethods (`__add`, `__sub`, `__mul`, `__div`, `__idiv`, `__mod`, `__pow`, `__unm`).
 
-use super::helpers::{LuaNum, check_arg, lookup_meta_field, opt_lua_num, raise_msg};
+use super::helpers::{LuaNum, check_arg, lookup_meta_field, lua_num_as_f64, opt_lua_num, raise_msg};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
 #[derive(Clone, Copy)]
@@ -14,32 +14,47 @@ enum StrArithOp {
     Pow,
 }
 
+impl StrArithOp {
+    /// The metamethod field this operator is looked up under.
+    const fn meta_name(self) -> &'static str {
+        match self {
+            Self::Add => "__add",
+            Self::Sub => "__sub",
+            Self::Mul => "__mul",
+            Self::Div => "__div",
+            Self::Idiv => "__idiv",
+            Self::Mod => "__mod",
+            Self::Pow => "__pow",
+        }
+    }
+}
+
 pub(crate) fn host_str_add(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Add, "__add")
+    str_arith_bin(cx, args, StrArithOp::Add)
 }
 
 pub(crate) fn host_str_sub(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Sub, "__sub")
+    str_arith_bin(cx, args, StrArithOp::Sub)
 }
 
 pub(crate) fn host_str_mul(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Mul, "__mul")
+    str_arith_bin(cx, args, StrArithOp::Mul)
 }
 
 pub(crate) fn host_str_div(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Div, "__div")
+    str_arith_bin(cx, args, StrArithOp::Div)
 }
 
 pub(crate) fn host_str_idiv(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Idiv, "__idiv")
+    str_arith_bin(cx, args, StrArithOp::Idiv)
 }
 
 pub(crate) fn host_str_mod(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Mod, "__mod")
+    str_arith_bin(cx, args, StrArithOp::Mod)
 }
 
 pub(crate) fn host_str_pow(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    str_arith_bin(cx, args, StrArithOp::Pow, "__pow")
+    str_arith_bin(cx, args, StrArithOp::Pow)
 }
 
 pub(crate) fn host_str_unm(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -55,8 +70,8 @@ fn str_arith_bin(
     cx: &mut NativeContext<'_>,
     args: &[RootId],
     op: StrArithOp,
-    mm_name: &str,
 ) -> Result<RootId, RootedError> {
+    let mm_name = op.meta_name();
     let a = check_arg(args, cx, mm_name, 1)?;
     let b = check_arg(args, cx, mm_name, super::helpers::ARG_2)?;
     let (Some(na), Some(nb)) = (opt_lua_num(cx, a)?, opt_lua_num(cx, b)?) else {
@@ -67,8 +82,8 @@ fn str_arith_bin(
     {
         return Ok(res);
     }
-    let fa = num_as_f64(na);
-    let fb = num_as_f64(nb);
+    let fa = lua_num_as_f64(na);
+    let fb = lua_num_as_f64(nb);
     Ok(cx.float64(float_arith(op, fa, fb)))
 }
 
@@ -109,13 +124,6 @@ fn floor_mod_i64(cx: &mut NativeContext<'_>, x: i64, y: i64) -> Result<i64, Root
     }
     let r = x % y;
     Ok(if r != 0 && (r ^ y) < 0 { r + y } else { r })
-}
-
-fn num_as_f64(n: LuaNum) -> f64 {
-    match n {
-        LuaNum::Int(i) => i as f64,
-        LuaNum::Float(f) => f,
-    }
 }
 
 fn float_arith(op: StrArithOp, fa: f64, fb: f64) -> f64 {

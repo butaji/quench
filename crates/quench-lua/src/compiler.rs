@@ -24,8 +24,9 @@ use quench_runtime::bytecode::{
     ResidualProgram,
 };
 pub use quench_runtime::staged::host_rows::literal_chunk;
-pub(crate) use scope::INTERNAL_HELPER_PREFIX;
+pub(crate) use scope::{Helper, INTERNAL_HELPER_PREFIX};
 use scope::{FnState, LabelDef, PendingGoto, VarStorage};
+use stmt::Flow;
 
 /// The global a chunk loads its `_ENV` from: the realm's global table.
 pub const GLOBAL_ENV_NAME: &str = "_G";
@@ -81,8 +82,8 @@ pub fn compile_chunk_with_custom_env(
     compiler.fn_stack.push(wrapper_fn);
     compiler.fn_stack.push(chunk_fn);
 
-    let terminated = compiler.compile_block_stmts(&block.stmts);
-    compiler.finish_body_and_return(terminated);
+    let flow = compiler.compile_block_stmts(&block.stmts);
+    compiler.finish_body_and_return(flow);
     if let Some(err) = compiler.error.take() {
         return Err(err);
     }
@@ -143,8 +144,8 @@ impl Compiler {
         self.bind_child_params(&mut child, &func.params);
         let _ = name_hint;
         self.fn_stack.push(child);
-        let terminated = self.compile_block_stmts(&func.body.stmts);
-        self.finish_body_and_return(terminated);
+        let flow = self.compile_block_stmts(&func.body.stmts);
+        self.finish_body_and_return(flow);
         if let Err(err) = self.finish_current_function(Some(parent_fn_id))
             && self.error.is_none()
         {
@@ -171,9 +172,9 @@ impl Compiler {
         }
     }
 
-    fn finish_body_and_return(&mut self, terminated: bool) {
-        self.close_root_scope(terminated);
-        if !terminated {
+    fn finish_body_and_return(&mut self, flow: Flow) {
+        self.close_root_scope(flow);
+        if flow == Flow::Falls {
             self.compile_return_stmt(&[], &[]);
         }
     }

@@ -17,13 +17,13 @@ pub use wast_json::wast_to_json;
 mod wast_protocol;
 mod wast_script;
 mod wast_values;
-pub use wast_script::{DirectiveResult, WastReport, run_wast};
+pub use wast_script::{DirectiveKind, DirectiveResult, WastReport, run_wast};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TestFailure {
     pub path: PathBuf,
     pub line: usize,
-    pub directive: String,
+    pub directive: DirectiveKind,
     pub expected: String,
     pub got: String,
 }
@@ -34,7 +34,7 @@ impl TestFailure {
             "{}:{} {}: expected {}; got {}",
             self.path.display(),
             self.line,
-            self.directive,
+            self.directive.as_str(),
             self.expected,
             self.got
         )
@@ -78,17 +78,7 @@ impl TestSuite {
         let path = path.as_ref();
         let source = match fs::read_to_string(path) {
             Ok(source) => source,
-            Err(error) => {
-                return WastReport {
-                    results: vec![DirectiveResult {
-                        line: 1,
-                        kind: "wast".to_string(),
-                        passed: false,
-                        expected: "read".to_string(),
-                        got: error.to_string(),
-                    }],
-                };
-            }
+            Err(error) => return wast_script::file_failure("read", error.to_string()),
         };
         let filename = path.to_string_lossy();
         run_wast(&filename, &source)
@@ -127,7 +117,7 @@ extern crate quench_layers;
 
 #[cfg(test)]
 mod tests {
-    use super::{TestSuite, testsuite_root};
+    use super::{DirectiveKind, TestSuite, testsuite_root};
 
     #[test]
     fn scores_fixture_directives_not_files() {
@@ -208,7 +198,7 @@ mod tests {
                 report.results
             );
             assert!(
-                report.results.iter().all(|r| r.kind != "wast"),
+                report.results.iter().all(|r| r.kind != DirectiveKind::File),
                 "{rel} was a single wast-parse failure: {:?}",
                 report.results
             );

@@ -5,8 +5,11 @@ and the self-cost function table of a profile. Also a small CLI for the shell to
     callgrind.py total FILE                   Ir total of a valgrind stderr file (`Collected : N`)
     callgrind.py per-iter [--miss] HI LO N    per-iteration Ir (or mispredicted branches, Bcm + Bim)
                                               from two stderr files of runs at HI and LO iterations
+    callgrind.py self [-n N] FILE...          self Ir per function over raw dump files (uncompressed names:
+                                              run valgrind with --compress-strings=no), top N (default 30)
 """
 import argparse
+import collections
 import os
 import re
 import subprocess
@@ -87,6 +90,28 @@ def annotate(cg_path):
                           capture_output=True, text=True).stdout
 
 
+def raw_self_costs(paths):
+    """Self Ir per function (a Counter) summed over raw callgrind dump files. The cost line after a `calls=`
+    line is the callee's inclusive cost, so it is skipped."""
+    cost = collections.Counter()
+    for path in paths:
+        fn, skip = None, False
+        with open(path, errors="replace") as dump:
+            for line in dump:
+                if line.startswith("fn="):
+                    fn = line[3:].strip()
+                elif line.startswith("calls="):
+                    skip = True
+                elif line[:1].isdigit() or line[:1] in "+-*":
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        if skip:
+                            skip = False
+                        else:
+                            cost[fn] += int(parts[1])
+    return cost
+
+
 def function_table(text):
     """Self Ir per function name, from callgrind_annotate text; rows with one name are summed."""
     counts = {}
@@ -119,10 +144,19 @@ def main(argv):
     rate.add_argument("hi")
     rate.add_argument("lo")
     rate.add_argument("iterations", type=int)
+    top = commands.add_parser("self", help="self Ir per function of raw dump files")
+    top.add_argument("-n", type=int, default=30, dest="count", help="how many functions to print")
+    top.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     try:
         if a.command == "total":
             print(parse_total(_read(a.file)))
+        elif a.command == "self":
+            cost = raw_self_costs(a.files)
+            total = sum(cost.values())
+            for fn, c in cost.most_common(a.count):
+                print(f"{c:>14,} {100 * c / total:5.1f}%  {fn[:150]}")
+            print(f"{total:>14,} total")
         else:
             measure = parse_misses if a.miss else parse_total
             print(int(per_iter(measure(_read(a.hi)), measure(_read(a.lo)), a.iterations)))

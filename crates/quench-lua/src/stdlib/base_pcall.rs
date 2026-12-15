@@ -1,6 +1,6 @@
 //! Yieldable bytecode implementations of Lua 5.4 `pcall`, `xpcall`, and `ipairs` iterator.
 
-use crate::compiler::compile_chunk;
+use crate::compiler::{Helper, compile_chunk};
 use quench_runtime::bytecode::{
     Atom, CallResult, CodeBuffer, FunctionDraft, GlobalBody, Handler, KeyRule, ProgramBuilder,
     ThrownValueSlot, Window,
@@ -123,8 +123,8 @@ fn pcall(b: &mut ProgramBuilder) -> FunctionDraft {
 fn emit_pcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
     let (cu, ct, cf) = (b.const_undefined(), b.const_bool(true), b.const_bool(false));
     let (a_ret, a_ret_tail) = (
-        b.intern("\0host:qlua_ret"),
-        b.intern("\0host:qlua_ret_tail"),
+        b.intern(Helper::Ret.binding()),
+        b.intern(Helper::RetTail.binding()),
     );
     let (s1, s2) = (b.next_cache_site(), b.next_cache_site());
     c.emit_load_local(REG_CALLEE, 0, 0, 0);
@@ -175,8 +175,8 @@ fn emit_xpcall_body(b: &mut ProgramBuilder, c: &mut CodeBuffer) {
     let (cu, ct, cf) = (b.const_undefined(), b.const_bool(true), b.const_bool(false));
     let cerr = b.const_str("error in error handling");
     let (a_ret, a_ret_tail) = (
-        b.intern("\0host:qlua_ret"),
-        b.intern("\0host:qlua_ret_tail"),
+        b.intern(Helper::Ret.binding()),
+        b.intern(Helper::RetTail.binding()),
     );
     let (s1, s2, s3) = (
         b.next_cache_site(),
