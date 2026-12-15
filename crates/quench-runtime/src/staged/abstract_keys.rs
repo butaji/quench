@@ -18,6 +18,11 @@ use crate::typed_ir::{Lattice, Type};
 /// joins it.
 pub const ANY_KEY: Atom = Atom::from_raw(u32::MAX - 1);
 
+enum KeyWrite {
+    Named(Atom),
+    Element { bounded: bool },
+}
+
 /// The keys that name elements: Numbers and BigInts.
 fn index() -> Type {
     Type::NUMBER.join(Type::language(crate::ValueType::BigInt))
@@ -124,16 +129,16 @@ impl Abstract {
         self.write_key(base, key, value);
     }
 
-    /// The atom written on every path, if the key names just one.
-    fn write_key(&mut self, base: Slot, key: Slot, value: Slot) -> Option<Atom> {
+    /// Record the proof before the write can change the receiver's shape.
+    fn write_key(&mut self, base: Slot, key: Slot, value: Slot) -> KeyWrite {
         if let Some(atoms) = self.string_keys(key) {
             for &atom in &atoms {
                 self.named_store(base, atom, value);
             }
-            return single_atom(&atoms);
+            return single_atom(&atoms).map_or(KeyWrite::Element { bounded: false }, KeyWrite::Named);
         }
-        // A store at or past the fewest elements may leave a hole below it; one below them replaces an element.
-        if !self.within_elements(base, key) {
+        let bounded = self.within_elements(base, key);
+        if !bounded {
             self.holed(base);
         }
         if key.ty.is_subtype(index()) {
@@ -141,7 +146,7 @@ impl Abstract {
         } else {
             self.named_store(base, ANY_KEY, value);
         }
-        None
+        KeyWrite::Element { bounded }
     }
 
     /// Any property of `base`: every cell of its sites and of what they link to, and any value the
@@ -273,21 +278,18 @@ impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFra
         let stage = stage.abstract_half();
         let (base, key) = (self.slot(store.object), self.slot(store.index));
         let value = self.slot(store.value);
-        // Before `write_key` may hole the records: the fact is the records' as the store found them.
-        let bounded = stage.within_elements(base, key);
-        if let Some(atom) = stage.writing(self.at.1, |s| s.write_key(base, key, value)) {
-            self.effect = Some(Effect::Field {
-                base,
-                atom,
-                access: Access::Store(store.value),
-            });
-            self.remember_field(stage, Some(store.object), atom);
-        } else {
-            self.effect = Some(Effect::Element {
-                base,
-                bounded,
-                write: Some(value),
-            });
+        match stage.writing(self.at.1, |s| s.write_key(base, key, value)) {
+            KeyWrite::Named(atom) => {
+                self.effect = Some(Effect::Field {
+                    base,
+                    atom,
+                    access: Access::Store(store.value),
+                });
+                self.remember_field(stage, Some(store.object), atom);
+            }
+            KeyWrite::Element { bounded } => {
+                self.effect = Some(Effect::Element { base, bounded, write: Some(value) });
+            }
         }
         Some(AbstractValue::TOP)
     }

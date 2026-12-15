@@ -60,7 +60,7 @@ impl Vm {
         self.set_builtin_function_name(constructor, "PlainTime")?;
         let prototype = self.object();
         self.proto.temporal_plain_time = prototype;
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.set_builtin_named(p, constructor, "compare", Native::TemporalPlainTimeCompare)?;
         self.set_builtin_named(p, constructor, "from", Native::TemporalPlainTimeFrom)?;
         self.install_plain_time_methods(p, prototype)?;

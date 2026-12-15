@@ -65,7 +65,7 @@ fn constrained_reference(
     };
     if day >= THIRTY_DAY_MONTH_LENGTH
         && anchor.days_in_month < THIRTY_DAY_MONTH_LENGTH
-        && matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
+        && calendar.is_chinese_lunisolar()
         && code.ends_with('L')
     {
         return constrained_regular_month_reference(code, day, calendar, overflow);
@@ -168,7 +168,8 @@ fn calendar_iso_date_for_code(
 }
 
 fn lunisolar_reference_year(code: &str, day: u32, calendar: CalendarId) -> Option<i32> {
-    matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
+    calendar
+        .is_chinese_lunisolar()
         .then(|| {
             LUNISOLAR_REFERENCE_YEARS
                 .iter()
@@ -185,7 +186,7 @@ fn constrained_regular_month_reference(
     calendar: CalendarId,
     overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
-    (overflow == Overflow::Constrain && matches!(calendar, CalendarId::Chinese | CalendarId::Dangi))
+    (overflow == Overflow::Constrain && calendar.is_chinese_lunisolar())
         .then(|| code.strip_suffix('L'))
         .flatten()
         .and_then(|regular| {
@@ -195,9 +196,6 @@ fn constrained_regular_month_reference(
 
 fn fixed_month_length(calendar: CalendarId, code: &str) -> Option<u32> {
     let month = code.strip_prefix('M')?.parse::<u32>().ok()?;
-    (matches!(
-        calendar,
-        CalendarId::Coptic | CalendarId::Ethiopic | CalendarId::EthiopicAmeteAlem
-    ) && month <= FIXED_THIRTY_DAY_MONTHS)
+    (calendar.has_epagomenal_month() && month <= FIXED_THIRTY_DAY_MONTHS)
         .then_some(THIRTY_DAY_MONTH_LENGTH)
 }

@@ -13,7 +13,7 @@ use crate::staged::abstract_flow::coverage::{Uniform, uniform};
 use crate::staged::abstract_frame::Snapshot;
 use crate::staged::abstract_objects::{ELEMENTS, ViewAccess};
 use crate::staged::abstract_stage::Site;
-use crate::staged::lifetime::{Placed, RegionProof, plans};
+use crate::staged::lifetime::{Placed, plans};
 use crate::typed_ir::IntRange;
 
 type Bodies = [Option<Box<Body<'static>>>];
@@ -58,9 +58,7 @@ pub(super) fn scalarize(
             continue;
         }
         let pool = placements.get_or_insert_with(|| plans(None, stage, solved, &|_, _| false));
-        let Placed::Region(local) = &pool[site as usize] else {
-            continue;
-        };
+        let local = &pool[site as usize];
         let Some(seq) = candidate(stage, program, context, sources, solved, local) else {
             continue;
         };
@@ -88,8 +86,13 @@ fn candidate<'a>(
     context: DecodeContext<'_>,
     sources: &'a Bodies,
     solved: &[Option<Solved>],
-    local: &RegionProof,
+    local: &Placed,
 ) -> Option<Sequence<'a>> {
+    // An entry allocation can be static even when its identity is never
+    // observed. Both placements still require the full use and handoff proof.
+    if !matches!(local, Placed::Region(_) | Placed::Static(_)) {
+        return None;
+    }
     let site = local.site();
     let (owner, pc) = local.origin()?;
     let creator = unique_owner(solved, owner)?;
@@ -278,10 +281,10 @@ impl Scan<'_> {
         if let Some(Effect::Direct(target)) = row.effect {
             return self.handoff(uses, pc, target as usize);
         }
-        if row.returned.is_some() || row.effect.is_some() {
+        if row.returned.is_some() {
             return None;
         }
-        let effect = if ins.op() == Op::Move && ins.register_b() == reg {
+        let effect = if row.effect.is_none() && ins.op() == Op::Move && ins.register_b() == reg {
             Effect::Virtual
         } else {
             self.element(uses, pc, Row::decode_element(ins)?, row, reg)?
@@ -298,25 +301,20 @@ impl Scan<'_> {
         row: &Snapshot,
         reg: Register,
     ) -> Option<Effect> {
-        let slot = |r: Register| row.slots[(r).index()];
-        let (key, write) = match op {
-            Row::ElementWrite {
-                base, key, value, ..
-            } if base == reg && slot(value).ty == Type::language(ValueType::Boolean) => (key, true),
-            Row::ElementRead {
-                base,
-                key,
-                destination,
-            } if base == reg => {
+        // Consume the solver's proof for this access, including its key origin.
+        let Some(Effect::Element { bounded: true, write, .. }) = row.effect else {
+            return None;
+        };
+        match (op, write) {
+            (Row::ElementWrite { base, .. }, Some(value))
+                if base == reg && value.ty == Type::language(ValueType::Boolean) => {}
+            (Row::ElementRead { base, key, destination }, None) if base == reg => {
+                key.register_index()?;
                 self.predicate(uses, pc + 1, destination)?;
-                (key.register_index()?, false)
             }
             _ => return None,
-        };
-        if !self.stage.within_elements(slot(reg), slot(key)) {
-            return None;
         }
-        self.access(uses, pc, write)
+        self.access(uses, pc, write.is_some())
     }
 
     fn access(&self, uses: &mut Uses, pc: usize, write: bool) -> Option<Effect> {

@@ -22,7 +22,7 @@ impl<'a> Visit<'a> for LoaderBindings<'_> {
                         _ => None,
                     };
                     if let Some(origin) = origin {
-                        self.origins.entry(binding).or_default().insert(origin);
+                        self.origins.get_or_default(binding).insert(origin);
                     }
                 }
                 if let Some(value) = declaration

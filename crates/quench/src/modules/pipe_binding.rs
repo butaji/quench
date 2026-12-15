@@ -9,9 +9,11 @@ use super::{
 };
 use crate::host::NodeHost;
 use crate::modules::handle_state::{Liveness, RefState};
-use crate::modules::js::{ENUMERABLE_CONFIGURABLE, Context, accessor, functions, get, node_state};
+use crate::modules::js::{functions, get, node_state, Context};
+use crate::handle_table::HandleTable;
+use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
-use std::{collections::HashMap, os::unix::net::UnixListener, path::PathBuf};
+use std::{os::unix::net::UnixListener, path::PathBuf};
 
 #[path = "pipe_binding/event_loop.rs"]
 mod event_loop;
@@ -35,9 +37,8 @@ pub(crate) use writes::{write_buffer, write_complete, write_utf8};
 #[derive(Default)]
 pub(crate) struct State {
     identities: Vec<(HostWeakRoot, u64)>,
-    entries: HashMap<u64, Entry>,
-    reads: HashMap<u64, super::ipc_pipe::Chunk>,
-    next_read: u64,
+    entries: FlatMap<u64, Entry>,
+    reads: HandleTable<super::ipc_pipe::Chunk>,
 }
 struct Entry {
     owner: RootId,
@@ -205,4 +206,4 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     // state.reads drops every not-yet-materialized received OwnedFd.
 }
 
-crate::host::startup_snapshot::snap_fields!(State { identities, entries, reads, next_read } quiescent(identities.is_empty() && entries.is_empty() && reads.is_empty(), "a pipe") snapped(next_read));
+crate::host::startup_snapshot::snap_empty!(State { identities, entries, reads } "a pipe");

@@ -295,6 +295,16 @@ fn prototype_writes_retire_both_leaf_readers() {
     }
 }
 
+/// An own-slot hint must recheck the layout, receiver and absence on each hop.
+#[test]
+fn own_link_reads_recheck_after_layout_and_presence_changes() {
+    for flag in [None, Some("--no-jit"), Some("--b-jit"), Some("--u-jit")] {
+        let (ok, output) = run_fixture(flag, "own_link.lua");
+        assert!(ok, "{flag:?}");
+        assert_eq!(output, "true\t2\ntrue\t3\ntrue\t1\ntrue\n", "{flag:?}");
+    }
+}
+
 /// Replacing a table-valued __index invalidates cached named reads for all receivers.
 #[test]
 fn named_index_replacement_updates_warm_and_new_sites() {

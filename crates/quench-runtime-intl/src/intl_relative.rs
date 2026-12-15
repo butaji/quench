@@ -52,7 +52,7 @@ impl Vm {
             IntlIntrinsic::RelativeTimeFormatPrototype,
             prototype,
         );
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.RelativeTimeFormat")?;
         self.install_relative_methods(global, prototype, constructor)?;
         self.set_builtin_value_named(intl, "RelativeTimeFormat", constructor)

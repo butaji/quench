@@ -17,7 +17,7 @@ pub(super) const TIME_FIELDS_BEFORE_MONTH: usize = 4;
 pub(super) const TIME_LIMITS: [i32; 6] = [23, 999, 999, 59, 999, 59];
 const DEFAULT_DATE_PREFIX: &str = "1970-01-01T";
 const FRACTIONAL_SECOND_DIGITS: usize = 9;
-const TIME_FIELD_COUNT: usize = 6;
+pub(crate) const TIME_FIELD_COUNT: usize = TIME_FIELDS.len();
 const LOCAL_TIME_FIELDS_OFFSET: usize = 3;
 use crate::temporal_date_parse::{MAX_DAY, MAX_MONTH};
 use quench_temporal::Overflow;

@@ -97,7 +97,7 @@ impl Vm {
             IntlIntrinsic::NumberFormatFallbackSymbol,
             fallback_symbol,
         );
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.NumberFormat")?;
         self.install_number_format_methods(global, prototype)?;
         self.set_builtin_value_named(intl, "NumberFormat", constructor)?;
@@ -230,7 +230,7 @@ impl Vm {
             .intrinsics
             .set_intl(global, IntlIntrinsic::LocalePrototype, prototype);
         self.set_builtin_function_name(locale, "Locale")?;
-        self.link_constructor(locale, prototype)?;
+        self.link_frozen_constructor(locale, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Locale")?;
         for &(name, native) in LOCALE_METHODS {
             let method = self.native_with_realm(native, global, global);

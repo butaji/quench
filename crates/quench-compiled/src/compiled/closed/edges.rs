@@ -6,23 +6,13 @@ use super::frame::ClosedFrame;
 use super::*;
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::closed_numbers::Absent;
-use quench_facts::host_edges::{HostEdge, Wire};
+use quench_facts::host_edges::HostEdge;
 use quench_runtime::staged::proofs::{Host, TextPart};
 
 /// The caller's edges: calls the host edge `edge` over `arguments` (words of its parameters' wires), and returns its
 /// results in its declared order. A closed frame reaches the image's support imports only through this.
 pub trait EdgeEmitter {
     fn emit_edge(&self, builder: &mut Builder<'_>, edge: HostEdge, arguments: &[ir::Value]) -> Vec<ir::Value>;
-}
-
-/// The representation a result of wire `wire` holds in a home.
-fn wire_rep(wire: Wire) -> Rep {
-    match wire {
-        Wire::I8 => Rep::Byte,
-        Wire::I32 => Rep::Int32,
-        Wire::I64 => Rep::Word,
-        Wire::F64 => Rep::Float64,
-    }
 }
 
 impl<H: Homes> ClosedFrame<'_, '_, H> {
@@ -36,7 +26,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     ) -> Option<(ir::Value, Rep)> {
         let results = self.emitters.edges?.emit_edge(stage.builder, edge, arguments);
         Some(match (results.first(), edge.row().returns.first()) {
-            (Some(&value), Some(&wire)) => (value, wire_rep(wire)),
+            (Some(&value), Some(&wire)) => (value, Rep::from_wire(wire)),
             _ => (stage.constant(0), Rep::Static),
         })
     }

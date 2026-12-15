@@ -12,7 +12,7 @@ impl Vm {
         self.set_builtin_function_name(constructor, "PlainDate")?;
         let prototype = self.object();
         self.proto.temporal_plain_date = prototype;
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         for (name, native) in [
             ("from", Native::TemporalPlainDateFrom),
             ("compare", Native::TemporalPlainDateCompare),

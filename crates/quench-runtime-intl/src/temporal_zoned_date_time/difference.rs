@@ -98,8 +98,7 @@ impl Vm {
         left: &ZonedDateTimeRecord,
         right: &ZonedDateTimeRecord,
     ) -> bool {
-        let supports_iso_endpoints =
-            matches!(left.calendar, CalendarId::Iso8601 | CalendarId::Gregory);
+        let supports_iso_endpoints = left.calendar.is_gregorian();
         let uses_variable_offset = !left.time_zone.starts_with(['+', '-'])
             && quench_temporal::timezone_primary_name(&left.time_zone) != "UTC";
         let within_plain_date_time_range = [left.epoch_nanoseconds, right.epoch_nanoseconds]

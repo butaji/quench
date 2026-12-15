@@ -2,6 +2,7 @@
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
+use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{RootId, Runtime, WasmHostFunctionId, WasmInstance, WasmSignature, WasmValue};
 use wasmparser::{ExternalKind, WasmFeatures};
 use wast::{QuoteWat, WastExecute, WastInvoke};
@@ -52,7 +53,7 @@ pub(crate) struct Store {
     current: Option<InstanceRef>,
     named: HashMap<String, InstanceRef>,
     definitions: Vec<Definition>,
-    host_references: HashMap<u32, RootId>,
+    host_references: FlatMap<u32, RootId>,
 }
 
 impl Store {
@@ -64,7 +65,7 @@ impl Store {
             current: None,
             named: HashMap::new(),
             definitions: Vec::new(),
-            host_references: HashMap::new(),
+            host_references: FlatMap::new(),
         };
         let module = spectest_module();
         let mut ready = store.prepare(Rc::new(module)).unwrap_or_else(|_| {

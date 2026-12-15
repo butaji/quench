@@ -163,10 +163,7 @@ const MONTH_NAMES: [&str; MONTHS_PER_YEAR] = [
 const MONTH_ABBREVIATIONS: [&str; MONTHS_PER_YEAR] = quench_runtime::units::MONTH_ABBREVIATIONS;
 
 fn display_month(fields: &DateTimeFields) -> u32 {
-    if !matches!(
-        fields.calendar,
-        Some(CalendarId::Chinese | CalendarId::Dangi)
-    ) {
+    if !fields.calendar.is_some_and(CalendarId::is_chinese_lunisolar) {
         return fields.month;
     }
     fields

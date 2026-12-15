@@ -38,7 +38,7 @@ impl Vm {
         self.realm
             .intrinsics
             .set_intl(global, IntlIntrinsic::CollatorPrototype, prototype);
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Collator")?;
         self.install_collator_accessors(global, prototype)?;
         self.set_builtin_value_named(intl, "Collator", constructor)?;
