@@ -192,7 +192,13 @@ impl Abstract {
     /// The read of `atom` from the records of `site`: its own cell, then what its link reads. A
     /// cell `stored` proves present is the whole read.
     #[cold]
-    pub(super) fn site_load(&mut self, site: Site, atom: Atom, seen: &mut Vec<Site>) -> Slot {
+    pub(super) fn site_load(
+        &mut self,
+        site: Site,
+        atom: Atom,
+        seen: &mut Vec<Site>,
+        stored: &[super::abstract_bindings::Stored],
+    ) -> Slot {
         if seen.contains(&site) {
             return Slot::UNSET;
         }

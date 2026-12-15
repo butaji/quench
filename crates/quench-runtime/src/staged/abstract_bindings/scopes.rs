@@ -36,7 +36,7 @@ fn declare(set: &ProgramSet<'_>, file: usize, root: &Function, initial: &mut [In
     ];
     for (atoms, start) in declared {
         for &atom in atoms {
-            initial[set.atom(file, atom) as usize] = start;
+            initial[set.atom(file, atom).index()] = start;
         }
     }
 }
@@ -73,7 +73,11 @@ fn root_slots(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot
             let file = set.file(global);
             (0..set.record(global).local_atoms.len())
                 .map(|slot| RootSlot {
-                    rule: program.root_slot_rule(slot),
+                    rule: match program.root_slot_rule(slot) {
+                        RootSlotRule::GlobalVar(atom) => RootSlotRule::GlobalVar(set.atom(file, atom)),
+                        RootSlotRule::GlobalLexical(atom) => RootSlotRule::GlobalLexical(set.atom(file, atom)),
+                        rule @ (RootSlotRule::Import | RootSlotRule::Binding) => rule,
+                    },
                     cell: import_cell(set, file, local, slot),
                 })
                 .collect()
@@ -84,7 +88,7 @@ fn root_slots(set: &ProgramSet<'_>, parents: &[Option<u32>]) -> Vec<Vec<RootSlot
 /// The program's scope structure, as the solve resolves accesses by it.
 #[derive(Default)]
 pub struct Scopes {
-    parents: Vec<Option<Atom>>,
+    parents: Vec<Option<u32>>,
     prepared: Vec<Option<Scope>>,
     /// Per function, each of its slots where it is parentless (a root), `RootSlot`.
     root_slots: Vec<Vec<RootSlot>>,
@@ -106,20 +110,6 @@ impl Scopes {
         if count == 0 {
             return Self::default();
         };
-        let root_rules = (0..root.local_atoms.len())
-            .map(|slot| program.root_slot_rule(slot))
-            .collect();
-        let mut initial = vec![Initial::Host; program.atoms.len()];
-        let declared = [
-            (root.global_var_atoms(), Initial::Undefined),
-            (root.global_lexical_atoms(), Initial::Nothing),
-            (root.global_function_atoms(), Initial::Nothing),
-        ];
-        for (atoms, start) in declared {
-            for &atom in atoms {
-                initial[atom.index()] = start;
-            }
-        }
         let parents: Vec<Option<u32>> = (0..count as u32)
             .map(|global| set.header(global).parent.map(|parent| set.sibling(global, parent)))
             .collect();
@@ -164,17 +154,17 @@ impl Scopes {
     /// The binding of `slot` in the environment of `owner`: a root slot's projection where the
     /// declaration makes it a global.
     pub(super) fn slot(&self, owner: u32, slot: u16) -> Binding {
-        let rule = self
-            .parents
-            .get(owner as usize)
-            .copied()
-            .flatten()
-            .map_or_else(|| self.root_rules.get(usize::from(slot)).copied(), |_| None);
-        match rule {
-            Some(RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom)) => {
-                Binding::Name(atom)
-            }
-            None | Some(RootSlotRule::Binding | RootSlotRule::Import) => Binding::Slot { owner, slot },
+        let Some(root) = self.root_slots.get(owner as usize)
+            .and_then(|slots| slots.get(usize::from(slot)))
+        else {
+            return Binding::Slot { owner, slot };
+        };
+        if let Some((owner, slot)) = root.cell {
+            return Binding::Slot { owner, slot };
+        }
+        match root.rule {
+            RootSlotRule::GlobalVar(atom) | RootSlotRule::GlobalLexical(atom) => Binding::Name(atom),
+            RootSlotRule::Binding | RootSlotRule::Import => Binding::Slot { owner, slot },
         }
     }
 
@@ -187,7 +177,7 @@ impl Scopes {
     }
 
     /// The binding a capture of `slot`, `depth` scopes out of `function`, reads.
-    pub(super) fn capture(&self, function: u32, depth: u16) -> Option<Atom> {
+    pub(super) fn capture(&self, function: u32, depth: u16) -> Option<u32> {
         (0..=depth).try_fold(function, |at, _| {
             self.parents.get(at as usize).copied().flatten()
         })

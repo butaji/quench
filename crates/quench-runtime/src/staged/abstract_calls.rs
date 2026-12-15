@@ -59,7 +59,8 @@ pub(super) fn realize(
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
         stage.call(CallKind::Host);
-        frame.host_call(stage, program, call.callee, &site, &passed.listed)
+        let (program, _) = set.function(source);
+        frame.host_call(stage, set, source, call.callee, &site, &passed.listed)
             .or_else(|| stage.math_result(frame, call.callee, &site, &passed.listed, program))
             .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))
     }).flatten();

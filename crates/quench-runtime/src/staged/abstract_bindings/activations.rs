@@ -2,7 +2,6 @@
 //! Keep this separate from environment identity. A direct call from the
 //! entry prefix proves at most one activation, without changing lexical scope.
 
-use crate::bytecode::Atom;
 use super::{Abstract, Location};
 use crate::compile::aot_facts::Blocks;
 
@@ -95,7 +94,7 @@ impl Abstract {
         });
     }
 
-    pub(in crate::staged) fn entry_edge(&self, (owner, pc): (u32, u32)) -> Option<Atom> {
+    pub(in crate::staged) fn entry_edge(&self, (owner, pc): Edge) -> Option<Edge> {
         let bindings = self.bindings();
         if !bindings.once.contains(owner as usize) {
             return None;
@@ -130,10 +129,7 @@ impl Abstract {
         let bindings = self.bindings();
         match bindings.bodies[index as usize].activation {
             Activation::Entry => true,
-            Activation::Direct(_) => {
-                self.watch(Location::Activation(owner));
-                true
-            }
+            Activation::Direct((caller, _)) => bindings.once.contains(caller as usize),
             Activation::Unseen | Activation::Repeated => false,
         }
     }

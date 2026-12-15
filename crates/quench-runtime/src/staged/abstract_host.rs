@@ -161,8 +161,9 @@ impl Abstract {
         bare.installed.clear();
         let count = set.function_count() as u32;
         for body in bare.bodies {
-            let found = program.functions.iter().rposition(|slot| {
-                let header = slot.header();
+            let found = (0..count).rev().find(|&global| {
+                let header = set.header(global);
+                let (program, _) = set.function(global);
                 header.parent == Some(0)
                     && header.name.and_then(|atom| program.atoms.get(atom.index())) == Some(body.name)
             });

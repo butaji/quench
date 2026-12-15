@@ -276,8 +276,7 @@ impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
 impl Abstract {
     /// The allocating body of a unique data property. Array indices can disappear
     /// through length changes, and the legacy prototype setter may redirect a write.
-    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<Atom> {
-        use super::abstract_objects::Position;
+    fn field_owner(&mut self, site: Site, atom: Atom) -> Option<u32> {
         // The implicit prototype is created exactly once with its closure.
         // Releasing the closure exposes this object even without a field store.
         let origin = match self.sites[site as usize].0 {
@@ -289,6 +288,8 @@ impl Abstract {
                 closure
             }
             Position::Allocation { .. } |
+            Position::View { .. } |
+            Position::Backing { .. } |
             Position::Construction { .. } |
             Position::Chunk { .. } |
             Position::Intrinsic { .. } |
@@ -298,10 +299,12 @@ impl Abstract {
             Position::Rest { .. } |
             Position::Host { .. } => site,
         };
-        match self.sites[origin as usize].0 {
-            Position::Allocation(owner, pc) => Some((owner, pc)),
-            _ => None,
-        }
+        let Position::Allocation(owner, pc) = self.sites[origin as usize].0 else {
+            return None;
+        };
+        (self.allocated_once(owner, pc)
+            && !self.objects.released.contains(site as usize)
+            && self.data_field(site, atom)).then_some(owner)
     }
 
     /// Whether a store of the program may have replaced `closure`'s prototype object: a store of
@@ -314,7 +317,7 @@ impl Abstract {
 
     /// Whether `stored` proves that `atom` of `site` was stored on every path here, to the one
     /// record `site` makes.
-    pub(super) fn proven_field(&mut self, site: Site, atom: u32, stored: &[Stored]) -> bool {
+    pub(super) fn proven_field(&mut self, site: Site, atom: Atom, stored: &[Stored]) -> bool {
         stored.contains(&Stored::Field(site, atom)) && self.field_owner(site, atom).is_some()
     }
 

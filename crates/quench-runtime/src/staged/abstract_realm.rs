@@ -9,7 +9,7 @@ use super::abstract_frame::{Slot, constant_word};
 use super::abstract_objects::{Position, undefined};
 use super::abstract_stage::{Abstract, Site};
 use super::abstract_word::AbstractWord;
-use super::abstract_errors::{error_native, native_error};
+use super::abstract_errors::error_native;
 use super::error_class::ErrorClass;
 use super::{Allocation, Constant};
 use crate::heap::{Native, TYPED_ARRAYS, TypedArrayKind};

@@ -62,7 +62,7 @@ pub(super) fn callees_of(stage: &Abstract, solved: &[Option<Solved>], effect: Op
 /// The one function a value names where the solve proves it a closure of one function alone: the build holds it
 /// whole (its environment is the program's own), so no word carries it.
 #[cold]
-pub fn closure(stage: &Abstract, slot: Slot) -> Option<Atom> {
+pub fn closure(stage: &Abstract, slot: Slot) -> Option<u32> {
     if slot.ty == Type::NEVER
         || !slot
             .ty
@@ -150,7 +150,7 @@ pub struct Calls {
     pub(super) dirty: crate::bitset::BitSet,
     /// The atoms each function stores on its receiver before the receiver can reach other code
     /// (`receiver_prefix`): what a construction calling it makes every record hold as its own.
-    prefix: Vec<Option<Vec<u32>>>,
+    prefix: Vec<Option<Vec<Atom>>>,
     /// Original indices name general summaries. Extra indices name versions.
     origins: Vec<u32>,
     /// Whether calls enter a version keyed by their static argument (`project`). Without it,
@@ -244,10 +244,9 @@ impl Calls {
     #[cold]
     pub(super) fn common_fields(
         &mut self,
-        program: &ResidualProgram,
-        context: DecodeContext<'_>,
-        callees: &[Atom],
-    ) -> Vec<u32> {
+        set: &ProgramSet<'_>,
+        callees: &[u32],
+    ) -> Vec<Atom> {
         let mut common = Vec::new();
         for (index, &callee) in callees.iter().enumerate() {
             let fields = self.prefix[callee as usize]

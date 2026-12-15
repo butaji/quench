@@ -10,7 +10,6 @@ use super::super::{Arguments, Callee, Invocation, Receiver};
 use super::*;
 use crate::bytecode::Register;
 use crate::compile::liveness::RegisterMasks;
-use crate::staged::abstract_frame::NormalResults;
 
 impl Solved {
     /// The fact common to all reachable normal continuations of a row.
@@ -226,7 +225,7 @@ impl Flow<'_> {
         let Some(body) = self.callee_body(pc) else {
             return true;
         };
-        let function = program.function(calls.source(body) as usize);
+        let function = set.record(calls.source(body));
         function.kind.is_async() || function.kind.is_generator() || calls.resume(body, frame)
     }
 
