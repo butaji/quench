@@ -182,6 +182,26 @@ pub(super) fn operator_step_of<const KIND: u16, S: NumericStage + ArenaStage, F:
     }
 }
 
+/// The equality row of `KIND` for the flags its opcode fixes, `STRICT` and `NEGATED`: the instance is named by the
+/// row, not decoded from an operation.
+#[inline(always)]
+pub(in crate::staged) fn equality_row_of<
+    const KIND: u16,
+    const STRICT: bool,
+    const NEGATED: bool,
+    S: NumericStage + ArenaStage,
+    F: NumericFrame<S>,
+>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    operands: [Operand; 2],
+) -> Step<S::Word, F::Control> {
+    admitted_row!(KIND, super::op_kind::EQUALITY, {
+        predicate::equality_instance::<S, F, STRICT, NEGATED>(stage, frame, destination, operands)
+    })
+}
+
 /// The `Binary` and `Unary` operator callouts where the frame takes general operators, and the string
 /// operand of a unary `+`; every other operation is the kind's `unlisted` row.
 #[inline(always)]

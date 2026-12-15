@@ -68,26 +68,25 @@ pub(crate) fn step_typeof_string_of<const KIND: u16, S: NumericStage + crate::st
     )
 }
 
-/// `TypeofTest` of `source` against the name at `index` (negated where `negated`) into `destination`, run as its step.
+/// `TypeofTest` of `source` against the name at `index` (negated where `NEGATED`) into `destination`, run as its row.
 #[inline(always)]
-pub(crate) fn step_typeof_test_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_typeof_test_of<
+    const KIND: u16,
+    const NEGATED: bool,
+    S: NumericStage + crate::staged::ArenaStage,
+    F: NumericFrame<S>,
+>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     source: Register,
     index: u64,
-    negated: bool,
 ) -> Step<S::Word, F::Control> {
-    step_of::<KIND, _, _>(
-        stage,
-        frame,
-        Operation::TypeofTest {
-            destination,
-            source,
-            index,
-            negated,
-        },
-    )
+    if const { crate::staged::op_kind::admits(KIND, &[crate::staged::op_kind::TYPEOF_TEST]) } {
+        super::super::control::typeof_test_instance::<S, F, NEGATED>(stage, frame, destination, source, index)
+    } else {
+        unreachable!()
+    }
 }
 
 /// `ForInNext` of the for-in state in `state` into `destination`, run as its names step.

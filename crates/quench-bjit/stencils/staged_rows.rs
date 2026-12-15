@@ -145,12 +145,11 @@ pub(crate) fn void_row(mut frame: Places) -> Out {
 #[inline(always)]
 pub(crate) fn equality_row<const STRICT: bool, const NEGATED: bool>(mut frame: Places) -> Out {
     let done = matches!(
-        step_equality_of::<{ op_kind::EQUALITY }, _, _>(
+        step_equality_of::<{ op_kind::EQUALITY }, STRICT, NEGATED, _, _>(
             &mut Concrete::from_hole(0),
             &mut frame,
             DEST,
             (LEFT, RIGHT),
-            (STRICT, NEGATED),
         ),
         Step::Value(_)
     );

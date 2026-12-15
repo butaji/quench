@@ -103,8 +103,8 @@ fn typeof_is_row<const NEGATED: bool>(s: S) -> Out {
     let mut stage = bound_stage(&s, HOLE_B);
     let index = stage.site(0);
     let done = matches!(
-        step_typeof_test_of::<{ op_kind::TYPEOF_TEST }, _, _>(
-            &mut stage, &mut frame, DEST, LEFT, index, NEGATED,
+        step_typeof_test_of::<{ op_kind::TYPEOF_TEST }, NEGATED, _, _>(
+            &mut stage, &mut frame, DEST, LEFT, index,
         ),
         Step::Value(_)
     );

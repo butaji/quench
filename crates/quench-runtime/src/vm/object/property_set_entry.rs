@@ -42,7 +42,7 @@ impl Vm {
             return self.set_non_object_property(p, object, atom, value, strict);
         }
         let written = if let Some((target, handler)) = self.proxy_parts(object) {
-            self.proxy_set_mode(
+            self.proxy_set_as(
                 p,
                 target,
                 handler,

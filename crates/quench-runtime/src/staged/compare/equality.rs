@@ -4,27 +4,42 @@
 use super::*;
 use crate::staged::generic;
 
-/// Whether the pair is equal (unequal for `negated`): the words decide it where they can
-/// (`generic::decide`), the VM's (`NumericFrame::general_decision`) otherwise; an operand that is no register
-/// leaves a pair the words do not decide at the frame's miss edge.
+/// The equality of `[left, right]` for the flags of its row: the instance `STRICT` and `NEGATED` name.
 #[inline(always)]
 pub(in crate::staged) fn equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    [left, right]: [Operand; 2],
+    operands: [Operand; 2],
     (strict, negated): (bool, bool),
+) -> Option<S::Cond> {
+    match (strict, negated) {
+        (false, false) => equality_instance::<S, F, false, false>(stage, frame, operands),
+        (false, true) => equality_instance::<S, F, false, true>(stage, frame, operands),
+        (true, false) => equality_instance::<S, F, true, false>(stage, frame, operands),
+        (true, true) => equality_instance::<S, F, true, true>(stage, frame, operands),
+    }
+}
+
+/// Whether the pair is equal (unequal for `NEGATED`): the words decide it where they can
+/// (`generic::decide`), the VM's (`NumericFrame::general_decision`) otherwise; an operand that is no register
+/// leaves a pair the words do not decide at the frame's miss edge.
+#[inline(always)]
+fn equality_instance<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    [left, right]: [Operand; 2],
 ) -> Option<S::Cond> {
     #[cfg(not(stencil_build))]
     if let Some(fact) = frame.static_operands(stage, [left, right]) {
-        return statically_equal(stage, frame, [left, right], fact, (strict, negated));
+        return statically_equal::<S, F, STRICT, NEGATED>(stage, frame, [left, right], fact);
     }
     let words = [
         frame.operand_word(stage, left)?,
         frame.operand_word(stage, right)?,
     ];
-    let pair = generic::decide(stage, words, strict);
-    let operator = equality_binary_operator(strict, negated);
-    resolve_equality(stage, frame, [left, right], (operator, negated), pair)
+    let pair = generic::decide::<S, STRICT>(stage, words);
+    let operator = equality_binary_operator(STRICT, NEGATED);
+    resolve_equality::<S, F, NEGATED>(stage, frame, [left, right], operator, pair)
 }
 
 /// Whether the pair is value-equal (unequal for `negated`): inline Numbers, identical words and
@@ -34,20 +49,33 @@ pub(in crate::staged) fn equality<S: NumericStage, F: ArithFrame<S>>(
 pub(in crate::staged) fn value_equality<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
-    [left, right]: [Operand; 2],
+    operands: [Operand; 2],
     negated: bool,
+) -> Option<S::Cond> {
+    if negated {
+        value_equality_instance::<S, F, true>(stage, frame, operands)
+    } else {
+        value_equality_instance::<S, F, false>(stage, frame, operands)
+    }
+}
+
+#[inline(always)]
+fn value_equality_instance<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    [left, right]: [Operand; 2],
 ) -> Option<S::Cond> {
     #[cfg(not(stencil_build))]
     if let Some(fact) = primitive_pair(stage, frame, [left, right]) {
-        return statically_equal(stage, frame, [left, right], fact, (true, negated));
+        return statically_equal::<S, F, true, NEGATED>(stage, frame, [left, right], fact);
     }
     let words = [
         frame.operand_word(stage, left)?,
         frame.operand_word(stage, right)?,
     ];
     let pair = generic::decide_value_equal(stage, words);
-    let operator = super::value_equality_operator(negated);
-    resolve_equality(stage, frame, [left, right], (operator, negated), pair)
+    let operator = super::value_equality_operator(NEGATED);
+    resolve_equality::<S, F, NEGATED>(stage, frame, [left, right], operator, pair)
 }
 
 /// Normalize a proven Boolean to the stage's predicate representation.
@@ -100,7 +128,7 @@ pub(in crate::staged) fn stored_equality<S: NumericStage, F: ArithFrame<S>>(
         }
         _ => return None,
     };
-    let Some(condition) = statically_equal(stage, frame, operands, fact, flags) else {
+    let Some(condition) = statically_equal_flags(stage, frame, operands, fact, flags) else {
         return Some(Step::Unresolved);
     };
     let (word, ty) = frame.boolean(stage, condition);
@@ -109,14 +137,14 @@ pub(in crate::staged) fn stored_equality<S: NumericStage, F: ArithFrame<S>>(
 }
 
 #[inline(always)]
-fn resolve_equality<S: NumericStage, F: ArithFrame<S>>(
+fn resolve_equality<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],
-    (operator, negated): (u32, bool),
+    operator: u32,
     (decided, equal): (S::Cond, S::Cond),
 ) -> Option<S::Cond> {
-    let holds = if negated { stage.not(equal) } else { equal };
+    let holds = if NEGATED { stage.not(equal) } else { equal };
     let (decision, _) = frame.boolean(stage, holds);
     let value = equality_word(stage, frame, [left, right], operator, decided, decision)?;
     Some(stage.eq_imm(value, Value::TRUE.to_bits()))

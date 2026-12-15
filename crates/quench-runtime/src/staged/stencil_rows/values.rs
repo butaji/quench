@@ -40,25 +40,25 @@ pub(crate) fn step_void_of<const KIND: u16, S: NumericStage + crate::staged::Are
     step_generic_of::<KIND, _, _>(stage, frame, Operation::Void { destination })
 }
 
-/// `Equality` of registers `left` and `right` into `destination` (`strict`, `negated`), run as its generic step.
+/// `Equality` of registers `left` and `right` into `destination` for the flags `STRICT` and `NEGATED`, run as its row.
 #[inline(always)]
-pub(crate) fn step_equality_of<const KIND: u16, S: NumericStage + crate::staged::ArenaStage, F: NumericFrame<S>>(
+pub(crate) fn step_equality_of<
+    const KIND: u16,
+    const STRICT: bool,
+    const NEGATED: bool,
+    S: NumericStage + crate::staged::ArenaStage,
+    F: NumericFrame<S>,
+>(
     stage: &mut S,
     frame: &mut F,
     destination: Register,
     (left, right): (Register, Register),
-    (strict, negated): (bool, bool),
 ) -> Step<S::Word, F::Control> {
-    step_generic_of::<KIND, _, _>(
+    super::super::generic::equality_row_of::<KIND, STRICT, NEGATED, S, F>(
         stage,
         frame,
-        Operation::Equality {
-            destination,
-            left: Operand::register(left),
-            right: Operand::register(right),
-            strict,
-            negated,
-        },
+        destination,
+        [Operand::register(left), Operand::register(right)],
     )
 }
 

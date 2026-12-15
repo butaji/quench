@@ -319,6 +319,8 @@ pub mod value;
 pub use apart::step_apart;
 mod control;
 mod generic;
+mod strictness;
+pub use strictness::{Sloppy, Strict, Strictness};
 #[allow(unused_imports)]
 pub use steps::{
     RowStep, row_step, step, step_arith, step_arith_of, step_back_edge_of, step_element, step_flow, step_generic, step_keyed,

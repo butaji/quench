@@ -43,7 +43,7 @@ impl Vm {
         if self.is_private_name(atom) {
             return self.set_private_field_on_object(p, object, atom, value);
         }
-        let written = self.proxy_set_mode(
+        let written = self.proxy_set_as(
             p,
             target,
             handler,

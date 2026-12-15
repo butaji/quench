@@ -231,7 +231,7 @@ fn outcome<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
             negated,
         } => nullish::nullish_outcome(stage, frame, left, (expected, strict, negated), negate),
         Comparison::Boolean { expected, negated } => {
-            identity(stage, frame, left, Value::boolean(expected), negated)
+            identity_flagged(stage, frame, left, Value::boolean(expected), negated)
         }
         Comparison::Bitwise(operation) => bitwise(stage, frame, [left, right], operation),
         Comparison::Instanceof => instanceof::instanceof(stage, frame, [left, right]),
@@ -402,19 +402,37 @@ pub fn pair_fact(left: Held, right: Held, absent_equal: bool) -> Option<PairFact
     }
 }
 
-/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `negated`.
+/// The equality of `[left, right]` as their facts decide it (`PairFact`), for the flags of its row: the
+/// instance those flags name (`statically_equal`).
 #[cfg(not(stencil_build))]
 #[inline(always)]
-fn statically_equal<S: NumericStage, F: ArithFrame<S>>(
+fn statically_equal_flags<S: NumericStage, F: ArithFrame<S>>(
+    stage: &mut S,
+    frame: &mut F,
+    operands: [Operand; 2],
+    fact: PairFact,
+    (strict, negated): (bool, bool),
+) -> Option<S::Cond> {
+    match (strict, negated) {
+        (false, false) => statically_equal::<S, F, false, false>(stage, frame, operands, fact),
+        (false, true) => statically_equal::<S, F, false, true>(stage, frame, operands, fact),
+        (true, false) => statically_equal::<S, F, true, false>(stage, frame, operands, fact),
+        (true, true) => statically_equal::<S, F, true, true>(stage, frame, operands, fact),
+    }
+}
+
+/// The equality of `[left, right]` as their facts decide it (`PairFact`), not for `NEGATED`.
+#[cfg(not(stencil_build))]
+#[inline(always)]
+fn statically_equal<S: NumericStage, F: ArithFrame<S>, const STRICT: bool, const NEGATED: bool>(
     stage: &mut S,
     frame: &mut F,
     [left, right]: [Operand; 2],
     fact: PairFact,
-    (strict, negated): (bool, bool),
 ) -> Option<S::Cond> {
     let equal = match fact {
         PairFact::Number(domain) => {
-            let relation = if negated {
+            let relation = if NEGATED {
                 NumberRelation::NotEqual
             } else {
                 NumberRelation::Equal
@@ -431,25 +449,40 @@ fn statically_equal<S: NumericStage, F: ArithFrame<S>>(
             let b = frame.operand_word(stage, right)?;
             stage.eq(a, b)
         }
-        PairFact::Pointer => frame.pointer_equal(stage, [left, right], strict)?,
-        PairFact::Absent => frame.absent_equal(stage, [left, right], strict)?,
+        PairFact::Pointer => frame.pointer_equal(stage, [left, right], STRICT)?,
+        PairFact::Absent => frame.absent_equal(stage, [left, right], STRICT)?,
     };
-    Some(if negated { stage.not(equal) } else { equal })
+    Some(if NEGATED { stage.not(equal) } else { equal })
 }
 
-/// Whether the tested operand is the one-encoding constant `expected` (not, for `negated`), by
-/// identity.
+/// `identity` of the instance `negated` names.
 #[inline(always)]
-fn identity<S: NumericStage, F: ArithFrame<S>>(
+fn identity_flagged<S: NumericStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     tested: Operand,
     expected: Value,
     negated: bool,
 ) -> Option<S::Cond> {
+    if negated {
+        identity::<S, F, true>(stage, frame, tested, expected)
+    } else {
+        identity::<S, F, false>(stage, frame, tested, expected)
+    }
+}
+
+/// Whether the tested operand is the one-encoding constant `expected` (not, for `NEGATED`), by
+/// identity.
+#[inline(always)]
+fn identity<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    tested: Operand,
+    expected: Value,
+) -> Option<S::Cond> {
     let word = frame.operand_word(stage, tested)?;
     let same = stage.eq_imm(word, expected.to_bits());
-    Some(if negated { stage.not(same) } else { same })
+    Some(if NEGATED { stage.not(same) } else { same })
 }
 
 /// Whether the bits `operation` makes of the operands' ToInt32 are nonzero (`if (flags & MASK)`).

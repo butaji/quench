@@ -51,12 +51,28 @@ pub(super) fn typeof_test<S: NumericStage, F: ArithFrame<S>>(
     index: u64,
     negated: bool,
 ) -> Step<S::Word, F::Control> {
+    if negated {
+        typeof_test_instance::<S, F, true>(stage, frame, destination, source, index)
+    } else {
+        typeof_test_instance::<S, F, false>(stage, frame, destination, source, index)
+    }
+}
+
+/// `typeof_test` of the instance `NEGATED` names.
+#[inline(always)]
+pub(super) fn typeof_test_instance<S: NumericStage, F: ArithFrame<S>, const NEGATED: bool>(
+    stage: &mut S,
+    frame: &mut F,
+    destination: Register,
+    source: Register,
+    index: u64,
+) -> Step<S::Word, F::Control> {
     let bits = frame.tagged(stage, source);
     let Some(name) = name_word(stage, frame, bits) else {
         return Step::Unresolved;
     };
     let named = stage.eq_imm(name, index);
-    let holds = if negated { stage.not(named) } else { named };
+    let holds = if NEGATED { stage.not(named) } else { named };
     let (word, fact) = frame.boolean(stage, holds);
     frame.write(stage, destination, word, fact);
     Step::Value(word)
