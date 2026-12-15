@@ -13,7 +13,7 @@ mod reals;
 pub use reals::Reals;
 pub use exact_ranges::{ExactRanges, IntRangeArithmetic};
 pub use quench_edge::types::{
-    ANY_LANGUAGES, IntRange, Languages, Representation, Type, TypeKind, ValueType, language_bit,
+    ANY_LANGUAGES, IntRange, Languages, Rep, Type, TypeKind, ValueType, language_bit,
 };
 pub use quench_edge::{Lattice, ShapeId};
 mod layout_set;

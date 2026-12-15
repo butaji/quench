@@ -278,9 +278,9 @@ pub enum FastArm {
 /// The fast arm the decoded `operation` takes, where its kind names one.
 #[allow(unreachable_patterns)]
 pub fn fast_arm_kind<W, P>(operation: Option<&Operation<W, P>>) -> Option<FastArm> {
-    Some(match operation? {
-        Operation::PropertyKey { .. } => FastArm::Key,
-        Operation::Protocol {
+    match operation {
+        Some(Operation::PropertyKey { .. }) => Some(FastArm::Key),
+        Some(Operation::Protocol {
             step:
                 Protocol::AppendArray {
                     length: 0,

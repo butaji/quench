@@ -403,13 +403,13 @@ pub use ic::{
     concrete_site_store,
 };
 #[allow(unused_imports)]
-pub use object::{Form, Layout, Slots, arena_extras_layout, concrete_own_read};
+pub use object::{Form, Layout, arena_extras_layout, concrete_own_read};
 #[allow(unused_imports)]
 pub use region::Access;
 
 mod stage;
 pub use stage::{
-    AllocKind, CallKind, ImageWord, Passed, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    AllocKind, ArenaStage, CallKind, Family, ImageWord, Passed, Resolve, family_base, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 pub use object::ObjectRecords;
 

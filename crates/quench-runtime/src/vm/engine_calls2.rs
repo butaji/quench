@@ -2,7 +2,6 @@
 //! compiled tiers). Each is a link-time symbol the engine defines (`#[unsafe(no_mangle)]`), checked
 //! against `signatures` there, so a signature change fails the engine's build.
 #![allow(clippy::too_many_arguments)]
-use super::engine_calls::define_engine_contract;
 use super::engine_types::*;
 use super::*;
 use crate::bytecode::Function;
@@ -43,12 +42,14 @@ impl EngineAheadImages for AheadImages {
     fn compile(program: &ResidualProgram) -> Result<AheadImages, String> {
         quench_engine2_aheadimages_compile(program)
     }
-    free {
-        safe fn function_candidate => quench_engine2_fn_function_candidate(function: &Function, program: &ResidualProgram) -> bool;
-        safe fn pays_native_entry => quench_engine2_fn_pays_native_entry(body: &crate::bytecode::Function) -> bool;
-        safe fn ahead_program_fingerprint => quench_engine2_fn_ahead_program_fingerprint(program: &ResidualProgram) -> u64;
-        safe fn reserve_lane_scratch => quench_engine2_fn_reserve_lane_scratch(width: usize) -> ();
-        safe fn is_call_rejection => quench_engine2_fn_is_call_rejection(opcode: u16) -> bool;
+    #[inline(always)]
+    fn compile_wasm(
+        vm: &Vm,
+        id: ProgramId,
+        program: &ResidualProgram,
+        bindings: &[crate::WasmBindingType],
+    ) -> Result<AheadImages, String> {
+        quench_engine2_aheadimages_compile_wasm(vm, id, program, bindings)
     }
 }
 

@@ -469,7 +469,11 @@ impl ReadPlan for FieldPlan<'_> {
             FieldPlan::Hinted { ops, entry } => {
                 hinted_read(stage, frame, (owner, false), object, ops, entry, miss)
             }
-            FieldPlan::Entry(kind) => frame.field_entry(stage, owner, object, kind, miss),
+            FieldPlan::Entry(kind) => {
+                stage.heap_read();
+                stage.call(CallKind::Guest);
+                frame.field_entry(stage, owner, object, kind, miss)
+            }
             FieldPlan::Known
             | FieldPlan::Host { .. }
             | FieldPlan::Geometry { .. }
@@ -478,21 +482,6 @@ impl ReadPlan for FieldPlan<'_> {
             | FieldPlan::Sealed(_) => callout_read(stage, frame, owner, object, self, miss),
             _ => compound_plan_read(stage, frame, owner, object, self, miss),
         }
-        FieldPlan::Hinted { ops, entry } => {
-            hinted_read(stage, frame, (owner, false), object, ops, entry, miss)
-        }
-        FieldPlan::Entry(kind) => {
-            stage.heap_read();
-            stage.call(CallKind::Guest);
-            frame.field_entry(stage, owner, object, kind, miss)
-        }
-        FieldPlan::Known
-        | FieldPlan::Host { .. }
-        | FieldPlan::Geometry { .. }
-        | FieldPlan::Length
-        | FieldPlan::Private { .. }
-        | FieldPlan::Sealed(_) => callout_read(stage, frame, owner, object, plan, miss),
-        _ => compound_plan_read(stage, frame, owner, object, plan, miss),
     }
 }
 

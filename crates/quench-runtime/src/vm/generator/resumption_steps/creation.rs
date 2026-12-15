@@ -178,7 +178,7 @@ impl Vm {
             ));
         };
         *source = generator;
-        ext.generator = Some(Box::new(GeneratorRecord::new(
+        let record = self.heap.alloc_generator(GeneratorRecord::new(
             Continuation::suspend(frame, Resumption::GeneratorStart, None, Value::UNDEFINED),
             realm,
         ));

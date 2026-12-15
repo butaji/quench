@@ -9,8 +9,9 @@
 //! record, its shape, its layout) is read back through the frame, so a guard the frame holds
 //! the proof of is not emitted twice.
 
-#[path = "property/frame.rs"]
+#[path = "property/callout.rs"]
 mod callout;
+#[path = "property/frame.rs"]
 mod frame;
 #[path = "property/owned.rs"]
 mod owned;
@@ -26,6 +27,7 @@ mod step;
 #[cfg(not(stencil_build))]
 use crate::vm::engine_types::FieldSiteTier;
 use callout::callout_read;
+use crate::staged::ArenaStage;
 use read::{arms_at, hold_arms, nested_read, proven_arm, record_read};
 
 pub use frame::PropertyFrame;
