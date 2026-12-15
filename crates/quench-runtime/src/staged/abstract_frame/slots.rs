@@ -7,7 +7,7 @@ use super::super::abstract_stage::{AbstractValue, int_value};
 use super::{Constant, Constants, Slot};
 use crate::bytecode::{Operand, WideInstruction};
 use crate::staged::DecodeContext;
-use crate::typed_ir::{IntRange, Reals, Type};
+use crate::typed_ir::{IntRange, Reals, Type, TypeOfValue};
 
 impl Slot {
     /// Integer evidence can come from the language type or a binary64
@@ -93,20 +93,6 @@ impl Slot {
     }
 }
 
-/// The type of an unknown-typed constant that is not a number or a string: its nullish type where it is
-/// one, `Type::IMMEDIATE` for any other non-heap value, and `Type::ANY` for a heap value.
-fn immediate_type(value: crate::Value) -> Type {
-    if value.is_null() {
-        Type::language(crate::ValueType::Null)
-    } else if value.is_undefined() {
-        Type::language(crate::ValueType::Undefined)
-    } else if value.is_heap() {
-        Type::ANY
-    } else {
-        Type::IMMEDIATE
-    }
-}
-
 /// Preserve the loaded representation. An integral binary64 still occupies a double word.
 /// Only a tagged int32 proves that reading the low bits yields the integer. Other constants
 /// retain their value bits and any type supplied by the decoder.
@@ -133,7 +119,7 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
         }
         None => {
             let ty = match constant.ty == Type::ANY {
-                true => immediate_type(constant.value),
+                true => Type::immediate(constant.value),
                 false => constant.ty,
             };
             (AbstractValue::constant(constant.value.to_bits()), ty)

@@ -1,7 +1,7 @@
 use super::*;
 use crate::compiled::lane_interface::OperandKinds;
 use crate::compiled::lane_types::OperandClass;
-use quench_runtime::typed_ir::{Rep, Type, at_least, widest};
+use quench_runtime::typed_ir::{Rep, Type};
 use std::convert::Infallible;
 
 pub mod fixpoint;
@@ -10,6 +10,19 @@ use fixpoint::{RepFacts, fixpoint, raise};
 /// The representation of each web, by its number: `None` is unseen (a web no writer reaches), else
 /// how its values are held. A register takes the widest of what its writers produce.
 pub type Reprs = Vec<Option<Rep>>;
+/// Whether a known representation is at least as wide as the required form.
+fn at_least(actual: Option<Rep>, required: Rep) -> bool {
+    actual.is_some_and(|actual| actual.numeric_rank() >= required.numeric_rank())
+}
+
+/// The wider of two optional representations, where an absent operand adds no constraint.
+fn widest(left: Option<Rep>, right: Option<Rep>) -> Option<Rep> {
+    match (left, right) {
+        (Some(left), Some(right)) => Some(Rep::join(left, right)),
+        (left, right) => left.or(right),
+    }
+}
+
 
 pub fn operand_repr(
     reprs: &[Option<Rep>],
@@ -17,7 +30,7 @@ pub fn operand_repr(
 ) -> Option<Rep> {
     match source {
         Some(Source::Register(register)) => reprs
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(Some(Rep::Tagged)),
         Some(Source::Constant(word)) if word >> HALF == INT_HIGH => Some(Rep::Int32),
@@ -280,7 +293,7 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Rep> {
         return None;
     }
     let observed = seen
-        .get(usize::from(register))
+        .get(register.index())
         .copied()
         .unwrap_or(Type::ANY);
     Some(if Rep::Int32.accepts(observed) {
@@ -295,7 +308,7 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Rep> {
 /// The u-jit's facts of a region's rows: each writer's result from the row's decoded operation, its operands'
 /// representations so far, and the feedback its site observed (`settle_row`).
 struct Feedback<'a> {
-    span: &'a Span,
+    span: &'a Span<'a>,
     decoded: &'a [Decoded],
     widened: &'a [usize],
     kinds: &'a [Option<OperandKinds>],
@@ -310,7 +323,7 @@ struct Feedback<'a> {
 impl<'a> Feedback<'a> {
     /// The facts of `decoded`'s rows, entered with the types the compile observed (`seen`; dead at the header: none yet).
     fn new(
-        span: &'a Span,
+        span: &'a Span<'a>,
         decoded: &'a [Decoded],
         (widened, kinds): (&'a [usize], &'a [Option<OperandKinds>]),
         seen: &[Type],
@@ -346,7 +359,7 @@ impl<'a> Feedback<'a> {
         let numbers = self
             .span
             .number_registers()
-            .contains(&self.webs.orig[usize::from(dst)])
+            .contains(&self.webs.orig[dst.index()])
             || row.global.is_some_and(Access::numeric);
         let result = if concat_site(row, site) {
             Some(Rep::Tagged)
@@ -355,7 +368,7 @@ impl<'a> Feedback<'a> {
             let widened = row_widened(self.widened, k, loads, site);
             result_repr(row, reprs, widened, numbers)
         };
-        let dst_moved = raise(&mut reprs[usize::from(dst)], result)?;
+        let dst_moved = raise(&mut reprs[dst.index()], result)?;
         Ok(also_moved || dst_moved)
     }
 }
@@ -383,7 +396,7 @@ impl RepFacts for Feedback<'_> {
 
 /// The representation of every web the region names: the fixed point of its VM feedback (`Feedback`).
 pub fn representations(
-    span: &Span,
+    span: &Span<'_>,
     decoded: &[Decoded],
     (widened, kinds): (&[usize], &[Option<OperandKinds>]),
     seen: &[Type],
@@ -397,11 +410,11 @@ pub fn representations(
 fn settle_also(row: &Decoded, reprs: &mut [Option<Rep>]) -> bool {
     let Some(also) = row
         .also
-        .filter(|also| !at_least(reprs[usize::from(*also)], Rep::Tagged))
+        .filter(|also| !at_least(reprs[also.index()], Rep::Tagged))
     else {
         return false;
     };
-    reprs[usize::from(also)] = Some(Rep::Tagged);
+    reprs[also.index()] = Some(Rep::Tagged);
     true
 }
 
@@ -415,10 +428,10 @@ fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut [Option
     else {
         return false;
     };
-    if !declines(site) || at_least(reprs[usize::from(value)], Rep::Tagged) {
+    if !declines(site) || at_least(reprs[value.index()], Rep::Tagged) {
         return false;
     }
-    reprs[usize::from(value)] = Some(Rep::Tagged);
+    reprs[value.index()] = Some(Rep::Tagged);
     true
 }
 
@@ -436,7 +449,7 @@ fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
 /// relation is no int32.
 pub fn is_general(row: &Decoded, reprs: &[Option<Rep>]) -> bool {
     match row.dst {
-        Some(dst) => reprs[usize::from(dst)] != Some(Rep::Int32),
+        Some(dst) => reprs[dst.index()] != Some(Rep::Int32),
         None => {
             at_least(widest(operand_repr(reprs, row.a), operand_repr(reprs, row.b)), Rep::Float64)
         }
@@ -452,12 +465,12 @@ pub fn ranked(
     let mut uses = vec![0usize; reprs.len()];
     for row in decoded {
         for web in row.registers() {
-            uses[usize::from(web)] += 1;
+            uses[web.index()] += 1;
         }
     }
     let mut ranked: Vec<(Register, usize)> = (0..reprs.len())
         .filter(|web| uses[*web] > 0 && reprs[*web] == repr)
-        .map(|web| (web as Register, uses[web]))
+        .map(|web| (Register::from_raw(web as u16), uses[web]))
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(web, _)| web).collect()

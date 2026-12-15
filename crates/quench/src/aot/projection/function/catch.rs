@@ -155,7 +155,7 @@ impl Definer<'_, '_, '_> {
     /// Writes `value` of representation `rep` to the register's home, as the frame's write does (`homes::define`, which
     /// converts it to the home's representation). A register with no home refuses.
     fn bind_home(&mut self, register: Register, value: ir::Value, rep: Rep) -> Result<(), Missing> {
-        let vars = &self.vars[usize::from(register)];
+        let vars = &self.vars[register.index()];
         match homes::define(self.builder, vars, value, rep) {
             Ok(Some(_)) => Ok(()),
             _ => Err(Missing::CatchBinding),

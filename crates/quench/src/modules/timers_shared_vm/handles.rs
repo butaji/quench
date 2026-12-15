@@ -75,7 +75,6 @@ impl HandleRefs {
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
-
 }
 
 /// The key a handle object stores its scheduler id under.

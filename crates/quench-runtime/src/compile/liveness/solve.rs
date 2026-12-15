@@ -152,11 +152,12 @@ pub fn analyze_graph<M: LiveMask, P: Pc>(
     let mut flow = LiveFlow {
         transfers,
         required,
+        live_in: vec![M::BOTTOM; transfers.len() + 1],
     };
-    fold_cfg::<Split<M>, Backward, _, _>(&graph, &mut flow)
-        .into_iter()
-        .map(|live| live.normal)
-        .collect()
+    // A backward fold joins the successors' requirements (live-out).
+    // Recovery and collection need the state before this instruction.
+    fold_cfg::<Split<M>, Backward, _, _>(&graph, &mut flow);
+    flow.live_in
 }
 
 /// The raw successor table `analyze_graph` is given: each pc's successors are
@@ -218,6 +219,7 @@ impl<M: Lattice> Lattice for Split<M> {
 struct LiveFlow<'a, M, F> {
     transfers: &'a [(M, M)],
     required: F,
+    live_in: Vec<M>,
 }
 
 impl<M: LiveMask, F: Fn(usize) -> M> Analysis<Split<M>> for LiveFlow<'_, M, F> {
@@ -231,6 +233,7 @@ impl<M: LiveMask, F: Fn(usize) -> M> Analysis<Split<M>> for LiveFlow<'_, M, F> {
             .join(read)
             .join(state.handler)
             .join(state.normal.meet(!written));
+        self.live_in[pc] = live;
         Split {
             normal: live,
             handler: live,
