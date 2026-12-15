@@ -101,3 +101,19 @@ fn a_startup_multiplier_delays_the_promotion() {
     let startup = Prices { mu_milli: 2 * PER_MILLE, ..prices };
     assert_eq!(threshold(&table, &startup, unit, Depth::Zero, Depth::Stencil), runs(27069));
 }
+
+#[test]
+fn more_work_never_revokes_entry_repayment() {
+    let (table, _) = seeds();
+    let body = |ops| Unit::body(ops, DependencyClass::Shape);
+    let saving = |ops| entry_saving(&table, body(ops), Depth::Zero, Depth::Stencil);
+    assert_eq!(saving(66), None);
+    assert_eq!(saving(67), Some(Ir(20)));
+    let boundary = u64::MAX / 20;
+    assert_eq!(saving(boundary + 1), Some(Ir(boundary * 20 - 1300)));
+    assert_eq!(saving(u64::MAX), Some(Ir(u64::MAX)));
+    let mut unit = body(u64::MAX);
+    unit.trips = Runs::MAX;
+    assert_eq!(entry_saving(&table, unit, Depth::Zero, Depth::Full), Some(Ir(u64::MAX)));
+    assert_eq!(entry_saving(&table, unit, Depth::Full, Depth::Zero), None);
+}
