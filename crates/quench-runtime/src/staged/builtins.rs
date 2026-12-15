@@ -19,6 +19,7 @@ use super::{Concrete, Stage};
 use crate::Value;
 use crate::heap::ArrayObject;
 use crate::vm::operations::{NumberArithmetic, NumberRelation};
+use crate::staged::ArenaStage;
 
 /// The storage width of a flat string's units, a property of the string's form.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -154,7 +155,7 @@ const PUSH_FROM_MAX: u64 = INT32_MAX - 1;
 /// refuse. The caller proves the prototype chain holds no index (`Vm::chain_holds_no_index`),
 /// a dependency, and that the store of `value` passes the write barrier unlogged.
 #[inline(always)]
-pub fn array_push_one<S: Stage>(
+pub fn array_push_one<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     room: S::Word,
@@ -249,7 +250,7 @@ fn pop_present<S: Stage>(
 /// (`elements::resizable_backing`): the generic steps' Set of `length` is then one store. The
 /// caller retires the array storage proofs a shrinking backing falsifies.
 #[inline(always)]
-pub fn array_pop<S: Stage>(
+pub fn array_pop<S: ArenaStage>(
     stage: &mut S,
     backing: Backing<S::Word>,
     miss: S::Miss,
@@ -273,7 +274,7 @@ pub enum ArrayNative<W> {
 /// The value word `native` answers on the dense array `backing`: the one step of an array
 /// native, on any stage. `None` (leaving at `miss`, before any write) where its row leaves.
 #[inline(always)]
-pub fn step_array_native_of<S: Stage>(
+pub fn step_array_native_of<S: ArenaStage>(
     stage: &mut S,
     native: ArrayNative<S::Word>,
     backing: Backing<S::Word>,
@@ -290,7 +291,7 @@ pub fn step_array_native_of<S: Stage>(
 /// Any other value leaves at `miss`, before anything is written, where the native's own steps answer it
 /// (`Vm::steady_is_array`: a plain object, a proxy). The b-jit's builtin row and the u-jit's lowering run this one step.
 #[inline(always)]
-pub fn is_plain_array<S: Stage>(
+pub fn is_plain_array<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     value: S::Word,

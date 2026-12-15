@@ -8,6 +8,7 @@ use super::register_frame::Frame;
 use super::stage::Stage;
 use super::value::tag_languages;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;
+use crate::staged::ArenaStage;
 
 /// `identity`: `source` holds exactly the word `expected` (bit identity, no conversion).
 #[inline(always)]
@@ -81,7 +82,7 @@ pub(crate) fn declared<S: Stage>(
 /// exact shape and prototype link `(shape, link)` (`entry::shape_link_matches`, the prototype-held read's
 /// receiver check). Any other word leaves.
 #[inline(always)]
-pub(crate) fn prototype<S: Stage>(
+pub(crate) fn prototype<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     source: S::Word,
@@ -97,7 +98,7 @@ pub(crate) fn prototype<S: Stage>(
 /// shape, which is a flat run with no storage-form bit (`ic::own_field`'s one compare); `Packed` takes the exact shape
 /// with the inline bit set; `Either` the exact shape alone. Any other word leaves.
 #[inline(always)]
-pub(crate) fn shape<S: Stage>(
+pub(crate) fn shape<S: ArenaStage>(
     stage: &mut S,
     records: S::Word,
     source: S::Word,

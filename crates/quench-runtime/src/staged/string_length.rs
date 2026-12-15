@@ -9,11 +9,11 @@ use super::string_layout::{
     STRING_RUN_OFFSET, STRING_WIDE_UNIT_BYTES, StringBases,
 };
 use super::value::{Kind, is_kind, length_value};
+use crate::staged::ArenaStage;
 #[cfg(not(stencil_build))]
 mod concrete;
 #[cfg(not(stencil_build))]
 pub(crate) use concrete::{concrete_length_of, concrete_string_length};
-use crate::Value;
 
 /// The truth `flat_truth` reports where no count is available: the caller decides.
 const FLAT_TRUTH_UNDECIDED: u64 = 2;
@@ -154,7 +154,7 @@ fn nonempty_length<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
 /// string (among the string records in `strings`): `None` (leaving at `miss`) for any other value
 /// or a form neither row reads.
 #[inline(always)]
-pub(crate) fn length_of<S: Stage>(
+pub(crate) fn length_of<S: ArenaStage>(
     stage: &mut S,
     (arrays, strings): (S::Word, StringBases<S::Word>),
     value: S::Word,

@@ -130,7 +130,7 @@ pub fn append_element<S: Stage>(
 /// The backing `store_added` writes into: wide or double, the array's own, extensible and plain
 /// (`resizable_backing`), with no possible inherited index or metadata hook. Returns the backing with its count, the double flag and the origin (`wide_or_double`).
 #[inline(always)]
-fn fillable_backing<S: super::super::NumericStage>(
+fn fillable_backing<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     chain: S::Word,
@@ -169,7 +169,7 @@ fn fillable_backing<S: super::super::NumericStage>(
 /// room, appended (`append_in_room`). A 1-based backing (`origin` one) shifts the key and takes no
 /// `undefined`, its absence. `None` (leaving at `miss`, before any write) for any other store.
 #[inline(always)]
-pub fn store_added<S: super::super::NumericStage>(
+pub fn store_added<S: super::super::NumericStage + super::super::ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     chain: S::Word,

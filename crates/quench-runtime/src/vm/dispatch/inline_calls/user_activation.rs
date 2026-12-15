@@ -4,6 +4,7 @@
 //! one through its forwarding.
 
 use super::*;
+use crate::staged::Arenas;
 use crate::staged::Concrete;
 use crate::staged::runtime_activation::{ActivationEntry, CallActivation, step_call_activation_of};
 
@@ -17,7 +18,7 @@ struct UserActivation<'a> {
     callee: Value,
 }
 
-impl CallActivation<Concrete> for UserActivation<'_> {
+impl CallActivation<Concrete<Arenas>> for UserActivation<'_> {
     type Target = (ProgramId, u32, Value);
     type Out = Result<StepResult, JsError>;
 
@@ -25,7 +26,7 @@ impl CallActivation<Concrete> for UserActivation<'_> {
     /// neither eval mode is set before it, so the frame push leaves both untouched), from a frame
     /// that may push. A sloppy call that falls into a return of its result is admitted like any
     /// other; its caller then returns the callee's completion (`PendingGeneralCall::returns`).
-    fn admits(&mut self, _: &mut Concrete) -> bool {
+    fn admits(&mut self, _: &mut Concrete<Arenas>) -> bool {
         crate::staged::calls_ordinary(self.i.op())
             && !self.i.direct_eval()
             && !self.vm.inline_call_blocked(self.p, self.f, self.i)
@@ -33,7 +34,7 @@ impl CallActivation<Concrete> for UserActivation<'_> {
 
     /// The callee's in-loop entry: an ordinary body, else the settling attempt (which declines a
     /// callee the loop does not push), else none.
-    fn entry(&mut self, _: &mut Concrete) -> ActivationEntry<Self::Target> {
+    fn entry(&mut self, _: &mut Concrete<Arenas>) -> ActivationEntry<Self::Target> {
         self.callee = self.vm.read(self.f, self.i.register_b());
         match self.vm.in_loop_call_entry(self.p, self.callee) {
             Some(entry) => {
@@ -53,7 +54,7 @@ impl CallActivation<Concrete> for UserActivation<'_> {
     /// copied values are rooted through the callee's setup. Collection runs only at back edges, tail
     /// calls and explicit host safepoints, none of which can run while a frame is pushed; afterwards
     /// the new frame roots the callee, receiver and arguments.
-    fn push(&mut self, _: &mut Concrete, target: Self::Target) -> Option<Self::Out> {
+    fn push(&mut self, _: &mut Concrete<Arenas>, target: Self::Target) -> Option<Self::Out> {
         let array_arguments = match self.vm.call_array_values(self.f, self.i) {
             Ok(arguments) => arguments,
             Err(error) => return Some(Err(error)),
@@ -63,12 +64,12 @@ impl CallActivation<Concrete> for UserActivation<'_> {
             .push_in_loop_user_entry(p, f, i, pc, target, callee, array_arguments)
     }
 
-    fn settle(&mut self, _: &mut Concrete, target: Self::Target) -> Option<Self::Out> {
+    fn settle(&mut self, _: &mut Concrete<Arenas>, target: Self::Target) -> Option<Self::Out> {
         let (p, f, i, pc, callee) = (self.p, self.f, self.i, self.pc, self.callee);
         self.vm.try_settling_entry(p, f, i, pc, callee, target)
     }
 
-    fn forward(&mut self, _: &mut Concrete) -> Option<Self::Out> {
+    fn forward(&mut self, _: &mut Concrete<Arenas>) -> Option<Self::Out> {
         let (p, f, i, pc, callee) = (self.p, self.f, self.i, self.pc, self.callee);
         self.vm.try_forwarded_user_call(p, f, i, pc, callee)
     }

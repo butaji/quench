@@ -43,7 +43,7 @@ const HEAP_OUTSIDE_KINDS: &[u16] = &[
 
 /// The value-level operations, then the heap's (`step`).
 #[inline(always)]
-pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn value_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -70,7 +70,7 @@ pub(super) fn value_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The case-index and iterator-result arms of `value_step_of`.
 #[inline(always)]
-fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_case_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -97,7 +97,7 @@ fn value_case_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The `typeof` index and test arms of `value_step_of`.
 #[inline(always)]
-fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_typeof_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -127,7 +127,7 @@ fn value_typeof_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The `typeof` string arm of `value_step_of`, then the name and heap arms.
 #[inline(always)]
-fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_string_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -147,7 +147,7 @@ fn value_string_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The name arm of `value_step_of`, then the heap's catch-all.
 #[inline(always)]
-fn value_heap_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn value_heap_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

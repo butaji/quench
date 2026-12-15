@@ -118,7 +118,6 @@ pub(super) fn join_object_slot_values(
     object: &Object,
     properties: &mut ValueArena,
     records: &ObjectRecordSpace,
-    extras: &ExtrasArena,
     stage: Concrete<Arenas>,
 ) {
     let shape = object.exact_shape();

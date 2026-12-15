@@ -2,6 +2,7 @@
 //! interned prototype-shape chains they name (`Dependencies::push_inherited`).
 use super::subject_readers::push_reader;
 use super::*;
+use crate::Value;
 use crate::heap::ProtoLink;
 
 /// Prototypes an inherited field load may traverse to its holder, or to the end of the chain

@@ -3,7 +3,7 @@
 //! native tiers through `Emit`. A tier records a site's state as its op list instead of
 //! writing the read again.
 
-use super::Stage;
+use super::ArenaStage;
 use super::object::{
     Form, PackedAccess, formed_own_layout, object_record_at, proto_link, proto_object_record_id,
     read_slot, recorded_shape,
@@ -201,7 +201,7 @@ pub(crate) fn run_unrolled<S: ArenaStage>(
 
 /// The auxiliary word of the object record at `record`: its exact shape and storage-form bits.
 #[inline(always)]
-fn auxiliary_word<S: Stage>(stage: &mut S, record: S::Word) -> S::Word {
+fn auxiliary_word<S: ArenaStage>(stage: &mut S, record: S::Word) -> S::Word {
     super::object::header_u32(
         stage,
         Region::ShapeWord.mutable(),

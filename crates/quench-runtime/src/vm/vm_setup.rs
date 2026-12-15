@@ -198,7 +198,7 @@ impl Vm {
         self.proof.instanceof_inheriting_holders = [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS];
         self.proof.instanceof =
             std::array::from_fn(|_| (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None));
-        *self.proof.in_presences.borrow_mut() = [None; in_presence::IN_PRESENCES];
+        *self.proof.in_presences.borrow_mut() = std::array::from_fn(|_| None);
         self.shape.closure = Default::default();
         self.shape.function_name.clear();
         self.call.closure_templates.clear();

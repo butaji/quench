@@ -183,7 +183,10 @@ impl<T, D: Dependency> Stable<T, D> {
     }
     /// A value fixed while `dependency` holds, taken from a proof: its value is the subject the edge checked, so a
     /// `Dyn` becomes `Stable` only with the proof that it holds.
-    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> (Self, Proven<F>) {
+    pub fn proved<F: Fact<Subject = T>>(proof: Proven<F>, dependency: D, generation: Generation) -> (Self, Proven<F>)
+    where
+        T: Clone,
+    {
         let value = proof.subject().clone();
         (Self { value, dependency, generation }, proof)
     }

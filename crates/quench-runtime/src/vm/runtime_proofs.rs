@@ -73,7 +73,7 @@ impl RuntimeProofs {
             then_absence: None,
             promise_species: Default::default(),
             instanceof_constructor_layouts: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
-            in_presences: std::rc::Rc::new(std::cell::RefCell::new([None; in_presence::IN_PRESENCES])),
+            in_presences: std::rc::Rc::new(std::cell::RefCell::new(std::array::from_fn(|_| None))),
             instanceof_inheriting_holders: [None; INSTANCEOF_CONSTRUCTOR_LAYOUTS],
             instanceof: std::array::from_fn(|_| {
                 (Value::UNDEFINED, crate::heap::ProtoLink::NULL, None)

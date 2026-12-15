@@ -465,13 +465,13 @@ impl WasmActivation for LaneCall<'_> {
 /// The call of a known function of the program, or `None` where the lane leaves.
 fn call_known_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-    quench_runtime::staged::wasm_invoke::step_call_known_of(&mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
+    quench_runtime::staged::wasm_invoke::step_call_known_of(&mut read_stage(cx), &mut call, i.b, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
 }
 
 /// The reference call of a function of the running program, or `None` where the lane leaves.
 fn call_reference_step(cx: *mut LaneContext, r: Registers, ip: Ip, i: &LaneInstruction, view: Carried) -> Option<Resumed> {
     let mut call = LaneCall { cx, r, ip, i, memory: view.memory, offered: None };
-    quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
+    quench_runtime::staged::wasm_invoke::step_call_reference_of(&mut read_stage(cx), &mut call, (ImmediateLayout::call_window_base(i.imm()), ImmediateLayout::argument_count(i.imm())), i.a)
 }
 
 miss_projection! { @lane

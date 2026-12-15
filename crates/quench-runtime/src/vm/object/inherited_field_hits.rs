@@ -205,7 +205,7 @@ impl Vm {
     /// The dependency of inherited hint `index`: the holder's shape its constant was read under
     /// (`Dep::prototype`), so a write to the holder's values retires the record's hint. An absent
     /// name answers from its proof alone, which no prototype value write changes: `None`.
-    pub(crate) fn inherited_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
+    pub fn inherited_hint_dependency(&self, index: u16) -> Option<quench_rows::Dep> {
         let cache = self.heap.dependencies().inherited_get(u32::from(index))?;
         match cache.answer {
             InheritedFieldAnswer::Absent => None,

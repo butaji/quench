@@ -233,7 +233,7 @@ pub(crate) fn header_backing<S: Stage>(stage: &mut S, header: S::Word) -> (S::Wo
 /// empty shape, as `Heap::alloc_array` makes one) whose prototype's link is `link`, else leaves at
 /// `miss`: a member read by name of it is its prototype's (`GlobalRead::NativeMember`'s `array_link`).
 #[inline(always)]
-pub fn plain_array_of<S: Stage>(
+pub fn plain_array_of<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -265,7 +265,7 @@ pub struct CollectionLayout {
 /// then that prototype's, where the shape holds no member of the name. `layout` is the record's
 /// (`heap::NATIVE_COLLECTION_LAYOUT`).
 #[inline(always)]
-pub fn collection_of<S: Stage>(
+pub fn collection_of<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -343,7 +343,7 @@ pub(crate) fn array_header<S: ArenaStage>(stage: &mut S, record: S::Word, miss: 
 /// extras) first, so it is the backing's header with no choice between the two words
 /// (`array_header`), and the plain test is made once. The length word keeps its form's flags.
 #[inline(always)]
-pub(super) fn writable_array_backing<S: Stage>(
+pub(super) fn writable_array_backing<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -363,7 +363,7 @@ pub(super) fn writable_array_backing<S: Stage>(
 /// The owner and frozen proofs of `writable_array_backing`: the backing's elements are owned by
 /// its array alone, and the array's meta word holds no frozen bit.
 #[inline(always)]
-fn owned_unfrozen<S: Stage>(
+fn owned_unfrozen<S: ArenaStage>(
     stage: &mut S,
     record: S::Word,
     header: S::Word,
@@ -394,7 +394,7 @@ fn owned_unfrozen<S: Stage>(
 /// as its length. `None` (leaving at `miss`) for any other value, an array with extras, or a
 /// length past int32.
 #[inline(always)]
-pub fn array_length<S: Stage>(
+pub fn array_length<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,
@@ -409,7 +409,7 @@ pub fn array_length<S: Stage>(
 
 /// Prove the plain backing once and carry its flagged length with the header.
 #[inline(always)]
-fn plain_array_parts<S: Stage>(
+fn plain_array_parts<S: ArenaStage>(
     stage: &mut S,
     record_base: S::Word,
     base: S::Word,

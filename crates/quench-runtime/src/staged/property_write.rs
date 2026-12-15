@@ -207,7 +207,7 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// The store of a cell site (`StorePlan::Cell`): the receiver's object part, which the frame
 /// reaches, takes the store in place past its layout guard and the receiver's own barrier.
 #[inline(always)]
-fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
+fn cell_store_answer<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, _, source, miss): Operands<S::Word, S::Miss>,
@@ -231,7 +231,7 @@ fn cell_store_answer<S: Stage, F: PropertyFrame<S>>(
 /// receiver's shape, else the VM's completion.
 #[cfg_attr(not(quench_unoptimized), inline(always))]
 #[cfg_attr(quench_unoptimized, inline(never))]
-fn arms_store<S: Stage, F: PropertyFrame<S>>(
+fn arms_store<S: ArenaStage, F: PropertyFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     (base, (atom, site), source, miss): Operands<S::Word, S::Miss>,

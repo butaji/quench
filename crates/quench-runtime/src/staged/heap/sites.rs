@@ -6,7 +6,7 @@ use super::*;
 /// The property-add and naming sites over the frame's miss edge: a hit defines the written word, a
 /// decline leaves the record to the VM (`add::site_add`, `naming::site_name`).
 #[inline(always)]
-pub(super) fn site_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -25,7 +25,7 @@ pub(super) fn site_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>
 
 /// A property-add site: the written value is the word the add defines.
 #[inline(always)]
-fn add_site_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn add_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -59,7 +59,7 @@ fn add_site_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// A naming site: the defined word is the name.
 #[inline(always)]
-fn naming_site_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn naming_site_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

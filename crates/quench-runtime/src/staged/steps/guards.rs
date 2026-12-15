@@ -6,7 +6,7 @@ use super::*;
 /// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The
 /// b-jit's jump stencils and the interpreter's loop edges (`dispatch_fast::loop_edge_step`) run it.
 #[inline(always)]
-pub fn step_back_edge_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub fn step_back_edge_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     proof: S::Proof,
@@ -17,7 +17,7 @@ pub fn step_back_edge_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 /// A tier guard, or a taken back edge's poll and count (`step`): `Step::Value` where the proof holds,
 /// `Step::Unresolved` where the row leaves.
 #[inline(always)]
-pub(super) fn guard_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn guard_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -31,7 +31,7 @@ pub(super) fn guard_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// The identity and liveness guards, then the rest of `guard_step_of`'s guards.
 #[inline(always)]
-fn guard_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn guard_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -54,7 +54,7 @@ fn guard_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The realm and declaration guards of `guard_step_of`.
 #[inline(always)]
-fn guard_realm_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn guard_realm_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -77,7 +77,7 @@ fn guard_realm_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 
 /// The prototype and shape guards of `guard_step_of`.
 #[inline(always)]
-fn guard_shape_held_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+fn guard_shape_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

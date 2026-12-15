@@ -425,6 +425,9 @@ impl<S: Stage> Stage for Guided<S> {
             (source.1, length.1, upper)
         )
     }
+}
+
+impl<S: ArenaStage> ArenaStage for Guided<S> {
     fn walk_prototypes(
         &mut self,
         records: Self::Word,
@@ -439,9 +442,7 @@ impl<S: Stage> Stage for Guided<S> {
             self.abstract_op(|f| f.walk_prototypes(records.1, object.1, target.1, max_depth));
         ((first, first_abstract), (second, second_abstract))
     }
-}
 
-impl<S: ArenaStage> ArenaStage for Guided<S> {
     fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word {
         paired!(self, table, (table, resolve), (table, resolve))
     }

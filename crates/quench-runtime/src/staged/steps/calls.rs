@@ -5,7 +5,7 @@ use super::*;
 /// A call, a construction, a return or a suspension: the operations that leave or enter an
 /// activation (`step`).
 #[inline(always)]
-pub(super) fn call_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(super) fn call_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

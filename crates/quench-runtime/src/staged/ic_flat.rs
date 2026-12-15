@@ -2,7 +2,7 @@
 //! `base_region::proofs`): the slot is the arena run's, with no compare of the auxiliary word. The shape-checking read is
 //! `ic::own_field`; a stencil's flat row (`quench-bjit/stencils/ic_rows.rs`) reads through here.
 
-use super::{ArenaStage, Stage};
+use crate::staged::ArenaStage;
 use super::object::{Layout, Slots, arena_run, read_slot};
 use super::region::Region;
 use crate::heap::NATIVE_OBJECT_LAYOUT as OBJECT;

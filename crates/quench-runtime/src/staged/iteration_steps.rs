@@ -10,6 +10,7 @@ use super::{Concrete, Stage, elements};
 use crate::heap::ELEMENT_RUN_LEN_OFFSET;
 use crate::heap::NATIVE_ITERATOR_LAYOUT as ITERATOR;
 use crate::value::ValueLayout;
+use crate::staged::ArenaStage;
 
 /// The record of the direct iterator `iterator` among the iterator records at `iterators`, which
 /// must be present: else leave at `miss`.
@@ -56,7 +57,7 @@ fn values_position<S: Stage>(stage: &mut S, record: S::Word, miss: S::Miss) -> O
 /// arguments map, sparse or encoded elements) and a present element at its position. Anything else leaves at `miss` before any
 /// write: the general step decides it.
 #[inline(always)]
-pub(crate) fn array_values_next<S: Stage>(
+pub(crate) fn array_values_next<S: ArenaStage>(
     stage: &mut S,
     (iterators, arrays): (S::Word, S::Word),
     (iterator, method, next): (S::Word, S::Word, S::Word),

@@ -317,7 +317,7 @@ pub const KINDS: [KindTest; 16] = [
     field_tag(TAG_INT),
     KindTest { shift: TAG_SHIFT, lo: FIRST_TAG_FIELD, span: TAG_FIELD_SPAN, outside: true },
     field_tag(TAG_HEAP),
-    KindTest { shift: TAG_SHIFT, lo: INTERNAL_TAG >> TAG_SHIFT, span: 0, outside: true },
+    KindTest { shift: TAG_SHIFT, lo: ValueLayout::INTERNAL_TAG >> TAG_SHIFT, span: 0, outside: true },
     word_tag(TAG_HEAP),
     family_tag(TAG_HEAP),
     family_tag(DIRECT_OBJECT_TAG),

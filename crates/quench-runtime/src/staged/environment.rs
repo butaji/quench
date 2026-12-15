@@ -7,7 +7,7 @@ use super::environment_run_layout::{
 };
 use super::region::Region;
 use super::stage::{Family, id_of_index};
-use super::value::{Kind, is_kind, is_ordinary};
+use super::value::{Kind, is_kind};
 use super::{Arenas, ArenaStage, Concrete, Stage, Table};
 
 /// The environment arena's runs: the family of the ids a tagged environment storage word names.

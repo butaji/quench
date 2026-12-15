@@ -160,7 +160,7 @@ pub fn step_number_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
 
 /// `step` of a names row (`RowStep::Names`).
 #[inline(always)]
-pub(crate) fn step_names_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_names_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -170,7 +170,7 @@ pub(crate) fn step_names_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// `step` of a property row (`RowStep::Property`).
 #[inline(always)]
-pub(crate) fn step_property_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_property_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -180,7 +180,7 @@ pub(crate) fn step_property_of<const KIND: u16, S: NumericStage, F: NumericFrame
 
 /// `step` of a keyed row (`RowStep::Keyed`).
 #[inline(always)]
-pub(crate) fn step_keyed_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_keyed_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -190,7 +190,7 @@ pub(crate) fn step_keyed_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
 
 /// `step` of a generic row (`RowStep::Generic`).
 #[inline(always)]
-pub(crate) fn step_generic_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
+pub(crate) fn step_generic_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

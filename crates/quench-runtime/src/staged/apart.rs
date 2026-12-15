@@ -186,7 +186,7 @@ macro_rules! shard_table {
 
 /// `step` for any operation, as the out-of-line `step_of` instance of its kind.
 #[inline(always)]
-pub fn step_apart<S: NumericStage, F: NumericFrame<S>>(
+pub fn step_apart<S: NumericStage + ArenaStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -214,7 +214,7 @@ pub fn step_apart<S: NumericStage, F: NumericFrame<S>>(
 }
 
 /// Kind `K`'s instance, in shard module `K % SHARDS`: instances of one generic function share a codegen unit.
-const fn shard<const K: u16, S: NumericStage, F: NumericFrame<S>>()
+const fn shard<const K: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>()
 -> fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
     let steps: [fn(&mut S, &mut F, Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control>;
         SHARDS as usize] = [
@@ -235,7 +235,7 @@ const SHARDS: u16 = 8;
 macro_rules! shards { ($($shard:ident)*) => { $(mod $shard {
     use super::*;
     #[inline(never)]
-    pub(super) fn step<const K: u16, S: NumericStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
+    pub(super) fn step<const K: u16, S: NumericStage + ArenaStage, F: NumericFrame<S>>(stage: &mut S, frame: &mut F, operation: Operation<S::Word, S::Proof>) -> Step<S::Word, F::Control> {
         super::step_of::<K, S, F>(stage, frame, operation)
     }
 })* }; }

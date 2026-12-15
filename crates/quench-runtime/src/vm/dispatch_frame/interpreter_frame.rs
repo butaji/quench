@@ -10,6 +10,7 @@ use crate::staged::invoke::CallForm;
 use crate::staged::protocol_literals::LiteralStep;
 use crate::staged::protocol_values::ValueStep;
 use crate::staged::value::TypeofKind;
+use crate::staged::Arenas;
 use crate::staged::{
     Allocation, Concrete, Constant, Edge, GlobalName, LocalStep, Operation, Protocol, Step,
 };
@@ -29,7 +30,6 @@ mod numeric_rows;
 mod row_run;
 mod setup;
 use allocation::make_allocation;
-use crate::staged::Arenas;
 pub(in crate::vm) use frame_types::{
     InterpreterControl, InterpreterFact, InterpreterFrame, RowRun,
 };
@@ -96,7 +96,7 @@ impl<'a> InterpreterFrame<'a> {
     }
 }
 
-impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
+impl crate::staged::Frame<Concrete<Arenas>> for InterpreterFrame<'_> {
     type Fact = InterpreterFact;
     type Control = InterpreterControl;
 
@@ -106,7 +106,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn read(&mut self, _stage: &mut Concrete, register: Register) -> u64 {
+    fn read(&mut self, _stage: &mut Concrete<Arenas>, register: Register) -> u64 {
         // SAFETY: as `slot`.
         unsafe { *self.slot(register) }.to_bits()
     }
@@ -114,7 +114,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn write(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         register: Register,
         value: u64,
         fact: InterpreterFact,
@@ -129,13 +129,13 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
 
     /// The interpreter's `this` is the frame's own, which the rows this frame decides never read.
     #[inline(always)]
-    fn this(&mut self, _stage: &mut Concrete) -> u64 {
+    fn this(&mut self, _stage: &mut Concrete<Arenas>) -> u64 {
         Value::DELETED.to_bits()
     }
 
     /// The running activation's bound `this`; an unbound one raises, which the runner throws.
     #[inline(always)]
-    fn this_value(&mut self, _stage: &mut Concrete) -> Option<(u64, InterpreterFact)> {
+    fn this_value(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, InterpreterFact)> {
         let (program, site) = (self.program, self.site);
         let this = self.vm().owner_this(program, site.owner)?;
         super::super::call_out::stash_raise(&mut self.raised, this)
@@ -143,7 +143,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn callee_value(&mut self, _stage: &mut Concrete) -> Option<(u64, InterpreterFact)> {
+    fn callee_value(&mut self, _stage: &mut Concrete<Arenas>) -> Option<(u64, InterpreterFact)> {
         let site = self.site;
         Some((
             self.vm().owner_callee(site.owner)?.to_bits(),
@@ -152,19 +152,19 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn define_this(&mut self, stage: &mut Concrete, destination: Register, this: u64) {
+    fn define_this(&mut self, stage: &mut Concrete<Arenas>, destination: Register, this: u64) {
         self.write(stage, destination, this, InterpreterFact::Value);
     }
 
     #[inline(always)]
-    fn constant(&mut self, _stage: &mut Concrete, constant: Constant) -> (u64, InterpreterFact) {
+    fn constant(&mut self, _stage: &mut Concrete<Arenas>, constant: Constant) -> (u64, InterpreterFact) {
         (constant.value.to_bits(), InterpreterFact::Value)
     }
 
     /// ToBoolean of the register's value: an immediate's by its tag, a heap value's by its cell (`Vm::truthy`,
     /// which runs no guest code).
     #[inline(always)]
-    fn truthiness(&mut self, stage: &mut Concrete, register: Register) -> Option<bool> {
+    fn truthiness(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<bool> {
         let value = Value::from_bits(self.read(stage, register));
         Some(
             value
@@ -174,7 +174,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     /// The `typeof` kind of the heap value `word`, by its cell (`Vm::typeof_kind`).
-    fn type_of(&mut self, _stage: &mut Concrete, word: u64) -> Option<TypeofKind> {
+    fn type_of(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<TypeofKind> {
         let index =
             crate::vm::coercion::kind_typeof_index(self.vm().typeof_kind(Value::from_bits(word)));
         Some(TypeofKind::of_index(index as u64))
@@ -183,7 +183,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     /// The interned `typeof` result string of the name index `name` (`Vm::typeof_names`).
     fn typeof_string(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         name: u64,
     ) -> Option<(u64, InterpreterFact)> {
         Some((
@@ -193,7 +193,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn branch(&mut self, _stage: &mut Concrete, condition: bool) -> InterpreterControl {
+    fn branch(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> InterpreterControl {
         InterpreterControl::Edge(if condition {
             Edge::Target
         } else {
@@ -202,7 +202,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline]
-    fn jump(&mut self, _stage: &mut Concrete) -> InterpreterControl {
+    fn jump(&mut self, _stage: &mut Concrete<Arenas>) -> InterpreterControl {
         InterpreterControl::Edge(Edge::Target)
     }
 
@@ -211,7 +211,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn branch_table(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         index: u64,
         entries: u32,
     ) -> Option<InterpreterControl> {
@@ -221,14 +221,14 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 
     #[inline(always)]
-    fn boolean(&mut self, _stage: &mut Concrete, condition: bool) -> (u64, InterpreterFact) {
+    fn boolean(&mut self, _stage: &mut Concrete<Arenas>, condition: bool) -> (u64, InterpreterFact) {
         (Value::boolean(condition).to_bits(), InterpreterFact::Value)
     }
 
     #[inline(always)]
     fn load_local(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
         _miss: Option<()>,
     ) -> Option<(u64, InterpreterFact)> {
@@ -243,7 +243,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn store_local(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         slot: u16,
         value: u64,
         _miss: Option<()>,
@@ -261,7 +261,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn capture_slot(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         depth: u16,
         slot: u16,
         _root: bool,
@@ -280,7 +280,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn store_capture(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         depth: u16,
         slot: u16,
         value: u64,
@@ -300,7 +300,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
 
     /// The frame's return of the register `register`: the completion the general loop makes of a `Return`.
     #[inline(always)]
-    fn ret(&mut self, stage: &mut Concrete, register: Register) -> Option<InterpreterControl> {
+    fn ret(&mut self, stage: &mut Concrete<Arenas>, register: Register) -> Option<InterpreterControl> {
         Some(InterpreterControl::Return(Value::from_bits(
             self.read(stage, register),
         )))
@@ -308,7 +308,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
 
     /// `Throw` of the value in `source`: the frame's completion, which the runner raises.
     #[inline(always)]
-    fn raise(&mut self, stage: &mut Concrete, source: Register) -> Option<InterpreterControl> {
+    fn raise(&mut self, stage: &mut Concrete<Arenas>, source: Register) -> Option<InterpreterControl> {
         Some(InterpreterControl::Throw(Value::from_bits(
             self.read(stage, source),
         )))
@@ -319,7 +319,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn case_index(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         source: Register,
         start: u32,
         count: u16,
@@ -330,7 +330,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
 
     /// `RequireIteratorResult`'s object test: the VM's own check, which raises the iterator-result TypeError.
     #[inline(always)]
-    fn object_like(&mut self, _stage: &mut Concrete, word: u64) -> Option<()> {
+    fn object_like(&mut self, _stage: &mut Concrete<Arenas>, word: u64) -> Option<()> {
         let program = self.program;
         let result = self
             .vm()
@@ -340,7 +340,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
 
     /// `RequireObjectCoercible`'s miss: the VM's own check, which raises for a `null` or `undefined` word.
     #[inline(always)]
-    fn object_coercion_failed(&mut self, _stage: &mut Concrete, word: u64) {
+    fn object_coercion_failed(&mut self, _stage: &mut Concrete<Arenas>, word: u64) {
         let program = self.program;
         let result = self
             .vm()
@@ -368,7 +368,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn iterator_push(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         iterator: Register,
         done: Register,
     ) -> Option<()> {
@@ -384,7 +384,7 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     /// `IteratorCleanupPop`: the running frame's innermost cleanup entry is removed. An empty stack is
     /// the interpreter's underflow error, which the runner throws.
     #[inline(always)]
-    fn iterator_pop(&mut self, _stage: &mut Concrete) -> Option<()> {
+    fn iterator_pop(&mut self, _stage: &mut Concrete<Arenas>) -> Option<()> {
         let VarOwner::Frame(frame) = self.site.owner else {
             return None;
         };
@@ -396,13 +396,13 @@ impl crate::staged::Frame<Concrete> for InterpreterFrame<'_> {
     }
 }
 
-impl crate::staged::AllocationFrame<Concrete> for InterpreterFrame<'_> {
+impl crate::staged::AllocationFrame<Concrete<Arenas>> for InterpreterFrame<'_> {
     /// The heap value `allocation` makes, defined into `destination`: the VM's own allocation of each literal,
     /// closure, regexp, template and concatenation (the Allocate row). A raise is stashed for the runner.
     #[inline(always)]
     fn allocate_value(
         &mut self,
-        stage: &mut Concrete,
+        stage: &mut Concrete<Arenas>,
         destination: Register,
         allocation: Allocation,
         _proof: (),
@@ -428,7 +428,7 @@ impl crate::staged::AllocationFrame<Concrete> for InterpreterFrame<'_> {
     #[inline(always)]
     fn define_element(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         array: u64,
         index: u32,
         value: u64,

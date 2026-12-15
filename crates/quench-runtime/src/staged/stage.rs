@@ -459,6 +459,11 @@ pub trait Stage: Machine + crate::projection::Sealed {
         super::spans::case_first_change_by_rows(self, source, length, upper)
     }
 
+}
+
+/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
+pub trait ArenaStage: Stage {
+
     /// Whether `target`, an encoded prototype link (`ProtoLink::bits`), lies on the prototype chain
     /// of the object record `object`, as `(decided, holds)`: at most `max_depth` links past the
     /// first are followed, in the object record table at `records`, and a link naming no object
@@ -478,10 +483,6 @@ pub trait Stage: Machine + crate::projection::Sealed {
     {
         super::object::walk_prototypes(self, records, object, target, max_depth)
     }
-}
-
-/// A stage that knows the arena tables: the only stage an arena id resolves on (`Id::resolve`).
-pub trait ArenaStage: Stage {
     /// The base of `table`. Only `Id::resolve` calls it: `Resolve` is its proof, which no other
     /// code can make, so a table base is reached through a family's id and nowhere else.
     fn table(&mut self, table: Table, resolve: Resolve) -> Self::Word;

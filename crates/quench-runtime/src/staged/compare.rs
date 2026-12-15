@@ -24,6 +24,7 @@ use crate::vm::operations::{
     equality_binary_operator, equality_operator,
 };
 use crate::{Value, ValueType};
+use super::ArenaStage;
 
 /// The `instanceof` operator.
 pub const INSTANCEOF_OPERATOR: u32 = crate::vm::operations::binary_operator::Instanceof;
@@ -164,7 +165,7 @@ impl<W, P> Operation<W, P> {
 /// Run the comparison jump `operation`: the edge its answer takes, or `Unresolved` where the
 /// tier decides the comparison itself.
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -203,7 +204,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
 /// Whether `comparison` of `operands` holds, for a jump that `negate`s it; `None` where only the
 /// interpreter decides it.
 #[inline(always)]
-fn outcome<S: NumericStage, F: ArithFrame<S>>(
+fn outcome<S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     comparison: Comparison,

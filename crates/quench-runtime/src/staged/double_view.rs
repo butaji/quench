@@ -1,7 +1,7 @@
 //! Raw-double views of double-backed arrays (`heap::DOUBLE_LEN`): what a loop proves once at its
 //! entering edge and reads and writes as a `Float64Array`'s elements (`lane_region::ElementViews::Double`).
 
-use super::{ArenaStage, Stage};
+use crate::staged::ArenaStage;
 use super::elements::{Backing, from_values, prove_view, record_backing};
 use crate::staged::element_run_layout::ELEMENT_RUN_OTHERS_OFFSET;
 use super::region::Region;

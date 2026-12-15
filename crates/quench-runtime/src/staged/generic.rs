@@ -136,7 +136,7 @@ macro_rules! admitted_row {
 /// Run the value step `operation`; the other operations are `Unresolved`. A property key is a host step's
 /// (`HostStepFrame::property_key`), the rest are the operator rows' (`operator_step_of`).
 #[inline(always)]
-pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
+pub(super) fn step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -155,7 +155,7 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S> + HostS
 /// The value steps a `Binary` or `Unary` row reaches (`step_arith`): `void`, an equality, a comparison jump and
 /// the operator callouts, over the operator rows' frame capability alone.
 #[inline(always)]
-pub(super) fn operator_step_of<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
+pub(super) fn operator_step_of<const KIND: u16, S: NumericStage + ArenaStage, F: ArithFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
@@ -334,7 +334,7 @@ fn string_part_guard<S: NumericStage, F: ArithFrame<S>>(
 
 /// `step_of` for any operation.
 #[inline(always)]
-pub(super) fn step<S: NumericStage, F: ArithFrame<S> + HostStepFrame<S>>(
+pub(super) fn step<S: NumericStage + ArenaStage, F: ArithFrame<S> + HostStepFrame<S>>(
     stage: &mut S,
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,

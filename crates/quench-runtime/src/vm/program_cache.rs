@@ -111,6 +111,7 @@ impl Vm {
         }
         self.method
             .caches
+            .borrow_mut()
             .empty_sites(layout.method_base..layout.method_base + layout.sites.methods);
         self.shape
             .object

@@ -13,7 +13,7 @@
 use super::add::{Edge, admitted};
 use super::entry::plain_value;
 use super::object::Form;
-use super::{ArenaStage, Stage, StagedRecordSpace};
+use super::{ArenaStage, StagedRecordSpace};
 use crate::heap::{NATIVE_FUNCTION_LAYOUT as FUNCTION, NATIVE_OBJECT_LAYOUT as OBJECT};
 
 /// The storage form the name slot is in: a slot below the inline count is packed or an arena run

@@ -132,7 +132,7 @@ macro_rules! guarded {
 
 /// The guard ops: each proves the record's shape or layout into `at` (`shaped`, `formed`), or leaves at `miss`.
 #[inline(always)]
-fn run_guard_op<S: Stage>(
+fn run_guard_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
     at: &mut Reached<S::Word, S::Cond>,
@@ -223,7 +223,7 @@ fn run_held_op<S: ArenaStage>(
 
 /// The reads of the record's own constant, array length or string length: each ends the read.
 #[inline(always)]
-fn run_own_op<S: Stage>(
+fn run_own_op<S: ArenaStage>(
     stage: &mut S,
     op: &IcOp<'_>,
     record: S::Word,
