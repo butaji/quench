@@ -149,7 +149,6 @@ fn built_body(
         reads: None,
         adds: None,
         names: None,
-        invalidation: None,
         constants: &[],
         typeof_names: &[],
         instanceofs: None,

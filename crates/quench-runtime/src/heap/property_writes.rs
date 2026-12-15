@@ -1,7 +1,7 @@
 //! Property writes: narrow runs, value slots, and the logged, hinted and arena stores.
 
 use super::*;
-use crate::typed_ir::Referent;
+use crate::typed_ir::{LayoutSet, Referent};
 use quench_edge::{Proven, SlotClass, class_of};
 use smallvec::SmallVec;
 
@@ -425,8 +425,8 @@ pub(super) fn direct_referent(records: &ObjectRecordSpace, value: Value) -> Refe
     let object = unsafe { records.get_live(record_id) };
     let shape = object.exact_shape();
     if shape == object.shape() {
-        Referent::Layout {
-            layout: object.layout_id(),
+        Referent::Layouts {
+            layouts: LayoutSet::one(object.layout_id()),
             shape,
         }
     } else {

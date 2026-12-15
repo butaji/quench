@@ -15,6 +15,7 @@ impl Body {
             slots: std::mem::take(&mut self.slot_types),
             shapes: std::mem::take(&mut self.shapes),
             sites: std::mem::take(&mut self.sites),
+            integrity: std::mem::take(&mut self.integrity),
             ..Default::default()
         }
     }

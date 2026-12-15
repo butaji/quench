@@ -295,7 +295,7 @@ effect_table! {
     Self::TypedLength { .. } | Self::ArrayAppend { .. } => Effects::ANY,
     #[cfg(not(stencil_build))]
     Self::SuperConstArrayObject2 { .. } => Effects::ANY,
-    Self::GuardIdentity { .. } | Self::GuardLive { .. } | Self::GuardRealm { .. } => Effects::ANY,
+    Self::GuardIdentity { .. } | Self::GuardRealm { .. } => Effects::ANY,
     Self::GuardDeclared { .. } | Self::GuardPrototype { .. } | Self::GuardShape { .. } => {
         Effects::ANY
     },

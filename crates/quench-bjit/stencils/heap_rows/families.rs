@@ -43,7 +43,6 @@ pub(super) const fn family(kind: u8) -> Family {
             | THIS_SITE_ROW
             | THIS_STORE_ROW
             | HELD_ROW
-            | LIVE_ROW
             | REALM_ROW
             | CONSTANT_ROW
     ) {

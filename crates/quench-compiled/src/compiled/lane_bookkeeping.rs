@@ -8,7 +8,8 @@ struct NestedEntry {
     frame: *mut BodyRunContext,
     saved: LaneEntry,
     admits_frames: bool,
-    moved_from: u64,
+    /// Valid while the field cache table has not moved since the entry (`Validity::until_field_table_moves`).
+    table: std::rc::Rc<quench_runtime::code_dependencies::Validity>,
     binding: ContextBinding,
 }
 
@@ -149,7 +150,10 @@ impl Vm {
     /// A native `Return` leaves at its own record, whose register already holds the result.
     pub fn run_lane_method(&mut self, kind: EntryKind, site: EntrySite<'_>, call: EntryCall) -> LaneExit {
         let nested = kind.rules().nests.then(|| self.enter_nested_entry());
+        let (context, word) = (site.lane_context, site.method.invalidation.address());
+        let outer = set_running_invalidation(context, word);
         let exit = self.run_lane_body(&BodyRun::enter(kind, site, call));
+        set_running_invalidation(context, outer);
         if let Some(nested) = nested {
             // SAFETY: as `enter_nested_entry`.
             unsafe { self.leave_nested_entry(nested) };
@@ -175,27 +179,27 @@ impl Vm {
     }
 
     /// Saves the caller's lane frame for a nested entry: the entry words it entered with, its frame admission,
-    /// the field cache table's epoch, and the context binding. A reentrant entry lends the TLS context, so the
+    /// the field cache table's validity, and the context binding. A reentrant entry lends the TLS context, so the
     /// outer landing and its binding are kept first.
     fn enter_nested_entry(&self) -> NestedEntry {
         let frame = frame_in_lane();
         // SAFETY: as `run_lane_method`; the caller's entry made the frame.
         let (saved, admits_frames) =
             unsafe { (LaneEntry::of(&(*frame).dispatch), (*frame).admits_frames) };
-        let moved_from = self.cache_epochs.field_entries;
+        let table = quench_runtime::code_dependencies::Validity::until_field_table_moves();
         // SAFETY: as above.
         let binding = unsafe { context_binding(&(*frame).context) };
         NestedEntry {
             frame,
             saved,
             admits_frames,
-            moved_from,
+            table,
             binding,
         }
     }
 
     /// Hands the lane frame back to the caller of a nested entry (`enter_nested_entry`): the entry words it found,
-    /// its frame admission, the field cache entries if the table moved since `moved_from`, and the context binding.
+    /// its frame admission, the field cache entries if the table moved since the entry, and the context binding.
     ///
     /// # Safety
     /// `nested.frame` is the running frame (`frame_in_lane`), which no reference outlives.
@@ -204,7 +208,7 @@ impl Vm {
             frame,
             saved,
             admits_frames,
-            moved_from,
+            table,
             binding,
         } = nested;
         // SAFETY: as the caller's.
@@ -212,7 +216,7 @@ impl Vm {
             let saved = entry_words_to_restore(saved, &(*frame).dispatch);
             saved.install(&mut (*frame).dispatch);
             (*frame).admits_frames = admits_frames;
-            if self.cache_epochs.field_entries != moved_from {
+            if !table.is_valid() {
                 self.rebind_lane_field_entries();
             }
             restore_context_binding(&mut (*frame).context, binding);
@@ -323,6 +327,14 @@ type ContextBinding = (
 );
 
 /// The context words of `context` a nested entry lends its caller's frame (`run_lane_method`).
+/// Sets the running body's invalidation word of the lane context `context` (`LaneContext::running_invalidation`),
+/// returning the word it held: a body's entry sets its own and restores the caller's on return.
+fn set_running_invalidation(context: *mut (), word: usize) -> usize {
+    let context = context.cast::<quench_runtime::vm::engine_types::LaneContext>();
+    // SAFETY: a body runs in the lane context its entry names, which outlives the run.
+    unsafe { std::mem::replace(&mut (*context).running_invalidation, word) }
+}
+
 fn context_binding(context: &CallContext) -> ContextBinding {
     (
         context.stack_limit,

@@ -209,9 +209,6 @@ impl<S: Stage, F: Frame<S>> Frame<Guided<S>> for GuidedFrame<'_, F> {
     fn safepoint(&mut self, stage: &mut Guided<S>, proof: S::Proof) -> Option<()> {
         self.inner.safepoint(stage.inner(), proof)
     }
-    fn invalidation(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
-        self.inner.invalidation(stage.inner()).map(top::<S>)
-    }
     fn realm_globals(&mut self, stage: &mut Guided<S>) -> Option<GuidedWord<S>> {
         self.inner.realm_globals(stage.inner()).map(top::<S>)
     }

@@ -14,7 +14,7 @@
 use super::{LaneExit, LoopRegion};
 use quench_bjit::call_record::{CallOutcome, Word};
 use quench_runtime::value::Value;
-use quench_runtime::vm::engine_types::{FrameMap, Home};
+use quench_runtime::vm::engine_types::{FrameFacts, FrameMap, Home};
 
 pub use quench_runtime::vm::engine_types::ExitKind;
 
@@ -197,29 +197,56 @@ pub use quench_runtime::vm::engine_types::ExitTable;
 
 pub use quench_runtime::vm::engine_types::{ExitFact, FactMissing};
 
+/// The frame facts a leave at `pc` holds: those `leaves` names there, none where it names no leave.
+fn leaf_facts(leaves: &[(u32, FrameFacts)], pc: u32) -> FrameFacts {
+    leaves
+        .binary_search_by_key(&pc, |(at, _)| *at)
+        .map_or_else(|_| FrameFacts::default(), |index| leaves[index].1.clone())
+}
+
 #[quench_macros::ext(ExitTableOps1)]
 impl ExitTable {
     /// The table of a b-jit body over `code`, its function's: a leave at each caller PC, its fact the
-    /// instruction's there. Leaves inside an inlined callee have no site yet (TOD-2195 step 4b).
-    pub fn of_code(code: &[quench_runtime::bytecode::WideInstruction]) -> Self {
+    /// instruction's there, and its sig the frame facts `leaves` names at that PC (`Body::leaves`, ascending by PC).
+    /// Sigs are interned: PCs whose facts are equal share one. Leaves inside an inlined callee have no site yet
+    /// (TOD-2195 step 4b).
+    pub fn of_code(
+        code: &[quench_runtime::bytecode::WideInstruction],
+        leaves: &[(u32, FrameFacts)],
+    ) -> Self {
+        let mut sigs = vec![ExitSig {
+            kind: ExitKind::At,
+            live: FrameMap::default(),
+            facts: FrameFacts::default(),
+        }];
         // Each caller PC is unique and its leave word sorts in PC order.
-        let sites = code.iter().enumerate().map(|(pc, instruction)| {
-            let id = u32::try_from(pc).expect("a function has fewer PCs than a u32 holds");
-            ExitSite {
-                word: LaneExit::At(pc).word(),
-                sig: 0,
-                id,
-                unit_pc: id,
-                fact: ExitFact::of(instruction),
-            }
-        }).collect();
-        Self {
-            sigs: vec![ExitSig {
-                kind: ExitKind::At,
-                live: FrameMap::default(),
-            }],
-            sites,
-        }
+        let sites = code
+            .iter()
+            .enumerate()
+            .map(|(pc, instruction)| {
+                let id = u32::try_from(pc).expect("a function has fewer PCs than a u32 holds");
+                let facts = leaf_facts(leaves, id);
+                let sig = sigs
+                    .iter()
+                    .position(|sig| sig.facts == facts)
+                    .unwrap_or_else(|| {
+                        sigs.push(ExitSig {
+                            kind: ExitKind::At,
+                            live: FrameMap::default(),
+                            facts,
+                        });
+                        sigs.len() - 1
+                    });
+                ExitSite {
+                    word: LaneExit::At(pc).word(),
+                    sig: sig as u32,
+                    id,
+                    unit_pc: id,
+                    fact: ExitFact::of(instruction),
+                }
+            })
+            .collect();
+        Self { sigs, sites }
     }
 
     /// The site at the place `exit` leaves, which only a leave at a PC has.
@@ -231,6 +258,12 @@ impl ExitTable {
             .binary_search_by_key(&exit.word(), |site| site.word)
             .ok()
             .map(|index| &self.sites[index])
+    }
+
+    /// The frame facts the leave `exit` holds (its sig's `facts`); none where the table has no leave there.
+    pub fn facts_of(&self, exit: LaneExit) -> FrameFacts {
+        self.site(exit)
+            .map_or_else(FrameFacts::default, |site| self.sigs[site.sig as usize].facts.clone())
     }
 
     /// The fact whose guard failed at the leave `exit`, which only a leave at a PC has.

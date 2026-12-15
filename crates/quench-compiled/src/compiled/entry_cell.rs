@@ -19,6 +19,7 @@ const _: () = {
     assert!(std::mem::offset_of!(EntryCell, proven) as i32 == ENTRY_CELL.proven_offset);
     assert!(std::mem::offset_of!(EntryCell, numbers) as i32 == ENTRY_CELL.numbers_offset);
     assert!(std::mem::offset_of!(EntryCell, uses_this) as i32 == ENTRY_CELL.uses_this_offset);
+    assert!(std::mem::offset_of!(EntryCell, invalidation) as i32 == ENTRY_CELL.invalidation_offset);
 };
 
 pub use quench_runtime::vm::engine_types::EVIDENCE;
@@ -43,6 +44,7 @@ impl EntryCell {
             proven: Default::default(),
             numbers: Default::default(),
             uses_this: std::cell::Cell::new(1),
+            invalidation: Default::default(),
             proven_entry: Default::default(),
             proven_body: Default::default(),
             alive: std::rc::Rc::new(std::cell::Cell::new(true)),

@@ -111,7 +111,8 @@ pub(crate) fn jit_lane_body(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let direct = |vm: &Vm| direct_callees_of(vm, own, function, code);
-    vm.base_body_work(code, function, parameters, own, &direct, quench_rows::call_facts::ArgFacts::UNKNOWN)
+    let entered = quench_rows::call_facts::ArgFacts::forget(quench_rows::call_facts::Forget::Entry);
+    vm.base_body_work(code, function, parameters, own, &direct, entered)
 }
 
 /// Whether `own` holds the keyed body of `key`.

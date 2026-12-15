@@ -2,9 +2,10 @@
 //! kernel is `kernel`; each carries the cost and effects of its parts, so fusion is specialize(compose(rows)) and
 //! never a hand-written body.
 
+use crate::algebra::{CostOf, TraceOf, map};
 use crate::region::FunctionId;
 use crate::row::{RowRef, RowTable};
-use crate::trace::{Step, Trace};
+use crate::trace::Trace;
 use crate::{Cost, Effects};
 
 /// A row built from rows. Values compare and hash, so a rewrite rule can match and pick among them.
@@ -27,10 +28,6 @@ pub enum Combinator {
     /// that sees the whole program reads; alone it is a call's.
     Call(FunctionId),
 }
-
-/// The effects of a call alone: control, a throw, and any heap access the callee may make.
-const CALL_EFFECTS: Effects =
-    Effects::CONTROL.union(Effects::MAY_THROW).union(Effects::READS_HEAP).union(Effects::WRITES_HEAP);
 
 /// The single-site subset of the algebra. Keep it inline in the memo and its reverse index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -111,37 +108,14 @@ impl Combinator {
         Combinator::Kernel { trip, trips, body: Box::new(body) }
     }
 
-    /// The cost of running this combinator once, from the one row table: additive along `seq`.
+    /// The cost of running this combinator once, from the one row table: the cost algebra's image, additive along `seq`.
     pub fn cost(&self, table: &impl RowTable) -> Cost {
-        match self {
-            Combinator::Id => Cost::ZERO,
-            Combinator::Leaf(row) => table.cost(*row),
-            Combinator::Run(rows) => rows.iter().fold(Cost::ZERO, |sum, row| sum + table.cost(*row)),
-            Combinator::Seq(a, b) => a.cost(table) + b.cost(table),
-            Combinator::Guard { fact, row } => table.guard_cost(*fact) + row.cost(table),
-            Combinator::Kernel { trips, body, .. } => body.cost(table).times(*trips),
-            Combinator::Call(_) => table.call_cost(),
-        }
+        map(&mut CostOf(table), self)
     }
 
-    /// Emit in execution order. Sequential composition appends into the same
-    /// consumer, and a loop projects its body directly to a summary.
-    fn steps(&self, table: &impl RowTable, out: &mut impl Extend<Step>) {
-        match self {
-            Self::Id => {}
-            Self::Leaf(row) => out.extend([Step::Atom(table.effects(*row))]),
-            Self::Run(rows) => out.extend(rows.iter().map(|row| Step::Atom(table.effects(*row)))),
-            Self::Seq(first, then) => {
-                first.steps(table, out);
-                then.steps(table, out);
-            }
-            Self::Guard { row, .. } => {
-                out.extend([Step::Atom(Effects::MAY_EXIT)]);
-                row.steps(table, out);
-            }
-            Self::Kernel { body, .. } => out.extend([Step::Loop(body.effects(table) | Effects::CONTROL)]),
-            Self::Call(_) => out.extend([Step::Opaque(CALL_EFFECTS)]),
-        }
+    /// The ordered trace of this combinator: the trace algebra's image, its steps in the order they run.
+    pub fn trace(&self, table: &impl RowTable) -> Trace {
+        map(&mut TraceOf(table), self)
     }
 
     pub fn trace(&self, table: &impl RowTable) -> Trace {

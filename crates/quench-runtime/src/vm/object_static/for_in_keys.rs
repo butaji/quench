@@ -371,12 +371,7 @@ impl Vm {
 
     fn for_in_store_cursor(&mut self, state: Value, cursor: usize) {
         let next = Value::integer(i32::try_from(cursor).expect("for-in snapshot fits an index"));
-        let Some((array, extras, arena)) = self.heap.unlogged_array_mut(state, next) else {
-            return;
-        };
-        if !array.replace_in_place(FOR_IN_CURSOR, next, extras, arena) {
-            array.elements_mut(extras, arena).make_mut(arena).set(arena, FOR_IN_CURSOR, next);
-        }
+        self.heap.unlogged_array_store_element(state, FOR_IN_CURSOR, next);
     }
 
     /// Moves the state's cursor past `cursor`.

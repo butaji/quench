@@ -42,6 +42,8 @@ pub struct JsStepHead<V> {
     pub residual: usize,
     /// A lane body's running lane context, which its native calls make activations in.
     pub lane_context: usize,
+    /// The address of the running lane context's `callee.callee_acc`, the value a `Retired` leave carries.
+    pub callee_acc: usize,
     /// The record a lane body's completion runs (`LANE_BODY_RETURNED`).
     pub returned_pc: usize,
     /// A lane run's lane stack, where a direct call places its callee's registers and its
@@ -121,6 +123,8 @@ pub struct JsStepHead<V> {
     pub body_top: usize,
     /// The DirectCallee descriptor of each native frame, indexed as `body_table` (the u-jit half of F5).
     pub native_table: usize,
+    /// The invalidation word's address of each native frame's body, indexed as `body_table` (zero for none).
+    pub invalidation_table: usize,
     /// The return of an emitted call whose native header Rust observed, spilled into a record or linked
     /// (`LaneStack::pop_observed_header`): `extern "C" fn(vm, residual) -> u64`, which the b-jit direct
     /// row calls where it finds no unlinked plain header to pop, as the u-jit's `pop_native` calls it.

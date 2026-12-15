@@ -36,19 +36,6 @@ pub(crate) fn same_word<S: Stage>(
     stage.guard(same, miss)
 }
 
-/// `live`: the code's invalidation word is zero, so none of the facts the code holds has changed
-/// where it is set (`code_dependencies::Invalidation`). The frame reads the word.
-#[inline(always)]
-pub(crate) fn live<S: Stage, F: Frame<S>>(
-    stage: &mut S,
-    frame: &mut F,
-    miss: S::Miss,
-) -> Option<()> {
-    let word = frame.invalidation(stage)?;
-    let zero = stage.eq_imm(word, 0_u64);
-    stage.guard(zero, miss)
-}
-
 /// `realm`: the active realm's global object word is the one `expected` the code folded its facts
 /// of (`Vm::realm_globals_offset`). The frame reads the word.
 #[inline(always)]
@@ -94,9 +81,10 @@ pub(crate) fn prototype<S: ArenaStage>(
 }
 
 /// `shape`: `source` is a direct object whose record, found in the object record table `records`, has exact shape
-/// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the auxiliary word equal to the
-/// shape, which is a flat run with no storage-form bit (`ic::own_field`'s one compare); `Packed` takes the exact shape
-/// with the inline bit set; `Either` the exact shape alone. Any other word leaves.
+/// `shape` (`entry::shape_link_matches` without the link) in storage `form`. `Arena` takes the record's layout id equal to
+/// `shape`, which is the layout the entry proved (`base_region::proofs`): a layout interns the auxiliary word, so it proves
+/// the shape and that the values are a flat run (no storage-form bit), and the prototype link with them. `Packed` takes the
+/// exact shape with the inline bit set; `Either` the exact shape alone. Any other word leaves.
 #[inline(always)]
 pub(crate) fn shape<S: ArenaStage>(
     stage: &mut S,
@@ -106,11 +94,14 @@ pub(crate) fn shape<S: ArenaStage>(
     miss: S::Miss,
 ) -> Option<super::Shaped<S::Word>> {
     let (_, record) = super::entry::direct_record(stage, records, source, miss)?;
+    if form == Form::Arena {
+        let id = super::ic::layout_id(stage, record);
+        let same = stage.eq_imm(id, shape);
+        stage.guard(same, miss)?;
+        return Some(super::Shaped::of_guard(record));
+    }
     let word = super::object::aux_word(stage, record);
-    let recorded = match form {
-        Form::Arena => word,
-        Form::Packed | Form::Either => super::object::recorded_shape(stage, word),
-    };
+    let recorded = super::object::recorded_shape(stage, word);
     let same = stage.eq_imm(recorded, shape);
     stage.guard(same, miss)?;
     if form == Form::Packed {

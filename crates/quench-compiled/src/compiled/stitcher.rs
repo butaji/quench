@@ -8,6 +8,9 @@
 
 use quench_bjit::{HOLES, Row, Stencil};
 
+mod algebra;
+pub use algebra::{Fragment, Piece, straight};
+
 /// Where a row's exit goes: an address, or a row of the same rows (its start once placed).
 #[derive(Clone, Copy)]
 pub enum Exit {

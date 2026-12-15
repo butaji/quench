@@ -104,16 +104,36 @@ impl CompiledOsrRegion {
     }
 
     /// The native entry and its `captures` argument that begin a run at `from` (`can_run_from`):
-    /// the region's entry at its header; otherwise the resume thunk, given the stub's address.
-    pub(super) fn start_at(&self, region: &LoopRegion, from: u32) -> (BodyEntry, u64) {
+    /// the region's entry at its header (`entry_for`); otherwise the resume thunk, given the stub's address.
+    pub(super) fn start_at(
+        &self,
+        region: &LoopRegion,
+        from: u32,
+        held: &quench_runtime::vm::engine_types::FrameFacts,
+    ) -> (BodyEntry, u64) {
         let Some(stub) = self.resumes.stub(from).filter(|_| from != region.header) else {
-            return (self.entry, 0);
+            return (self.entry_for(held), 0);
         };
         let base = self.code.pointer();
         // SAFETY: the thunk is a routine of the code at `base`, of the lane body ABI.
         let thunk =
             unsafe { std::mem::transmute::<*mut u8, BodyEntry>(base.add(self.resumes.thunk())) };
         (thunk, base as u64 + stub as u64)
+    }
+
+    /// The region's entry at its header for a frame holding `held` facts: the proven entry where `held` satisfies
+    /// `entry_facts` (the shape checks it names are proven by the leaving frame), else the checked entry. The
+    /// interpreter holds no facts, so it always enters the checked one.
+    fn entry_for(&self, held: &quench_runtime::vm::engine_types::FrameFacts) -> BodyEntry {
+        match self.proven_entry {
+            Some(offset) if held.satisfies(&self.entry_facts) => {
+                // SAFETY: the proven entry is a routine of the code at `offset`, of the lane body ABI.
+                unsafe {
+                    std::mem::transmute::<*mut u8, BodyEntry>(self.code.pointer().add(offset))
+                }
+            }
+            _ => self.entry,
+        }
     }
 
     /// Whether a run builds an activation over the lane's VM frame; a bare run reads the registers alone.
@@ -138,7 +158,8 @@ impl CompiledOsrRegion {
 
     /// Runs the region on `registers` with `entry`'s record, through the lane body ABI
     /// (`enter_body`), from its header or, where `can_run_from`, from the instruction at `from`;
-    /// `lane` the lane context and whether the lane may make the activations of direct calls.
+    /// `held` the facts of the frame that enters (`start_at`); `lane` the lane context and whether
+    /// the lane may make the activations of direct calls.
     ///
     /// # Safety
     /// `registers` is the running activation's register file, at least `Function::registers`
@@ -157,9 +178,9 @@ impl CompiledOsrRegion {
         frame: usize,
         interrupt: *const quench_runtime::execution_interrupt::ExecutionInterrupt,
         lane: (usize, bool),
-        from: u32,
+        (from, held): (u32, &quench_runtime::vm::engine_types::FrameFacts),
     ) -> RegionRun {
-        let start = self.start_at(region, from);
+        let start = self.start_at(region, from, held);
         // SAFETY: the caller's contract covers `vm`.
         unsafe { Self::record_osr_run(vm) };
         let (lane_context, direct_calls) = lane;

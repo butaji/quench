@@ -215,6 +215,8 @@ pub(crate) const JS_STEP_RESIDUAL: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, residual);
 pub(crate) const JS_STEP_LANE_CONTEXT: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, lane_context);
+pub(crate) const JS_STEP_CALLEE_ACC: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, callee_acc);
 /// The lane stack's words (`Vm::lane_stack_words`): the addresses of the values' and the activations' tops,
 /// the end of the values' room and the end of the frames' room.
 pub(crate) const JS_STEP_LANE_VALUES_TOP: usize =
@@ -233,6 +235,8 @@ pub(crate) const JS_STEP_BODY_TOP: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, body_top);
 pub(crate) const JS_STEP_NATIVE_TABLE: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, native_table);
+pub(crate) const JS_STEP_INVALIDATION_TABLE: usize =
+    core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, invalidation_table);
 pub(crate) const JS_STEP_POP_OBSERVED_HEADER: usize =
     core::mem::offset_of!(super::js_step_head::JsStepHead<u8>, pop_observed_header);
 pub(crate) const JS_STEP_ACTIVATION_COUNT: usize =
@@ -270,6 +274,9 @@ pub(crate) const CELL_NUMBERS_AT: usize = crate::staged::call::ENTRY_CELL.number
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 pub(crate) const CELL_USES_THIS_AT: usize =
     crate::staged::call::ENTRY_CELL.uses_this_offset as usize;
+#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
+pub(crate) const CELL_INVALIDATION_AT: usize =
+    crate::staged::call::ENTRY_CELL.invalidation_offset as usize;
 pub(crate) const RECOVERY_VALUES_AT: usize = 0;
 pub(crate) const RECOVERY_ACTIVATIONS_AT: usize = 8;
 

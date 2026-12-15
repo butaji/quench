@@ -43,11 +43,6 @@ fn guard_held_of<const KIND: u16, S: NumericStage + ArenaStage, F: NumericFrame<
             &[super::op_kind::GUARD_IDENTITY],
             super::guard::identity(stage, source, expected, miss)
         ),
-        Operation::GuardLive => admitted_arm!(
-            KIND,
-            &[super::op_kind::GUARD_LIVE],
-            super::guard::live(stage, frame, miss)
-        ),
         rest => guard_realm_held_of::<KIND, S, F>(stage, frame, rest, miss),
     }
 }

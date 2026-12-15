@@ -10,6 +10,8 @@
 //!   form) and `kernel` (a loop body over a trip fact). Rows and combinators form a category: `seq` is associative,
 //!   `id` is its unit, and cost is additive along it. Effects are ordered: `trace` (`trace` module) keeps the steps in
 //!   order, `commutes_with` decides reordering, and `effects` is only the union of the trace.
+//! - An **algebra** (`algebra`) is a tier as a functor over combinators: `map` folds a term through its images of the
+//!   rows and composition forms. Cost and trace are its two algebras; `Combinator::cost` and `trace` are `map`s.
 //! - A **projection** (`projection`) is a tier: the only input it takes is a combinator over rows plus the facts it
 //!   may assume. Its implementations are sealed (`quench_stack::projection!`), so a fifth tier or a per-tier
 //!   handler outside a projection does not type.
@@ -29,6 +31,7 @@
 
 pub mod abstraction;
 pub mod admission;
+pub mod algebra;
 pub mod binding;
 pub mod call_facts;
 pub mod combinator;

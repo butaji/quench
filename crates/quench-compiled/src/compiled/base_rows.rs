@@ -191,7 +191,8 @@ pub enum Heap {
     /// The entry test of a loop-invariant receiver (`base_region::link::entry_rows`): the register at hole 0 holds a direct
     /// object of the exact shape in hole 1 (`guard::shape`), else the entry leaves with nothing written.
     Shape,
-    /// `Shape` whose object is also in the flat form (`guard::shape` at `Form::Arena`): its values are the arena run's.
+    /// `Shape` whose object's layout id is hole 1 (`guard::shape` at `Form::Arena`): the layout names the flat form, so its
+    /// values are the arena run's.
     ShapeFlat,
     /// The entry test that the run stores specialized (`base_region::link::entry_rows`, `guard::stores`): else the entry
     /// leaves with nothing written.
@@ -207,9 +208,6 @@ pub enum Heap {
     /// word at the byte offset in hole 1 of the VM) is the word of hole 2: the realm a body folded
     /// facts of its callees or its global names in (`Vm::realm_globals_offset`), proved once, at the entry.
     Realm,
-    /// Leaves unless the invalidation word at the address in hole 1 is zero (`code_dependencies::Invalidation`):
-    /// the check before a row that holds a Stable fact where a call may have changed it.
-    Live,
     /// The fast arm of `RequireIteratorResult` (`staged::iteration`): the register at the frame offset
     /// of hole 1 holds a direct object or array record, else the row leaves into the helper step after it.
     Object,

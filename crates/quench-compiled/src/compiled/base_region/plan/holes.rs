@@ -125,7 +125,6 @@ pub(super) fn test_holes(
         Heap::TypeofIs { index, .. } => [dst_hole, a_hole, u64::from(index)],
         Heap::Identity => [0, a_hole, decoded.hole],
         Heap::TypeofString => [dst_hole, a_hole, decoded.hole],
-        Heap::Live => [0, decoded.hole, 0],
         _ => return None,
     }))
 }

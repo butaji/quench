@@ -2,16 +2,24 @@
 //! takes of its callees' bodies (`Decoded::returns`).
 
 use super::*;
-use quench_rows::call_facts::ReturnFact;
+use super::keys::object_fact;
+use crate::compiled::base_region::arg_facts::{self, Forget, ReturnFact};
 
-/// The meet over the reached completing rows of what the proofs hold of their returned value (`returned`), from the `before`
-/// of the fixpoint: a row the fixpoint never reaches holds nothing.
-pub(super) fn fact(rows: &[Decoded], reached: &Bits, before: &[Option<Proved>]) -> ReturnFact {
-    ReturnFact::meet_all(
+/// The join over the reached completing rows of what the proofs hold of their returned value (`returned`), from the
+/// `before` of the fixpoint: a row the fixpoint never reaches holds nothing.
+pub(super) fn fact(
+    rows: &[Decoded],
+    reached: &Bits,
+    before: &[Option<Proved>],
+    exact: &[(Register, ExactShape)],
+) -> ReturnFact {
+    ReturnFact::join_all(
         (0..rows.len())
             .filter(|&k| reached.contains(k) && completes(&rows[k]))
             .map(|k| {
-                before[k].as_ref().map_or(ReturnFact::UNKNOWN, |held| returned(&rows[k], held))
+                before[k].as_ref().map_or(ReturnFact::forget(Forget::Unreached), |held| {
+                    returned(&rows[k], held, exact)
+                })
             }),
     )
 }
@@ -21,15 +29,13 @@ fn completes(row: &Decoded) -> bool {
     row.completes || row.step == Some(Step::Return)
 }
 
-/// The fact a completing `row`, reached with `held`, returns: the proofs hold of the returned register after it.
-fn returned(row: &Decoded, held: &Proved) -> ReturnFact {
+/// The fact a completing `row`, reached with `held`, returns: the object the proofs hold of the returned register after
+/// it, with the exact shape `exact` names of it (`object_fact`, as an argument's fact takes it).
+fn returned(row: &Decoded, held: &Proved, exact: &[(Register, ExactShape)]) -> ReturnFact {
     let out = after(row, held);
-    match returned_register(row) {
-        Some(register) if out.holds(register) => ReturnFact {
-            object: true,
-            layout: out.layout(register),
-        },
-        _ => ReturnFact::UNKNOWN,
+    match returned_register(row).and_then(|register| object_fact(&out, exact, register)) {
+        Some(shape) => arg_facts::direct_object(shape),
+        None => ReturnFact::forget(Forget::Unproved),
     }
 }
 
@@ -47,11 +53,11 @@ pub(super) fn called(proved: &mut Proved, row: &Decoded) {
     let Some(dst) = row.dst.filter(|_| matches!(row.step, Some(Step::Call(_)))) else {
         return;
     };
-    if !row.returns.object {
+    if !arg_facts::is_direct_object(row.returns) {
         return;
     }
     proved_object(proved, dst);
-    if let Some(layout) = row.returns.layout {
-        proved.layouts.push((dst, layout));
+    if let Some(layout) = row.returns.shape.and_then(|shape| shape.layout) {
+        proved.layouts.push((dst, LayoutSet::one(layout)));
     }
 }

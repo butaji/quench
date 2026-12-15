@@ -167,6 +167,7 @@ impl LaneStackStorage {
         dispatch.head.activation_count = self.activation_count;
         dispatch.head.activation_limit = self.activation_limit.as_ptr().expose_provenance();
         dispatch.head.body_table = self.body_table;
+        dispatch.head.invalidation_table = self.invalidation_table;
         dispatch.head.body_top = self.body_top;
         dispatch.head.native_table = self.native_table;
     }

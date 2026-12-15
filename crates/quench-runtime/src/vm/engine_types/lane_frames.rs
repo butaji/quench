@@ -130,14 +130,14 @@ impl LaneStack {
         self.with_objects.iter().map(|(_, object)| *object)
     }
 
-    /// The generation of a lane run under `key`: the current one while the key holds, else
+    /// The generation of a lane run under `globals`: the current one while they hold, else
     /// a new one, which retires every target resolved before.
     #[inline]
-    pub fn enter_generation(&mut self, key: (u64, Value)) {
+    pub fn enter_generation(&mut self, globals: Value) {
         // The bounds this run's native calls are checked against (`Vm::call_native_from_lane`).
         self.native_stack = crate::stack::StackLimit::here();
-        if self.generation == NO_SCRIPT_GENERATION || self.generation_key != key {
-            self.generation_key = key;
+        if self.generation == NO_SCRIPT_GENERATION || self.generation_key != globals {
+            self.generation_key = globals;
             self.advance_generation();
         }
     }

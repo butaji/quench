@@ -24,9 +24,6 @@ pub struct Layout<'a> {
     pub copies: &'a [Vec<(Register, Register)>],
     /// The first row of each caller PC of the span (`Stitched::entries`), by PC.
     pub entries: &'a [(u32, u32)],
-    /// The address of the invalidation word the code reads before each row that holds a Stable fact a
-    /// call may have changed (`Decoded::holds_stable`): a body that folds one and makes a call.
-    pub invalidation: Option<usize>,
     /// The realm the entry proves active, where the code inlines callees.
     pub realm: Option<RealmProof>,
     /// Per row, whether a proof the body established reaches it (`Decoded::relies`): no resume stub enters there.
@@ -35,8 +32,6 @@ pub struct Layout<'a> {
     /// Per row, whether its checked operand is a Number on every path into it, so its number guard is redundant
     /// (`numbers::proven_operands`).
     pub number_held: &'a BitSet,
-    /// The rows no call may have run before since entry (`numbers::facts_fresh`): their Stable facts need no `Heap::Live` check.
-    pub facts_fresh: &'a BitSet,
     /// Per caller PC, the mask of the call's arguments proven Numbers (bit `k`: argument `k`, `call_args::proven_arguments`);
     /// empty where none is proven.
     pub proven_args: &'a super::call_args::ProvenArgs<'a>,
@@ -62,6 +57,8 @@ pub struct Layout<'a> {
     pub builtins: &'a [Option<super::call_plan::builtin::BuiltinCall>],
     /// The keyed direct callees and demands the plans plant (`keyed_calls::choose`), owned by the body's callees.
     pub keyed: &'a super::keyed_calls::KeyedCalls,
+    /// The facts the caller's key proves of the parameters, at their registers (`entry::key_facts`).
+    pub key: quench_runtime::vm::engine_types::FrameFacts,
 }
 
 impl Layout<'_> {

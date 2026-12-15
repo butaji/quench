@@ -230,7 +230,8 @@ fn enter_stub_in_lane(
     let binds_this = function_binds_this(code, function);
     let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, Some(stub));
     if matches!(left, crate::compiled::LaneExit::Entry) {
-        return body_resumed_in_lane(cx, ip, body_resume_at_in_lane(cx, r, own, pc));
+        // An entry leave carries no sig, so the frame enters the checked entry.
+        return body_resumed_in_lane(cx, ip, body_resume_at_in_lane(cx, r, own, pc, &Default::default()));
     }
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
 }

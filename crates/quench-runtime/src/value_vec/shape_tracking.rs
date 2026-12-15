@@ -197,7 +197,7 @@ impl ValueArena {
     pub(crate) fn slot_observation(&self, shape: u32, slot: usize) -> SlotObservation {
         let owner = self.slot_owner(shape, slot) as usize;
         let referent = match self.owner_referents[owner] {
-            Referent::Layout { shape: id, .. } | Referent::Shape(id)
+            Referent::Layouts { shape: id, .. } | Referent::Shape(id)
                 if self.departed_shapes.contains(id as usize) => Referent::Mixed,
             held => held,
         };
@@ -221,7 +221,7 @@ impl ValueArena {
         }
         let observed = self.slot_observation(shape, slot);
         Some(match observed.referent() {
-            Referent::Layout { shape, .. } if crate::heap::Object::layout_unstable(shape) => {
+            Referent::Layouts { shape, .. } if crate::heap::Object::layout_unstable(shape) => {
                 SlotObservation::new(observed.class(), Referent::Shape(shape))
             }
             _ => observed,

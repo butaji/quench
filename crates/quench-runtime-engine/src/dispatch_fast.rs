@@ -109,6 +109,7 @@ use unary_values::{unary_value, unary_values};
 #[path = "dispatch_fast/primitive_bench/activations.rs"]
 pub(crate) mod activation_primitives;
 pub(crate) mod body_calls;
+pub(crate) mod helper_return;
 pub(crate) mod body_forms;
 #[cfg(test)]
 #[path = "dispatch_fast/primitive_bench/commutative_reads.rs"]

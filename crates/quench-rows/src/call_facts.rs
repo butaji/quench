@@ -5,25 +5,34 @@
 
 use quench_bjit::call_record::MAX_DIRECT_ARGC;
 
-/// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
-pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
+/// The Number language bit (`ValueType::Number`), the bit an int32 refines.
+pub const NUMBER_LANGUAGE: u16 = 1 << 3;
+
+/// The int32 refinement of the Number bit: the argument is a Number in the int32 range. It is no value type. A fact
+/// holds it only with `NUMBER_LANGUAGE`, and a join keeps it only where every joined fact holds it (`join_all`).
+pub const INT32_LANGUAGE: u16 = 1 << 9;
+
+/// Every value-type bit: the languages an argument of any value may hold (`typed_ir::lattice::ANY_LANGUAGES`, without
+/// the int32 refinement, which an argument of no proof lacks).
+pub const UNKNOWN_LANGUAGES: u16 = !INT32_LANGUAGE;
 
 /// The exact shape of an object argument the caller proved (`Proved::shapes`): its shape, its prototype link where the
-/// proof names one (`None`: the shape alone), and whether its values are in flat form.
+/// proof names one (`None`: the shape alone), and the layout the caller proved it holds (`None`: no form proof). A layout
+/// is the shape with its prototype link, flags and storage form, so one word proves the form too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ExactShape {
     pub shape: u32,
     pub link: Option<u32>,
-    pub flat: bool,
+    pub layout: Option<u32>,
 }
 
 impl ExactShape {
     /// Whether this proven shape guarantees `wanted` (a check the callee's entry makes): the same shape, the same link
-    /// where `wanted` names one, and the flat form where `wanted` requires it.
+    /// where `wanted` names one, and the same layout where `wanted` names one.
     pub fn guarantees(self, wanted: ExactShape) -> bool {
         self.shape == wanted.shape
             && (wanted.link.is_none() || self.link == wanted.link)
-            && (!wanted.flat || self.flat)
+            && (wanted.layout.is_none() || self.layout == wanted.layout)
     }
 }
 
@@ -33,6 +42,30 @@ impl ExactShape {
 pub struct ArgFact {
     pub languages: u16,
     pub shape: Option<ExactShape>,
+}
+
+/// Why a fact is dropped at a boundary: the only named way to lose one (`ArgFact::forget`). The reason is data for the
+/// reader and the audit of the boundaries; it is not part of a key, so every reason drops to the same `UNKNOWN`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forget {
+    /// An entry no caller's proof reaches: the generic body, a loop region, the interpreter's call.
+    Entry,
+    /// A callee whose published body is not known, so its return is not.
+    Unpublished,
+    /// A body an ahead image holds, which carries no return fact.
+    Imaged,
+    /// A row no proof reaches, or a body with no completing row reached.
+    Unreached,
+    /// A value no proof holds where a fact was asked of it.
+    Unproved,
+    /// A call site with no recorded callee.
+    Unrecorded,
+    /// A native whose returned value the signature table does not name.
+    Native,
+    /// A call row whose argument facts are not settled yet.
+    Unsettled,
+    /// A row that is not a call, which holds no call fact.
+    NotACall,
 }
 
 impl ArgFact {
@@ -47,10 +80,49 @@ impl ArgFact {
         Self { languages, shape }
     }
 
+    /// The fact dropped at a boundary, named by `reason`: `UNKNOWN`.
+    pub const fn forget(_reason: Forget) -> Self {
+        Self::UNKNOWN
+    }
+
+    /// An int32 argument: a Number the int32 refinement names.
+    pub const INT32: Self = Self {
+        languages: NUMBER_LANGUAGE | INT32_LANGUAGE,
+        shape: None,
+    };
+
     /// Whether every value this fact allows is one of the `declared` languages, so the callee's entry test of them
-    /// (`Heap::Declared`) is guaranteed by the caller.
+    /// (`Heap::Declared`) is guaranteed by the caller. The int32 refinement is no language, so `declared` does not name it.
     pub const fn within(self, declared: u16) -> bool {
-        self.languages & !declared == 0
+        self.languages & !declared & UNKNOWN_LANGUAGES == 0
+    }
+
+    /// Whether every value this fact allows is an int32 (`INT32`): the refinement holds, with the Number bit it refines.
+    pub const fn is_int32(self) -> bool {
+        self.languages & (NUMBER_LANGUAGE | INT32_LANGUAGE) == NUMBER_LANGUAGE | INT32_LANGUAGE
+    }
+
+    /// Whether a value this fact proves is one `wanted` allows: its languages lie within `wanted`'s (`within`), and where
+    /// `wanted` requires an int32, this fact is one too. The shape is checked by the caller where it matters.
+    pub const fn guarantees(self, wanted: ArgFact) -> bool {
+        self.within(wanted.languages) && (!wanted.is_int32() || self.is_int32())
+    }
+
+    /// The fact every one of `facts` allows: the languages any of them may hold, and the exact shape where they all name
+    /// the same one. The int32 refinement holds only where all of them hold it. A return is the join of its completing
+    /// rows' facts, so its fact is this join, `forget` where none is.
+    pub fn join_all(mut facts: impl Iterator<Item = ArgFact>) -> Self {
+        let Some(first) = facts.next() else {
+            return Self::forget(Forget::Unreached);
+        };
+        facts.fold(first, |join, fact| {
+            let values = (join.languages | fact.languages) & !INT32_LANGUAGE;
+            let int32 = join.languages & fact.languages & INT32_LANGUAGE;
+            Self {
+                languages: values | int32,
+                shape: join.shape.filter(|shape| fact.shape == Some(*shape)),
+            }
+        })
     }
 }
 
@@ -66,6 +138,11 @@ impl ArgFacts {
     pub const UNKNOWN: Self = Self {
         args: [ArgFact::UNKNOWN; MAX_DIRECT_ARGC],
     };
+
+    /// The key dropped at a boundary, named by `reason` (`ArgFact::forget`): the generic variant.
+    pub const fn forget(_reason: Forget) -> Self {
+        Self::UNKNOWN
+    }
 
     /// The key of a call of `argc` arguments whose argument `k` is `fact(window + k)`, where `window` is the call's
     /// first argument register. Arguments past `MAX_DIRECT_ARGC` take no fact.
@@ -96,33 +173,9 @@ impl ArgFacts {
     }
 }
 
-/// What a body's completing rows prove of the value it returns (`LaneMethod::returns`): whether it is a direct object, and
-/// the layout that object holds where the body's proofs name one (a layout is only ever named of an object). A call's
-/// destination takes it as its proof; `UNKNOWN` where nothing is proved.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-pub struct ReturnFact {
-    pub object: bool,
-    pub layout: Option<u32>,
-}
-
-impl ReturnFact {
-    /// Nothing proved of the returned value.
-    pub const UNKNOWN: Self = Self {
-        object: false,
-        layout: None,
-    };
-
-    /// The fact every one of `facts` holds: an object where all are, and the layout they all share. `UNKNOWN` for none.
-    pub fn meet_all(mut facts: impl Iterator<Item = ReturnFact>) -> Self {
-        let Some(first) = facts.next() else {
-            return Self::UNKNOWN;
-        };
-        facts.fold(first, |meet, fact| Self {
-            object: meet.object && fact.object,
-            layout: meet.layout.filter(|layout| fact.layout == Some(*layout)),
-        })
-    }
-}
+/// What a body's completing rows prove of the value it returns (`LaneMethod::returns`), and what a call's destination
+/// takes of it: the same fact an argument takes (`ArgFact`), one type both ways.
+pub type ReturnFact = ArgFact;
 
 #[cfg(test)]
 mod tests {
@@ -131,7 +184,7 @@ mod tests {
     const SHAPE: ExactShape = ExactShape {
         shape: 7,
         link: Some(3),
-        flat: false,
+        layout: None,
     };
 
     #[test]
@@ -152,19 +205,29 @@ mod tests {
     }
 
     #[test]
+    fn a_return_joins_its_languages_and_keeps_a_shape_all_name() {
+        let object = ArgFact::new(1, Some(SHAPE));
+        let joined = ArgFact::join_all([object, ArgFact::new(2, Some(SHAPE))].into_iter());
+        assert_eq!(joined, ArgFact::new(3, Some(SHAPE)));
+        let other = ArgFact::new(1, None);
+        assert_eq!(ArgFact::join_all([object, other].into_iter()).shape, None);
+        assert_eq!(ArgFact::join_all(std::iter::empty()), ArgFact::UNKNOWN);
+    }
+
+    #[test]
     fn a_shape_guarantee_names_its_link_and_form() {
         let key = ArgFacts::of_call(0, 1, |_| ArgFact::new(1, Some(SHAPE)));
         let shape_only = ExactShape {
             shape: 7,
             link: None,
-            flat: false,
+            layout: None,
         };
-        let flat = ExactShape {
-            flat: true,
+        let laid = ExactShape {
+            layout: Some(9),
             ..shape_only
         };
         assert!(key.guarantees_shape(0, shape_only));
-        assert!(!key.guarantees_shape(0, flat));
+        assert!(!key.guarantees_shape(0, laid));
         let other_link = ExactShape {
             link: Some(4),
             ..shape_only

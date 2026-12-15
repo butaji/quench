@@ -66,7 +66,7 @@ pub use direct_calls::*;
 mod execution;
 pub use execution::*;
 pub mod frame_lens;
-pub use frame_lens::{FrameMap, Home};
+pub use frame_lens::{FrameFacts, FrameMap, Home};
 mod inlining;
 pub use inlining::*;
 mod lane_frames;

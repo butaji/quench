@@ -96,9 +96,18 @@ pub struct Body {
     /// The feedback owners of the PCs whose operand feedback the body's plan read (`StableFacts::sites`), a gained
     /// bit retiring it.
     pub sites: Box<[u32]>,
+    /// Whether its fast array appends hold the array-integrity fact (`StableFacts::integrity`).
+    pub integrity: bool,
     /// What its completing rows prove of the value it returns (`proofs::returns`), which its publication carries
     /// (`LaneMethod::returns`).
     pub returns: quench_rows::call_facts::ReturnFact,
+    /// The frame facts each reached row of the body's own function that leaves holds before it, by PC, ascending
+    /// (`assembly::leave_facts`); the leave at that PC carries them (`ExitTable::of_code`).
+    pub leaves: Box<[(u32, quench_runtime::vm::engine_types::FrameFacts)]>,
+    /// The facts the body's entry assumes of its receivers (`link::entry::entry_facts`).
+    pub entry: quench_runtime::vm::engine_types::FrameFacts,
+    /// The code offset of a loop region's proven entry, past its shape checks (`link::region_proven_offset`).
+    pub proven_entry: Option<usize>,
 }
 
 #[path = "function/body_facts.rs"]
@@ -137,8 +146,7 @@ pub fn skipped() -> Planned {
 
 /// What a body is built for: its function and registers, the rows whose int32 speculation failed
 /// (`widened`, by caller PC), the types its entry held by register (`seen`, its declared Numbers joining as Number types), and what
-/// the program holds Stable (`Known`), whose invalidation word its code reads where a call may
-/// have changed a fact it folded, and the realm its inlined callees belong to (`RealmProof`).
+/// the program holds Stable (`Known`), and the realm its inlined callees belong to (`RealmProof`).
 pub struct BodySpec<'a> {
     pub function: u32,
     pub registers: u16,
@@ -163,9 +171,10 @@ pub struct BodySpec<'a> {
 /// A class-typed parameter's prototype as the entry observed it: the parameter's register, the receiver's exact shape
 /// and prototype link (the receiver check of `PrototypeProof::Linked`, `entry::shape_link_matches`), the prototype's
 /// exact shape (`holder`, which the body subscribes to, so a change of its values retires the body), and the prototype's
-/// own data values of the named reads the body makes of the parameter (`members`, by atom, as bits). `flat`: the instance's
-/// values are a flat arena run and every site the body makes of the parameter holds its shape, so the entry checks the form
-/// (`Heap::ShapeFlat`) and the flat rows read the slot the shape gives (`class_protos::flat_instance`).
+/// own data values of the named reads the body makes of the parameter (`members`, by atom, as bits). `layout`: the instance's
+/// layout id where its values are a flat arena run and every site the body makes of the parameter holds its shape, so the
+/// flat rows read the slot the shape gives (`class_protos::flat_layout`); a caller that proves this layout guarantees it
+/// (`ExactShape::layout`), and the body seeds the proof with it (`Proved::layouts`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ClassProto {
     pub register: quench_runtime::bytecode::Register,
@@ -174,20 +183,21 @@ pub struct ClassProto {
     pub link: u32,
     pub holder: u32,
     pub members: Vec<(quench_runtime::bytecode::Atom, u64)>,
-    pub flat: bool,
+    pub layout: Option<u32>,
 }
 
 /// A loop-invariant receiver and the exact shape its field accesses saw at the region's entry: the entry checks the shape
 /// once (`Heap::Shape`), and every access of the register the proofs carry takes its known-shape row (`proofs::prove`).
-/// `flat`: every access saw the shape in flat form too, so the entry checks the form (`Heap::ShapeFlat`) and the accesses
-/// take the flat rows.
+/// `layout`: the layout id every access's loads observed on the receiver (`NativeFieldLoad::formed`), where they all agree; the
+/// entry checks it (`Heap::ShapeFlat`, which compares the layout id itself), and the accesses whose site expects it take the flat
+/// rows (`Proved::layouts`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeProto {
     pub register: quench_runtime::bytecode::Register,
     /// The parameter the receiver is, where it is one (`None` for a loop's receiver).
     pub param: Option<usize>,
     pub shape: u32,
-    pub flat: bool,
+    pub layout: Option<u32>,
 }
 
 /// The body of the function `spec` names that `region` spans, over the callees its call sites
@@ -311,16 +321,14 @@ pub fn inlined_exit_key(call: u32, pc: u32) -> usize {
 
 /// The facts a body keeps once its rows are proved (`entry_facts`): what it checks at entry and what its rows rely on.
 struct EntryFacts {
-    invalidation: Option<usize>,
     realm: Option<RealmProof>,
     relies: BitSet,
     numbers: Vec<Register>,
     entry_reads: super::numbers::EntryReads,
     number_held: BitSet,
-    facts_fresh: BitSet,
 }
 
-/// The facts a body keeps once its rows are proved (`EntryFacts`): its invalidation and realm, the Numbers
+/// The facts a body keeps once its rows are proved (`EntryFacts`): its realm, the Numbers
 /// its rows rely on (a declared Number's rows rely on its entry guard, and an inlined frame's copies run at a leave), and
 /// the operand proofs over the span, whose int bounds the rows take.
 fn entry_facts(
@@ -330,9 +338,6 @@ fn entry_facts(
     kinds: &[Option<OperandKinds>],
 ) -> EntryFacts {
     let (spec, stitched) = (ctx.spec, ctx.stitched);
-    let invalidation = spec.known.invalidation.filter(|_| {
-        decoded.iter().any(Decoded::holds_stable) && decoded.iter().any(Decoded::breaks_facts)
-    });
     // A body proves the realm it was compiled in at its entry, whatever it folds: a program shared by
     // realms enters it only in that one, so a realm switch need not retire it (`LaneMethod::realm_bound`).
     let realm = (ctx.ending == Ending::Body || !stitched.frames.is_empty())
@@ -343,10 +348,7 @@ fn entry_facts(
     let numbers = super::declared::entry_numbers(ctx.function);
     let (entry_reads, number_held) = number_proofs(ctx, decoded, (homes, webs), kinds, &numbers);
     assign_int_bounds(ctx, decoded, (homes, webs));
-    let facts_fresh = numbers::facts_fresh(ctx.span, decoded, ctx.ending, &ctx.stitched.entries);
     EntryFacts {
-        facts_fresh,
-        invalidation,
         realm,
         relies,
         numbers,

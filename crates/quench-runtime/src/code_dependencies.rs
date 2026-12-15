@@ -4,7 +4,7 @@
 
 use crate::{
     folded_roots::{FoldedRoots, RootedCode},
-    typed_ir::Type,
+    typed_ir::{LayoutSet, Type},
 };
 use std::rc::{Rc, Weak};
 
@@ -190,8 +190,8 @@ pub struct SlotDependency {
     pub shape: u32,
     pub slot: u16,
     pub ty: Type,
-    /// The layout every value of the slot is a direct object of, where the code relies on one.
-    pub layout: Option<u32>,
+    /// The layouts every value of the slot is a direct object of, where the code relies on them.
+    pub layout: Option<LayoutSet>,
 }
 
 /// The prototypes a Stable fact was read through: the `depth` links from the prototype the encoded
@@ -282,6 +282,76 @@ pub(crate) mod space {
     /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
     /// owner, retired by every edge that breaks the fact (`retire_integrity`).
     pub(crate) const INTEGRITY: Space = Space(17);
+    /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
+    /// count it read at its fill retires here.
+    pub(crate) const COLLECTION: Space = Space(18);
+    /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
+    /// grows or is replaced.
+    pub(crate) const FIELD_TABLE: Space = Space(19);
+}
+
+/// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of
+/// the space rests on this number.
+const SOLE_OWNER: u32 = 0;
+
+/// A collection finished in this thread's VM: retires every cache subscribed to `space::COLLECTION`.
+pub(crate) fn retire_collection() {
+    retire(space::COLLECTION, SOLE_OWNER);
+}
+
+/// The field cache table moved: retires every cache subscribed to `space::FIELD_TABLE`.
+pub(crate) fn retire_field_table() {
+    retire(space::FIELD_TABLE, SOLE_OWNER);
+}
+
+/// A cache's validity flag: subscribed to one owner space when the cache fills, and retired by that space's next change
+/// (`DependentCode::retire`). The cache reads `is_valid` before each use, one read of a cell; the rare edge pays the
+/// write, and nothing compares a counter.
+pub struct Validity {
+    retired: std::cell::Cell<bool>,
+    reader_id: std::cell::Cell<u64>,
+}
+
+impl Validity {
+    /// Valid until the next finished collection.
+    pub fn until_collection() -> Rc<Self> {
+        Self::until(space::COLLECTION, SOLE_OWNER)
+    }
+
+    /// Valid until the field cache table next moves.
+    pub fn until_field_table_moves() -> Rc<Self> {
+        Self::until(space::FIELD_TABLE, SOLE_OWNER)
+    }
+
+    fn until(space: quench_rows::Space, owner: u32) -> Rc<Self> {
+        let validity = Rc::new(Self {
+            retired: std::cell::Cell::new(false),
+            reader_id: std::cell::Cell::new(0),
+        });
+        let code: Rc<dyn DependentCode> = validity.clone();
+        // A reader table with no room cannot keep the fact, so the cache is never valid and refills each use.
+        if !subscribe(space, owner, &code) {
+            validity.retired.set(true);
+        }
+        validity
+    }
+
+    #[inline(always)]
+    pub fn is_valid(&self) -> bool {
+        !self.retired.get()
+    }
+}
+
+impl DependentCode for Validity {
+    fn is_published(&self) -> bool {
+        !self.retired.get()
+    }
+    fn retire(&self) {
+        self.retired.set(true);
+    }
+    fn reader_id(&self) -> &std::cell::Cell<u64> {
+        &self.reader_id
+    }
 }
 
 /// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
@@ -344,6 +414,21 @@ pub fn retire_field_cache(site: u32) {
 /// Subscribes `code` to a field cache site's shape set: its step retires `code` (`retire_field_cache`).
 pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::FIELD_CACHE, site, code)
+}
+
+/// The one owner of `space::INTEGRITY`: an edge that breaks an element record's fact (an integrity bit, an element
+/// fact, a collection) does not name the record, so every enrolled store row retires together.
+const ANY_ORDINARY_ELEMENTS: u32 = 0;
+
+/// Subscribes `code` to the ordinary-elements fact an element store row rests on: an edge that breaks the fact
+/// retires it (`retire_integrity`). `false` where the reader table is full.
+pub fn subscribe_integrity(code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::INTEGRITY, ANY_ORDINARY_ELEMENTS, code)
+}
+
+/// An edge broke the ordinary-elements fact: retires the code enrolled on it.
+pub(crate) fn retire_integrity() {
+    retire(space::INTEGRITY, ANY_ORDINARY_ELEMENTS);
 }
 #[cfg(test)]
 mod tests;

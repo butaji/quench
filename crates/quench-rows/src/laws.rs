@@ -1,7 +1,9 @@
 //! The laws of the row algebra as typed tests: the functor laws of a projection, the category laws of `seq`, and the
 //! laws of ordered traces (`then` is associative with `pure` as identity; order is kept; commuting is decided).
 
+use crate::algebra::{Algebra, CostOf, TraceOf, map};
 use crate::region::FunctionId;
+use crate::row::RowRef;
 use crate::testing::{Table, leaf, project};
 use crate::trace::{Step, Trace};
 use crate::{Combinator, Effects};
@@ -32,6 +34,77 @@ fn projection_is_a_functor_over_seq() {
 #[test]
 fn projection_preserves_the_identity() {
     assert_eq!(project(&Combinator::id()), Combinator::id());
+}
+
+/// A tier is a functor: its image of the unit is the unit, and its image of a `seq` is the `seq` of the images. The
+/// second law is what `Combinator::seq`'s normal forms (fused runs, reassociation) must not change.
+fn functor_laws<A: Algebra>(make: impl Fn() -> A)
+where
+    A::Code: PartialEq + core::fmt::Debug,
+{
+    for a in samples() {
+        let mut algebra = make();
+        let image = map(&mut algebra, &a);
+        assert_eq!(map(&mut algebra, &Combinator::seq(Combinator::id(), a.clone())), image);
+        assert_eq!(map(&mut algebra, &Combinator::seq(a.clone(), Combinator::id())), image);
+        for b in samples() {
+            let fused = map(&mut algebra, &Combinator::seq(a.clone(), b.clone()));
+            let (first, then) = (map(&mut algebra, &a), map(&mut algebra, &b));
+            assert_eq!(fused, algebra.seq(first, then));
+        }
+    }
+    assert_eq!(map(&mut make(), &Combinator::id()), make().id());
+}
+
+#[test]
+fn cost_is_a_functor_additive_along_seq() {
+    functor_laws(|| CostOf(&Table));
+}
+
+#[test]
+fn trace_is_a_functor_concatenating_along_seq() {
+    functor_laws(|| TraceOf(&Table));
+}
+
+/// A concrete run: a term maps a machine word to a word. Each row mixes its opcode in, a loop repeats its body, and a
+/// call mixes its callee in. Its laws are observational: `seq` is the composition of the runs.
+struct Run;
+
+impl Algebra for Run {
+    type Code = Box<dyn Fn(u64) -> u64>;
+    fn row(&mut self, row: RowRef) -> Self::Code {
+        let op = u64::from(row.op);
+        Box::new(move |word| word.wrapping_mul(31).wrapping_add(op))
+    }
+    fn id(&mut self) -> Self::Code {
+        Box::new(|word| word)
+    }
+    fn seq(&mut self, first: Self::Code, then: Self::Code) -> Self::Code {
+        Box::new(move |word| then(first(word)))
+    }
+    fn guard(&mut self, _fact: u32, body: Self::Code) -> Self::Code {
+        body
+    }
+    fn kernel(&mut self, _trip: u32, trips: u64, body: Self::Code) -> Self::Code {
+        Box::new(move |word| (0..trips).fold(word, |word, _| body(word)))
+    }
+    fn call(&mut self, function: FunctionId) -> Self::Code {
+        let callee = function.0 as u64;
+        Box::new(move |word| word ^ callee)
+    }
+}
+
+#[test]
+fn a_concrete_run_is_a_functor_on_sample_inputs() {
+    for a in samples() {
+        for b in samples() {
+            let fused = map(&mut Run, &Combinator::seq(a.clone(), b.clone()));
+            let (first, then) = (map(&mut Run, &a), map(&mut Run, &b));
+            for word in [0, 1, 7, u64::MAX] {
+                assert_eq!(fused(word), then(first(word)), "{a:?} then {b:?} at {word}");
+            }
+        }
+    }
 }
 
 #[test]

@@ -189,7 +189,7 @@ impl Vm {
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
         // A collection since the lane entered retires the targets it resolved.
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
         let (target, crosses) = native_callback_target_in_lane(cx, callee)?;
         let this = call_this_in_lane(self, &target, receiver)?;
         // SAFETY: as the refusal above: the site's context lives while its native runs.
@@ -243,7 +243,7 @@ impl Vm {
         }
         let _stack = quench_runtime::stack::StackGuard::enter().ok()?;
         self.lane_stack
-            .enter_generation((self.cache_epochs.gc, self.realm.globals));
+            .enter_generation(self.realm.globals);
         let target = script_target_in_lane(cx, callee)?;
         // A callback of another program would enter it from the native's caller's view.
         if target.program() != unsafe { (*cx).program } {

@@ -27,6 +27,7 @@ pub struct LaneStackStorage {
     pub activation_count: usize,
     pub activation_limit: std::ptr::NonNull<std::cell::Cell<usize>>,
     pub body_table: usize,
+    pub invalidation_table: usize,
     pub body_top: usize,
     pub native_table: usize,
 }

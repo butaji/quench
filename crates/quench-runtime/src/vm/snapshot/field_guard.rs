@@ -181,7 +181,6 @@ macro_rules! vm_field_guard {
                 names: _,
             },
             programs: _,
-            cache_epochs: _,
             shapes: _,
             shape: ShapeLayouts {
                 constructors: _,

@@ -5,7 +5,6 @@ use crate::compiled_ext_traits::*;
 use cranelift_codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
-use crate::compiled::admission::{Refusal, refuse};
 use crate::compiled::base_region::callees::{Callees, InlineBody};
 use crate::compiled::base_region::function::{Body, BodySpec, ClassProto, build_body};
 use crate::compiled::base_region::{Known, RealmProof, SymbolSite};

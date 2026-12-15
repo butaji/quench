@@ -224,6 +224,7 @@ impl LaneStack {
             .map(|frame| (frame.record(), frame.payload()))
             .collect();
         frames.reverse();
+        self.clear_invalidations(0, self.activation_count());
         self.records_mut().truncate(0);
         self.frames_changed();
         self.plain.depth.set(0);

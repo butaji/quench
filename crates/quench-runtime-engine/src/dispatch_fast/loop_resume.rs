@@ -84,16 +84,17 @@ pub(crate) fn target<'a>(
     }
 }
 
-/// Runs the entered loop's published code from `pc` on the activation's registers `r`, and where
-/// the lane continues after it.
+/// Runs the entered loop's published code from `pc` on the activation's registers `r`, entering it with the
+/// facts `held` of the leaving frame (`CompiledOsrRegion::entry_for`), and where the lane continues after it.
 pub(crate) fn resume_residual(
     cx: *mut LaneContext,
     r: Registers,
     entered: Entered<'_>,
     pc: u32,
+    held: &quench_runtime::vm::engine_types::FrameFacts,
 ) -> LaneBodyLeft {
     let Entered { site, region, code, mut entry } = entered;
-    let run = loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, pc);
+    let run = loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, (pc, held));
     let continuation = loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run);
     count_continuation(cx, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {

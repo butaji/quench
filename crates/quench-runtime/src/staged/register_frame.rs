@@ -163,12 +163,6 @@ pub trait Frame<S: Stage> {
         Some(())
     }
 
-    /// The code's invalidation word (`code_dependencies::Invalidation`), zero while the facts it holds
-    /// still hold (`guard::live`); `None` where the frame has none to read.
-    fn invalidation(&mut self, _stage: &mut S) -> Option<S::Word> {
-        None
-    }
-
     /// The active realm's global object word the code folded facts of (`guard::realm`); `None` where the
     /// frame does not hold the realm.
     fn realm_globals(&mut self, _stage: &mut S) -> Option<S::Word> {

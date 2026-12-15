@@ -106,9 +106,6 @@ pub struct Known<'a> {
     pub names: Option<
         &'a dyn Fn(u16, Atom) -> Option<(quench_runtime::staged::add_plan::Transition, u64)>,
     >,
-    /// The address of the code's invalidation word (`code_dependencies::Invalidation`), which code that
-    /// holds a Stable fact and makes a call reads before the rows that hold it.
-    pub invalidation: Option<usize>,
     /// The program's constants as the compiling VM materialized them (a string or BigInt is a heap
     /// value there, which lives as long as the program), where it has them; none for a region.
     pub constants: &'a [Value],

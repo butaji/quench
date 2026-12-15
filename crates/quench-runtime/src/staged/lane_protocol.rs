@@ -35,11 +35,6 @@ pub enum LaneCall {
 /// The result word of a stop inside a callee's activation (`LaneExit::Callee`), with `NATIVE_JS_STOPPED`.
 pub const CALLEE_EXIT: u64 = 1 << 63;
 
-/// The tag bit a body-table entry holds once the body it names is retired during an activation of it
-/// (`LaneStack::retire_named_bodies`): a direct call's return reads it on the caller's entry, so the
-/// entry's address bits stay the body's, and an entry no body names holds 0.
-pub const RETIRED_BODY_BIT: u64 = 1;
-
 pub const LANE_CALL_COMPLETED: u64 = LaneCall::Completed as u64;
 pub const LANE_CALL_MISSED: u64 = LaneCall::Missed as u64;
 pub const LANE_CALL_LEFT: u64 = LaneCall::Left as u64;
