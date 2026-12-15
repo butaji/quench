@@ -16,8 +16,9 @@ impl Heap {
         };
         match reference {
             HeapReference::ObjectRecord(id) => self.mark_direct_object(value, id, ctx),
-            HeapReference::ArrayRecord(id) => self.mark_direct_array(value, id, ctx),
-            HeapReference::FunctionRecord(_) | HeapReference::StringRecord(_) => {
+            HeapReference::ArrayRecord(_)
+            | HeapReference::FunctionRecord(_)
+            | HeapReference::StringRecord(_) => {
                 trace_walk::trace_kind(self, value, reference, ctx)
             }
             _ => self.mark_rare_value(value, reference, ctx),
@@ -46,33 +47,6 @@ impl Heap {
             &self.properties,
             &self.extras_arena,
             &self.element_arena,
-            ctx.work,
-            ctx.object_roots,
-            ctx.trace_kind,
-            &mut ctx.last_proto,
-        );
-        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-    }
-
-    /// The visit of a direct array (`mark_value`): its children, its sparse
-    /// entries, then its ephemerons.
-    #[inline]
-    fn mark_direct_array<R>(&mut self, value: Value, record_id: u32, ctx: &mut MarkCtx<'_, '_, R>)
-    where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        if !self.array_records.mark_if_new(record_id) {
-            return;
-        }
-        // SAFETY: a direct Array Value names an initialized record.
-        let array = unsafe { self.array_records.get_live(record_id) };
-        Self::array_children(
-            value,
-            array,
-            &self.properties,
-            &self.extras_arena,
-            &self.element_arena,
-            |string| trace_walk::mark_flat(&*self, string),
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,

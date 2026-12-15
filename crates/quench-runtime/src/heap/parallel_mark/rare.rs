@@ -198,6 +198,15 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
         self.small_strings.mark_if_new(local)
     }
 
+    fn mark_array(&self, id: RecordId) -> bool {
+        self.arrays.mark_if_new(id)
+    }
+
+    fn array(&self, id: RecordId) -> &ArrayObject {
+        // SAFETY: the walk marked this array in this view before reading it.
+        unsafe { self.arrays.get(id) }
+    }
+
     fn string(&self, id: RecordId) -> &StringRecord {
         // SAFETY: the walk names a live string, which no write or free reaches while the view lives.
         unsafe { self.strings.get(id) }

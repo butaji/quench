@@ -61,6 +61,8 @@ pub(crate) trait TraceSpace {
     fn mark_string(&self, id: RecordId) -> bool;
     /// Marks a small string, answering whether it was newly marked.
     fn mark_small_string(&self, local: RecordId) -> bool;
+    /// Marks an array, answering whether it was newly marked.
+    fn mark_array(&self, id: RecordId) -> bool;
     /// Marks a Wasm GC object, answering whether it was newly marked.
     fn mark_wasm_gc(&self, id: RecordId) -> bool;
     /// The record of an environment, when one is live.
@@ -70,6 +72,8 @@ pub(crate) trait TraceSpace {
     fn environment_runs(&self) -> &Self::Runs;
     /// The record of a marked Wasm GC object.
     fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord;
+    /// The record of a marked array.
+    fn array(&self, id: RecordId) -> &ArrayObject;
     /// The record of a live string: one a walk or the heap holds.
     fn string(&self, id: RecordId) -> &StringRecord;
     /// The parts of a marked small string.
@@ -115,6 +119,7 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
         HeapReference::V128Record(id) => {
             space.mark_vector(id);
         }
+        HeapReference::ArrayRecord(id) => trace_array(space, value, id, v),
         HeapReference::FunctionRecord(id) => trace_function(space, value, id, v),
         HeapReference::IteratorRecord(id) => trace_iterator(space, value, id, v),
         HeapReference::CollectionRecord(id) => trace_collection(space, value, id, v),
@@ -131,6 +136,30 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
 fn notify_marked<S: TraceSpace, V: MarkVisitor>(space: &S, v: &mut V, value: Value) {
     let marks = space.mark_test();
     v.weak_entry(value, None, &marks);
+}
+
+/// The walk of a direct array: its object children, its string elements (each marked where
+/// flat, `mark_flat`), then the weak entries.
+fn trace_array<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
+    if !space.mark_array(id) {
+        return;
+    }
+    let array = space.array(id);
+    v.with_parts(|parts| {
+        Heap::array_children(
+            value,
+            array,
+            space.properties(),
+            space.extras(),
+            space.elements(),
+            |string| mark_flat(space, string),
+            parts.work,
+            &mut parts.object_roots,
+            parts.trace_kind,
+            parts.last_proto,
+        );
+    });
+    notify_marked(space, v, value);
 }
 
 /// The walk of a direct function: its object children, its closure environment, then the weak
@@ -311,6 +340,15 @@ impl TraceSpace for Heap {
 
     fn mark_small_string(&self, local: RecordId) -> bool {
         self.small_strings.mark_if_new(local)
+    }
+
+    fn mark_array(&self, id: RecordId) -> bool {
+        self.array_records.mark_if_new(id)
+    }
+
+    fn array(&self, id: RecordId) -> &ArrayObject {
+        // SAFETY: the caller marked this direct Array Value, which names an initialized record.
+        unsafe { self.array_records.get_live(id) }
     }
 
     fn string(&self, id: RecordId) -> &StringRecord {

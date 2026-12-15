@@ -79,10 +79,9 @@ impl<'heap> ParallelMarkView<'heap> {
         };
         match reference {
             HeapReference::ObjectRecord(id) => self.mark_object(value, id, visit),
-            HeapReference::ArrayRecord(id) => self.mark_array(value, id, visit),
-            HeapReference::FunctionRecord(_) | HeapReference::StringRecord(_) => {
-                trace_walk::trace_kind(self, value, reference, visit)
-            }
+            HeapReference::ArrayRecord(_)
+            | HeapReference::FunctionRecord(_)
+            | HeapReference::StringRecord(_) => trace_walk::trace_kind(self, value, reference, visit),
             _ => self.mark_rare_value(value, reference, visit),
         }
     }
@@ -120,32 +119,4 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         self.note_marked_key(value, visit.batch);
     }
-
-    /// The array kind of `mark_value`: marked if new, with its children (extras hold its sparse elements) and
-    /// roots.
-    fn mark_array(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
-        if !self.arrays.mark_if_new(id) {
-            return;
-        }
-        // SAFETY: this view just marked the occupied record.
-        let array = unsafe { self.arrays.get(id) };
-        {
-            let mut object_roots =
-                object_roots_sink(visit.object_roots, &mut visit.batch.object_roots);
-            Heap::array_children(
-                value,
-                array,
-                self.properties,
-                &self.extras,
-                &self.elements,
-                |string| trace_walk::mark_flat(self, string),
-                visit.work,
-                &mut object_roots,
-                visit.trace_kind,
-                visit.last_proto,
-            );
-        }
-        self.note_marked_key(value, visit.batch);
-    }
-
 }
