@@ -133,6 +133,7 @@ pub use coroutine::{CoroutineResume, CoroutineStatus};
 pub(crate) mod counted_loop;
 pub(crate) mod exact_int;
 pub use exact_int::number_text::float_text as exact_float_text;
+pub use exact_int::{floor_div_f64, floor_div_i64, floor_rem_f64, floor_rem_i64};
 pub mod meta_hooks;
 mod multi_return;
 pub use meta_hooks::{HookSet, META_HOOK_COUNT, MetaHook};

@@ -367,7 +367,7 @@ enum BinaryForm {
     Apply(Eager),
 }
 
-// Generate both projections from the same codes. A branch only needs the comparisons.
+// One operator list projects both the eager form and the comparison-only form.
 macro_rules! binary_forms {
     (values { $($op:ident => $code:expr,)* } comparisons { $($cmp:ident => $test:expr,)* }) => {
         fn binary_form(op: BinOp) -> BinaryForm {
@@ -379,57 +379,40 @@ macro_rules! binary_forms {
             }
         }
 
-    fn patch_test(&mut self, jump: Pc) {
-        let code = &mut self.fn_mut().code;
-        code.patch_jump(jump, code.pc());
-    }
-
-    fn unconditional_jump(&mut self) -> Pc {
-        self.fn_mut().code.jump(Pc::UNPATCHED)
-    }
-
-    fn truth_jump(&mut self, value: &Expr, when: bool) -> Pc {
-        let saved = self.fn_mut().next_reg;
-        let reg = self.compile_expr_to_reg(value);
-        self.fn_mut().next_reg = saved;
-        let code = &mut self.fn_mut().code;
-        // A computed value is a temporary this jump alone reads; a variable's register is not.
-        if matches!(peel_parens(value), Expr::Name(..)) {
-            code.jump_if(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
-        } else {
-            code.jump_on_temp(reg, LUA_TRUTH_FLAG, when, Pc::UNPATCHED)
+        fn comparison(op: BinOp) -> Option<Eager> {
+            match op {
+                BinOp::And | BinOp::Or => None,
+                $(BinOp::$op => None,)*
+                $(BinOp::$cmp => Some(Eager($test)),)*
+            }
         }
-    }
+    };
 }
 
-const BINARY_OP_LAYOUTS: &[(BinOp, u32)] = &[
-    (BinOp::Add, BINARY_OP_EXACT_ADD),
-    (BinOp::Sub, BINARY_OP_EXACT_SUB),
-    (BinOp::Mul, BINARY_OP_EXACT_MUL),
-    (BinOp::Div, BINARY_OP_FLOAT_DIV),
-    (BinOp::IDiv, BINARY_OP_FLOOR_DIVIDE),
-    (BinOp::Mod, BINARY_OP_FLOOR_REMAINDER),
-    (BinOp::Pow, BINARY_OP_FLOAT_POW),
-    (BinOp::Concat, BINARY_OP_CONCAT),
-    (BinOp::Band, BINARY_OP_INT64_AND),
-    (BinOp::Bor, BINARY_OP_INT64_OR),
-    (BinOp::Bxor, BINARY_OP_INT64_XOR),
-    (BinOp::Shl, BINARY_OP_INT64_SHL),
-    (BinOp::Shr, BINARY_OP_INT64_SHR),
-    (BinOp::Eq, BINARY_OP_VALUE_EQUAL),
-    (BinOp::Ne, BINARY_OP_VALUE_NOT_EQUAL),
-    (BinOp::Lt, binary_operator::LessThan),
-    (BinOp::Le, binary_operator::LessEqualThan),
-    (BinOp::Gt, binary_operator::GreaterThan),
-    (BinOp::Ge, binary_operator::GreaterEqualThan),
-];
-
-fn binary_op_code(op: BinOp) -> u32 {
-    BINARY_OP_LAYOUTS
-        .iter()
-        .find(|&&(k, _)| k == op)
-        .expect("short-circuit handled before binary_op_code")
-        .1
+binary_forms! {
+    values {
+        Add => BINARY_OP_EXACT_ADD,
+        Sub => BINARY_OP_EXACT_SUB,
+        Mul => BINARY_OP_EXACT_MUL,
+        Div => BINARY_OP_FLOAT_DIV,
+        IDiv => BINARY_OP_FLOOR_DIVIDE,
+        Mod => BINARY_OP_FLOOR_REMAINDER,
+        Pow => BINARY_OP_FLOAT_POW,
+        Concat => BINARY_OP_CONCAT,
+        Band => BINARY_OP_INT64_AND,
+        Bor => BINARY_OP_INT64_OR,
+        Bxor => BINARY_OP_INT64_XOR,
+        Shl => BINARY_OP_INT64_SHL,
+        Shr => BINARY_OP_INT64_SHR,
+    }
+    comparisons {
+        Eq => BINARY_OP_VALUE_EQUAL,
+        Ne => BINARY_OP_VALUE_NOT_EQUAL,
+        Lt => binary_operator::LessThan,
+        Le => binary_operator::LessEqualThan,
+        Gt => binary_operator::GreaterThan,
+        Ge => binary_operator::GreaterEqualThan,
+    }
 }
 
 /// Canonical and exact arithmetic agree on int32 inputs with an int32
