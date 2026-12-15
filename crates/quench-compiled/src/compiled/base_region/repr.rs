@@ -223,6 +223,7 @@ fn arithmetic_repr(
         Kind::TagInit | Kind::Spill | Kind::JumpWatch | Kind::Poll => plain(widened),
         Kind::JumpTrue | Kind::JumpFalse | Kind::IntCase | Kind::BitTest => plain(widened),
         Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue | Kind::BoolFalse => plain(widened),
+        Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse => plain(widened),
     }
 }
 

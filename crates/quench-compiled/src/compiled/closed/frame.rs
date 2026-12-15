@@ -164,8 +164,9 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         value: staged::lifetime::StoredValue<ir::Value>,
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
+        let word = value.word();
         staged::sealed::write_element(stage, address, place, value);
-        Some(value.word())
+        Some(word)
     }
 
     /// The address of a stepped access's element: `step`'s, at the int32 `step.index`, widened by zero-extension where

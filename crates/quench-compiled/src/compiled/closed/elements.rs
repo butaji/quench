@@ -121,7 +121,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     fn literal_store(
         &mut self,
         stage: &mut Emit<'_, '_>,

@@ -3,7 +3,7 @@
 
 use super::*;
 use super::super::arg_facts::ExactShape;
-use quench_rows::call_facts::ReturnFact;
+use quench_facts::call_facts::ReturnFact;
 use super::super::declared::EntryGuard;
 
 /// The rows of a body once the analysis has proved them (`analyse`), with the layout they are placed by.

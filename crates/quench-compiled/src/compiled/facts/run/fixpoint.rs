@@ -2,6 +2,7 @@
 //! that joins and transfers them, and the analysis that stores the solved rows as facts.
 
 use super::*;
+use quench_runtime::typed_ir::Lattice;
 
 /// A block's input as `solve` holds it: the row of the block led by `heads[block]`, its types
 /// and the length relations the run keeps (empty where it tracks none).

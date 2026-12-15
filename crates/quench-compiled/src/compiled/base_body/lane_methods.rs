@@ -3,7 +3,7 @@
 use super::*;
 use crate::compiled::entry_cell::RowEntries;
 use quench_runtime::vm::engine_types::EntryFacts;
-use quench_rows::call_facts::{Forget, ReturnFact};
+use quench_facts::call_facts::{Forget, ReturnFact};
 
 #[path = "lane_methods/data.rs"]
 mod data;

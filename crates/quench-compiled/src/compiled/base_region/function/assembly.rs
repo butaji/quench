@@ -3,7 +3,7 @@
 
 use super::*;
 use super::super::link::entry::entry_facts;
-use quench_rows::call_facts::ReturnFact;
+use quench_facts::call_facts::ReturnFact;
 use quench_runtime::vm::pinned::Pinned;
 
 /// The proved rows a body places: the decoded rows with their kinds and reprs, the rows its span reaches, and the
@@ -80,6 +80,8 @@ pub(super) fn assemble(
         builtins: &inputs.builtins,
         keyed: &sites.callees.keyed,
         observed_args: spec.observed_args,
+        key,
+        arg_key: spec.key,
         param_registers: spec.param_registers,
     };
     let placed = place_rows(&layout, &rows, helpers)?;

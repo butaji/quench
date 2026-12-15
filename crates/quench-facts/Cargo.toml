@@ -5,5 +5,8 @@ edition = "2024"
 license = "MIT"
 description = "The fact vocabulary above the edge: the imperative fact edge and the call facts and constants the rows and projections share"
 
+[dependencies]
+quench-edge = { path = "../quench-edge" }
+
 [lints]
 workspace = true

@@ -77,7 +77,7 @@ pub(super) fn prepare(
     Ok(())
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     pub(super) fn local_index(&mut self, stage: &mut Emit<'_, '_>, key: Operand) -> Option<ir::Value> {
         let (word, rep) = self.operand(stage, key)?;
         convert(stage.builder, word, rep, Rep::Int32).ok()

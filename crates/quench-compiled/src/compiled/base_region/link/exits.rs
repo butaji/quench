@@ -116,10 +116,10 @@ pub fn exit_targets(
         let mut row_targets = Vec::with_capacity(row.exits.len());
         for exit in &row.exits {
             row_targets.push(match *exit {
-                Exit::Pc(pc) if !layout.inlined(pc) => Target::Stub {
+                Exit::Pc(pc) if !layout.inlined(pc) => Target::External(Stub {
                     pc: layout.record(pc),
                     routine: routine_index(layout, &mut routines, pc)?,
-                },
+                }),
                 Exit::Ahead(parts) => Target::Row(entry + at + parts),
                 leave => Target::Row(leaf_base + leaves.index(layout, leave)?),
             });

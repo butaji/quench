@@ -417,7 +417,7 @@ fn plan_call(
     helpers: LaneHelpers,
 ) -> Result<Planned, Refusal> {
     // The kinds the call's arguments were observed to hold join its key, so a keyed callee drops the tests they settle.
-    let key = key.with_seen(layout.observed(pc));
+    let key = key.with_seen(quench_rows::specialization::observed_args(layout.observed(pc)));
     let helper = call_helper_address(layout, shape, helpers)?;
     let (spills, reloads) = (
         layout.spills(pc),

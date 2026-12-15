@@ -158,7 +158,7 @@ fn admitted(plans: &ClosedPlans, decoder: Option<Decoder>) -> bool {
     }
 }
 
-fn element_admitted(plans: ClosedPlans) -> bool {
+fn element_admitted(plans: &ClosedPlans) -> bool {
     plans.local_element.is_some() || plans.element_read.is_some()
         || plans.element_store.is_some() || plans.named.is_some()
 }

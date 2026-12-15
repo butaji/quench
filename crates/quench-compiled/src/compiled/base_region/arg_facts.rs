@@ -3,7 +3,7 @@
 //! name; this module holds only what the compiler proves: which language bits a proof of a direct object admits.
 
 use super::super::declared_checks::{ARRAY, FUNCTION, OBJECT, OBJECT_PLAIN};
-pub use quench_facts::call_facts::{ArgFact, ArgFacts, ExactShape};
+pub use quench_facts::call_facts::{ArgFact, ArgFacts, Forget, ExactShape, ReturnFact};
 
 /// The language bits a proof of a direct object admits: the object family (which holds arrays and plain objects), arrays,
 /// plain objects and functions. A caller's object proof does not name which of these the value is, so the fact names all.

@@ -16,7 +16,7 @@ use quench_runtime::bitset::BitSet;
 use quench_runtime::staged::Form;
 use quench_runtime::staged::ic::{form_of_layout, layout_shape};
 use quench_runtime::typed_ir::LayoutSet;
-use quench_rows::call_facts::ReturnFact;
+use quench_facts::call_facts::ReturnFact;
 use quench_rows::Lattice;
 
 mod keys;

@@ -1,6 +1,6 @@
 use super::*;
 use crate::aot_image::unbound_callee;
-use quench_rows::call_facts::{ArgFact, ExactShape};
+use quench_facts::call_facts::{ArgFact, ExactShape};
 
 pub(super) fn read_labels(words: &mut Words<'_>) -> Result<Vec<(u32, u32)>, String> {
     (0..words.half()?)

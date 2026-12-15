@@ -12,7 +12,7 @@
 //! encoding; their per-stub tables are not built from an `ExitTable` (documented adapter).
 
 use super::{LaneExit, LoopRegion};
-use quench_bjit::call_record::CallOutcome;
+use quench_rows::session::Outcome;
 use quench_rows::session::{CalleeRuns, Session};
 use quench_runtime::value::Value;
 use quench_runtime::vm::engine_types::{FrameFacts, FrameMap, Home};
@@ -97,24 +97,24 @@ impl LaneExit {
         returned_pc: impl FnOnce() -> usize,
     ) -> Self {
         match callee.complete(status, word, || returned_pc() as u32) {
-            CallOutcome::Terminated => Self::Terminated,
-            CallOutcome::Returned { pc, value } => Self::Returned {
+            Outcome::Terminated => Self::Terminated,
+            Outcome::Returned { pc, value } => Self::Returned {
                 pc: pc as usize,
                 value: Value::from_bits(value),
             },
-            CallOutcome::Threw { pc } => Self::Threw { pc: pc as usize },
-            CallOutcome::Retired { pc, value } => Self::Retired {
+            Outcome::Threw { pc } => Self::Threw { pc: pc as usize },
+            Outcome::Retired { pc, value } => Self::Retired {
                 pc: pc as usize,
                 value: Value::from_bits(value),
             },
-            CallOutcome::Exit(word) => Self::decode(word),
-            CallOutcome::NotEntered => Self::Stub,
+            Outcome::Exit(word) => Self::decode(word),
+            Outcome::NotEntered => Self::Stub,
             // Dispatch reaches an invalid PC only before any instruction ran.
-            CallOutcome::Frame(pc) => Self::At(pc as usize),
-            CallOutcome::Sibling(_)
-            | CallOutcome::Requicken(..)
-            | CallOutcome::Next(_)
-            | CallOutcome::Resume(_) => {
+            Outcome::Frame(pc) => Self::At(pc as usize),
+            Outcome::Sibling(_)
+            | Outcome::Requicken(..)
+            | Outcome::Next(_)
+            | Outcome::Resume(_) => {
                 unreachable!("a status word decodes to a body's outcome, not a call's value")
             }
         }

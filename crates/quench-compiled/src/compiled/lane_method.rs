@@ -3,7 +3,7 @@
 use super::lane_compile::LaneDependencies;
 use super::lane_facts::amortizes_entry;
 use super::*;
-use quench_rows::call_facts::{Forget, ReturnFact};
+use quench_facts::call_facts::{Forget, ReturnFact};
 
 /// What a lane body's plan and lowering established: everything `finish_lane_method` holds but
 /// its code. An image body linked at its run address has the same facts without a lowering.

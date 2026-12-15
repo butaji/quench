@@ -2,7 +2,7 @@
 
 use super::*;
 use quench_runtime::vm::engine_types::EntryFacts;
-use quench_rows::call_facts::{Forget, ReturnFact};
+use quench_facts::call_facts::{Forget, ReturnFact};
 
 #[quench_macros::ext(LaneMethodOps3)]
 impl LaneMethod {

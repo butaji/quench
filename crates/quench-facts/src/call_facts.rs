@@ -3,12 +3,30 @@
 //! variant keyed by these facts drops those rows; a caller whose facts change retires its own link and re-plans it, so no
 //! run-time check is added. The key is data both the runtime (`DirectCallee`) and the compiled tier name, so it lives here.
 
+use quench_edge::Lattice;
+
+pub use quench_edge::ArgFactBits;
+
 /// The most arguments a direct-call row passes (`call_direct_a0` .. `call_direct_a6` in quench-bjit); a call with more
 /// takes the helper row. The one definition: the planner, the rows and the facts all read it from here.
 pub const MAX_DIRECT_ARGC: usize = 6;
 
-/// Every language bit set: an argument of any value (`typed_ir::lattice::ANY_LANGUAGES`).
-pub const UNKNOWN_LANGUAGES: u16 = u16::MAX;
+
+
+
+/// The Number language bit (`ValueType::Number`), the bit an int32 refines.
+pub const NUMBER_LANGUAGE: u16 = 1 << 3;
+
+/// The Object language bit (`ValueType::Object`): the values whose shape an `ArgFact` constrains.
+pub const OBJECT_LANGUAGE: u16 = 1 << 7;
+
+/// The int32 refinement of the Number bit: the argument is a Number in the int32 range. It is no value type. A fact
+/// holds it only with `NUMBER_LANGUAGE`, and a join keeps it only where every joined fact holds it (`join_all`).
+pub const INT32_LANGUAGE: u16 = 1 << 9;
+
+/// Every value-type bit: the languages an argument of any value may hold (`typed_ir::lattice::ANY_LANGUAGES`, without
+/// the int32 refinement, which an argument of no proof lacks).
+pub const UNKNOWN_LANGUAGES: u16 = !INT32_LANGUAGE;
 
 /// The exact shape of an object argument the caller proved (`Proved::shapes`): its shape, its prototype link where the
 /// proof names one (`None`: the shape alone), and the layout the caller proved it holds (`None`: no form proof). A layout
@@ -79,28 +97,104 @@ impl ArgFact {
         Self::UNKNOWN
     }
 
+    /// An int32 argument: a Number the int32 refinement names.
+    pub const INT32: Self = Self {
+        languages: NUMBER_LANGUAGE | INT32_LANGUAGE,
+        shape: None,
+    };
+
     /// Whether every value this fact allows is one of the `declared` languages, so the callee's entry test of them
-    /// (`Heap::Declared`) is guaranteed by the caller.
+    /// (`Heap::Declared`) is guaranteed by the caller. The int32 refinement is no language, so `declared` does not name it.
     pub const fn within(self, declared: u16) -> bool {
-        self.languages & !declared == 0
+        self.languages & !declared & UNKNOWN_LANGUAGES == 0
     }
 
-    /// Whether every value this fact allows is one `wanted` allows: its languages are within `wanted`'s. The exact
-    /// shape `wanted` names is checked apart (`ExactShape::guarantees`), since a fact's shape is optional.
+    /// Whether every value this fact allows is an int32 (`INT32`): the refinement holds, with the Number bit it refines.
+    pub const fn is_int32(self) -> bool {
+        self.languages & (NUMBER_LANGUAGE | INT32_LANGUAGE) == NUMBER_LANGUAGE | INT32_LANGUAGE
+    }
+
+    /// Whether a value this fact proves is one `wanted` allows: its languages lie within `wanted`'s (`within`), and where
+    /// `wanted` requires an int32, this fact is one too. The shape is checked by the caller where it matters.
     pub const fn guarantees(self, wanted: ArgFact) -> bool {
-        self.within(wanted.languages)
+        self.within(wanted.languages) && (!wanted.is_int32() || self.is_int32())
     }
 
-    /// The fact every one of `facts` allows: the languages any of them may hold, and the exact shape where they all name
-    /// the same one. A return is the join of its completing rows' facts, so its fact is this join, `forget` where none is.
+    /// The fact every one of `facts` allows: the fold of `join`. A return is the join of its completing rows' facts, so
+    /// its fact is this join, `forget` where there are none.
     pub fn join_all(mut facts: impl Iterator<Item = ArgFact>) -> Self {
         let Some(first) = facts.next() else {
             return Self::forget(Forget::Unreached);
         };
-        facts.fold(first, |join, fact| Self {
-            languages: join.languages | fact.languages,
-            shape: join.shape.filter(|shape| fact.shape == Some(*shape)),
-        })
+        facts.fold(first, <Self as Lattice>::join)
+    }
+
+    /// Whether the fact allows no value: no value language, so its refinements mean nothing.
+    const fn is_empty(self) -> bool {
+        self.languages & UNKNOWN_LANGUAGES == 0
+    }
+
+    /// Whether the fact allows objects, the only values whose shape it constrains.
+    const fn admits_objects(self) -> bool {
+        self.languages & OBJECT_LANGUAGE != 0
+    }
+}
+
+/// The shape of a join: an object's shape where both sides admit objects and agree on it. Where one side admits no
+/// objects, the other's shape stands, since the side without objects carries none.
+fn join_shape(left: ArgFact, right: ArgFact) -> Option<ExactShape> {
+    match (left.admits_objects(), right.admits_objects()) {
+        (true, true) => left.shape.filter(|shape| right.shape == Some(*shape)),
+        (true, false) => left.shape,
+        (false, true) => right.shape,
+        (false, false) => None,
+    }
+}
+
+/// The fact's shape constrains objects only, so a fact with objects keeps a shape, and the meet of two shapes that
+/// name different ones admits no object at all.
+impl Lattice for ArgFact {
+    /// Nothing proved: any value.
+    const TOP: Self = Self::UNKNOWN;
+    /// No value: the empty language set.
+    const BOTTOM: Self = Self {
+        languages: 0,
+        shape: None,
+    };
+
+    fn join(self, other: Self) -> Self {
+        if self.is_empty() {
+            return other;
+        }
+        if other.is_empty() {
+            return self;
+        }
+        let values = (self.languages | other.languages) & UNKNOWN_LANGUAGES;
+        let int32 = self.languages & other.languages & INT32_LANGUAGE;
+        Self {
+            languages: values | int32,
+            shape: join_shape(self, other),
+        }
+    }
+
+    fn meet(self, other: Self) -> Self {
+        let mut values = self.languages & other.languages & UNKNOWN_LANGUAGES;
+        let shape = match (self.shape, other.shape) {
+            (Some(left), Some(right)) if left != right => {
+                values &= !OBJECT_LANGUAGE;
+                None
+            }
+            (left, right) => left.or(right),
+        };
+        if values == 0 {
+            return Self::BOTTOM;
+        }
+        let refined = (self.languages | other.languages) & INT32_LANGUAGE;
+        let int32 = if values & NUMBER_LANGUAGE != 0 { refined } else { 0 };
+        Self {
+            languages: values | int32,
+            shape: shape.filter(|_| values & OBJECT_LANGUAGE != 0),
+        }
     }
 }
 
@@ -109,12 +203,16 @@ impl ArgFact {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct ArgFacts {
     pub args: [ArgFact; MAX_DIRECT_ARGC],
+    /// The Number and int32 kinds the call's arguments were observed to hold at run time (a widened observation), which
+    /// a keyed body's entry need not test. Set by `with_seen`, from the call site's registry observation.
+    pub seen: ArgFactBits,
 }
 
 impl ArgFacts {
     /// No argument proved: the key of a callee's generic variant.
     pub const UNKNOWN: Self = Self {
         args: [ArgFact::UNKNOWN; MAX_DIRECT_ARGC],
+        seen: ArgFactBits::NONE,
     };
 
     /// The key dropped at a boundary, named by `reason` (`ArgFact::forget`): the generic variant.
@@ -130,7 +228,23 @@ impl ArgFacts {
         for (k, slot) in args.iter_mut().enumerate().take(count) {
             *slot = fact(window + k as u16);
         }
-        Self { args }
+        Self { args, seen: ArgFactBits::NONE }
+    }
+
+    /// The key with the Number and int32 kinds its call site was observed to hold (`seen`): the caller passes the
+    /// observation the registry holds for the site, so no caller keys unobserved kinds.
+    pub fn with_seen(self, seen: ArgFactBits) -> Self {
+        Self { seen, ..self }
+    }
+
+    /// Whether the key guarantees argument `k` is a Number (observed, `ArgFactBits::number`).
+    pub fn guarantees_number(&self, k: usize) -> bool {
+        self.seen.number(k)
+    }
+
+    /// Whether the key guarantees argument `k` is an int32 (observed, `ArgFactBits::int32`).
+    pub fn guarantees_int32(&self, k: usize) -> bool {
+        self.seen.int32(k)
     }
 
     /// The fact of argument `k`, unknown past the key.
@@ -184,12 +298,30 @@ mod tests {
 
     #[test]
     fn a_return_joins_its_languages_and_keeps_a_shape_all_name() {
-        let object = ArgFact::new(1, Some(SHAPE));
-        let joined = ArgFact::join_all([object, ArgFact::new(2, Some(SHAPE))].into_iter());
-        assert_eq!(joined, ArgFact::new(3, Some(SHAPE)));
-        let other = ArgFact::new(1, None);
-        assert_eq!(ArgFact::join_all([object, other].into_iter()).shape, None);
+        let object = ArgFact::new(OBJECT_LANGUAGE | 1, Some(SHAPE));
+        let joined = ArgFact::join_all([object, ArgFact::new(OBJECT_LANGUAGE | 2, Some(SHAPE))].into_iter());
+        assert_eq!(joined, ArgFact::new(OBJECT_LANGUAGE | 3, Some(SHAPE)));
+        let other_shape = ExactShape { shape: 8, ..SHAPE };
+        let rival = ArgFact::new(OBJECT_LANGUAGE, Some(other_shape));
+        assert_eq!(ArgFact::join_all([object, rival].into_iter()).shape, None);
+        let number = ArgFact::new(NUMBER_LANGUAGE, None);
+        assert_eq!(ArgFact::join_all([object, number].into_iter()).shape, Some(SHAPE));
         assert_eq!(ArgFact::join_all(std::iter::empty()), ArgFact::UNKNOWN);
+    }
+
+    #[test]
+    fn an_empty_fact_joins_as_the_identity() {
+        let object = ArgFact::new(OBJECT_LANGUAGE, Some(SHAPE));
+        assert_eq!(ArgFact::BOTTOM.join(object), object);
+        assert_eq!(object.join(ArgFact::BOTTOM), object);
+        assert_eq!(object.meet(ArgFact::BOTTOM), ArgFact::BOTTOM);
+    }
+
+    #[test]
+    fn a_meet_of_two_shapes_admits_no_object() {
+        let left = ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(SHAPE));
+        let right = ArgFact::new(OBJECT_LANGUAGE | NUMBER_LANGUAGE, Some(ExactShape { shape: 8, ..SHAPE }));
+        assert_eq!(left.meet(right), ArgFact::new(NUMBER_LANGUAGE, None));
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::dispatch_fast::lane_native_calls::call_window_in_lane;
 use crate::dispatch_fast::proof::{self, Why};
 use crate::dispatch_fast::script_call_entries::retire_linked_calls;
 use crate::dispatch_fast::this_trust::record_pc;
-use quench_rows::call_facts::ArgFactBits;
+use quench_facts::call_facts::ArgFactBits;
 
 /// Notes the kinds the arguments of the call record `ip` hold at its miss: the call site's observation
 /// (`Vm::observe_call_arguments`) widens through the registry, which retires the compiled callers keyed by it. A widened

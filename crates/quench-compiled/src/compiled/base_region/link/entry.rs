@@ -127,30 +127,42 @@ pub fn entry_rows(
     at: usize,
     key: ArgFacts,
 ) -> Result<Vec<EntryRow>, Refusal> {
-    let mut rows = Vec::new();
-    if let Some(realm) = layout.realm {
-        let row = HeapRow {
-            heap: Heap::Realm,
-            dst: Place::Mem,
-            a: Place::Mem,
-            b: Place::Mem,
-            entry: false,
-        };
-        rows.push(EntryRow {
-            stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
-            holes: padded_holes([0, realm.offset, realm.global]),
-            declared: false,
-            number: None,
-            int32: None,
-            unbox: None,
-        });
-    }
-    rows.extend(number_rows(layout, entered, at, &key)?);
-    rows.extend(object_rows(layout, key)?);
-    let (mut numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) =
-        rows.into_iter().partition(EntryRow::guards);
-    numbers.extend(rest);
-    Ok(numbers)
+    let shapes = loop_shape_rows(layout)?;
+    let mut others = realm_row(layout)?;
+    others.extend(number_rows(layout, entered, at, &key)?);
+    let (numbers, rest): (Vec<EntryRow>, Vec<EntryRow>) = others.into_iter().partition(EntryRow::guards);
+    let stores = stores_identity_rows(layout)?;
+    Ok(match layout.ending {
+        Ending::Region => shapes.into_iter().chain(numbers).chain(rest).chain(stores).collect(),
+        Ending::Body => numbers.into_iter().chain(rest).chain(shapes).chain(stores).collect(),
+    })
+}
+
+/// The number of the entry's shape checks (`loop_shape_rows`): one per receiver that is no argument.
+pub fn loop_shape_count(layout: &Layout) -> usize {
+    layout.shapes.iter().filter(|proto| proto.param.is_none()).count()
+}
+
+/// The entry row of the body's realm, where the entry proves one (`Layout::realm`).
+fn realm_row(layout: &Layout) -> Result<Vec<EntryRow>, Refusal> {
+    let Some(realm) = layout.realm else {
+        return Ok(Vec::new());
+    };
+    let row = HeapRow {
+        heap: Heap::Realm,
+        dst: Place::Mem,
+        a: Place::Mem,
+        b: Place::Mem,
+        entry: false,
+    };
+    Ok(vec![EntryRow {
+        stencil: base_rows::stencil(row).map_err(|_| Refusal::Unlowered(None))?,
+        holes: padded_holes([0, realm.offset, realm.global]),
+        declared: false,
+        number: None,
+        int32: None,
+        unbox: None,
+    }])
 }
 
 /// The entry rows of the body's Number webs: the pinned int32 and double webs the entry holds, and the frame slots

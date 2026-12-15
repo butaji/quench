@@ -27,7 +27,8 @@ pub fn exact_kind(kind: Kind) -> Option<Kind> {
         Kind::Round | Kind::Fround | Kind::Sign | Kind::Min | Kind::Max | Kind::Imul => None,
         Kind::Clz32 | Kind::AddNoOverflow | Kind::IntCase | Kind::SubNoOverflow => None,
         Kind::BitTest | Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue => None,
-        Kind::BoolFalse => None,
+        Kind::BoolFalse | Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse => None,
+        Kind::NotNullishOrFalse => None,
     }
 }
 
@@ -46,6 +47,7 @@ pub fn checked(kind: Kind) -> Kind {
         Kind::Trunc | Kind::Abs | Kind::Round | Kind::Fround | Kind::Sign | Kind::Min => kind,
         Kind::Max | Kind::Imul | Kind::Clz32 | Kind::IntCase | Kind::BitTest => kind,
         Kind::NullishEq | Kind::NullishNe | Kind::BoolTrue | Kind::BoolFalse => kind,
+        Kind::JumpTrueNullishOrFalse | Kind::JumpFalseNullishOrFalse | Kind::NotNullishOrFalse => kind,
     }
 }
 

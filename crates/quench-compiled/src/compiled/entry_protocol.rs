@@ -10,7 +10,7 @@
 
 use super::lane_body_abi::enter_body;
 use super::*;
-use quench_rows::call_facts::{ArgFacts, Forget};
+use quench_facts::call_facts::{ArgFacts, Forget};
 use quench_rows::session::{CalleeRuns, CallerSends, Session};
 
 /// Which driver built an entry descriptor, which says what its result means.

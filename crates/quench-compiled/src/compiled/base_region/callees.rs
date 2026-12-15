@@ -17,7 +17,7 @@ use super::*;
 
 #[path = "callees/effects.rs"]
 mod effects;
-use quench_rows::call_facts::ReturnFact;
+use quench_facts::call_facts::ReturnFact;
 use quench_rows::effects::CallEffects;
 use quench_runtime::bytecode::Function;
 use quench_runtime::staged::row_facts::RowFacts;

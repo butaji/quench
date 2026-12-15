@@ -25,7 +25,7 @@ fn wire_rep(wire: Wire) -> Rep {
     }
 }
 
-impl<H: Homes> ClosedFrame<'_, H> {
+impl<H: Homes> ClosedFrame<'_, '_, H> {
     /// The host edge `edge` called over `arguments` by the caller's emitter: its first result with the representation its
     /// wire names, a placeholder where it returns none. `None` where the frame has no emitter.
     pub(super) fn edge_call(
