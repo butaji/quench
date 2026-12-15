@@ -145,15 +145,33 @@ fn fuse_at(
         )
     {
         function.code[pc] = replacement;
-        function.code[second_pc] = Instr::new(NOP, 0, 0, 0, 0);
-        function.code[third_pc] = Instr::new(NOP, 0, 0, 0, 0);
+        function.code[second_pc] = Instr::new(
+            NOP,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        function.code[third_pc] = Instr::new(
+            NOP,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         return Some(third_pc + 1);
     }
     let second_pc =
         second.filter(|&second_pc| !(pc + 1..=second_pc).any(|at| protected.contains(at)))?;
     let replacement = pair_rewrite(&function.code, live, rules, first, second_pc)?;
     function.code[pc] = replacement;
-    function.code[second_pc] = Instr::new(NOP, 0, 0, 0, 0);
+    function.code[second_pc] = Instr::new(
+        NOP,
+        Register::from_raw(0),
+        Register::from_raw(0),
+        Register::from_raw(0),
+        0,
+    );
     Some(second_pc + 1)
 }
 
@@ -208,10 +226,10 @@ fn local_index_sources(
 ) -> Option<Instr> {
     (index.operand_b().register_index() == Some(first.result_register())
         && index.operand_c().register_index() == Some(second.result_register())
-        && first.local_slot() <= usize::from(REGISTER_MASK)
-        && second.local_slot() <= usize::from(REGISTER_MASK)
-        && register_dead(live_after, usize::from(first.result_register()))
-        && register_dead(live_after, usize::from(second.result_register())))
+        && first.local_slot() <= REGISTER_MASK.index()
+        && second.local_slot() <= REGISTER_MASK.index()
+        && register_dead(live_after, first.result_register().index())
+        && register_dead(live_after, second.result_register().index()))
     .then_some(())?;
     index.set_operand_b(Operand::local(first.local_slot() as u16))?;
     index.set_operand_c(Operand::local(second.local_slot() as u16))?;
@@ -221,8 +239,8 @@ fn local_index_sources(
 fn binary_local_target(mut binary: Instr, store: Instr, live_after: RegisterSet) -> Option<Instr> {
     (store.register_a() == binary.result_register()
         && store.optional_register_b().is_none()
-        && store.local_slot() <= usize::from(REGISTER_MASK)
-        && register_dead(live_after, usize::from(binary.result_register())))
+        && store.local_slot() <= REGISTER_MASK.index()
+        && register_dead(live_after, binary.result_register().index()))
     .then(|| {
         binary.set_result_local_target(store.local_slot() as u16);
         binary
@@ -255,9 +273,27 @@ mod tests {
     #[test]
     fn local_update_fusion_is_a_data_rule() {
         let code = [
-            Instr::new(Op::LoadLocal, 2, 0, 0, 4),
-            Instr::new(Op::IncDec, 3, 2, 0, 0),
-            Instr::new(Op::StoreLocal, 3, 0, 0, 4),
+            Instr::new(
+                Op::LoadLocal,
+                Register::from_raw(2),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                4,
+            ),
+            Instr::new(
+                Op::IncDec,
+                Register::from_raw(3),
+                Register::from_raw(2),
+                Register::from_raw(0),
+                0,
+            ),
+            Instr::new(
+                Op::StoreLocal,
+                Register::from_raw(3),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                4,
+            ),
         ];
         assert_eq!(
             local_inc_store(&code),
@@ -273,7 +309,13 @@ mod tests {
         // fields must never be decoded as if the pattern had matched.
         for non_update in [Op::Binary, Op::StoreLocal, Op::Return] {
             let mut mismatch = code;
-            mismatch[1] = Instr::new(non_update, 0, 0, 0, 0);
+            mismatch[1] = Instr::new(
+                non_update,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             assert_eq!(local_inc_store(&mismatch), None);
         }
     }
@@ -346,9 +388,27 @@ mod tests {
     #[test]
     fn binary_store_compaction_requires_a_dead_temporary() {
         let code = [
-            Instr::new(Op::Binary, 2, 0, 1, 8),
-            Instr::new(Op::StoreLocal, 2, 0, 0, 3),
-            Instr::new(Op::Return, 0, 0, 0, 0),
+            Instr::new(
+                Op::Binary,
+                Register::from_raw(2),
+                Register::from_raw(0),
+                Register::from_raw(1),
+                8,
+            ),
+            Instr::new(
+                Op::StoreLocal,
+                Register::from_raw(2),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                3,
+            ),
+            Instr::new(
+                Op::Return,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
         ];
         let mut dead = numeric_function!(code.to_vec());
         compact_and_remove_nops(&mut dead, &[RegisterSet::default(); 4]);
@@ -371,10 +431,34 @@ mod tests {
     #[test]
     fn local_index_compaction_requires_both_temporaries_dead() {
         let code = [
-            Instr::new(Op::LoadLocal, 0, 0, 0, 2),
-            Instr::new(Op::LoadLocal, 1, 0, 0, 3),
-            Instr::new(Op::GetIndex, 2, 0, 1, 0),
-            Instr::new(Op::Return, 2, 0, 0, 0),
+            Instr::new(
+                Op::LoadLocal,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                2,
+            ),
+            Instr::new(
+                Op::LoadLocal,
+                Register::from_raw(1),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                3,
+            ),
+            Instr::new(
+                Op::GetIndex,
+                Register::from_raw(2),
+                Register::from_raw(0),
+                Register::from_raw(1),
+                0,
+            ),
+            Instr::new(
+                Op::Return,
+                Register::from_raw(2),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
         ];
         let mut dead = numeric_function!(code.to_vec());
         compact_and_remove_nops(

@@ -103,7 +103,13 @@ impl FunctionCompiler<'_, '_> {
         match reference {
             AssignmentReference::Index { object, key } => {
                 if require_object {
-                    self.emit(Op::RequireObjectCoercible, 0, object, 0, 0);
+                    self.emit(
+                        Op::RequireObjectCoercible,
+                        Register::from_raw(0),
+                        object,
+                        Register::from_raw(0),
+                        0,
+                    );
                 }
                 AssignmentReference::Index { object, key }
             }
@@ -113,10 +119,16 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => {
                 if require_object {
-                    self.emit(Op::RequireObjectCoercible, 0, base, 0, 0);
+                    self.emit(
+                        Op::RequireObjectCoercible,
+                        Register::from_raw(0),
+                        base,
+                        Register::from_raw(0),
+                        0,
+                    );
                 }
                 let converted = self.reg();
-                self.emit(Op::ToPropertyKey, converted, key, 0, 0);
+                self.emit(Op::ToPropertyKey, converted, key, Register::from_raw(0), 0);
                 AssignmentReference::SuperIndex {
                     base,
                     key: converted,
@@ -256,7 +268,13 @@ impl FunctionCompiler<'_, '_> {
                 receiver,
             } => self.super_set(base, key, value, receiver),
             AssignmentReference::PrivateField { object, atom } => {
-                self.emit(Op::CheckPrivate, object, 0, 0, atom);
+                self.emit(
+                    Op::CheckPrivate,
+                    object,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    atom,
+                );
                 let site = self.owner.cache_site();
                 self.emit_set_field(value, object, site, atom);
             }
@@ -273,7 +291,7 @@ impl FunctionCompiler<'_, '_> {
         match environment {
             Some(environment) => {
                 let store = self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);
-                self.emit(store, value, environment, 0, atom);
+                self.emit(store, value, environment, Register::from_raw(0), atom);
             }
             None => self.store_atom(atom, value),
         }

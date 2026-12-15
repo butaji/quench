@@ -78,7 +78,7 @@ fn rest_replacements(
     code: &[WideInstruction],
     entered: &BitSet,
     transfers: &[(RegisterSet, RegisterSet)],
-    rest: u16,
+    rest: Register,
     fixed: u16,
     is_length: &dyn Fn(u32) -> bool,
 ) -> Option<Vec<(usize, Instr)>> {
@@ -111,18 +111,22 @@ fn rest_replacements(
 }
 
 /// `rest[key]` with a key that is not the rest register itself.
-fn is_element_read(instruction: WideInstruction, rest: u16) -> bool {
+fn is_element_read(instruction: WideInstruction, rest: Register) -> bool {
     instruction.op().traits().has(Traits::ELEMENT_LOAD)
         && instruction.result_flags() == 0
-        && instruction.b() == rest
-        && instruction.c() != rest
+        && Register::from_raw(instruction.b()) == rest
+        && Register::from_raw(instruction.c()) != rest
 }
 
-fn element_read_replacement(instruction: WideInstruction, rest: u16, fixed: u16) -> Option<Instr> {
+fn element_read_replacement(
+    instruction: WideInstruction,
+    rest: Register,
+    fixed: u16,
+) -> Option<Instr> {
     Instr::try_new(
         REST_INDEX_READ_OP,
         instruction.result_register(),
-        instruction.c(),
+        Register::from_raw(instruction.c()),
         rest,
         u32::from(fixed),
     )
@@ -135,7 +139,7 @@ fn is_field_read(instruction: WideInstruction) -> bool {
 
 fn field_read_replacement(
     instruction: WideInstruction,
-    rest: u16,
+    rest: Register,
     fixed: u16,
     is_length: &dyn Fn(u32) -> bool,
 ) -> Option<Instr> {
@@ -147,7 +151,7 @@ fn field_read_replacement(
                 REST_LENGTH_READ_OP,
                 instruction.result_register(),
                 rest,
-                0,
+                Register::from_raw(0),
                 u32::from(fixed),
             )
         }
@@ -156,10 +160,10 @@ fn field_read_replacement(
 }
 
 /// A `Move window, rest`, which the window's one-value spread call takes over.
-fn is_register_copy_of(instruction: WideInstruction, rest: u16) -> bool {
+fn is_register_copy_of(instruction: WideInstruction, rest: Register) -> bool {
     instruction.op().traits().has(Traits::REGISTER_COPY)
         && instruction.result_flags() == 0
-        && instruction.b() == rest
+        && Register::from_raw(instruction.b()) == rest
 }
 
 /// The `CallRest` that replaces the spread call of the `Move` at `pc`: the call is the next
@@ -168,7 +172,7 @@ fn spread_replacement(
     code: &[WideInstruction],
     entered: &BitSet,
     pc: usize,
-    rest: u16,
+    rest: Register,
 ) -> Option<(usize, Instr)> {
     let window = code[pc].result_register();
     let next = (pc + 1..code.len()).find(|&at| !code[at].op().traits().has(Traits::NO_OP))?;
@@ -180,14 +184,14 @@ fn spread_replacement(
             && call.call_window().base == window
             && call.call_window().count == 1
             && window != rest
-            && call.b() != rest
-            && call.c() != rest
+            && Register::from_raw(call.b()) != rest
+            && Register::from_raw(call.c()) != rest
     })?;
     let spread = Instr::try_new(
         REST_SPREAD_CALL_OP,
-        call.a(),
-        call.b(),
-        call.c(),
+        Register::from_raw(call.a()),
+        Register::from_raw(call.b()),
+        Register::from_raw(call.c()),
         call.imm(),
     )?;
     Some((next, spread))

@@ -16,7 +16,13 @@ impl FunctionCompiler<'_, '_> {
             self.expression(&value.argument)
         };
         let dst = self.reg();
-        self.emit(Op::Unary, dst, input, 0, value.operator as u32);
+        self.emit(
+            Op::Unary,
+            dst,
+            input,
+            Register::from_raw(0),
+            value.operator as u32,
+        );
         dst
     }
 
@@ -32,7 +38,13 @@ impl FunctionCompiler<'_, '_> {
             if !self.binds_name(atom) {
                 let input = self.reg();
                 let cache = self.owner.cache_site();
-                self.emit(Op::LoadNameTypeof, input, 0, cache, atom);
+                self.emit(
+                    Op::LoadNameTypeof,
+                    input,
+                    Register::from_raw(0),
+                    cache,
+                    atom,
+                );
                 return input;
             }
         }
@@ -76,7 +88,7 @@ impl FunctionCompiler<'_, '_> {
             };
         let input = self.typeof_operand(typeof_argument);
         let dst = self.reg();
-        self.emit(Op::Unary, dst, input, 0, operator);
+        self.emit(Op::Unary, dst, input, Register::from_raw(0), operator);
         Some(dst)
     }
 
@@ -110,7 +122,7 @@ impl FunctionCompiler<'_, '_> {
             Op::Unary,
             index,
             input,
-            0,
+            Register::from_raw(0),
             crate::bytecode::UNARY_TYPEOF_INDEX,
         );
         index
@@ -163,20 +175,38 @@ impl FunctionCompiler<'_, '_> {
         }
         let atom = self.owner.atom(identifier.name.as_str());
         let result = self.reg();
-        self.emit(Op::DeleteName, result, 0, 0, atom);
+        self.emit(
+            Op::DeleteName,
+            result,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            atom,
+        );
         result
     }
 
     pub(super) fn throw_super_delete(&mut self, key: Option<&Expression<'_>>) -> Register {
         let receiver = self.reg();
-        self.emit(Op::LoadThis, receiver, 0, 0, 0);
+        self.emit(
+            Op::LoadThis,
+            receiver,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         if let Some(key) = key {
             self.expression(key);
         }
         let constructor = self.load_name(crate::bytecode::INTRINSIC_REFERENCE_ERROR_BINDING);
         let error = self.reg();
         self.emit(Op::Construct, error, constructor, constructor, 0);
-        self.emit(Op::Throw, error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.literal(Constant::Undefined)
     }
 }

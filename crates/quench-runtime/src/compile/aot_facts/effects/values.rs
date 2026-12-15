@@ -84,10 +84,10 @@ fn field_read_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact])
 
 /// The fact of reading `atom` off `base`: `F.prototype` is the object the methods of a function `F` are
 /// stored on (`Origin::Prototype`); any other read takes the member's type and its owner's class.
-fn atom_read(ctx: &Ctx<'_>, atom: u32, base: FieldBase, state: &[Fact]) -> Fact {
+fn atom_read(ctx: &Ctx<'_>, atom: Atom, base: FieldBase, state: &[Fact]) -> Fact {
     let owner = base
         .register_index()
-        .map(|register| state[usize::from(register)]);
+        .map(|register| state[register.index()]);
     if ctx.scope.prototype == Some(atom)
         && let Some(prototype) = owner.and_then(prototype_base)
     {
@@ -130,7 +130,7 @@ fn construct_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact]) 
         return None;
     }
     let callee = state
-        .get(usize::from(instruction.register_b()))
+        .get(instruction.register_b().index())
         .copied()
         .unwrap_or(Fact::UNKNOWN);
     match callee.ty.body_index() {
@@ -168,7 +168,7 @@ fn typed_record_value(ctx: &Ctx<'_>, instruction: WideInstruction, state: &[Fact
     match instruction.op() {
         // An increment defines a Number, or a BigInt off one; `never` off `never`.
         crate::bytecode::Op::IncDec => {
-            let source = state[usize::from(instruction.register_b())].ty;
+            let source = state[instruction.register_b().index()].ty;
             let ty = if source == Type::NEVER {
                 Type::NEVER
             } else if source.is_subtype(Type::NUMBER) {
@@ -205,7 +205,7 @@ fn moved_value(ctx: &Ctx<'_>, op: Operation<(), ()>, state: &[Fact]) -> Option<F
     Some(match op {
         Operation::Move { source, .. }
         | Operation::StoreEnvLocal { source, .. }
-        | Operation::StoreLocalPlain { source, .. } => state[usize::from(source)],
+        | Operation::StoreLocalPlain { source, .. } => state[source.index()],
         Operation::LoadEnvLocal { slot, .. } | Operation::LoadLocalPlain { slot, .. } => {
             resolved(ctx, ctx.scope.binding(ctx.id, slot))
         }
@@ -254,7 +254,7 @@ fn computed_operation(ctx: &Ctx<'_>, op: Operation<(), ()>, state: &[Fact]) -> O
         | Operation::TypeofTest { .. }
         | Operation::InstanceOf { .. } => Fact::of(Type::language(crate::ValueType::Boolean)),
         Operation::Void { .. } => Fact::of(Type::language(crate::ValueType::Undefined)),
-        Operation::ElementRead { base, .. } => element_value(ctx, state[usize::from(base)]),
+        Operation::ElementRead { base, .. } => element_value(ctx, state[base.index()]),
         Operation::Binary {
             left,
             right,

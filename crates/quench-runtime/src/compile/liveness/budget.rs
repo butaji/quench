@@ -28,7 +28,7 @@ pub(crate) fn admits(function: &Function) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{STRAIGHT_LINE_LIMIT, admits};
-    use crate::bytecode::{Instr, Op};
+    use crate::bytecode::{Instr, Op, Register};
     use crate::compile::MethodSiteSpec;
     use crate::compile::liveness::RegisterMasks;
     use crate::test_host::TestHost;
@@ -40,11 +40,32 @@ mod tests {
     fn program_of(length: usize, jump: Option<(usize, u32)>) -> ResidualProgram {
         let mut program = Engine::specialize_unspecialized("", "budget.js").unwrap();
         let function = &mut program.functions[0];
-        let mut code = vec![Instr::new(Op::Nop, 0, 0, 0, 0); length];
+        let mut code = vec![
+            Instr::new(
+                Op::Nop,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0
+            );
+            length
+        ];
         if let Some((pc, target)) = jump {
-            code[pc] = Instr::new(Op::Jump, 0, 0, 0, target);
+            code[pc] = Instr::new(
+                Op::Jump,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                target,
+            );
         }
-        code.push(Instr::new(Op::Return, 0, 0, 0, 0));
+        code.push(Instr::new(
+            Op::Return,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        ));
         function.code = code;
         function.registers = 4;
         program

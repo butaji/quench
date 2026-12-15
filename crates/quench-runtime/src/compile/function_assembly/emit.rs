@@ -132,7 +132,13 @@ pub(in crate::compile) fn emit_prologue(
         && !plan.body.atoms.contains(&arguments)
     {
         let value = function.reg();
-        function.emit(LOCAL_LOAD_OP, value, 0, 0, u32::from(slot));
+        function.emit(
+            LOCAL_LOAD_OP,
+            value,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            u32::from(slot),
+        );
         function.store_atom(arguments, value);
     }
     function.code.len() as u32
@@ -169,7 +175,13 @@ pub(in crate::compile) fn emit_function_body(
             .register()
             .unwrap_or_else(|| function.literal(Constant::Undefined))
     };
-    function.emit(RETURN_OP, result, 0, 0, 0);
+    function.emit(
+        RETURN_OP,
+        result,
+        Register::from_raw(0),
+        Register::from_raw(0),
+        0,
+    );
     // Block scopes add locals after the function's own were counted (`FunctionCompiler::new`):
     // a frame's local count is 16-bit, so one more would wrap it to an empty frame.
     if function.locals.len() > usize::from(u16::MAX) {

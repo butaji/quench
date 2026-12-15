@@ -26,9 +26,15 @@ pub(super) fn rewrite_promoted(
         .and_then(|slot| register(slot as usize));
     match promoted {
         Some(_) if op.traits().has(Traits::TDZ_INITIALIZE) => Rewritten::Dropped,
-        Some(source) if op.traits().has(Traits::PLAIN_LOCAL_LOAD) => Rewritten::Changed(
-            WideInstruction::new(REGISTER_MOVE, instruction.a(), source, 0, 0),
-        ),
+        Some(source) if op.traits().has(Traits::PLAIN_LOCAL_LOAD) => {
+            Rewritten::Changed(WideInstruction::new(
+                REGISTER_MOVE,
+                Register::from_raw(instruction.a()),
+                source,
+                Register::from_raw(0),
+                0,
+            ))
+        }
         Some(target) if op.traits().has(Traits::PLAIN_LOCAL_STORE) => {
             Rewritten::Changed(promoted_store(instruction, target, code, wide))
         }
@@ -54,11 +60,22 @@ fn promoted_store(
         .filter(|&copy| copy != source)
     {
         Some(copy) => {
-            let store = WideInstruction::new(REGISTER_MOVE, target, source, 0, 0);
-            code.push(encode(store, Instr::new(NOP, 0, 0, 0, 0), wide));
-            WideInstruction::new(REGISTER_MOVE, copy, target, 0, 0)
+            let store =
+                WideInstruction::new(REGISTER_MOVE, target, source, Register::from_raw(0), 0);
+            code.push(encode(
+                store,
+                Instr::new(
+                    NOP,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                ),
+                wide,
+            ));
+            WideInstruction::new(REGISTER_MOVE, copy, target, Register::from_raw(0), 0)
         }
-        None => WideInstruction::new(REGISTER_MOVE, target, source, 0, 0),
+        None => WideInstruction::new(REGISTER_MOVE, target, source, Register::from_raw(0), 0),
     }
 }
 

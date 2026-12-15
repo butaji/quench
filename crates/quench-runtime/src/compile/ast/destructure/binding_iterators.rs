@@ -5,7 +5,7 @@ use super::*;
 impl FunctionCompiler<'_, '_> {
     pub(super) fn binding_iterator(&mut self, source: Register) -> BindingIterator {
         let iterator = self.reg();
-        self.emit(Op::GetIterator, iterator, source, 0, 0);
+        self.emit(Op::GetIterator, iterator, source, Register::from_raw(0), 0);
         let next = self.reg();
         let next_atom = self.owner.atom("next");
         let cache = self.owner.cache_site();
@@ -27,21 +27,45 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn binding_iterator_step(&mut self, iterator: BindingIterator) -> Register {
         let value = self.reg();
         let undefined = self.literal(Constant::Undefined);
-        self.emit(Op::Move, value, undefined, 0, 0);
-        let call_next = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
-        let already_done = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.emit(Op::Move, value, undefined, Register::from_raw(0), 0);
+        let call_next = self.emit(
+            Op::JumpFalse,
+            iterator.done,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let already_done = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(call_next);
 
         let next_start = self.code.len() as u32;
         let next_end = self.call_iterator_next(iterator, value);
-        let after_next_error = self.emit(Op::Jump, 0, 0, 0, 0);
+        let after_next_error = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let next_error_target = self.code.len() as u32;
         let error_atom = self.hidden_local("\0quench:iterator-next-error");
         self.push_local_handler(next_start, next_end, next_error_target, error_atom);
         let original_error = self.load_atom(error_atom);
         let done = self.literal(Constant::Boolean(true));
-        self.emit(Op::Move, iterator.done, done, 0, 0);
-        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.emit(Op::Move, iterator.done, done, Register::from_raw(0), 0);
+        self.emit(
+            Op::Throw,
+            original_error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(after_next_error);
         self.patch(already_done);
         value
@@ -52,7 +76,13 @@ impl FunctionCompiler<'_, '_> {
     fn call_iterator_next(&mut self, iterator: BindingIterator, value: Register) -> u32 {
         let result = self.reg();
         self.emit(Op::Call, result, iterator.next, iterator.iterator, 0);
-        self.emit(Op::RequireIteratorResult, 0, result, 0, 0);
+        self.emit(
+            Op::RequireIteratorResult,
+            Register::from_raw(0),
+            result,
+            Register::from_raw(0),
+            0,
+        );
         let done_value = self.reg();
         let done_atom = self.owner.atom("done");
         let done_cache = self.owner.cache_site();
@@ -63,9 +93,27 @@ impl FunctionCompiler<'_, '_> {
             done_cache,
             done_atom,
         );
-        self.emit(Op::Move, iterator.done, done_value, 0, 0);
-        let read_value = self.emit(Op::JumpFalse, done_value, 0, 0, 0);
-        let end_step = self.emit(Op::Jump, 0, 0, 0, 0);
+        self.emit(
+            Op::Move,
+            iterator.done,
+            done_value,
+            Register::from_raw(0),
+            0,
+        );
+        let read_value = self.emit(
+            Op::JumpFalse,
+            done_value,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let end_step = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(read_value);
         let value_atom = self.owner.atom("value");
         let value_cache = self.owner.cache_site();
@@ -82,25 +130,61 @@ impl FunctionCompiler<'_, '_> {
 
     pub(super) fn binding_iterator_rest(&mut self, iterator: BindingIterator) -> Register {
         let rest = self.reg();
-        self.emit(Op::MakeArray, rest, 0, 0, 0);
+        self.emit(
+            Op::MakeArray,
+            rest,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let index = self.literal(Constant::Number(0.0));
         let head = self.code.len() as u32;
         let value = self.binding_iterator_step(iterator);
-        let append = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
-        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        let append = self.emit(
+            Op::JumpFalse,
+            iterator.done,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let end = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(append);
         self.emit(Op::SetIndex, value, rest, index, 0);
         let next_index = self.reg();
-        self.emit(Op::IncDec, next_index, index, 0, 0);
-        self.emit(Op::Move, index, next_index, 0, 0);
-        self.emit(Op::Jump, 0, 0, 0, head);
+        self.emit(Op::IncDec, next_index, index, Register::from_raw(0), 0);
+        self.emit(Op::Move, index, next_index, Register::from_raw(0), 0);
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            head,
+        );
         self.patch(end);
         rest
     }
 
     pub(super) fn binding_iterator_close(&mut self, iterator: BindingIterator) {
-        let close = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
-        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        let close = self.emit(
+            Op::JumpFalse,
+            iterator.done,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let end = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(close);
         self.close_iterator(iterator.iterator);
         self.patch(end);
@@ -116,7 +200,7 @@ impl FunctionCompiler<'_, '_> {
             Op::IteratorCleanupPush,
             iterator.iterator,
             iterator.done,
-            0,
+            Register::from_raw(0),
             0,
         );
         self.iterations.closures.push(IteratorClosure {
@@ -140,7 +224,13 @@ impl FunctionCompiler<'_, '_> {
         }
         let return_atom = self.hidden_local("\0quench:binding-iterator-return");
         let return_target = self.code.len() as u32;
-        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.binding_iterator_close(iterator);
         let closure = self
             .iterations
@@ -199,7 +289,13 @@ impl FunctionCompiler<'_, '_> {
         error_atom: Atom,
     ) {
         let end = self.code.len() as u32;
-        let normal_exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        let normal_exit = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let (return_target, return_slot) = self.binding_iterator_return_path(iterator);
         let abrupt_target = self.code.len() as u32;
         self.push_abrupt_handler(
@@ -209,25 +305,61 @@ impl FunctionCompiler<'_, '_> {
             (return_target, return_slot),
         );
 
-        let close = self.emit(Op::JumpFalse, iterator.done, 0, 0, 0);
-        let close_exit = self.emit(Op::Jump, 0, 0, 0, 0);
+        let close = self.emit(
+            Op::JumpFalse,
+            iterator.done,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        let close_exit = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(close);
         let close_start = self.code.len() as u32;
         self.close_iterator(iterator.iterator);
         let close_end = self.code.len() as u32;
-        let close_normal = self.emit(Op::Jump, 0, 0, 0, 0);
+        let close_normal = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let ignored_atom = self.hidden_local("\0quench:binding-iterator-close-error");
         let ignored_target = self.code.len() as u32;
         self.push_local_handler(close_start, close_end, ignored_target, ignored_atom);
         let rethrow_target = self.code.len() as u32;
         let original_error = self.load_atom(error_atom);
-        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
-        self.emit(Op::Throw, original_error, 0, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        self.emit(
+            Op::Throw,
+            original_error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch_to(close_exit, rethrow_target);
         self.patch_to(close_normal, rethrow_target);
         self.patch_to(normal_exit, self.code.len() as u32);
         self.binding_iterator_close(iterator);
-        self.emit(Op::IteratorCleanupPop, 0, 0, 0, 0);
+        self.emit(
+            Op::IteratorCleanupPop,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.iterations.closures.pop();
     }
 
@@ -237,9 +369,21 @@ impl FunctionCompiler<'_, '_> {
         excluded: &[Register],
     ) -> Register {
         let target = self.reg();
-        self.emit(Op::MakeObject, target, 0, 0, 0);
+        self.emit(
+            Op::MakeObject,
+            target,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let exclusions = self.reg();
-        self.emit(Op::MakeArray, exclusions, 0, 0, 0);
+        self.emit(
+            Op::MakeArray,
+            exclusions,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         for (position, excluded_key) in excluded.iter().copied().enumerate() {
             let index = self.literal(Constant::Number(position as f64));
             self.emit(Op::SetIndex, excluded_key, exclusions, index, 0);

@@ -57,7 +57,13 @@ pub(super) fn nop_unread_moves(function: &mut BcFunction, analysis: &CodeLivenes
         &removable,
     );
     for &pc in &changed {
-        function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
+        function.code[pc] = Instr::new(
+            NOP,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
     }
     changed
 }

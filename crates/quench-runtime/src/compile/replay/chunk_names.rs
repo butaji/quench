@@ -1,5 +1,7 @@
 //! The name-shared cache sites the chunks of one program give out, so a name's loads share a site.
 
+use crate::bytecode::Atom;
+
 /// The name-shared cache sites (`NAME_SHARED_CACHE_SITES`) the chunks of one program gave out
 /// after its load's, by access and atom, so a name's loads share one site across chunks.
 pub(in crate::compile) struct ChunkNameSites {
@@ -18,7 +20,7 @@ impl ChunkNameSites {
 
     /// The site of `atom`'s `access`, given out on first use; the shared uncached one once all
     /// are given out.
-    pub(in crate::compile) fn site(&self, access: super::super::NamedAccess, atom: u32) -> u16 {
+    pub(in crate::compile) fn site(&self, access: super::super::NamedAccess, atom: Atom) -> u16 {
         let mut sites = self.sites.borrow_mut();
         if let Some(&site) = sites.get(&(access, atom)) {
             return site;

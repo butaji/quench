@@ -28,7 +28,13 @@ pub(super) fn rewrite_super_window(
                 let positions = &live[at..at + width];
                 function.code[positions[0]] = instruction;
                 for &pc in &positions[1..] {
-                    function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
+                    function.code[pc] = Instr::new(
+                        NOP,
+                        Register::from_raw(0),
+                        Register::from_raw(0),
+                        Register::from_raw(0),
+                        0,
+                    );
                 }
                 at += width;
                 changed = true;
@@ -181,7 +187,13 @@ fn rewrite_pairs(
         );
         if let Some(instruction) = replacement {
             function.code[index] = instruction;
-            function.code[second_pc] = Instr::new(NOP, 0, 0, 0, 0);
+            function.code[second_pc] = Instr::new(
+                NOP,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             rewritten.extend([index, second_pc]);
         }
     }

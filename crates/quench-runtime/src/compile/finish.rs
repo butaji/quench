@@ -252,7 +252,7 @@ impl Compiler<'_> {
             inputs.split_root = true;
             inputs.captured.extend(
                 root.module_environment_slots(plan, &module.imports, |atom| {
-                    self.atoms.get(atom as usize)
+                    self.atoms.get(atom.index())
                 }),
             );
             inputs.captured.sort_unstable();

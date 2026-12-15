@@ -17,7 +17,7 @@ pub(super) enum Key {
     MemberOn {
         class: u32,
         instance: bool,
-        atom: u32,
+        atom: Atom,
     },
     /// The value function `0` returns: every return it makes (`types`).
     Return(u32),
@@ -33,7 +33,7 @@ pub(super) enum Origin {
     /// The value of a named property `atom` read off some object (a method read before its call).
     Member(u32),
     /// A property-key constant, by the atom its text interns to.
-    Atom(u32),
+    Atom(Atom),
     /// The `prototype` property of a function (`PrototypeBase`): the object its methods are stored
     /// on. Off a closure (`PrototypeBase::Closure`) it is the prototype of that class.
     Prototype(PrototypeBase),
@@ -44,7 +44,7 @@ pub(super) enum Origin {
     MemberOn {
         class: u32,
         instance: bool,
-        atom: u32,
+        atom: Atom,
         guess: bool,
     },
 }
@@ -159,7 +159,7 @@ impl Fact {
     }
 
     /// The property-key constant `atom`.
-    pub(super) const fn atom(atom: u32) -> Self {
+    pub(super) const fn atom(atom: Atom) -> Self {
         Self::from(Origin::Atom(atom))
     }
 
@@ -177,7 +177,7 @@ impl Fact {
 
     /// The value of field `atom` read off some object, of type `ty` holding objects of `class`
     /// (`types::Types::field`, `types::Types::class`).
-    pub(super) fn member(atom: u32, ty: Type, class: Class) -> Self {
+    pub(super) fn member(atom: Atom, ty: Type, class: Class) -> Self {
         Self {
             ty,
             origin: Some(Origin::Member(atom)),
@@ -187,7 +187,7 @@ impl Fact {
 
     /// The method `atom` read on class `class`'s static object (`instance: false`) or prototype,
     /// a guess where the class is the solve's (`Origin::MemberOn::guess`).
-    pub(super) const fn member_on(class: u32, instance: bool, atom: u32, guess: bool) -> Self {
+    pub(super) const fn member_on(class: u32, instance: bool, atom: Atom, guess: bool) -> Self {
         Self::from(Origin::MemberOn {
             class,
             instance,

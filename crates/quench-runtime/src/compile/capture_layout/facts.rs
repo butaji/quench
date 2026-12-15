@@ -61,7 +61,7 @@ pub(super) fn named_environment_slots<'f>(
         .enumerate()
         .filter(|(_, atom)| {
             atoms
-                .get(**atom as usize)
+                .get(atom.index())
                 .is_some_and(crate::bytecode::local_name_requires_environment)
         })
         .filter_map(|(slot, _)| u16::try_from(slot).ok())
@@ -78,7 +78,7 @@ pub(super) fn slots_read_by_name<'f>(
         .iter()
         .enumerate()
         .filter(|(_, atom)| {
-            atoms.get(**atom as usize).is_some_and(|name| {
+            atoms.get(atom.index()).is_some_and(|name| {
                 crate::bytecode::local_name_read_by_name(name, || {
                     function.environment_atoms.contains(*atom)
                 })

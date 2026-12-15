@@ -467,14 +467,26 @@ impl FunctionCompiler<'_, '_> {
                 let arguments = self.load_name(STUB_ARGUMENTS);
                 let result = self.reg();
                 self.emit(FIRST_CALL_CHUNK, result, arguments, arguments, 0);
-                self.emit(RETURN_OP, result, 0, 0, 0);
+                self.emit(
+                    RETURN_OP,
+                    result,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
             }
             ImplicitBody::FirstCallStub => {
                 let arguments = self.load_name(STUB_ARGUMENTS);
                 let new_target = self.load_name(crate::bytecode::NEW_TARGET_BINDING);
                 let result = self.reg();
                 self.emit(FIRST_CALL_CHUNK, result, arguments, new_target, 0);
-                self.emit(RETURN_OP, result, 0, 0, 0);
+                self.emit(
+                    RETURN_OP,
+                    result,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0,
+                );
             }
         }
     }

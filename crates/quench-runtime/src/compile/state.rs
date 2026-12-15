@@ -408,13 +408,16 @@ impl IntoIterator for StartSet {
 pub(super) fn atom_set(atoms: impl IntoIterator<Item = Atom>) -> crate::bitset::BitSet {
     let mut set = crate::bitset::BitSet::default();
     atoms.into_iter().for_each(|atom| {
-        set.insert_growing(atom as usize);
+        set.insert_growing(atom.index());
     });
     set
 }
 
 /// Keeps the atoms of `set` that `keep` accepts.
 pub(super) fn retain_atoms(set: &mut crate::bitset::BitSet, mut keep: impl FnMut(Atom) -> bool) {
-    let dropped: Vec<usize> = set.iter().filter(|&index| !keep(index as Atom)).collect();
+    let dropped: Vec<usize> = set
+        .iter()
+        .filter(|&index| !keep(Atom::from_raw(index as u32)))
+        .collect();
     dropped.into_iter().for_each(|index| set.remove(index));
 }

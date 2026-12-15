@@ -173,8 +173,8 @@ impl RegisterState {
             clobbered_locals.checked_insert(usize::from(slot));
         }
         // The register after the promoted locals holds `undefined` for plain-call receivers.
-        let shared_undefined = promoted_local_slots.len() as Register;
-        let local_register_count = shared_undefined + 1;
+        let shared_undefined = Register::from_raw(promoted_local_slots.len() as u16);
+        let local_register_count = shared_undefined.offset(1);
         Self {
             next_reg: local_register_count,
             max_reg: local_register_count,

@@ -5,7 +5,7 @@ use crate::bytecode::{Body, FunctionKind, Instr};
 fn fixed_transfers_match_the_general_uses() {
     // Every op with a fixed transfer, over field values in and past the set's width and
     // every result flag combination the A field can carry.
-    let values: [u16; 6] = [0, 1, 63, 127, 128, u16::MAX >> 4];
+    let values: [Register; 6] = [0, 1, 63, 127, 128, u16::MAX >> 4].map(Register::from_raw);
     let mut checked = 0;
     for (index, transfer) in FIXED_TRANSFERS.iter().enumerate() {
         let op = Op::from_index(index).unwrap();
@@ -14,8 +14,8 @@ fn fixed_transfers_match_the_general_uses() {
         }
         for &a in values.iter().chain(&[
             crate::bytecode::RETURN_REGISTER,
-            crate::bytecode::NUMERIC_LOCAL_TARGET,
-            5 | crate::bytecode::RETURN_REGISTER,
+            Register::from_raw(crate::bytecode::NUMERIC_LOCAL_TARGET),
+            Register::from_raw(5 | crate::bytecode::RETURN_REGISTER.raw()),
         ]) {
             for &b in &values {
                 for &c in &values {
@@ -42,9 +42,13 @@ fn register_ranges_are_their_registers_bits() {
             let expected = (0..count)
                 .filter_map(|offset| base.checked_add(offset))
                 .fold(RegisterSet::default(), |mask, register| {
-                    mask | register_bit(register)
+                    mask | register_bit(Register::from_raw(register))
                 });
-            assert_eq!(range(base, count), expected, "base {base} count {count}");
+            assert_eq!(
+                range(Register::from_raw(base), count),
+                expected,
+                "base {base} count {count}"
+            );
         }
     }
 }
@@ -122,10 +126,34 @@ fn function_of(
 fn branch_roots_are_derived_from_successor_uses() {
     let function = function_of(
         vec![
-            Instr::new(Op::LoadConst, 0, 0, 0, 0),
-            Instr::new(Op::Jump, 0, 0, 0, 3),
-            Instr::new(Op::Return, 0, 0, 0, 0),
-            Instr::new(Op::Return, 1, 0, 0, 0),
+            Instr::new(
+                Op::LoadConst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
+            Instr::new(
+                Op::Jump,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                3,
+            ),
+            Instr::new(
+                Op::Return,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
+            Instr::new(
+                Op::Return,
+                Register::from_raw(1),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
         ],
         2,
         vec![],
@@ -151,10 +179,34 @@ fn a_register_only_the_catch_reads_is_live_in_the_covered_code() {
     };
     let function = function_of(
         vec![
-            Instr::new(Op::LoadConst, 1, 0, 0, 0),
-            Instr::new(Op::LoadConst, 1, 0, 0, 0),
-            Instr::new(Op::Return, 0, 0, 0, 0),
-            Instr::new(Op::Return, 1, 0, 0, 0),
+            Instr::new(
+                Op::LoadConst,
+                Register::from_raw(1),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
+            Instr::new(
+                Op::LoadConst,
+                Register::from_raw(1),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
+            Instr::new(
+                Op::Return,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
+            Instr::new(
+                Op::Return,
+                Register::from_raw(1),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ),
         ],
         2,
         vec![handler],
@@ -184,14 +236,32 @@ fn operand_windows_root_every_pending_input() {
         Op::WasmExceptionNew,
         Op::WasmAtomicAccess,
     ] {
-        let instruction = Instr::new(op, 0, 1, 3, 0);
+        let instruction = Instr::new(
+            op,
+            Register::from_raw(0),
+            Register::from_raw(1),
+            Register::from_raw(3),
+            0,
+        );
         assert_eq!(
             uses(instruction.as_wide(), NO_METHODS, &[], &[]),
             register_bit(1) | register_bit(2) | register_bit(3)
         );
         assert_eq!(definitions(instruction.as_wide(), &[]), register_bit(0));
         assert_eq!(
-            uses(Instr::new(op, 0, 0, 0, 0).as_wide(), NO_METHODS, &[], &[]),
+            uses(
+                Instr::new(
+                    op,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    0
+                )
+                .as_wide(),
+                NO_METHODS,
+                &[],
+                &[]
+            ),
             0
         );
     }
@@ -202,9 +272,9 @@ fn optional_registers_read_or_write_by_their_layout() {
     // An appended spread source is read: a collection while it iterates must still see it.
     let append = Instr::new(
         Op::AppendArray,
-        1,
+        Register::from_raw(1),
         crate::bytecode::encode_optional_register(Some(2)),
-        1,
+        Register::from_raw(1),
         0,
     );
     assert_eq!(
@@ -215,9 +285,9 @@ fn optional_registers_read_or_write_by_their_layout() {
     // A store's optional register receives a copy of the stored value.
     let store = Instr::new(
         Op::StoreLocalPlain,
-        1,
+        Register::from_raw(1),
         crate::bytecode::encode_optional_register(Some(3)),
-        0,
+        Register::from_raw(0),
         0,
     );
     assert_eq!(uses(store.as_wide(), NO_METHODS, &[], &[]), register_bit(1));
@@ -229,8 +299,8 @@ fn local_target_does_not_define_a_register() {
     let instruction = Instr::new(
         Op::Binary,
         crate::bytecode::NUMERIC_LOCAL_TARGET | 2,
-        0,
-        1,
+        Register::from_raw(0),
+        Register::from_raw(1),
         8,
     );
     assert_eq!(definitions(instruction.as_wide(), &[]), 0);

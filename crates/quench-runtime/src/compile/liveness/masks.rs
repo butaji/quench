@@ -222,7 +222,7 @@ impl RegisterMasks {
     /// A missing mask or a register outside its width remains conservatively live.
     pub fn is_live(&self, pc: usize, register: crate::bytecode::Register) -> bool {
         self.get(pc)
-            .is_none_or(|mask| !register_dead(mask, usize::from(register)))
+            .is_none_or(|mask| !register_dead(mask, register.index()))
     }
 
     /// The bytes the masks occupy.

@@ -135,7 +135,7 @@ pub(super) fn arguments_binding_slot(
             .map(|slot| slot as u16)
     } else {
         layout.locals.push(arguments);
-        layout.function_scope.insert_growing(arguments as usize);
+        layout.function_scope.insert_growing(arguments.index());
         Some((layout.locals.len() - 1) as u16)
     }
 }
@@ -153,6 +153,6 @@ pub(super) fn track_script_completion(
     } else {
         function.literal(Constant::Undefined)
     };
-    function.emit(REGISTER_MOVE, completion, initial, 0, 0);
+    function.emit(REGISTER_MOVE, completion, initial, Register::from_raw(0), 0);
     function.statement_completion = StatementCompletion::Track(completion);
 }

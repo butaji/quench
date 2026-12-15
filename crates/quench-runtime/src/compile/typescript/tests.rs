@@ -115,7 +115,7 @@ fn declared_parameter_types_are_kept_as_facts() {
             .find(|function| {
                 function
                     .name
-                    .is_some_and(|atom| program.atoms.get(atom as usize) == Some(name))
+                    .is_some_and(|atom| program.atoms.get(atom.index()) == Some(name))
             })
             .map(|function| function.declared_parameters().to_vec())
     };
@@ -179,7 +179,7 @@ fn assert_checked_declared_parameters(source: &str, program: &crate::bytecode::R
         (0..program.functions.len())
             .filter_map(|index| program.function_get(index))
             .find(|function| {
-                function.name.map(|atom| program.atoms.get(atom as usize)) == name.map(Some)
+                function.name.map(|atom| program.atoms.get(atom.index())) == name.map(Some)
                     && (name.is_some() || function.kind.is_arrow())
             })
             .map(|function| function.declared_parameters().to_vec())

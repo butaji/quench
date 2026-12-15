@@ -54,7 +54,13 @@ impl FunctionCompiler<'_, '_> {
         let constructor = self.load_name(crate::bytecode::INTRINSIC_REFERENCE_ERROR_BINDING);
         let error = self.reg();
         self.emit(Op::Construct, error, constructor, constructor, 0);
-        self.emit(Op::Throw, error, 0, 0, 0);
+        self.emit(
+            Op::Throw,
+            error,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.literal(Constant::Undefined)
     }
 
@@ -66,7 +72,7 @@ impl FunctionCompiler<'_, '_> {
 
     /// Whether this function itself binds `atom`, apart from the scopes it is nested in.
     pub(in crate::compile) fn binds_own_name(&self, atom: Atom) -> bool {
-        self.function_scope.contains(atom as usize) || self.active_lexical_binding(atom).is_some()
+        self.function_scope.contains(atom.index()) || self.active_lexical_binding(atom).is_some()
     }
 
     pub(super) fn logical(
@@ -92,12 +98,24 @@ impl FunctionCompiler<'_, '_> {
             return self.coalesce_into(value, debug_name, dst);
         }
         self.expression_into_named(&value.left, debug_name, dst);
-        let jump = self.emit(Op::JumpFalse, dst, 0, 0, 0);
+        let jump = self.emit(
+            Op::JumpFalse,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         // Past the jump only `dst` and registers allocated before the expression are live,
         // so the right operand reuses the left's temporaries.
         let after_result = self.regs.next_reg;
         if value.operator.is_or() {
-            let skip = self.emit(Op::Jump, 0, 0, 0, 0);
+            let skip = self.emit(
+                Op::Jump,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
             self.patch(jump);
             self.reuse_temporaries_from(dst, |this| {
                 this.expression_into_named(&value.right, debug_name, dst)
@@ -120,14 +138,26 @@ impl FunctionCompiler<'_, '_> {
         let dst = self.reg();
         let after_result = self.regs.next_reg;
         let test = self.expression(&value.test);
-        let other = self.emit(Op::JumpFalse, test, 0, 0, 0);
+        let other = self.emit(
+            Op::JumpFalse,
+            test,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         // Past the test's jump only `dst` and registers allocated before the expression are
         // live, and the two arms never both run: each reuses the test's temporaries and computes
         // its value straight into `dst`.
         self.reuse_temporaries_from(dst, |this| {
             this.expression_into_named(&value.consequent, debug_name, dst)
         });
-        let end = self.emit(Op::Jump, 0, 0, 0, 0);
+        let end = self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.patch(other);
         self.reuse_temporaries_from(dst, |this| {
             this.expression_into_named(&value.alternate, debug_name, dst)
@@ -276,7 +306,7 @@ impl FunctionCompiler<'_, '_> {
                 let atom = binding.source;
                 if binding.kind == LexicalBindingKind::PrivateName
                     && let Some(label) =
-                        crate::bytecode::private_identity_label(&self.owner.atoms[atom as usize])
+                        crate::bytecode::private_identity_label(&self.owner.atoms[atom.index()])
                     && !private_labels.insert(label)
                 {
                     continue;
@@ -317,7 +347,7 @@ impl FunctionCompiler<'_, '_> {
                 function_scope: self
                     .function_scope
                     .iter()
-                    .map(|atom| atom as Atom)
+                    .map(|atom| Atom::from_raw(atom as u32))
                     .collect(),
             },
         );
@@ -383,9 +413,21 @@ impl FunctionCompiler<'_, '_> {
     }
 
     fn after_super_call(&mut self, result: Register) {
-        self.emit(Op::SuperCallCheck, 0, 0, 0, 0);
+        self.emit(
+            Op::SuperCallCheck,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         if self.supers.call_binds_this {
-            self.emit(Op::InitializeThis, result, 0, 0, 0);
+            self.emit(
+                Op::InitializeThis,
+                result,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
     }
 
@@ -394,7 +436,7 @@ impl FunctionCompiler<'_, '_> {
         let get_prototype = self.load_name(crate::bytecode::SUPER_BASE_BINDING);
         let receiver = self.literal(Constant::Undefined);
         let argument = self.reg();
-        self.emit(Op::Move, argument, active, 0, 0);
+        self.emit(Op::Move, argument, active, Register::from_raw(0), 0);
         let result = self.reg();
         self.emit(
             Op::Call,

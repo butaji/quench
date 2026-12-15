@@ -310,7 +310,7 @@ impl Compiler<'_> {
         {
             if let Some((depth, slot)) = scopes.find(atom) {
                 captures.push((depth as u32 + 1, slot));
-                bindings.push((&self.atoms[atom as usize], depth as u16, slot));
+                bindings.push((&self.atoms[atom.index()], depth as u16, slot));
             }
             self.push_capture_markers(scopes, atom, &mut bindings);
         }
@@ -332,7 +332,7 @@ impl Compiler<'_> {
             kinds.filter_map(|kind| self.names.capture_markers.get(&(kind, atom)).copied())
         {
             if let Some((depth, slot)) = scopes.find(marker) {
-                bindings.push((&self.atoms[marker as usize], depth as u16, slot));
+                bindings.push((&self.atoms[marker.index()], depth as u16, slot));
             }
         }
     }

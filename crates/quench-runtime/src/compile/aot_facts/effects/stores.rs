@@ -80,7 +80,7 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[Fact], eve
             true,
             events,
             ctx.scope.binding(ctx.id, slot),
-            state[usize::from(source)],
+            state[source.index()],
         ),
         Operation::StoreLocalPlain { source, slot, .. } => write(
             ctx,
@@ -88,7 +88,7 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[Fact], eve
             false,
             events,
             ctx.scope.binding(ctx.id, slot),
-            state[usize::from(source)],
+            state[source.index()],
         ),
         Operation::StoreCapture {
             source,
@@ -123,7 +123,7 @@ fn capture_store(
             true,
             events,
             ctx.scope.binding(owner, slot),
-            state[usize::from(source)],
+            state[source.index()],
         ),
         None => {
             events.wild_global = true;
@@ -148,7 +148,7 @@ fn global_stores(
             true,
             events,
             Key::Global(atom),
-            state[usize::from(source)],
+            state[source.index()],
         ),
         Operation::SetField { atom, .. }
         | Operation::StoreField { atom, .. }
@@ -191,13 +191,15 @@ fn operation_member_stores(
         } => set_field_store(ctx, value, base, atom, state, events),
         Operation::StoreField { atom, .. }
         | Operation::FieldStoreMiss { atom, .. }
-        | Operation::FieldAdd { atom, .. } => events.writes.push((Key::Member(atom), Fact::UNKNOWN)),
-        Operation::ElementWrite { key, .. } if !state[usize::from(key)].is_number() => {
+        | Operation::FieldAdd { atom, .. } => {
+            events.writes.push((Key::Member(atom), Fact::UNKNOWN))
+        }
+        Operation::ElementWrite { key, .. } if !state[key.index()].is_number() => {
             events.wild_member = true
         }
-        Operation::IndexWrite { .. } | Operation::IndexSetHelper { .. } | Operation::Delete { .. } => {
-            events.wild_member = true
-        }
+        Operation::IndexWrite { .. }
+        | Operation::IndexSetHelper { .. }
+        | Operation::Delete { .. } => events.wild_member = true,
         _ => unnamed_member_store(instruction, events),
     }
 }
@@ -220,11 +222,12 @@ fn class_definition_store(
     state: &[Fact],
     events: &mut Events,
 ) {
-    if let Some(Protocol::Literal(LiteralStep::DefinePropertyRecord { value, .. })) =
-        operation.and_then(Operation::as_protocol).map(|protocol| protocol.step)
+    if let Some(Protocol::Literal(LiteralStep::DefinePropertyRecord { value, .. })) = operation
+        .and_then(Operation::as_protocol)
+        .map(|protocol| protocol.step)
     {
-        let target = state[usize::from(instruction.register_b())];
-        let key = state[usize::from(instruction.register_c())];
+        let target = state[instruction.register_b().index()];
+        let key = state[instruction.register_c().index()];
         if let (Some(atom), Some((class, instance, false))) = (key.atom_key(), target.class_site())
         {
             events.writes.push((
@@ -233,7 +236,7 @@ fn class_definition_store(
                     instance,
                     atom,
                 },
-                state[usize::from(value)],
+                state[value.index()],
             ));
         }
     }
@@ -244,12 +247,11 @@ fn class_definition_store(
 fn element_store(instruction: WideInstruction, state: &[Fact], events: &mut Events) {
     if matches!(instruction.op().class(), crate::bytecode::Class::SetIndex)
         && let Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) =
-            state[usize::from(instruction.register_b())].origin
+            state[instruction.register_b().index()].origin
     {
-        events.writes.push((
-            Key::Element(atom),
-            state[usize::from(instruction.register_a())],
-        ));
+        events
+            .writes
+            .push((Key::Element(atom), state[instruction.register_a().index()]));
     }
 }
 
@@ -259,15 +261,15 @@ fn set_field_store(
     ctx: &Ctx<'_>,
     value: Register,
     base: Option<Register>,
-    atom: u32,
+    atom: Atom,
     state: &[Fact],
     events: &mut Events,
 ) {
     events
         .writes
-        .push((Key::Member(atom), state[usize::from(value)]));
+        .push((Key::Member(atom), state[value.index()]));
     let owner = match base {
-        Some(base) => state[usize::from(base)],
+        Some(base) => state[base.index()],
         None if !ctx.is_root => this_fact(ctx),
         None => Fact::UNKNOWN,
     };
@@ -284,7 +286,7 @@ fn set_field_store(
                 instance: true,
                 atom,
             },
-            state[usize::from(value)],
+            state[value.index()],
         ));
     }
 }

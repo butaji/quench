@@ -18,7 +18,13 @@ impl FunctionCompiler<'_, '_> {
         };
         let function = self.owner.compile_plain_function(value, context);
         let dst = self.reg();
-        self.emit(Op::MakeClosure, dst, 0, 0, function);
+        self.emit(
+            Op::MakeClosure,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            function,
+        );
         dst
     }
 
@@ -45,7 +51,13 @@ impl FunctionCompiler<'_, '_> {
         };
         let function = self.owner.compile_replayable_arrow(value, context);
         let dst = self.reg();
-        self.emit(Op::MakeClosure, dst, 0, 0, function);
+        self.emit(
+            Op::MakeClosure,
+            dst,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            function,
+        );
         dst
     }
 

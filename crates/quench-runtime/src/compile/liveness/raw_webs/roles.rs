@@ -6,7 +6,10 @@ use super::*;
 /// The roles of a WebAssembly operation the raw forms (`raw_form`) and the wide operands make: the
 /// registers it reads and writes wide, and those a float operator reads only as NaNs.
 fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) -> Option<Roles> {
-    let (a, b) = (instruction.a(), instruction.b());
+    let (a, b) = (
+        Register::from_raw(instruction.a()),
+        Register::from_raw(instruction.b()),
+    );
     let operand_wide = wide(operation.operand_type());
     let result_wide = wide(operation.result_type());
     let mut uses = Vec::new();
@@ -32,7 +35,7 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
             uses = wide_operand_uses(operand_wide, &[b]);
         }
         WasmOperation::FloatBinary { .. } => {
-            uses = wide_operand_uses(operand_wide, &[b, instruction.c()]);
+            uses = wide_operand_uses(operand_wide, &[b, Register::from_raw(instruction.c())]);
         }
         _ => return None,
     }
@@ -40,7 +43,7 @@ fn wasm_operation_roles(instruction: WideInstruction, operation: WasmOperation) 
 }
 
 /// The registers `registers` an operation reads wide, when its operand is wide; none otherwise.
-fn wide_operand_uses(operand_wide: bool, registers: &[u16]) -> Vec<u16> {
+fn wide_operand_uses(operand_wide: bool, registers: &[Register]) -> Vec<Register> {
     if operand_wide {
         registers.to_vec()
     } else {
@@ -49,7 +52,7 @@ fn wide_operand_uses(operand_wide: bool, registers: &[u16]) -> Vec<u16> {
 }
 
 /// The wide roles reading `uses` and defining `definitions`, or `None` when it touches no register.
-fn wide_roles(uses: Vec<u16>, definitions: Vec<u16>) -> Option<Roles> {
+fn wide_roles(uses: Vec<Register>, definitions: Vec<Register>) -> Option<Roles> {
     (!uses.is_empty() || !definitions.is_empty()).then_some(Roles::Wide {
         uses,
         definitions,
@@ -61,11 +64,11 @@ fn wide_roles(uses: Vec<u16>, definitions: Vec<u16>) -> Option<Roles> {
 fn nan_agnostic_roles(
     instruction: WideInstruction,
     operation: WasmOperation,
-    definitions: Vec<u16>,
+    definitions: Vec<Register>,
 ) -> Roles {
-    let b = instruction.b();
+    let b = Register::from_raw(instruction.b());
     let read = match operation {
-        WasmOperation::FloatBinary { .. } => vec![b, instruction.c()],
+        WasmOperation::FloatBinary { .. } => vec![b, Register::from_raw(instruction.c())],
         _ => vec![b],
     };
     Roles::Wide {
@@ -117,7 +120,10 @@ fn trait_roles(
 
 /// The roles of a register copy or a select: the destination takes each source.
 fn copy_roles(instruction: WideInstruction) -> Option<Roles> {
-    let (a, b) = (instruction.a(), instruction.b());
+    let (a, b) = (
+        Register::from_raw(instruction.a()),
+        Register::from_raw(instruction.b()),
+    );
     let traits = instruction.op().traits();
     if traits.has(Traits::REGISTER_COPY) {
         Some(Roles::Copy {
@@ -127,7 +133,7 @@ fn copy_roles(instruction: WideInstruction) -> Option<Roles> {
     } else if traits.has(Traits::WASM_SELECT) {
         Some(Roles::Copy {
             destination: a,
-            sources: vec![b, instruction.c()],
+            sources: vec![b, Register::from_raw(instruction.c())],
         })
     } else {
         None
@@ -156,7 +162,7 @@ fn return_roles(
     returns_wide: bool,
     rewritten: bool,
 ) -> Option<Roles> {
-    let a = instruction.a();
+    let a = Register::from_raw(instruction.a());
     let traits = instruction.op().traits();
     if (traits.has(Traits::RETURN_VALUE) && returns_wide && !rewritten)
         || (traits.has(Traits::RETURN_FAMILY) && traits.has(Traits::RAW_FORM))
@@ -193,9 +199,9 @@ fn field_roles(instruction: WideInstruction, rewritten: bool) -> Option<Roles> {
     }
     let write = access == GcFieldAccess::Write;
     let data = match (aggregate, write) {
-        (Aggregate::Struct, true) => instruction.b(),
-        (Aggregate::Array, true) => instruction.c(),
-        (_, false) => instruction.a(),
+        (Aggregate::Struct, true) => Register::from_raw(instruction.b()),
+        (Aggregate::Array, true) => Register::from_raw(instruction.c()),
+        (_, false) => Register::from_raw(instruction.a()),
     };
     Some(if write {
         Roles::Wide {

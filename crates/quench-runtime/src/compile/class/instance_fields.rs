@@ -20,10 +20,16 @@ impl FunctionCompiler<'_, '_> {
             return;
         }
         let this = self.reg();
-        self.emit(THIS_LOAD, this, 0, 0, 0);
+        self.emit(
+            THIS_LOAD,
+            this,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         let home = self.instance_home_register(fields, private_methods);
         for atom in private_methods {
-            self.emit(PRIVATE_NAME_MARK, 0, this, home, *atom);
+            self.emit(PRIVATE_NAME_MARK, Register::from_raw(0), this, home, *atom);
         }
         self.emit_field_run(fields, this, home, fresh_receiver);
     }
@@ -124,7 +130,7 @@ impl FunctionCompiler<'_, '_> {
                 .supers
                 .home_atom
                 .expect("class constructor carries its private home object");
-            let home_name = self.owner.atoms[home_atom as usize].to_string();
+            let home_name = self.owner.atoms[home_atom.index()].to_string();
             self.load_name(&home_name)
         }
     }
@@ -278,7 +284,13 @@ impl FunctionCompiler<'_, '_> {
         }
         let held = self.reg();
         self.emit(Op::ConstantFieldsHeld, held, this, site, 0);
-        let jump = self.emit(Op::JumpTrue, held, 0, 0, 0);
+        let jump = self.emit(
+            Op::JumpTrue,
+            held,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         Some((jump, site, 0))
     }
 
@@ -304,7 +316,7 @@ impl FunctionCompiler<'_, '_> {
     ) -> Option<crate::bytecode::ConstantField> {
         use crate::bytecode::ConstantField;
         plain_named_property(field)?;
-        let key = &self.owner.atoms[atom as usize];
+        let key = &self.owner.atoms[atom.index()];
         if key == "__proto__"
             || numeric_like_key(key)
             || self

@@ -39,13 +39,19 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
     }
 
     fn unconditional_jump(&mut self) -> usize {
-        self.emit(Op::Jump, 0, 0, 0, 0)
+        self.emit(
+            Op::Jump,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        )
     }
 
     fn truth_jump(&mut self, value: &Expression<'a>, when: bool) -> usize {
         let test = self.expression(value);
         let op = if when { Op::JumpTrue } else { Op::JumpFalse };
-        self.emit(op, test, 0, 0, 0)
+        self.emit(op, test, Register::from_raw(0), Register::from_raw(0), 0)
     }
 
     fn comparison_exit(&mut self, value: &Expression<'a>) -> Option<usize> {
@@ -56,7 +62,13 @@ impl<'a> ConditionCompiler<Expression<'a>> for FunctionCompiler<'_, '_> {
             return None;
         }
         if let Some(test) = self.typeof_test(binary) {
-            return Some(self.emit(Op::JumpFalse, test, 0, 0, 0));
+            return Some(self.emit(
+                Op::JumpFalse,
+                test,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            ));
         }
         let (left, right) = self.binary_operands(binary);
         let (operator, left, right) = constant_right(binary.operator as u32, left, right);

@@ -67,7 +67,7 @@ impl Compiler<'_> {
         let environment_atoms = locals
             .iter()
             .copied()
-            .filter(|atom| function_scope.contains(*atom as usize))
+            .filter(|atom| function_scope.contains(atom.index()))
             .collect();
         ArrowLocals {
             strict,
@@ -414,12 +414,24 @@ fn emit_arrow_body(
             function.emit_hoisted(&body.statements);
             function.function_body_statements(&body.statements);
             let undefined = function.literal(Constant::Undefined);
-            function.emit(RETURN_OP, undefined, 0, 0, 0);
+            function.emit(
+                RETURN_OP,
+                undefined,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         body => {
             let expression = body.as_expression().expect("arrow expression body");
             let result = function.expression(expression);
-            function.emit(RETURN_OP, result, 0, 0, 0);
+            function.emit(
+                RETURN_OP,
+                result,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
     }
 }

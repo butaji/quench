@@ -1,6 +1,7 @@
 use super::*;
 use crate::bytecode::{
-    CALL_INVOKE, JUMP_IF_FALSE, SLOPPY_ELEMENT_STORE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op,
+    CALL_INVOKE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, SLOPPY_ELEMENT_STORE, Traits,
+    the_op,
 };
 
 /// The op that reads a template site cache.
@@ -26,26 +27,50 @@ impl FunctionCompiler<'_, '_> {
         let (tag, this) = self.callee(&value.tag);
         let strings = self.reg();
         let site = self.owner.template_site();
-        self.emit(TEMPLATE_CACHE_LOAD, strings, 0, 0, site);
+        self.emit(
+            TEMPLATE_CACHE_LOAD,
+            strings,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            site,
+        );
         let undefined = self.literal(Constant::Undefined);
         let missing = self.emit_binary(
             BinaryOperator::StrictEquality as u32,
             Operand::register(strings),
             Operand::register(undefined),
         );
-        let cached_template = self.emit(JUMP_IF_FALSE, missing, 0, 0, 0);
-        self.emit(ARRAY_MAKE, strings, 0, 0, value.quasi.quasis.len() as u32);
+        let cached_template = self.emit(
+            JUMP_IF_FALSE,
+            missing,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
+        self.emit(
+            ARRAY_MAKE,
+            strings,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            value.quasi.quasis.len() as u32,
+        );
         let raw_strings = self.reg();
         self.emit(
             ARRAY_MAKE,
             raw_strings,
-            0,
-            0,
+            Register::from_raw(0),
+            Register::from_raw(0),
             value.quasi.quasis.len() as u32,
         );
         self.store_template_strings(value, strings, raw_strings);
         self.freeze_template_strings(strings, raw_strings);
-        self.emit(TEMPLATE_CACHE_STORE, strings, 0, 0, site);
+        self.emit(
+            TEMPLATE_CACHE_STORE,
+            strings,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            site,
+        );
         self.patch(cached_template);
         self.call_tagged_template(value, tag, this, strings)
     }
@@ -75,7 +100,13 @@ impl FunctionCompiler<'_, '_> {
     /// descriptor, then freezes both arrays.
     fn freeze_template_strings(&mut self, strings: Register, raw_strings: Register) {
         let descriptor = self.reg();
-        self.emit(OBJECT_MAKE, descriptor, 0, 0, 0);
+        self.emit(
+            OBJECT_MAKE,
+            descriptor,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.set_template_descriptor_field(descriptor, "value", raw_strings);
         for field in ["writable", "enumerable", "configurable"] {
             let value = self.literal(Constant::Boolean(false));
@@ -109,10 +140,16 @@ impl FunctionCompiler<'_, '_> {
             .collect::<Vec<_>>();
         let base = self.regs.next_reg;
         let strings_arg = self.reg();
-        self.emit(REGISTER_MOVE, strings_arg, strings, 0, 0);
+        self.emit(
+            REGISTER_MOVE,
+            strings_arg,
+            strings,
+            Register::from_raw(0),
+            0,
+        );
         for value in substitutions {
             let argument = self.reg();
-            self.emit(REGISTER_MOVE, argument, value, 0, 0);
+            self.emit(REGISTER_MOVE, argument, value, Register::from_raw(0), 0);
         }
         let result = self.reg();
         self.emit(
@@ -174,7 +211,13 @@ impl FunctionCompiler<'_, '_> {
             match (text, operand) {
                 (Some(constant), _) => {
                     let constant = self.owner.constant(constant.clone());
-                    self.emit(CONSTANT_LOAD, slot, 0, 0, constant);
+                    self.emit(
+                        CONSTANT_LOAD,
+                        slot,
+                        Register::from_raw(0),
+                        Register::from_raw(0),
+                        constant,
+                    );
                 }
                 (None, Some(operand)) => {
                     let value = self.expression(operand);
@@ -182,14 +225,20 @@ impl FunctionCompiler<'_, '_> {
                         UNARY_OP,
                         slot,
                         value,
-                        0,
+                        Register::from_raw(0),
                         crate::bytecode::UNARY_ADD_OPERAND_STRING,
                     );
                 }
                 (None, None) => unreachable!("a part is a constant or an operand"),
             }
         }
-        self.emit(STRING_CONCAT, base, base, parts.len() as Register, 0);
+        self.emit(
+            STRING_CONCAT,
+            base,
+            base,
+            Register::from_raw(parts.len() as u16),
+            0,
+        );
         base
     }
 
@@ -205,7 +254,7 @@ impl FunctionCompiler<'_, '_> {
         let base = self.regs.next_reg;
         for argument in arguments {
             let slot = self.reg();
-            self.emit(REGISTER_MOVE, slot, *argument, 0, 0);
+            self.emit(REGISTER_MOVE, slot, *argument, Register::from_raw(0), 0);
         }
         let result = self.reg();
         self.emit(
@@ -267,7 +316,13 @@ impl FunctionCompiler<'_, '_> {
         }
         let slot = self.emit_template_parts(template, last, base);
         debug_assert_eq!(usize::from(slot - base), parts);
-        self.emit(STRING_CONCAT, base, base, parts as Register, 0);
+        self.emit(
+            STRING_CONCAT,
+            base,
+            base,
+            Register::from_raw(parts as u16),
+            0,
+        );
         base
     }
 
@@ -283,7 +338,13 @@ impl FunctionCompiler<'_, '_> {
         for (index, text) in template.quasis.iter().map(|quasi| &quasi.value).enumerate() {
             if text.cooked.as_ref().is_some_and(|text| !text.is_empty()) {
                 let constant = self.owner.constant(super::string::template_constant(text));
-                self.emit(CONSTANT_LOAD, slot, 0, 0, constant);
+                self.emit(
+                    CONSTANT_LOAD,
+                    slot,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    constant,
+                );
                 slot += 1;
             }
             let Some(expression) = template.expressions.get(index) else {
@@ -293,13 +354,13 @@ impl FunctionCompiler<'_, '_> {
             // The last substitution is converted by `StringConcat` itself: no evaluation
             // follows it, so nothing can observe when its ToString runs.
             if index == last {
-                self.emit(REGISTER_MOVE, slot, value, 0, 0);
+                self.emit(REGISTER_MOVE, slot, value, Register::from_raw(0), 0);
             } else {
                 self.emit(
                     UNARY_OP,
                     slot,
                     value,
-                    0,
+                    Register::from_raw(0),
                     crate::bytecode::UNARY_TO_STRING_PRIMITIVE,
                 );
             }

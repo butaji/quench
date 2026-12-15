@@ -40,7 +40,7 @@ impl<'a> Compiler<'a> {
             parameters.iter().any(|atom| {
                 register_local_facts
                     .bound_names
-                    .contains(&self.atoms[*atom as usize])
+                    .contains(&self.atoms[atom.index()])
             })
         };
         // A strict `arguments` object is a copy of the values passed, which no parameter
@@ -52,7 +52,7 @@ impl<'a> Compiler<'a> {
                 !strict
                     && !rebinds_parameter(parameters)
                     && register_local_facts.arguments_mapping_unobserved(
-                        parameters.iter().map(|atom| &self.atoms[*atom as usize]),
+                        parameters.iter().map(|atom| &self.atoms[atom.index()]),
                     )
             })
     }
@@ -203,10 +203,10 @@ impl<'a> Compiler<'a> {
         id: u32,
     ) -> Option<(Atom, Atom)> {
         name_binding.and_then(|source_name| {
-            if function_scope.contains(source_name as usize) {
+            if function_scope.contains(source_name.index()) {
                 None
             } else {
-                let name = self.atoms[source_name as usize].to_string();
+                let name = self.atoms[source_name.index()].to_string();
                 let binding = self.atom(&format!(
                     "{name}{}{id}",
                     crate::bytecode::SELF_BINDING_MARKER

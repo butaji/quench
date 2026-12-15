@@ -123,7 +123,7 @@ impl Compiler<'_> {
             .locals
             .iter()
             .copied()
-            .filter(|atom| layout.function_scope.contains(*atom as usize))
+            .filter(|atom| layout.function_scope.contains(atom.index()))
             .collect();
         let parameters =
             self.parameter_plan(source, &params, &layout, &body, names.self_binding_slot);

@@ -166,7 +166,7 @@ impl Hoister {
                 mask | register_bit(entry.register)
             });
         Self {
-            base: function.registers,
+            base: Register::from_raw(function.registers),
             usable,
             analysis,
             protected: function_protected_positions(function),
@@ -247,8 +247,8 @@ impl Hoister {
             return Some(register);
         }
         let slot = self.hoisted.len();
-        (slot < MAX_HOISTED_CONSTANTS && usize::from(self.base) + slot < register_limit())
-            .then(|| self.base + slot as Register)
+        (slot < MAX_HOISTED_CONSTANTS && self.base.index() + slot < register_limit())
+            .then(|| self.base.offset(slot as u16))
     }
 
     /// Drops the load at `pc` and points its readers at `register`, which preheader `head` loads.
@@ -261,7 +261,13 @@ impl Hoister {
         register: Register,
         rewrites: Vec<(usize, Instr)>,
     ) {
-        function.code[pc] = Instr::new(NOP, 0, 0, 0, 0);
+        function.code[pc] = Instr::new(
+            NOP,
+            Register::from_raw(0),
+            Register::from_raw(0),
+            Register::from_raw(0),
+            0,
+        );
         self.touched.insert(pc);
         for (at, rewritten) in rewrites {
             function.code[at] = rewritten;
@@ -281,7 +287,7 @@ impl Hoister {
         let placed = !self.preheaders.is_empty();
         if placed {
             place_preheaders(function, &self.preheaders, scratch);
-            function.registers = self.base + self.hoisted.len() as Register;
+            function.registers = self.base.offset(self.hoisted.len() as u16).raw();
         }
         self.analysis.recycle(scratch);
         placed
@@ -292,7 +298,7 @@ impl Hoister {
 /// an operand names registers up to the packed domain's bound.
 fn register_limit() -> usize {
     liveness::ROOT_MAP_REGISTERS
-        .min(REGISTER_MASK + 1)
+        .min(REGISTER_MASK.raw() + 1)
         .min(Operand::PAYLOAD_MASK + 1) as usize
 }
 
@@ -411,7 +417,13 @@ fn place_preheaders(
     for (pc, &packed) in old.iter().enumerate() {
         for &(constant, register) in preheaders.get(&(pc as u32)).into_iter().flatten() {
             code.push(pack(
-                WideInstruction::new(LOAD_CONST, register, 0, 0, constant),
+                WideInstruction::new(
+                    LOAD_CONST,
+                    register,
+                    Register::from_raw(0),
+                    Register::from_raw(0),
+                    constant,
+                ),
                 &mut function.wide,
             ));
         }
@@ -427,9 +439,9 @@ fn place_preheaders(
 fn pack(instruction: WideInstruction, wide: &mut Vec<WideInstruction>) -> Instr {
     Instr::try_new(
         instruction.op(),
-        instruction.a(),
-        instruction.b(),
-        instruction.c(),
+        Register::from_raw(instruction.a()),
+        Register::from_raw(instruction.b()),
+        Register::from_raw(instruction.c()),
         instruction.imm(),
     )
     .unwrap_or_else(|| {

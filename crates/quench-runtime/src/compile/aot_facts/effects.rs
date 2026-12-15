@@ -11,7 +11,7 @@ use self::stores::{write, writes};
 use self::values::value_of;
 use super::scope::Scope;
 use super::value::{Class, Fact, Key, Origin, PrototypeBase};
-use crate::bytecode::WideInstruction;
+use crate::bytecode::{Atom, WideInstruction};
 use crate::staged::{DecodeContext, Operation};
 use crate::typed_ir::Type;
 
@@ -121,10 +121,9 @@ fn return_writes(
     events: &mut Events,
 ) {
     if instruction.op().is_return() {
-        events.writes.push((
-            Key::Return(ctx.id),
-            state[usize::from(instruction.register_a())],
-        ));
+        events
+            .writes
+            .push((Key::Return(ctx.id), state[instruction.register_a().index()]));
     } else if instruction.returns_from_frame() {
         events.writes.push((Key::Return(ctx.id), value));
     }
@@ -134,7 +133,7 @@ fn return_writes(
 fn define_registers(instruction: WideInstruction, state: &mut [Fact], value: Fact) {
     let defined = instruction.defined_register();
     for register in instruction.written_registers() {
-        state[usize::from(register)] = if Some(register) == defined {
+        state[register.index()] = if Some(register) == defined {
             value
         } else {
             Fact::UNKNOWN
@@ -145,7 +144,7 @@ fn define_registers(instruction: WideInstruction, state: &mut [Fact], value: Fac
 /// The type and class a read of field `atom` off `owner` takes (`types::Types::field`): the class the
 /// stores into that field of `owner`'s class wrote (`Key::MemberOn`), else every store of the name's
 /// (`Key::Member`); any value in the passes that find call targets.
-fn member_type(ctx: &Ctx<'_>, owner: Option<Fact>, atom: u32) -> (Type, Class) {
+fn member_type(ctx: &Ctx<'_>, owner: Option<Fact>, atom: Atom) -> (Type, Class) {
     let Some(types) = ctx.types else {
         return (Type::ANY, Class::Many);
     };
@@ -185,7 +184,7 @@ pub(super) fn field_owner(
     }
     let set = decoded(instruction).and_then(Operation::as_set_field)?;
     match set.base {
-        Some(base) => state.get(usize::from(base)).copied(),
+        Some(base) => state.get(base.index()).copied(),
         None if !ctx.is_root => Some(this_fact(ctx)),
         None => None,
     }
@@ -194,7 +193,7 @@ pub(super) fn field_owner(
 /// The fact of a field lookup's base: its register's, or the function's own `this`.
 fn base_fact(ctx: &Ctx<'_>, base: crate::bytecode::FieldBase, state: &[Fact]) -> Option<Fact> {
     match base.register_index() {
-        Some(register) => state.get(usize::from(register)).copied(),
+        Some(register) => state.get(register.index()).copied(),
         None if base == crate::bytecode::FieldBase::THIS && !ctx.is_root => Some(this_fact(ctx)),
         None => None,
     }

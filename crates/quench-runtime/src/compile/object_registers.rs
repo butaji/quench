@@ -6,8 +6,8 @@ use super::CompileScratch;
 use super::liveness::{self, MethodArguments, RegisterSet, register_bit};
 use crate::bytecode::{Algebra, fold};
 use crate::bytecode::{
-    Atom, FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Superinstruction,
-    Traits, WideInstruction,
+    Atom, FieldLookup, FieldSite, Function, Instr, ObjectSite, REGISTER_MOVE, Register,
+    Superinstruction, Traits, WideInstruction,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -77,13 +77,20 @@ fn splice_replacements(
 /// The registers a plain object literal's allocation takes its values from, in its object
 /// site's atom order: a pair's two operands, or a literal's register window. `None` for any
 /// other instruction.
-fn literal_values(make: Instr) -> Option<smallvec::SmallVec<[u16; 4]>> {
+fn literal_values(make: Instr) -> Option<smallvec::SmallVec<[Register; 4]>> {
     let op = make.op();
     if op.traits().has(Traits::PAIR_LITERAL_MAKE) {
-        Some(smallvec::smallvec![make.b(), make.c()])
+        Some(smallvec::smallvec![
+            Register::from_raw(make.b()),
+            Register::from_raw(make.c())
+        ])
     } else if op.traits().has(Traits::WINDOW_LITERAL_MAKE) {
         let window = make.register_window();
-        Some((window.base..window.base + window.count).collect())
+        Some(
+            (window.base.raw()..window.base.raw() + window.count)
+                .map(Register::from_raw)
+                .collect(),
+        )
     } else {
         None
     }
@@ -133,7 +140,7 @@ impl Algebra for AliasStep<'_> {
             after.may |= register_bit(self.make.result_register());
             after.must |= register_bit(self.make.result_register());
         } else if instruction.op() == REGISTER_MOVE {
-            let source = register_bit(instruction.b());
+            let source = register_bit(Register::from_raw(instruction.b()));
             let destination = register_bit(instruction.result_register());
             if before.may & source != 0 {
                 after.may |= destination;
@@ -172,9 +179,9 @@ fn join_successors(scratch: &mut CompileScratch, pc: usize, after: Aliases) -> b
 struct Promotion<'a> {
     allocation: usize,
     make: Instr,
-    values: smallvec::SmallVec<[u16; 4]>,
+    values: smallvec::SmallVec<[Register; 4]>,
     atoms: &'a [Atom],
-    first_scalar: u16,
+    first_scalar: Register,
     observable: RegisterSet,
 }
 
@@ -212,7 +219,7 @@ fn replacement(
         make,
         values,
         atoms: &site.atoms,
-        first_scalar: function.registers,
+        first_scalar: Register::from_raw(function.registers),
         observable: liveness::windows::parameter_mask(function),
     }
     .plan(function, scratch)
@@ -223,7 +230,7 @@ fn replacement(
 fn promotable_site<'a>(
     function: &Function,
     make: Instr,
-    values: &[u16],
+    values: &[Register],
     objects: &'a [ObjectSite],
 ) -> Option<&'a ObjectSite> {
     // Exhausting the transfer domain's mask representation leaves the original allocation intact.
@@ -325,11 +332,11 @@ impl Algebra for Plan<'_, '_> {
 }
 
 impl Promotion<'_> {
-    fn scalar_register(&self, atom: Atom) -> Option<u16> {
+    fn scalar_register(&self, atom: Atom) -> Option<Register> {
         self.atoms
             .iter()
             .position(|candidate| *candidate == atom)
-            .map(|index| self.first_scalar + index as u16)
+            .map(|index| self.first_scalar.offset(index as u16))
     }
 
     /// The replacement of every instruction the promoted object reaches, or `None` when one of
@@ -358,9 +365,9 @@ impl Promotion<'_> {
                 .map(|(index, value)| {
                     Instr::new(
                         REGISTER_MOVE,
-                        self.first_scalar + index as u16,
+                        self.first_scalar.offset(index as u16),
                         *value,
-                        0,
+                        Register::from_raw(0),
                         0,
                     )
                 })
@@ -408,7 +415,7 @@ impl Promotion<'_> {
             REGISTER_MOVE,
             instruction.result_register(),
             self.scalar_register(atom)?,
-            0,
+            Register::from_raw(0),
             0
         )])
     }
@@ -419,15 +426,16 @@ impl Promotion<'_> {
         aliases: Aliases,
         uses: RegisterSet,
     ) -> Option<smallvec::SmallVec<[Instr; 2]>> {
-        if uses != register_bit(instruction.b()) || aliases.may & register_bit(instruction.a()) != 0
+        if uses != register_bit(Register::from_raw(instruction.b()))
+            || aliases.may & register_bit(Register::from_raw(instruction.a())) != 0
         {
             return None;
         }
         Some(smallvec::smallvec![Instr::new(
             REGISTER_MOVE,
-            self.scalar_register(instruction.imm())?,
-            instruction.a(),
-            0,
+            self.scalar_register(Atom::from_raw(instruction.imm()))?,
+            Register::from_raw(instruction.a()),
+            Register::from_raw(0),
             0
         )])
     }

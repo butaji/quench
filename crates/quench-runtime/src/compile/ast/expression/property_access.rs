@@ -13,12 +13,24 @@ impl FunctionCompiler<'_, '_> {
             && let Some(slot) = self.arguments_binding_slot(object)
         {
             let dst = self.reg();
-            self.emit(Op::ArgumentsLength, dst, 0, 0, u32::from(slot));
+            self.emit(
+                Op::ArgumentsLength,
+                dst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                u32::from(slot),
+            );
             return dst;
         }
         if matches!(object, Expression::Super(_)) {
             let receiver = self.reg();
-            self.emit(Op::LoadThis, receiver, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                receiver,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         if let Expression::StaticMemberExpression(inner) = object
             && matches!(&inner.object, Expression::ThisExpression(_))
@@ -114,12 +126,24 @@ impl FunctionCompiler<'_, '_> {
         if let Some(slot) = self.arguments_binding_slot(object) {
             let key = self.last_operand(key);
             let dst = self.reg();
-            self.emit(Op::ArgumentGet, dst, key, 0, u32::from(slot));
+            self.emit(
+                Op::ArgumentGet,
+                dst,
+                key,
+                Register::from_raw(0),
+                u32::from(slot),
+            );
             return dst;
         }
         if matches!(object, Expression::Super(_)) {
             let receiver = self.reg();
-            self.emit(Op::LoadThis, receiver, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                receiver,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         let object = self.computed_object(object);
         if let Some(dst) = self.static_key_get(object, key) {
@@ -228,7 +252,7 @@ impl FunctionCompiler<'_, '_> {
         } else {
             Op::SetThisField
         };
-        self.emit(op, value, 0, site, atom);
+        self.emit(op, value, Register::from_raw(0), site, atom);
     }
 
     /// Compiles an expression whose value is discarded. A postfix update then needs no
@@ -296,7 +320,13 @@ impl FunctionCompiler<'_, '_> {
         // A prefix update of a promoted local whose value its consumer takes at once, or
         // whose value is unused, increments the register in place.
         if value.prefix && (last_operand || !result_used) && self.is_promoted_register(old) {
-            self.emit(Op::IncDec, old, old, 0, u32::from(value.operator as u8));
+            self.emit(
+                Op::IncDec,
+                old,
+                old,
+                Register::from_raw(0),
+                u32::from(value.operator as u8),
+            );
             self.with_source_offset(write_source, |compiler| {
                 compiler.store_assignment_reference(reference, old)
             });
@@ -307,7 +337,7 @@ impl FunctionCompiler<'_, '_> {
             old
         } else {
             let numeric_old = self.reg();
-            self.emit(Op::ToNumeric, numeric_old, old, 0, 0);
+            self.emit(Op::ToNumeric, numeric_old, old, Register::from_raw(0), 0);
             numeric_old
         };
         self.store_incremented(value, numeric_old, write_source, reference, result_used)
@@ -328,7 +358,7 @@ impl FunctionCompiler<'_, '_> {
             Op::IncDec,
             next,
             numeric_old,
-            0,
+            Register::from_raw(0),
             u32::from(value.operator as u8),
         );
         self.with_source_offset(write_source, |compiler| {
@@ -378,7 +408,13 @@ impl FunctionCompiler<'_, '_> {
         let index = self.owner.constant(constant);
         Operand::constant(index).unwrap_or_else(|| {
             let register = self.reg();
-            self.emit(Op::LoadConst, register, 0, 0, index);
+            self.emit(
+                Op::LoadConst,
+                register,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                index,
+            );
             Operand::register(register)
         })
     }
@@ -402,9 +438,15 @@ impl FunctionCompiler<'_, '_> {
     pub(crate) fn load_this_value(&mut self) -> Register {
         let dst = self.reg();
         if let Some(this) = self.this_override {
-            self.emit(Op::Move, dst, this, 0, 0);
+            self.emit(Op::Move, dst, this, Register::from_raw(0), 0);
         } else {
-            self.emit(Op::LoadThis, dst, 0, 0, 0);
+            self.emit(
+                Op::LoadThis,
+                dst,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                0,
+            );
         }
         dst
     }

@@ -29,7 +29,7 @@ use super::RegisterSet;
 use crate::WasmType;
 use crate::bitset::BitSet;
 use crate::bytecode::{Algebra, fold};
-use crate::bytecode::{Function, Op, Successors, Traits, WideInstruction};
+use crate::bytecode::{Function, Op, Register, Successors, Traits, WideInstruction};
 use crate::compile::liveness::MethodSite;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
 
@@ -127,12 +127,15 @@ const fn is_raw(op: Op) -> bool {
 enum Roles {
     /// A raw-capable op: these registers are its wide operands (uses) and result (definitions).
     Wide {
-        uses: Vec<u16>,
-        definitions: Vec<u16>,
-        neutral_uses: Vec<u16>,
+        uses: Vec<Register>,
+        definitions: Vec<Register>,
+        neutral_uses: Vec<Register>,
     },
     /// A copy of `sources` into `destination`.
-    Copy { destination: u16, sources: Vec<u16> },
+    Copy {
+        destination: Register,
+        sources: Vec<Register>,
+    },
     /// Definitions whose word reads the same raw and boxed.
     Neutral,
 }

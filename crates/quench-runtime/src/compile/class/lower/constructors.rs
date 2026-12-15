@@ -55,7 +55,13 @@ impl FunctionCompiler<'_, '_> {
                 },
             );
             let initializer = self.reg();
-            self.emit(CLOSURE_MAKER, initializer, 0, 0, id);
+            self.emit(
+                CLOSURE_MAKER,
+                initializer,
+                Register::from_raw(0),
+                Register::from_raw(0),
+                id,
+            );
             let atom = self.owner.atom(&class_field_initializer_name(
                 class_field_span(*field).start,
             ));
