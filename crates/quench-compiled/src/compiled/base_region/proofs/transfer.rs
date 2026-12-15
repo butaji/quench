@@ -135,7 +135,7 @@ pub(super) fn relaid(row: &Decoded, before: &Proved) -> Option<(Register, u32)> 
         return None;
     };
     let add = row.add.filter(|add| add.form == Form::Arena)?;
-    Some((before.root(row.base?), add.site.transition.layouts[1]))
+    Some((before.root(row.base?), add.site.transition.layouts[1].raw()))
 }
 
 /// A register the body proved holds a direct object, by an access, an allocation or a typed read the body established.

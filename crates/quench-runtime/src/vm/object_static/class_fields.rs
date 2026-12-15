@@ -24,7 +24,7 @@ impl Vm {
     /// are all shape properties: wrapper, error and arguments objects carry exotic or virtual
     /// own properties. A non-index descriptor kept outside a shape belongs to one of those
     /// exotic objects, and recording one clears every field cache.
-    pub(in crate::vm) fn class_field_define_target(&self, target: Value) -> Option<u32> {
+    pub(in crate::vm) fn class_field_define_target(&self, target: Value) -> Option<quench_edge::ShapeId> {
         let object = self.heap.ordinary_object(target)?;
         (object.is_extensible(self.heap.extras_arena())
             && !object.is_arguments_object(self.heap.extras_arena())

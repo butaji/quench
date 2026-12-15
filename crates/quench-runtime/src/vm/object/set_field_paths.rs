@@ -230,71 +230,20 @@ impl Vm {
         {
             return;
         }
-        let admits_add = self.object_admits_cached_add(data);
-        if slot.index() <= u16::MAX as usize && !self.shape_is_dictionary(data_shape) {
-            self.record_field_write_caches(
-                site,
-                atom,
-                (admits_add, added, shape, layout),
-                (data_shape, slot),
-                add_prototype_guard,
-            );
+        if slot.index() > usize::from(u16::MAX) || self.shape_is_dictionary(data_shape) {
+            return;
         }
-    }
-
-    fn record_field_write_caches(
-        &mut self,
-        site: usize,
-        atom: Atom,
-        (admits_add, added, shape, layout): (bool, bool, ShapeId, LayoutId),
-        (data_shape, slot): (ShapeId, usize),
-        add_prototype_guard: Option<AddPrototypeGuard>,
-    ) {
-        if admits_add {
-            self.record_store_add(
-                site,
-                atom,
-                (added, shape, layout),
-                (data_shape, slot),
-                add_prototype_guard,
-            );
-        }
-        self.record_field_cache(
-            site,
-            FieldCache {
-                receiver: data_shape,
-                holder: NO_FIELD_HOLDER,
-                slot,
-                holder_id: NO_FIELD_HOLDER_LAYOUT,
-            },
-        );
-    }
-
-    /// Records the add entry of a store that added `atom` from `shape` (`record_added_field`),
-    /// where the new slot is the one `shape` appends and neither shape is a dictionary.
-    fn record_store_add(
-        &mut self,
-        site: usize,
-        atom: Atom,
-        (added, shape, layout): (bool, ShapeId, LayoutId),
-        (data_shape, slot): (ShapeId, usize),
-        add_prototype_guard: Option<AddPrototypeGuard>,
-    ) {
         if added
+            && self.object_admits_cached_add(data)
             && data_shape != shape
-            && slot == self.shapes[shape.index()].storage_len()
+            && slot.index() == self.shapes[shape.index()].storage_len()
             && !self.shape_is_dictionary(shape)
-            && let Some(prototype_guard) = add_prototype_guard
+            && let Some(guard) = add_prototype_guard
+            && let Some(transition) = Transition::append(shape, layout, data_shape, slot)
         {
-            self.record_added_field(
-                site,
-                atom,
-                (shape, layout),
-                data_shape,
-                slot,
-                &prototype_guard,
-            );
+            self.record_added_field(site, atom, transition, &guard);
         }
+        self.record_field_cache(site, FieldCache::own(data_shape, slot));
     }
 
     #[inline(always)]
@@ -314,7 +263,7 @@ impl Vm {
         };
         let (target_shape, slot, transition) = (
             cache.target_shape,
-            SlotIndex::from_word(u32::from(cache.slot)),
+            cache.slot_index(),
             cache.transition(),
         );
         if !proved && !self.prove_field_add_chain(set, shape, atom, link) {
@@ -331,7 +280,7 @@ impl Vm {
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return true;
         };
-        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
         self.add_by_transition(object, record_id, atom, transition, value);
         true
     }
@@ -387,10 +336,10 @@ impl Vm {
         atom: Atom,
         shape: ShapeId,
         target_shape: ShapeId,
-        slot: u16,
+        slot: SlotIndex,
         value: Value,
     ) {
-        debug_assert_eq!(slot as usize, self.shapes[shape.index()].storage_len());
+        debug_assert_eq!(slot.index(), self.shapes[shape.index()].storage_len());
         let before = self.prototype_mutations_before_add();
         self.heap
             .record_property_add_at(object, slot.index(), value, target_shape);

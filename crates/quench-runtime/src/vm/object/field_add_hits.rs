@@ -201,7 +201,7 @@ impl Vm {
         if self
             .heap
             .object_record_by_id(record_id)
-            .admits_plain_append(&self.heap.extras_arena, slot, value)
+            .admits_plain_append(slot, value)
             && self
                 .heap
                 .record_property_append_plain(record_id, slot, value, shape)
@@ -304,7 +304,7 @@ impl Vm {
         // (`record_field_define_overwrite`) is CreateDataProperty's plain value write: an object
         // update's `{...state, n}` overwrites the copied `n`.
         let overwrite = self.field_cache_entry(site);
-        if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == shape {
+        if overwrite.holder == NO_FIELD_HOLDER && overwrite.receiver == shape.raw() {
             self.heap
                 .property_set(object, overwrite.slot.index(), value);
             return true;
@@ -331,7 +331,7 @@ impl Vm {
         atom: Atom,
         value: Value,
         site: u16,
-        (shape, layout): (u32, u32),
+        (shape, layout): (ShapeId, LayoutId),
     ) -> bool {
         let Some((_, cache)) = self.field_add_entry(self.field_cache_index(site), shape, atom)
         else {

@@ -43,9 +43,9 @@ pub(in crate::vm) struct AddPrototypeGuard {
 impl AddPrototypeGuard {
     pub(in crate::vm) const EMPTY: Self = Self {
         depth: 0,
-        shapes: [NO_FIELD_RECEIVER; FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
+        shapes: [ShapeId::from_raw(NO_FIELD_RECEIVER); FIELD_ADD_CACHE_MAX_PROTO_DEPTH],
     };
-    pub(in crate::vm) fn shapes(&self) -> &[u32] {
+    pub(in crate::vm) fn shapes(&self) -> &[ShapeId] {
         &self.shapes[..usize::from(self.depth)]
     }
 }
@@ -53,10 +53,10 @@ impl AddPrototypeGuard {
 impl FieldAddCache {
     pub(in crate::vm) const EMPTY: Self = Self {
         atom: Atom::from_raw(u32::MAX),
-        source_shape: NO_FIELD_RECEIVER,
-        target_shape: NO_FIELD_RECEIVER,
+        source_shape: ShapeId::from_raw(NO_FIELD_RECEIVER),
+        target_shape: ShapeId::from_raw(NO_FIELD_RECEIVER),
         slot: 0,
-        layouts: [0; 2],
+        layouts: [LayoutId::from_raw(0); 2],
         prototype_depth: 0,
         chain: 0,
         proved: None,
@@ -71,6 +71,11 @@ impl FieldAddCache {
             layouts: self.layouts,
         }
     }
+    #[inline(always)]
+    fn matches(&self, shape: ShapeId, atom: Atom) -> bool {
+        self.source_shape == shape && self.atom == atom
+    }
+
     /// Whether the entry's chain was proved for a receiver whose prototype `link` names.
     #[inline(always)]
     pub(in crate::vm) fn proved_for(&self, link: ProtoLink) -> bool {
@@ -113,13 +118,11 @@ impl FieldAddCacheSet {
         first.into_iter().chain(self.rest())
     }
     #[inline(always)]
-    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<&FieldAddCache> {
-        let matches =
-            |cache: &&FieldAddCache| cache.source_shape == source_shape && cache.atom == atom;
-        if self.len > 0 && matches(&&self.first) {
+    pub(in crate::vm) fn find(&self, source_shape: ShapeId, atom: Atom) -> Option<FieldAddCache> {
+        if self.len > 0 && self.first.matches(source_shape, atom) {
             return Some(self.first);
         }
-        self.rest().iter().find(matches).copied()
+        self.rest().iter().find(|cache| cache.matches(source_shape, atom)).copied()
     }
     /// `find`, preferring the entry whose chain proof holds for a receiver whose prototype
     /// `link` names: receivers of one shape under different prototypes (subclasses whose
@@ -132,19 +135,20 @@ impl FieldAddCacheSet {
         atom: Atom,
         link: ProtoLink,
     ) -> Option<(FieldAddCache, bool)> {
-        let first = self.find(source_shape, atom)?;
-        if first.proved_for(link) {
-            return Some((first, true));
-        }
-        let proved = |cache: &&FieldAddCache| {
-            cache.source_shape == source_shape && cache.atom == atom && cache.proved_for(link)
+        let mut rest = self.rest().iter();
+        let first = if self.len > 0 && self.first.matches(source_shape, atom) {
+            &self.first
+        } else {
+            rest.find(|cache| cache.matches(source_shape, atom))?
         };
-        Some(
-            self.rest()
-                .iter()
-                .find(proved)
-                .map_or((first, false), |cache| (*cache, true)),
-        )
+        if first.proved_for(link) {
+            return Some((*first, true));
+        }
+        let proved = rest.find(|cache| cache.matches(source_shape, atom) && cache.proved_for(link));
+        Some(match proved {
+            Some(cache) => (*cache, true),
+            None => (*first, false),
+        })
     }
     /// Empties the entries whose proof rests on `key` (`FieldAddCache::rests_on`).
     pub(in crate::vm) fn forget_resting_on(&mut self, key: FieldKey) {
@@ -167,7 +171,7 @@ impl FieldAddCacheSet {
     ) -> impl Iterator<Item = usize> + '_ {
         self.entries()
             .enumerate()
-            .filter(move |(_, cache)| cache.source_shape == source_shape && cache.atom == atom)
+            .filter(move |(_, cache)| cache.matches(source_shape, atom))
             .map(|(index, _)| index)
     }
     pub(in crate::vm) fn entry(&self, index: usize) -> &FieldAddCache {
@@ -190,38 +194,33 @@ impl FieldAddCacheSet {
     /// Replaces the entry for the same source shape, atom and prototype chain shapes, else
     /// appends, evicting the oldest entry when the set is full.
     pub(in crate::vm) fn insert(&mut self, cache: FieldAddCache) {
-        let mut entries = [FieldAddCache::EMPTY; FIELD_ADD_CACHE_WAYS];
+        // A replacement moves to the end. A full set drops its oldest entry.
         let len = usize::from(self.len);
-        for (slot, entry) in entries.iter_mut().zip(self.entries()) {
-            *slot = *entry;
-        }
-        let kept = match entries[..len].iter().position(|entry| {
-            // Interned chains are equal exactly when their offsets and lengths are.
-            entry.source_shape == cache.source_shape
-                && entry.atom == cache.atom
+        let existing = self.entries().position(|entry| {
+            entry.matches(cache.source_shape, cache.atom)
                 && entry.prototype_depth == cache.prototype_depth
                 && entry.chain == cache.chain
-        }) {
-            Some(index) => {
-                entries.copy_within(index + 1..len, index);
-                len - 1
+        });
+        let remove = match existing {
+            Some(index) => index,
+            None if len == FIELD_ADD_CACHE_WAYS => 0,
+            None => {
+                self.len += 1;
+                len
             }
-            None if len == FIELD_ADD_CACHE_WAYS => {
-                entries.copy_within(1..len, 0);
-                len - 1
-            }
-            None => len,
         };
-        entries[kept] = cache;
-        let len = kept + 1;
-        self.first = entries[0];
-        if len > 1 {
-            let rest = self
-                .rest
-                .get_or_insert_with(|| Box::new([FieldAddCache::EMPTY; FIELD_ADD_CACHE_WAYS - 1]));
-            rest[..len - 1].copy_from_slice(&entries[1..len]);
+        if self.len == 1 {
+            self.first = cache;
+            return;
         }
-        self.len = len as u8;
+        let rest = self.rest.get_or_insert_with(|| Box::new([FieldAddCache::EMPTY; FIELD_ADD_CACHE_WAYS - 1]));
+        let last = usize::from(self.len) - 1;
+        if remove == 0 {
+            self.first = rest[0];
+        }
+        // The tail starts at logical index one. Shift just the entries after the removal.
+        rest.copy_within(remove.max(1)..last, remove.saturating_sub(1));
+        rest[last - 1] = cache;
     }
 }
 
@@ -285,4 +284,41 @@ pub(in crate::vm) struct MethodCacheSet {
     pub(in crate::vm) site: usize,
     pub(in crate::vm) len: u8,
     pub(in crate::vm) entries: [MethodCache; crate::vm::tier_policy::POLYMORPHISM],
+}
+
+#[cfg(test)]
+mod field_add_tests {
+    use super::*;
+
+    #[test]
+    fn replacements_move_to_the_end_and_lookup_prefers_the_proved_link() {
+        let mut set = FieldAddCacheSet::EMPTY;
+        let atom = Atom::from_raw(7);
+        let shape = ShapeId::from_raw(3);
+        let entry = |chain| FieldAddCache {
+            source_shape: shape,
+            atom,
+            chain,
+            prototype_depth: 1,
+            proved: Some(ProtoLink::from_bits(chain)),
+            ..FieldAddCache::EMPTY
+        };
+        let lookup = |set: &FieldAddCacheSet, link| {
+            set.find_for(shape, atom, ProtoLink::from_bits(link)).map(|(cache, proved)| (cache.chain, proved))
+        };
+        assert_eq!(lookup(&set, 1), None);
+        set.insert(entry(1));
+        set.insert(entry(1));
+        assert!(set.rest.is_none());
+        for chain in 2..=4 {
+            set.insert(entry(chain));
+        }
+        set.insert(entry(2));
+        assert_eq!(lookup(&set, 2), Some((2, true)));
+        assert_eq!(lookup(&set, 5), Some((1, false)));
+        set.insert(entry(5));
+        assert_eq!(set.entries().map(|e| e.chain).collect::<Vec<_>>(), [3, 4, 2, 5]);
+        assert_eq!(lookup(&set, 1), Some((3, false)));
+        assert!(set.find(shape, Atom::from_raw(8)).is_none());
+    }
 }

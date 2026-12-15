@@ -6,7 +6,33 @@ use super::field_cache_steps::retire_field_step;
 use super::*;
 use crate::staged::Strictness;
 use crate::vm::private_slots::refusals::PrivateAccess;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
+
+impl Transition {
+    /// The one narrowing from a property slot into a staged append.
+    pub(super) fn append(before: ShapeId, layout: LayoutId, after: ShapeId, slot: SlotIndex) -> Option<Self> {
+        let slot = u16::try_from(slot.word()).ok()?;
+        Some(Self { before, after, slot, layouts: Object::add_layouts(layout, after) })
+    }
+}
+
+impl FieldAddCache {
+    fn with_transition(self, atom: Atom, transition: Transition) -> Self {
+        Self {
+            atom,
+            source_shape: transition.before,
+            target_shape: transition.after,
+            slot: transition.slot,
+            layouts: transition.layouts,
+            ..self
+        }
+    }
+
+    #[inline]
+    pub(super) fn slot_index(&self) -> SlotIndex {
+        SlotIndex::from_word(u32::from(self.slot))
+    }
+}
 
 impl Vm {
     /// The store of a private name `atom` on `object`, which no proxy mediates: a new private field needs an extensible object.
@@ -176,24 +202,11 @@ impl Vm {
         &mut self,
         site: usize,
         atom: Atom,
-        source: (u32, u32),
-        target_shape: ShapeId,
-        slot: usize,
+        transition: Transition,
         prototype_guard: &AddPrototypeGuard,
     ) {
-        let (source_shape, layout) = source;
-        let guarded = self.guarded_field_add(prototype_guard);
-        self.record_field_add_cache(
-            site,
-            FieldAddCache {
-                atom,
-                source_shape,
-                target_shape,
-                slot: slot.word() as u16,
-                layouts: Object::add_layouts(layout, target_shape),
-                ..guarded
-            },
-        );
+        let entry = self.guarded_field_add(prototype_guard).with_transition(atom, transition);
+        self.record_field_add_cache(site, entry);
     }
 
     /// An empty add entry proving `guard`'s prototype chain, interned (`field_add_chains`).
@@ -233,27 +246,16 @@ impl Vm {
         site: usize,
         atom: Atom,
         value: Value,
-        transition: (u32, u32, u32, SlotIndex),
+        transition: Transition,
     ) {
-        let (shape, layout, target_shape, slot) = transition;
         // Once per transition: the add that creates `target_shape` seeds its slot from the
         // class's declared type, once the added `value` satisfies it; later adds of the shape
         // reuse this entry and its seed.
         if let Some(ty) = declared_field_type(p, function, atom) {
             self.heap
-                .seed_declared_slot(target_shape, slot.index(), ty, value);
+                .seed_declared_slot(transition.after, usize::from(transition.slot), ty, value);
         }
-        self.record_field_add_cache(
-            site,
-            FieldAddCache {
-                atom,
-                source_shape: shape,
-                target_shape,
-                slot: slot.word() as u16,
-                layouts: Object::add_layouts(layout, target_shape),
-                ..FieldAddCache::EMPTY
-            },
-        );
+        self.record_field_add_cache(site, FieldAddCache::EMPTY.with_transition(atom, transition));
     }
 
     /// The own entry a define of `atom` on `object` may take next time as a plain value write
@@ -355,7 +357,7 @@ impl Vm {
             self.field.tables.borrow_mut().keyed_adds[index].proved = Some(link);
             self.rest_on(key, FieldRest::Keyed(index));
         }
-        let slot = SlotIndex::from_word(u32::from(cache.slot));
+        let slot = cache.slot_index();
         self.apply_cached_field_add(object, atom, shape, cache.target_shape, slot, value);
         true
     }
@@ -366,7 +368,7 @@ impl Vm {
         &self,
         object: Value,
         atom: Atom,
-    ) -> Option<(u32, AddPrototypeGuard)> {
+    ) -> Option<(ShapeId, AddPrototypeGuard)> {
         let data = self.heap.object_record(object)?;
         let shape = data.shape();
         if self.shape_is_dictionary(shape)
@@ -399,7 +401,7 @@ impl Vm {
         };
         if target_shape == shape
             || self.shape_is_dictionary(target_shape)
-            || slot != self.shapes[shape.index()].storage_len()
+            || slot.index() != self.shapes[shape.index()].storage_len()
         {
             return;
         }

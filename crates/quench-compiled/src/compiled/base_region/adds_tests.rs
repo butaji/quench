@@ -52,10 +52,10 @@ fn add(link: Option<u32>) -> Add {
     Add {
         site: AddSite {
             transition: Transition {
-                before: 5,
-                after: 9,
+                before: quench_edge::ShapeId::from_raw(5),
+                after: quench_edge::ShapeId::from_raw(9),
                 slot: 2,
-                layouts: [5, 9],
+                layouts: [5, 9].map(quench_edge::LayoutId::from_raw),
             },
             link,
             depth: 3,

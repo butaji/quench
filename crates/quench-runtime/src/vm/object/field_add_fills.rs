@@ -3,7 +3,7 @@
 use quench_rows::SlotIndex;
 
 use super::*;
-use quench_edge::ShapeId;
+use quench_edge::{LayoutId, ShapeId};
 
 impl Vm {
     /// CreateDataPropertyOrThrow of the non-index key `atom` (a class field or literal
@@ -32,7 +32,7 @@ impl Vm {
         }
         let site = self.field_cache_index(site);
         if let Some((_, cache)) = self.field_add_entry(site, shape, atom) {
-            let (target_shape, slot) = (cache.target_shape, SlotIndex::from_word(u32::from(cache.slot)));
+            let (target_shape, slot) = (cache.target_shape, cache.slot_index());
             debug_assert!(self.class_field_is_plain_add(object, key));
             self.apply_cached_field_add(object, atom, shape, target_shape, slot, value);
             return Ok(());
@@ -60,33 +60,29 @@ impl Vm {
             return Ok(());
         }
         let plain = self.class_field_is_plain_add(object, key);
-        let layout = self.object_data(object).map_or(0, Object::layout_id);
+        let layout = self.object_data(object).map_or(LayoutId::from_raw(0), Object::layout_id);
         self.define_class_field(p, object, key, value)?;
         let target_shape = self.object_data(object).map_or(shape, Object::shape);
-        if plain && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom) {
-            self.record_class_field_add(
-                p,
-                function,
-                site,
-                atom,
-                value,
-                (shape, layout, target_shape, slot),
-            );
+        if plain
+            && let Some(slot) = self.appended_class_field_slot(shape, target_shape, atom)
+            && let Some(transition) = Transition::append(shape, layout, target_shape, slot)
+        {
+            self.record_class_field_add(p, function, site, atom, value, transition);
         }
         Ok(())
     }
 
     /// The slot a define of `atom` appends when it takes `shape` to `target_shape`, where neither
     /// shape is a dictionary and the new slot is the one `shape` appends; `None` otherwise.
-    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<u16> {
+    fn appended_class_field_slot(&self, shape: ShapeId, target_shape: ShapeId, atom: Atom) -> Option<SlotIndex> {
         if self.shape_is_dictionary(shape) || self.shape_is_dictionary(target_shape) {
             return None;
         }
         let slot = self.shape_slot(target_shape, atom)?;
-        if slot != self.shapes[shape.index()].storage_len() {
+        if slot.index() != self.shapes[shape.index()].storage_len() {
             return None;
         }
-        (slot.index() <= usize::from(u16::MAX)).then_some(slot)
+        Some(slot)
     }
 
     /// Whether the chain from the prototype `link` names still has the shapes the add entry
@@ -127,7 +123,7 @@ impl Vm {
             let Some(data) = self.heap.object(prototype) else {
                 return false;
             };
-            if data.shape().raw() != *expected_shape
+            if data.shape() != ShapeId::from_raw(*expected_shape)
                 || data.has_exotic_access()
                 || self.shape_is_dictionary(data.shape())
             {
@@ -193,9 +189,9 @@ impl Vm {
         site: usize,
     ) -> bool {
         let cache = self.field.caches.get(site);
-        let cache = if cache.receiver == shape && cache.holder == NO_FIELD_HOLDER {
+        let cache = if cache.receiver == shape.raw() && cache.holder == NO_FIELD_HOLDER {
             cache
-        } else if let Some(cache) = self.megamorphic_field_cache(site, shape, NO_FIELD_HOLDER) {
+        } else if let Some(cache) = self.megamorphic_field_cache(site, shape.raw(), NO_FIELD_HOLDER) {
             cache
         } else {
             return false;

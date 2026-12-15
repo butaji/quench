@@ -52,10 +52,10 @@ use numeric::site_bits::{NAME_FUNCTION_AT, site_edge};
 fn the_holes_pack_the_edge_the_row_unpacks() {
     let name = Name {
         transition: Transition {
-            before: 5,
-            after: 9,
+            before: quench_edge::ShapeId::from_raw(5),
+            after: quench_edge::ShapeId::from_raw(9),
             slot: 1,
-            layouts: [5, 9],
+            layouts: [5, 9].map(quench_edge::LayoutId::from_raw),
         },
         word: 0xABCD,
     };
@@ -72,10 +72,10 @@ fn the_form_follows_the_slot() {
     let heap = |slot| {
         Name {
             transition: Transition {
-                before: 0,
-                after: 1,
+                before: quench_edge::ShapeId::from_raw(0),
+                after: quench_edge::ShapeId::from_raw(1),
                 slot,
-                layouts: [0, 1],
+                layouts: [0, 1].map(quench_edge::LayoutId::from_raw),
             },
             word: 0,
         }
