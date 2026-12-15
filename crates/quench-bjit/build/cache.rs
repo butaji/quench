@@ -129,6 +129,15 @@ impl Sources {
         })
     }
 
+    pub(super) fn invalidate(&mut self, output: &Path) {
+        self.files.remove(output);
+    }
+
+    pub(super) fn bind(&mut self, inputs: &mut Inputs, path: &Path) -> Option<()> {
+        inputs.field(path, &self.read(path).ok()?.raw.0.to_le_bytes());
+        Some(())
+    }
+
     pub(super) fn add(&mut self, inputs: &mut Inputs, path: &Path) {
         let file = self
             .read(path)
@@ -150,7 +159,7 @@ impl Sources {
             inputs.field(path, name.as_bytes());
         }
         for path in files.iter().chain(generated.iter().map(|file| &file.1)) {
-            inputs.field(path, &self.read(path).ok()?.raw.0.to_le_bytes());
+            self.bind(&mut inputs, path)?;
         }
         Some(inputs)
     }
@@ -174,7 +183,7 @@ impl Inputs {
         Self(Fnv::new())
     }
 
-    fn field(&mut self, file: &Path, bytes: &[u8]) {
+    pub(super) fn field(&mut self, file: &Path, bytes: &[u8]) {
         self.0.field(file.as_os_str().as_encoded_bytes());
         self.0.field(bytes);
     }

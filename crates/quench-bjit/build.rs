@@ -231,8 +231,10 @@ fn main() {
     let parts = shard_parts(&instances);
     write_shard_files(&out, &parts);
     let variants = variants_for(arch, &out);
-    let linked = deps::build(&out, base_args());
-    let plans = shard_inputs(&out, &parts, &linked);
+    let mut files = cache::Sources::new();
+    let linked = deps::build(&out, base_args(), &mut files);
+    let plans = shard_inputs(&out, &parts, &linked, &mut files);
+    drop(files);
     let built: Vec<_> = variants
         .iter()
         .map(|&(name, cpu)| {
@@ -318,8 +320,8 @@ fn shard_inputs(
     out: &Path,
     parts: &[Part<'_>],
     linked: &deps::Linked,
+    files: &mut cache::Sources,
 ) -> Vec<ShardPlan> {
-    let mut files = cache::Sources::new();
     let mut watched = std::collections::BTreeSet::new();
     let mut inputs = BTreeMap::new();
     let families: std::collections::BTreeSet<_> =
@@ -327,7 +329,7 @@ fn shard_inputs(
     for family in families {
         let deps::Inputs { args, files: dependencies } = linked.for_family(family);
         let sources = Discovery::new(out, family, args)
-            .sources(&mut files)
+            .sources(files)
             .unwrap_or_else(|| sources::watched(manifest_dir()));
         let mut digest = cache::Inputs::new();
         for source in sources.iter().chain(dependencies) {

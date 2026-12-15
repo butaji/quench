@@ -64,43 +64,107 @@ impl Discovery {
         }
     }
 
-    fn snapshot(
-        &self,
-        files: &mut cache::Sources,
-    ) -> Option<(std::collections::BTreeSet<PathBuf>, String)> {
-        let rule = fs::read_to_string(&self.deps).ok()?;
-        let sources = dep_info::sources(manifest_dir(), self.deps.parent()?, &rule)?;
-        let inputs = files.dependencies(&rule, &sources, &self.generated)?;
-        Some((sources, inputs.fingerprint(&rustc(), &self.args)))
-    }
-
-    /// Reuse only a validated graph. On discovery failure the caller watches
-    /// the conservative source graph and never stamps that approximation.
     pub(super) fn sources(
         &self,
         files: &mut cache::Sources,
     ) -> Option<std::collections::BTreeSet<PathBuf>> {
-        let stamp = self.deps.with_extension("stamp");
+        let mut command = Command::new(rustc());
+        command.args(&self.args)
+            .args(["--emit=dep-info", "-o"])
+            .arg(&self.deps)
+            .envs(bindings(&self.generated));
+        Product::Discovery(&self.generated).resolve(&self.deps, files, command)
+    }
+}
+
+/// Every rustc rule binds its precise source closure and command. A library also
+/// binds its externs and emitted bytes, so deleting or replacing it forces repair.
+pub(super) enum Product<'a> {
+    Discovery(&'a GeneratedFiles),
+    Library { linked: &'a [(&'static str, PathBuf)], output: &'a Path },
+}
+
+impl Product<'_> {
+    fn snapshot(
+        &self,
+        deps: &Path,
+        files: &mut cache::Sources,
+        args: &[String],
+    ) -> Option<(std::collections::BTreeSet<PathBuf>, String)> {
+        let rule = fs::read_to_string(deps).ok()?;
+        let sources = dep_info::sources(manifest_dir(), deps.parent()?, &rule)?;
+        let inputs = match self {
+            Self::Discovery(generated) => files.dependencies(&rule, &sources, *generated)?,
+            Self::Library { linked, output } => {
+                let mut inputs = files.dependencies(&rule, &sources, &[])?;
+                for (_, path) in *linked {
+                    files.bind(&mut inputs, path)?;
+                }
+                // rustc also records env! and option_env! reads in dep-info.
+                for name in rule.lines().filter_map(|line| line.strip_prefix("# env-dep:")) {
+                    let name = name.split('=').next()?;
+                    println!("cargo::rerun-if-env-changed={name}");
+                    if let Some(value) = env::var_os(name) {
+                        inputs.field(Path::new(name), value.as_encoded_bytes());
+                    }
+                }
+                files.bind(&mut inputs, output)?;
+                inputs
+            }
+        };
+        Some((sources, inputs.fingerprint(&rustc(), args)))
+    }
+
+    pub(super) fn resolve(
+        self,
+        deps: &Path,
+        files: &mut cache::Sources,
+        mut command: Command,
+    ) -> Option<std::collections::BTreeSet<PathBuf>> {
+        let args: Vec<_> = command.get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+        let stamp = deps.with_extension("stamp");
         if let Ok(previous) = fs::read_to_string(&stamp)
-            && let Some((sources, key)) = self.snapshot(files)
+            && let Some((sources, key)) = self.snapshot(deps, files, &args)
             && previous == key
         {
             return Some(sources);
         }
-        let status = Command::new(rustc())
-            .args(&self.args)
-            .args(["--emit=dep-info", "-o"])
-            .arg(&self.deps)
-            .envs(bindings(&self.generated))
-            .status()
-            .ok()?;
-        if !status.success() {
+        if !command.status().ok()?.success() {
             return None;
         }
-        let (sources, key) = self.snapshot(files)?;
+        if let Self::Library { output, .. } = &self {
+            files.invalidate(output);
+        }
+        let (sources, key) = self.snapshot(deps, files, &args)?;
         if files.stable(&sources) {
             let _ = fs::write(stamp, key);
         }
         Some(sources)
     }
+}
+
+#[test]
+fn library_reuse_binds_the_output_externs_and_command() {
+    let dir = env::temp_dir().join(format!("quench-library-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let deps = dir.join("lib.d");
+    let output = dir.join("lib.rlib");
+    let linked = [("inner", dir.join("inner.rlib"))];
+    fs::write(&deps, "lib: build.rs\n").unwrap();
+    fs::write(&linked[0].1, "inner").unwrap();
+    let product = Product::Library { linked: &linked, output: &output };
+    let key = |arg: &str| product.snapshot(&deps, &mut cache::Sources::new(), &[arg.into()])
+        .map(|(_, key)| key);
+    fs::write(&output, "original").unwrap();
+    let original = key("a").unwrap();
+    assert_ne!(key("b").unwrap(), original);
+    fs::write(&output, "corrupt").unwrap();
+    assert_ne!(key("a").unwrap(), original);
+    fs::write(&output, "original").unwrap();
+    assert_eq!(key("a").unwrap(), original);
+    fs::write(&linked[0].1, "changed").unwrap();
+    assert_ne!(key("a").unwrap(), original);
+    fs::remove_file(&output).unwrap();
+    assert_eq!(key("a"), None);
+    fs::remove_dir_all(dir).unwrap();
 }
