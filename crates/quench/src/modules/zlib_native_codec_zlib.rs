@@ -41,7 +41,12 @@ fn window_bits(mode: &Mode, bits: i32) -> i32 {
         Mode::Gzip | Mode::Gunzip => bits + GZIP_WINDOW_OFFSET,
         Mode::Unzip => bits + AUTO_WINDOW_OFFSET,
         Mode::DeflateRaw | Mode::InflateRaw => -bits,
-        _ => bits,
+        Mode::Deflate
+        | Mode::Inflate
+        | Mode::BrotliDecompress
+        | Mode::BrotliCompress
+        | Mode::ZstdCompress
+        | Mode::ZstdDecompress => bits,
     }
 }
 
@@ -176,7 +181,14 @@ impl Codec {
             },
             // Other inflate modes load the dictionary when inflate asks for it.
             Mode::InflateRaw => unsafe { inflateSetDictionary(&mut *self.stream, data, length) },
-            _ => Z_OK,
+            Mode::Inflate
+            | Mode::Gzip
+            | Mode::Gunzip
+            | Mode::Unzip
+            | Mode::BrotliDecompress
+            | Mode::BrotliCompress
+            | Mode::ZstdCompress
+            | Mode::ZstdDecompress => Z_OK,
         };
         if self.err != Z_OK {
             return Err(self.error("Failed to set dictionary"));
@@ -200,7 +212,11 @@ impl Codec {
             Mode::Inflate | Mode::InflateRaw | Mode::Gunzip => unsafe {
                 inflateReset(&mut *self.stream)
             },
-            _ => Z_OK,
+            Mode::Unzip
+            | Mode::BrotliDecompress
+            | Mode::BrotliCompress
+            | Mode::ZstdCompress
+            | Mode::ZstdDecompress => Z_OK,
         };
         if self.err != Z_OK {
             return Err(self.error("Failed to reset stream"));
@@ -224,7 +240,15 @@ impl Codec {
                 self.stream.next_out = ptr::null_mut();
                 status
             }
-            _ => Z_OK,
+            Mode::Inflate
+            | Mode::Gzip
+            | Mode::Gunzip
+            | Mode::InflateRaw
+            | Mode::Unzip
+            | Mode::BrotliDecompress
+            | Mode::BrotliCompress
+            | Mode::ZstdCompress
+            | Mode::ZstdDecompress => Z_OK,
         };
         if self.err != Z_OK && self.err != Z_BUF_ERROR {
             return Err(self.error("Failed to set parameters"));

@@ -455,7 +455,21 @@ fn inspect_data(c: &mut Context<'_>, brand: Brand, state: RootId) -> Outcome {
                 &[encoding, fatal, ignore_bom, readable, writable],
             )
         }
-        _ => literal(c, &[READABLE, WRITABLE], &[readable, writable]),
+        Brand::ReadableStream
+        | Brand::DefaultReader
+        | Brand::ByobReader
+        | Brand::ByobRequest
+        | Brand::DefaultController
+        | Brand::ByteController
+        | Brand::WritableStream
+        | Brand::Writer
+        | Brand::WritableController
+        | Brand::TransformStream
+        | Brand::TransformController
+        | Brand::ByteLengthStrategy
+        | Brand::CountStrategy
+        | Brand::CompressionStream
+        | Brand::DecompressionStream => literal(c, &[READABLE, WRITABLE], &[readable, writable]),
     }
 }
 

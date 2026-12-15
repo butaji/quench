@@ -94,7 +94,12 @@ pub(crate) fn project(kind: QueryKind, response: &Response) -> Result<Reply, Sta
         QueryKind::Ptr | QueryKind::Reverse => names_reply(response, RecordType::Ptr),
         QueryKind::Soa => soa(response),
         QueryKind::Any => any(response),
-        _ => Ok(list(record_items(kind, response))),
+        QueryKind::Caa
+        | QueryKind::Mx
+        | QueryKind::Naptr
+        | QueryKind::Srv
+        | QueryKind::Tlsa
+        | QueryKind::Txt => Ok(list(record_items(kind, response))),
     }
 }
 
@@ -112,7 +117,15 @@ fn record_items(kind: QueryKind, response: &Response) -> Vec<Option<Item>> {
         QueryKind::Srv => srv(response, &mut items),
         QueryKind::Naptr => naptr(response, false, &mut items),
         QueryKind::Tlsa => tlsa(response, &mut items),
-        _ => caa(response, &mut items),
+        QueryKind::Reverse
+        | QueryKind::A
+        | QueryKind::Any
+        | QueryKind::Aaaa
+        | QueryKind::Caa
+        | QueryKind::Cname
+        | QueryKind::Ns
+        | QueryKind::Ptr
+        | QueryKind::Soa => caa(response, &mut items),
     }
     items
 }

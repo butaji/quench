@@ -64,7 +64,20 @@ fn step_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
                 run_step(c, pipe, run)
             }
         }
-        _ => unreachable!("routed to the step members"),
+        Member::WaitWritten
+        | Member::WaitSettled
+        | Member::WaitFailed
+        | Member::ShutdownWritten
+        | Member::ShutdownFailed
+        | Member::ActionDone
+        | Member::ActionFailed
+        | Member::SourceErrored
+        | Member::DestErrored
+        | Member::SourceClosed
+        | Member::Nop
+        | Member::Abort
+        | Member::AllFulfilled
+        | Member::AllRejected => unreachable!("routed to the step members"),
     }
 }
 
@@ -92,7 +105,21 @@ fn wait_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
             settle_undefined(c, promise)
         }
         Member::WaitFailed => fail_captured(c, value),
-        _ => unreachable!("routed to the wait members"),
+        Member::StepReady
+        | Member::StepFailed
+        | Member::Stepped
+        | Member::RunFailed
+        | Member::ShutdownWritten
+        | Member::ShutdownFailed
+        | Member::ActionDone
+        | Member::ActionFailed
+        | Member::SourceErrored
+        | Member::DestErrored
+        | Member::SourceClosed
+        | Member::Nop
+        | Member::Abort
+        | Member::AllFulfilled
+        | Member::AllRejected => unreachable!("routed to the wait members"),
     }
 }
 
@@ -116,7 +143,20 @@ fn shutdown_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
             let rejected = c.truthy_rooted(rejected)?;
             finalize(c, pipe, rejected, original)
         }
-        _ => unreachable!("routed to the shutdown members"),
+        Member::StepReady
+        | Member::StepFailed
+        | Member::Stepped
+        | Member::RunFailed
+        | Member::WaitWritten
+        | Member::WaitSettled
+        | Member::WaitFailed
+        | Member::SourceErrored
+        | Member::DestErrored
+        | Member::SourceClosed
+        | Member::Nop
+        | Member::Abort
+        | Member::AllFulfilled
+        | Member::AllRejected => unreachable!("routed to the shutdown members"),
     }
 }
 
@@ -135,7 +175,19 @@ fn watch_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
             let [pipe] = captured(c)?;
             abort_algorithm(c, pipe)
         }
-        _ => unreachable!("routed to the watchers"),
+        Member::StepReady
+        | Member::StepFailed
+        | Member::Stepped
+        | Member::RunFailed
+        | Member::WaitWritten
+        | Member::WaitSettled
+        | Member::WaitFailed
+        | Member::ShutdownWritten
+        | Member::ShutdownFailed
+        | Member::ActionDone
+        | Member::ActionFailed
+        | Member::AllFulfilled
+        | Member::AllRejected => unreachable!("routed to the watchers"),
     }
 }
 
@@ -156,6 +208,21 @@ fn all_member(c: &mut Context<'_>, member: Member, value: RootId) -> Done {
             let promise = get(c, aggregate, PROMISE)?;
             fail(c, promise, value)
         }
-        _ => unreachable!("routed to the aggregates"),
+        Member::StepReady
+        | Member::StepFailed
+        | Member::Stepped
+        | Member::RunFailed
+        | Member::WaitWritten
+        | Member::WaitSettled
+        | Member::WaitFailed
+        | Member::ShutdownWritten
+        | Member::ShutdownFailed
+        | Member::ActionDone
+        | Member::ActionFailed
+        | Member::SourceErrored
+        | Member::DestErrored
+        | Member::SourceClosed
+        | Member::Nop
+        | Member::Abort => unreachable!("routed to the aggregates"),
     }
 }

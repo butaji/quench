@@ -357,7 +357,14 @@ fn response_member(c: &mut Context<'_>, member: Member, state: RootId, value: Ro
         Member::OnResponse => on_response(c, state, value)?,
         Member::OnError => on_error(c, state, value)?,
         Member::OnAbort => on_abort(c, state)?,
-        _ => unreachable!("only the response members route to response_member"),
+        Member::BodyChunk
+        | Member::BodyClose
+        | Member::BodyError
+        | Member::SourceData
+        | Member::SourceEnd
+        | Member::SourceError
+        | Member::Pull
+        | Member::Cancel => unreachable!("only the response members route to response_member"),
     }
     Ok(c.undefined())
 }
@@ -411,7 +418,14 @@ fn body_member(c: &mut Context<'_>, member: Member, state: RootId, value: RootId
             call_method(c, client, "destroy", &[])?;
             fail(c, state, value)?;
         }
-        _ => unreachable!("only the body members route to body_member"),
+        Member::OnResponse
+        | Member::OnError
+        | Member::OnAbort
+        | Member::SourceData
+        | Member::SourceEnd
+        | Member::SourceError
+        | Member::Pull
+        | Member::Cancel => unreachable!("only the body members route to body_member"),
     }
     Ok(c.undefined())
 }
@@ -434,7 +448,12 @@ fn source_member(c: &mut Context<'_>, member: Member, state: RootId, value: Root
             finish_listening(c, state)?;
             return web::resolved_undefined(c);
         }
-        _ => unreachable!("only the source members route to source_member"),
+        Member::OnResponse
+        | Member::OnError
+        | Member::OnAbort
+        | Member::BodyChunk
+        | Member::BodyClose
+        | Member::BodyError => unreachable!("only the source members route to source_member"),
     }
     Ok(c.undefined())
 }

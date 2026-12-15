@@ -104,7 +104,36 @@ impl CryptoError<'_> {
             Self::InvalidIv => codes::CRYPTO_INVALID_IV,
             Self::InvalidAuthTag(_) => codes::CRYPTO_INVALID_AUTH_TAG,
             Self::InvalidMessageLength => codes::CRYPTO_INVALID_MESSAGELEN,
-            _ => return None,
+            Self::TimingSafeEqualLength
+            | Self::InvalidScryptParams(..)
+            | Self::ScryptInvalidParameter
+            | Self::InvalidCurve
+            | Self::EcdhInvalidFormat(..)
+            | Self::EcdhInvalidPublicKey
+            | Self::OperationFailed(..)
+            | Self::InvalidKeyObjectType(..)
+            | Self::IncompatibleKeyOptions(..)
+            | Self::IncompatibleKey(..)
+            | Self::InvalidJwk
+            | Self::JwkUnsupportedKeyType
+            | Self::UnknownDhGroup
+            | Self::SignKeyRequired
+            | Self::EngineUnknown(..)
+            | Self::UnsupportedOperation
+            | Self::MissingPassphrase
+            | Self::FeatureUnavailable(..)
+            | Self::MissingOption(..)
+            | Self::MissingArgs(..)
+            | Self::InvalidThis(..)
+            | Self::IllegalConstructor
+            | Self::UnknownEncoding(..)
+            | Self::InvalidArgTypeMessage(..)
+            | Self::IncompatibleOptionPair(..)
+            | Self::MissingOptionMessage(..)
+            | Self::MissingArgsMessage(..)
+            | Self::InvalidArgValueMessage(..)
+            | Self::Plain(..)
+            | Self::PlainType(..) => return None,
         })
     }
 
@@ -120,7 +149,38 @@ impl CryptoError<'_> {
             Self::OperationFailed(_) => codes::CRYPTO_OPERATION_FAILED,
             Self::InvalidKeyObjectType(..) => codes::CRYPTO_INVALID_KEY_OBJECT_TYPE,
             Self::IncompatibleKeyOptions(..) => codes::CRYPTO_INCOMPATIBLE_KEY_OPTIONS,
-            _ => return None,
+            Self::InvalidDigest(..)
+            | Self::InvalidDigestUsed
+            | Self::InvalidState(..)
+            | Self::InvalidStateMessage(..)
+            | Self::UnknownCipher
+            | Self::InvalidKeyLength
+            | Self::InvalidKeyLengthMessage(..)
+            | Self::InvalidKeyType(..)
+            | Self::InvalidIv
+            | Self::InvalidAuthTag(..)
+            | Self::InvalidMessageLength
+            | Self::IncompatibleKey(..)
+            | Self::InvalidJwk
+            | Self::JwkUnsupportedKeyType
+            | Self::UnknownDhGroup
+            | Self::SignKeyRequired
+            | Self::EngineUnknown(..)
+            | Self::UnsupportedOperation
+            | Self::MissingPassphrase
+            | Self::FeatureUnavailable(..)
+            | Self::MissingOption(..)
+            | Self::MissingArgs(..)
+            | Self::InvalidThis(..)
+            | Self::IllegalConstructor
+            | Self::UnknownEncoding(..)
+            | Self::InvalidArgTypeMessage(..)
+            | Self::IncompatibleOptionPair(..)
+            | Self::MissingOptionMessage(..)
+            | Self::MissingArgsMessage(..)
+            | Self::InvalidArgValueMessage(..)
+            | Self::Plain(..)
+            | Self::PlainType(..) => return None,
         })
     }
 
@@ -136,7 +196,38 @@ impl CryptoError<'_> {
             Self::UnsupportedOperation => codes::CRYPTO_UNSUPPORTED_OPERATION,
             Self::MissingPassphrase => codes::MISSING_PASSPHRASE,
             Self::FeatureUnavailable(_) => codes::FEATURE_UNAVAILABLE_ON_PLATFORM,
-            _ => return None,
+            Self::InvalidDigest(..)
+            | Self::InvalidDigestUsed
+            | Self::InvalidState(..)
+            | Self::InvalidStateMessage(..)
+            | Self::UnknownCipher
+            | Self::InvalidKeyLength
+            | Self::InvalidKeyLengthMessage(..)
+            | Self::InvalidKeyType(..)
+            | Self::InvalidIv
+            | Self::InvalidAuthTag(..)
+            | Self::InvalidMessageLength
+            | Self::TimingSafeEqualLength
+            | Self::InvalidScryptParams(..)
+            | Self::ScryptInvalidParameter
+            | Self::InvalidCurve
+            | Self::EcdhInvalidFormat(..)
+            | Self::EcdhInvalidPublicKey
+            | Self::OperationFailed(..)
+            | Self::InvalidKeyObjectType(..)
+            | Self::IncompatibleKeyOptions(..)
+            | Self::MissingOption(..)
+            | Self::MissingArgs(..)
+            | Self::InvalidThis(..)
+            | Self::IllegalConstructor
+            | Self::UnknownEncoding(..)
+            | Self::InvalidArgTypeMessage(..)
+            | Self::IncompatibleOptionPair(..)
+            | Self::MissingOptionMessage(..)
+            | Self::MissingArgsMessage(..)
+            | Self::InvalidArgValueMessage(..)
+            | Self::Plain(..)
+            | Self::PlainType(..) => return None,
         })
     }
 
@@ -151,7 +242,37 @@ impl CryptoError<'_> {
             Self::InvalidArgTypeMessage(_) => codes::INVALID_ARG_TYPE,
             Self::IncompatibleOptionPair(_) => codes::INCOMPATIBLE_OPTION_PAIR,
             Self::InvalidArgValueMessage(_) => codes::INVALID_ARG_VALUE,
-            _ => return None,
+            Self::InvalidDigest(..)
+            | Self::InvalidDigestUsed
+            | Self::InvalidState(..)
+            | Self::InvalidStateMessage(..)
+            | Self::UnknownCipher
+            | Self::InvalidKeyLength
+            | Self::InvalidKeyLengthMessage(..)
+            | Self::InvalidKeyType(..)
+            | Self::InvalidIv
+            | Self::InvalidAuthTag(..)
+            | Self::InvalidMessageLength
+            | Self::TimingSafeEqualLength
+            | Self::InvalidScryptParams(..)
+            | Self::ScryptInvalidParameter
+            | Self::InvalidCurve
+            | Self::EcdhInvalidFormat(..)
+            | Self::EcdhInvalidPublicKey
+            | Self::OperationFailed(..)
+            | Self::InvalidKeyObjectType(..)
+            | Self::IncompatibleKeyOptions(..)
+            | Self::IncompatibleKey(..)
+            | Self::InvalidJwk
+            | Self::JwkUnsupportedKeyType
+            | Self::UnknownDhGroup
+            | Self::SignKeyRequired
+            | Self::EngineUnknown(..)
+            | Self::UnsupportedOperation
+            | Self::MissingPassphrase
+            | Self::FeatureUnavailable(..)
+            | Self::Plain(..)
+            | Self::PlainType(..) => return None,
         })
     }
 
@@ -182,7 +303,22 @@ impl CryptoError<'_> {
             | Self::InvalidMessageLength
             | Self::TimingSafeEqualLength
             | Self::InvalidScryptParams(_) => ErrorClass::RangeError,
-            _ => ErrorClass::Error,
+            Self::InvalidDigestUsed
+            | Self::InvalidState(..)
+            | Self::InvalidStateMessage(..)
+            | Self::UnknownCipher
+            | Self::ScryptInvalidParameter
+            | Self::EcdhInvalidPublicKey
+            | Self::OperationFailed(..)
+            | Self::IncompatibleKeyOptions(..)
+            | Self::IncompatibleKey(..)
+            | Self::JwkUnsupportedKeyType
+            | Self::UnknownDhGroup
+            | Self::SignKeyRequired
+            | Self::EngineUnknown(..)
+            | Self::UnsupportedOperation
+            | Self::FeatureUnavailable(..)
+            | Self::Plain(..) => ErrorClass::Error,
         }
     }
 
@@ -214,7 +350,41 @@ impl CryptoError<'_> {
             Self::FeatureUnavailable(feature) => {
                 format!("{feature} is not available on this platform")
             }
-            _ => return None,
+            Self::InvalidDigest(..)
+            | Self::InvalidDigestUsed
+            | Self::InvalidState(..)
+            | Self::InvalidStateMessage(..)
+            | Self::UnknownCipher
+            | Self::InvalidKeyLength
+            | Self::InvalidKeyLengthMessage(..)
+            | Self::InvalidKeyType(..)
+            | Self::InvalidIv
+            | Self::InvalidAuthTag(..)
+            | Self::InvalidMessageLength
+            | Self::TimingSafeEqualLength
+            | Self::InvalidScryptParams(..)
+            | Self::ScryptInvalidParameter
+            | Self::InvalidCurve
+            | Self::EcdhInvalidPublicKey
+            | Self::OperationFailed(..)
+            | Self::InvalidJwk
+            | Self::JwkUnsupportedKeyType
+            | Self::UnknownDhGroup
+            | Self::SignKeyRequired
+            | Self::UnsupportedOperation
+            | Self::MissingPassphrase
+            | Self::MissingOption(..)
+            | Self::MissingArgs(..)
+            | Self::InvalidThis(..)
+            | Self::IllegalConstructor
+            | Self::UnknownEncoding(..)
+            | Self::InvalidArgTypeMessage(..)
+            | Self::IncompatibleOptionPair(..)
+            | Self::MissingOptionMessage(..)
+            | Self::MissingArgsMessage(..)
+            | Self::InvalidArgValueMessage(..)
+            | Self::Plain(..)
+            | Self::PlainType(..) => return None,
         })
     }
 
@@ -239,7 +409,31 @@ impl CryptoError<'_> {
             | Self::PlainType(message) => (*message).to_owned(),
             Self::InvalidDigest(None) => "Invalid digest".to_owned(),
             Self::InvalidState(None) => "Invalid state".to_owned(),
-            _ => return None,
+            Self::InvalidDigest(..)
+            | Self::InvalidDigestUsed
+            | Self::InvalidState(..)
+            | Self::UnknownCipher
+            | Self::InvalidKeyLength
+            | Self::InvalidIv
+            | Self::InvalidMessageLength
+            | Self::TimingSafeEqualLength
+            | Self::InvalidScryptParams(..)
+            | Self::ScryptInvalidParameter
+            | Self::InvalidCurve
+            | Self::EcdhInvalidFormat(..)
+            | Self::EcdhInvalidPublicKey
+            | Self::InvalidKeyObjectType(..)
+            | Self::IncompatibleKeyOptions(..)
+            | Self::IncompatibleKey(..)
+            | Self::InvalidJwk
+            | Self::JwkUnsupportedKeyType
+            | Self::UnknownDhGroup
+            | Self::SignKeyRequired
+            | Self::EngineUnknown(..)
+            | Self::UnsupportedOperation
+            | Self::MissingPassphrase
+            | Self::FeatureUnavailable(..)
+            | Self::IllegalConstructor => return None,
         })
     }
 
@@ -257,7 +451,39 @@ impl CryptoError<'_> {
             Self::InvalidScryptParams(None) => "Invalid scrypt params".to_owned(),
             Self::ScryptInvalidParameter => "Invalid scrypt parameter".to_owned(),
             Self::InvalidCurve => "Invalid EC curve name".to_owned(),
-            _ => return None,
+            Self::InvalidDigest(..)
+            | Self::InvalidState(..)
+            | Self::InvalidStateMessage(..)
+            | Self::InvalidKeyLengthMessage(..)
+            | Self::InvalidKeyType(..)
+            | Self::InvalidAuthTag(..)
+            | Self::InvalidScryptParams(..)
+            | Self::EcdhInvalidFormat(..)
+            | Self::EcdhInvalidPublicKey
+            | Self::OperationFailed(..)
+            | Self::InvalidKeyObjectType(..)
+            | Self::IncompatibleKeyOptions(..)
+            | Self::IncompatibleKey(..)
+            | Self::InvalidJwk
+            | Self::JwkUnsupportedKeyType
+            | Self::UnknownDhGroup
+            | Self::SignKeyRequired
+            | Self::EngineUnknown(..)
+            | Self::UnsupportedOperation
+            | Self::MissingPassphrase
+            | Self::FeatureUnavailable(..)
+            | Self::MissingOption(..)
+            | Self::MissingArgs(..)
+            | Self::InvalidThis(..)
+            | Self::IllegalConstructor
+            | Self::UnknownEncoding(..)
+            | Self::InvalidArgTypeMessage(..)
+            | Self::IncompatibleOptionPair(..)
+            | Self::MissingOptionMessage(..)
+            | Self::MissingArgsMessage(..)
+            | Self::InvalidArgValueMessage(..)
+            | Self::Plain(..)
+            | Self::PlainType(..) => return None,
         })
     }
 
@@ -272,7 +498,39 @@ impl CryptoError<'_> {
             Self::UnsupportedOperation => "Unsupported crypto operation".to_owned(),
             Self::MissingPassphrase => "Passphrase required for encrypted key".to_owned(),
             Self::IllegalConstructor => "Illegal constructor".to_owned(),
-            _ => return None,
+            Self::InvalidDigest(..)
+            | Self::InvalidDigestUsed
+            | Self::InvalidState(..)
+            | Self::InvalidStateMessage(..)
+            | Self::UnknownCipher
+            | Self::InvalidKeyLength
+            | Self::InvalidKeyLengthMessage(..)
+            | Self::InvalidKeyType(..)
+            | Self::InvalidIv
+            | Self::InvalidAuthTag(..)
+            | Self::InvalidMessageLength
+            | Self::TimingSafeEqualLength
+            | Self::InvalidScryptParams(..)
+            | Self::ScryptInvalidParameter
+            | Self::InvalidCurve
+            | Self::EcdhInvalidFormat(..)
+            | Self::OperationFailed(..)
+            | Self::InvalidKeyObjectType(..)
+            | Self::IncompatibleKeyOptions(..)
+            | Self::IncompatibleKey(..)
+            | Self::EngineUnknown(..)
+            | Self::FeatureUnavailable(..)
+            | Self::MissingOption(..)
+            | Self::MissingArgs(..)
+            | Self::InvalidThis(..)
+            | Self::UnknownEncoding(..)
+            | Self::InvalidArgTypeMessage(..)
+            | Self::IncompatibleOptionPair(..)
+            | Self::MissingOptionMessage(..)
+            | Self::MissingArgsMessage(..)
+            | Self::InvalidArgValueMessage(..)
+            | Self::Plain(..)
+            | Self::PlainType(..) => return None,
         })
     }
 }

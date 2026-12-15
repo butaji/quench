@@ -82,7 +82,9 @@ fn next(kind: Kind, step: Step) -> Step {
         Step::AfterEach(_) => only_for(kind == Kind::Test, Step::After(0)),
         Step::OwnBefore(_) => Step::Children,
         Step::Children => Step::After(0),
-        _ => Step::Finishing,
+        Step::After(..)
+        | Step::Finishing
+        | Step::Finished { .. } => Step::Finishing,
     }
 }
 
@@ -424,7 +426,8 @@ pub(super) fn pump(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
         }
         Kind::Root if step == Step::Pending => drive(c, id),
         _ if step == Step::Children => drive(c, id),
-        _ => Ok(()),
+        Kind::Root
+        | Kind::Suite => Ok(()),
     }
 }
 

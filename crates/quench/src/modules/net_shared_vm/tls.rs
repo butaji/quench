@@ -74,6 +74,6 @@ pub(crate) fn receive_tls(transport: &mut Transport, id: u64, bytes: &[u8]) {
 pub(crate) fn tls_info(transport: &Transport, id: u64) -> Option<&openssl::ssl::SslRef> {
     match &transport.sockets.get(&id)?.stream {
         SocketStream::Encrypted(tls) => Some(tls.ssl()),
-        _ => None,
+        SocketStream::Plain(..) => None,
     }
 }

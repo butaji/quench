@@ -294,7 +294,15 @@ fn component_text(url: &Url, component: Component) -> String {
         Component::Href => url.as_str().to_owned(),
         Component::Origin => url.origin().ascii_serialization(),
         Component::SearchParams => String::new(),
-        _ => quirks_text(url, component).to_owned(),
+        Component::Protocol
+        | Component::Username
+        | Component::Password
+        | Component::Host
+        | Component::Hostname
+        | Component::Port
+        | Component::Pathname
+        | Component::Search
+        | Component::Hash => quirks_text(url, component).to_owned(),
     }
 }
 
@@ -311,7 +319,10 @@ fn quirks_text(url: &Url, component: Component) -> &str {
         Component::Port => quirks::port(url),
         Component::Pathname => quirks::pathname(url),
         Component::Search => quirks::search(url),
-        _ => quirks::hash(url),
+        Component::Href
+        | Component::Origin
+        | Component::SearchParams
+        | Component::Hash => quirks::hash(url),
     }
 }
 
@@ -375,7 +386,12 @@ fn apply_setter(
             Ok(true)
         }
         Component::Origin | Component::SearchParams => Ok(false),
-        _ => Ok(set_checked(url, component, value)),
+        Component::Protocol
+        | Component::Username
+        | Component::Password
+        | Component::Host
+        | Component::Hostname
+        | Component::Port => Ok(set_checked(url, component, value)),
     }
 }
 
@@ -396,7 +412,16 @@ fn set_unchecked(url: &mut Url, component: Component, value: &str) {
     match component {
         Component::Pathname => quirks::set_pathname(url, value),
         Component::Search => quirks::set_search(url, value),
-        _ => quirks::set_hash(url, value),
+        Component::Href
+        | Component::Origin
+        | Component::Protocol
+        | Component::Username
+        | Component::Password
+        | Component::Host
+        | Component::Hostname
+        | Component::Port
+        | Component::SearchParams
+        | Component::Hash => quirks::set_hash(url, value),
     }
 }
 
@@ -409,7 +434,13 @@ fn set_checked(url: &mut Url, component: Component, value: &str) -> bool {
         Component::Password => quirks::set_password(url, value),
         Component::Host => quirks::set_host(url, value),
         Component::Hostname => quirks::set_hostname(url, value),
-        _ => quirks::set_port(url, value),
+        Component::Href
+        | Component::Origin
+        | Component::Port
+        | Component::Pathname
+        | Component::Search
+        | Component::SearchParams
+        | Component::Hash => quirks::set_port(url, value),
     };
     applied.is_ok()
 }

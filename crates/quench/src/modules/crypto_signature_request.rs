@@ -151,7 +151,9 @@ impl Request {
     ) -> Result<Output, KeyError> {
         let digest_bytes = digest.hash(data, None).map_err(|error| match error {
             super::crypto_digest::DigestError::OpenSsl(stack) => KeyError::OpenSsl(stack),
-            _ => KeyError::Unsupported("RSA-PSS digest operation failed"),
+            super::crypto_digest::DigestError::Unsupported
+            | super::crypto_digest::DigestError::InvalidLength { .. }
+            | super::crypto_digest::DigestError::Allocation => KeyError::Unsupported("RSA-PSS digest operation failed"),
         })?;
         if self.verify {
             super::crypto_asymmetric_operations::verify_prehashed(

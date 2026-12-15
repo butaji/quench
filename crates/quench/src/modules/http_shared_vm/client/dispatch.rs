@@ -31,7 +31,29 @@ fn request_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Mem
             destroy_request(c, this, error)
         }
         Member::OnSocket => on_socket(c, this, args).map(|_| c.undefined()),
-        _ => option_member(c, this, args, which),
+        Member::DeferToConnect
+        | Member::SetTimeout
+        | Member::SetNoDelay
+        | Member::SetSocketKeepAlive
+        | Member::ClearTimeout
+        | Member::EmitAbort
+        | Member::OnSocketTick
+        | Member::SocketDestroyed
+        | Member::SocketClose
+        | Member::SocketError
+        | Member::SocketEnd
+        | Member::SocketData
+        | Member::SocketDrain
+        | Member::ResponseTimeout
+        | Member::RequestTimeout
+        | Member::ResponseEnd
+        | Member::RequestFinish
+        | Member::EmitFree
+        | Member::ListenSocketTimeout
+        | Member::SocketSetTimeout
+        | Member::DeferredOnSocket
+        | Member::DeferredCall
+        | Member::ConnectionCreated => option_member(c, this, args, which),
     }
 }
 
@@ -59,7 +81,30 @@ fn option_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Memb
             let callback = arg(c, args, 0);
             set_timeout(c, this, zero, callback).map(|_| c.undefined())
         }
-        _ => socket_member(c, this, args, which),
+        Member::Construct
+        | Member::Finish
+        | Member::ImplicitHeader
+        | Member::Abort
+        | Member::Destroy
+        | Member::OnSocket
+        | Member::EmitAbort
+        | Member::OnSocketTick
+        | Member::SocketDestroyed
+        | Member::SocketClose
+        | Member::SocketError
+        | Member::SocketEnd
+        | Member::SocketData
+        | Member::SocketDrain
+        | Member::ResponseTimeout
+        | Member::RequestTimeout
+        | Member::ResponseEnd
+        | Member::RequestFinish
+        | Member::EmitFree
+        | Member::ListenSocketTimeout
+        | Member::SocketSetTimeout
+        | Member::DeferredOnSocket
+        | Member::DeferredCall
+        | Member::ConnectionCreated => socket_member(c, this, args, which),
     }
 }
 
@@ -81,7 +126,26 @@ fn socket_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Memb
         Member::RequestTimeout => request_timeout(c, this).map(|_| c.undefined()),
         Member::ResponseEnd => response_end(c, this).map(|_| c.undefined()),
         Member::RequestFinish => request_finish(c, this).map(|_| c.undefined()),
-        _ => tick_member(c, args, which),
+        Member::Construct
+        | Member::Finish
+        | Member::ImplicitHeader
+        | Member::Abort
+        | Member::Destroy
+        | Member::OnSocket
+        | Member::DeferToConnect
+        | Member::SetTimeout
+        | Member::SetNoDelay
+        | Member::SetSocketKeepAlive
+        | Member::ClearTimeout
+        | Member::EmitAbort
+        | Member::OnSocketTick
+        | Member::SocketDestroyed
+        | Member::EmitFree
+        | Member::ListenSocketTimeout
+        | Member::SocketSetTimeout
+        | Member::DeferredOnSocket
+        | Member::DeferredCall
+        | Member::ConnectionCreated => tick_member(c, args, which),
     }
 }
 
@@ -100,7 +164,26 @@ fn tick_member(c: &mut Context<'_>, args: &[RootId], which: Member) -> Outcome {
         Member::DeferredOnSocket => deferred_on_socket_nt(c).map(|_| c.undefined()),
         Member::DeferredCall => deferred_call_nt(c).map(|_| c.undefined()),
         Member::ConnectionCreated => connection_created_nt(c, args).map(|_| c.undefined()),
-        _ => unreachable!("not a client tick"),
+        Member::Construct
+        | Member::Finish
+        | Member::ImplicitHeader
+        | Member::Abort
+        | Member::Destroy
+        | Member::OnSocket
+        | Member::DeferToConnect
+        | Member::SetTimeout
+        | Member::SetNoDelay
+        | Member::SetSocketKeepAlive
+        | Member::ClearTimeout
+        | Member::SocketClose
+        | Member::SocketError
+        | Member::SocketEnd
+        | Member::SocketData
+        | Member::SocketDrain
+        | Member::ResponseTimeout
+        | Member::RequestTimeout
+        | Member::ResponseEnd
+        | Member::RequestFinish => unreachable!("not a client tick"),
     }
 }
 

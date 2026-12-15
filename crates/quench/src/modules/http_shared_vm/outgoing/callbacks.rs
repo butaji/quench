@@ -12,7 +12,45 @@ pub(super) fn callback_member(c: &mut Context<'_>, args: &[RootId], member: Memb
         Member::UncorkSocket => uncork_socket(c),
         Member::SocketSetTimeout => socket_set_timeout(c, args),
         Member::SocketDestroy => socket_destroy(c, args),
-        _ => Ok(c.undefined()),
+        Member::Construct
+        | Member::Errored
+        | Member::Closed
+        | Member::WritableFinished
+        | Member::WritableObjectMode
+        | Member::WritableLength
+        | Member::WritableHighWaterMark
+        | Member::WritableCorked
+        | Member::Connection
+        | Member::SetConnection
+        | Member::RenderHeaders
+        | Member::Cork
+        | Member::Uncork
+        | Member::SetTimeout
+        | Member::Destroy
+        | Member::Send
+        | Member::WriteRaw
+        | Member::StoreHeader
+        | Member::SetHeader
+        | Member::SetHeaders
+        | Member::AppendHeader
+        | Member::GetHeader
+        | Member::GetHeaderNames
+        | Member::GetRawHeaderNames
+        | Member::GetHeaders
+        | Member::HasHeader
+        | Member::RemoveHeader
+        | Member::ImplicitHeader
+        | Member::HeadersSent
+        | Member::WritableEnded
+        | Member::WritableNeedDrain
+        | Member::Write
+        | Member::AddTrailers
+        | Member::End
+        | Member::Finish
+        | Member::Flush
+        | Member::FlushOutput
+        | Member::FlushHeaders
+        | Member::Pipe => Ok(c.undefined()),
     }
 }
 

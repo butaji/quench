@@ -74,7 +74,11 @@ fn fixed_key_error(error: KeyError) -> (Plain, codes::Code, &'static str) {
             codes::CRYPTO_INVALID_JWK,
             "Invalid JWK key",
         ),
-        _ => unreachable!("native_error reports the other key errors itself"),
+        KeyError::OpenSsl(..)
+        | KeyError::Unsupported(..)
+        | KeyError::UnsupportedPrivatePkcs1
+        | KeyError::InvalidCurve(..)
+        | KeyError::UnsupportedJwkCurve(..) => unreachable!("native_error reports the other key errors itself"),
     }
 }
 

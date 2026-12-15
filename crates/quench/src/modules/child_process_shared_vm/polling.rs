@@ -245,7 +245,12 @@ fn mark_terminal_streams(process: &mut SharedChildProcess, events: &[ChildProces
 fn record_exit(process: &mut SharedChildProcess, events: &[ChildProcessEvent]) -> Option<ExitFact> {
     let exit = events.iter().rev().find_map(|event| match event {
         ChildProcessEvent::Exit(code, signal) => Some((*code, signal.clone())),
-        _ => None,
+        ChildProcessEvent::Stdout(..)
+        | ChildProcessEvent::Stderr(..)
+        | ChildProcessEvent::ExtraStdout(..)
+        | ChildProcessEvent::StdoutEnd
+        | ChildProcessEvent::StderrEnd
+        | ChildProcessEvent::ExtraStdoutEnd(..) => None,
     })?;
     process.handle_phase = ChildHandlePhase::Closing(exit.clone());
     Some(exit)

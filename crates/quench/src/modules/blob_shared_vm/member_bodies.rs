@@ -43,7 +43,27 @@ fn construction_member(
     match member {
         Member::BlobConstruct => blob_construct(c, this, args),
         Member::FileConstruct => file_construct(c, this, args),
-        _ => unreachable!("only the constructors route to construction_member"),
+        Member::Size
+        | Member::Type
+        | Member::Slice
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Bytes
+        | Member::Stream
+        | Member::BlobInspect
+        | Member::Name
+        | Member::LastModified
+        | Member::FileInspect
+        | Member::ReadStep
+        | Member::TextDecode
+        | Member::BytesView
+        | Member::StreamStart
+        | Member::StreamPull
+        | Member::StreamCancel
+        | Member::StreamStep
+        | Member::CreateObjectUrl
+        | Member::RevokeObjectUrl
+        | Member::ResolveObjectUrl => unreachable!("only the constructors route to construction_member"),
     }
 }
 
@@ -110,7 +130,22 @@ fn blob_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId
         Member::Text => blob_text(c, this),
         Member::Bytes => blob_bytes(c, this),
         Member::Stream => blob_stream(c, this),
-        _ => unreachable!("only the Blob members route to blob_member"),
+        Member::BlobConstruct
+        | Member::FileConstruct
+        | Member::BlobInspect
+        | Member::Name
+        | Member::LastModified
+        | Member::FileInspect
+        | Member::ReadStep
+        | Member::TextDecode
+        | Member::BytesView
+        | Member::StreamStart
+        | Member::StreamPull
+        | Member::StreamCancel
+        | Member::StreamStep
+        | Member::CreateObjectUrl
+        | Member::RevokeObjectUrl
+        | Member::ResolveObjectUrl => unreachable!("only the Blob members route to blob_member"),
     }
 }
 
@@ -153,7 +188,25 @@ fn file_member(c: &mut Context<'_>, member: Member, this: RootId, args: &[RootId
         Member::BlobInspect => inspect_blob(c, this, args, false),
         Member::FileInspect => inspect_blob(c, this, args, true),
         Member::Name | Member::LastModified => file_field(c, this, member),
-        _ => unreachable!("only the inspect and File members route to file_member"),
+        Member::BlobConstruct
+        | Member::FileConstruct
+        | Member::Size
+        | Member::Type
+        | Member::Slice
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Bytes
+        | Member::Stream
+        | Member::ReadStep
+        | Member::TextDecode
+        | Member::BytesView
+        | Member::StreamStart
+        | Member::StreamPull
+        | Member::StreamCancel
+        | Member::StreamStep
+        | Member::CreateObjectUrl
+        | Member::RevokeObjectUrl
+        | Member::ResolveObjectUrl => unreachable!("only the inspect and File members route to file_member"),
     }
 }
 
@@ -180,7 +233,22 @@ fn stream_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Outcom
         Member::StreamPull => stream_pull(c),
         Member::StreamCancel => stream_cancel(c, args),
         Member::StreamStep => stream_step_member(c),
-        _ => unreachable!("only the stream members route to stream_member"),
+        Member::BlobConstruct
+        | Member::FileConstruct
+        | Member::Size
+        | Member::Type
+        | Member::Slice
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Bytes
+        | Member::Stream
+        | Member::BlobInspect
+        | Member::Name
+        | Member::LastModified
+        | Member::FileInspect
+        | Member::CreateObjectUrl
+        | Member::RevokeObjectUrl
+        | Member::ResolveObjectUrl => unreachable!("only the stream members route to stream_member"),
     }
 }
 
@@ -266,7 +334,26 @@ fn object_url_member(c: &mut Context<'_>, member: Member, args: &[RootId]) -> Ou
             let url = arg(c, args, 0);
             resolve_object_url(c, url)
         }
-        _ => unreachable!("only the object URL members route to object_url_member"),
+        Member::BlobConstruct
+        | Member::FileConstruct
+        | Member::Size
+        | Member::Type
+        | Member::Slice
+        | Member::ArrayBuffer
+        | Member::Text
+        | Member::Bytes
+        | Member::Stream
+        | Member::BlobInspect
+        | Member::Name
+        | Member::LastModified
+        | Member::FileInspect
+        | Member::ReadStep
+        | Member::TextDecode
+        | Member::BytesView
+        | Member::StreamStart
+        | Member::StreamPull
+        | Member::StreamCancel
+        | Member::StreamStep => unreachable!("only the object URL members route to object_url_member"),
     }
 }
 

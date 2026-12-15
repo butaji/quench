@@ -333,7 +333,32 @@ pub(super) fn controller_member(
             error_if_needed(c, controller, error)?;
             Ok(c.undefined())
         }
-        _ => Ok(c.undefined()),
+        Member::Construct
+        | Member::Locked
+        | Member::Abort
+        | Member::Close
+        | Member::GetWriter
+        | Member::Inspect
+        | Member::IsErrored
+        | Member::IsWritable
+        | Member::WriterConstruct
+        | Member::WriterClosed
+        | Member::WriterDesiredSize
+        | Member::WriterReady
+        | Member::WriterAbort
+        | Member::WriterClose
+        | Member::WriterReleaseLock
+        | Member::WriterWrite
+        | Member::WriterInspect
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::WriteFulfilled
+        | Member::WriteRejected
+        | Member::CloseFulfilled
+        | Member::CloseRejected
+        | Member::AbortFulfilled
+        | Member::AbortRejected => Ok(c.undefined()),
     }
 }
 
@@ -376,7 +401,34 @@ pub(super) fn controller_reaction(c: &mut Context<'_>, args: &[RootId], member: 
             advance_queue_if_needed(c, controller)?;
             Ok(c.undefined())
         }
-        _ => {
+        Member::Construct
+        | Member::Locked
+        | Member::Abort
+        | Member::Close
+        | Member::GetWriter
+        | Member::Inspect
+        | Member::IsErrored
+        | Member::IsWritable
+        | Member::WriterConstruct
+        | Member::WriterClosed
+        | Member::WriterDesiredSize
+        | Member::WriterReady
+        | Member::WriterAbort
+        | Member::WriterClose
+        | Member::WriterReleaseLock
+        | Member::WriterWrite
+        | Member::WriterInspect
+        | Member::ControllerConstruct
+        | Member::ControllerSignal
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::WriteRejected
+        | Member::CloseFulfilled
+        | Member::CloseRejected
+        | Member::AbortFulfilled
+        | Member::AbortRejected => {
             let [controller] = captured(c)?;
             let stream = get(c, controller, STREAM)?;
             if state(c, stream)? == State::Writable {

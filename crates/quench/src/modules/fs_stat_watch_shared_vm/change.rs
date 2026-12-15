@@ -77,7 +77,7 @@ fn present_transition(
     let old = match previous {
         PollState::Present(old) => Some(old),
         PollState::Missing(_, old) => old,
-        _ => None,
+        PollState::Initial => None,
     };
     let notification = change.then(|| Change {
         watcher: active.watcher,

@@ -145,7 +145,8 @@ fn check(c: &mut Context<'_>, this: RootId, args: &[RootId], kind: Check) -> Out
     let text = string_argument(c, name, argument)?;
     let flags = match kind {
         Check::Ip => 0,
-        _ => check_flags(c, options)?,
+        Check::Host
+        | Check::Email => check_flags(c, options)?,
     };
     let cert = certificate(c, this)?;
     match matched_name(&cert, kind, &text, flags) {
@@ -175,7 +176,13 @@ pub(crate) fn check_issued(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
     let cert = certificate(c, this)?;
     let Some(issuer) = with_native(c, other, |native| match native {
         Native::Certificate(Certificate(certificate)) => Some(certificate.clone()),
-        _ => None,
+        Native::Cipher(..)
+        | Native::Signer(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::DiffieHellman(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })?
     .flatten() else {
         return Err(errors::invalid_type(

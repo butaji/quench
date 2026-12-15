@@ -169,7 +169,15 @@ fn property(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Member) 
         Member::ReturnArrays => set_flag(c, this, args, "returnArrays", |entry, on| {
             entry.return_arrays = on
         }),
-        _ => Err(throw_coded_error(
+        Member::Construct
+        | Member::Run
+        | Member::Get
+        | Member::All
+        | Member::Iterate
+        | Member::Columns
+        | Member::IterNext
+        | Member::IterReturn
+        | Member::IterSelf => Err(throw_coded_error(
             c,
             crate::modules::codes::ILLEGAL_CONSTRUCTOR,
             "Illegal constructor",
@@ -265,7 +273,18 @@ fn drive(
             }
             Output::Rows(rows)
         }
-        _ => {
+        Member::Construct
+        | Member::Run
+        | Member::Iterate
+        | Member::Columns
+        | Member::SourceSql
+        | Member::ExpandedSql
+        | Member::ReadBigInts
+        | Member::AllowBareNamed
+        | Member::ReturnArrays
+        | Member::IterNext
+        | Member::IterReturn
+        | Member::IterSelf => {
             while next_row(io, stmt)? {}
             Output::Run {
                 changes: connection.changes(),

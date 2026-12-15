@@ -30,7 +30,32 @@ pub(crate) fn member(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
         | Member::ControllerEnqueue
         | Member::ControllerError
         | Member::ControllerInspect => controller_member(c, this, args, member),
-        _ => member_rest(c, this, args, member),
+        Member::From
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => member_rest(c, this, args, member),
     }
 }
 
@@ -63,7 +88,30 @@ fn member_rest(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Membe
         | Member::FromCancel
         | Member::FromCanceled
         | Member::FromSyncNext => from_member(c, args, member),
-        _ => unreachable!("routed to the member groups"),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect => unreachable!("routed to the member groups"),
     }
 }
 
@@ -88,7 +136,53 @@ fn constructor_member(
             crate::modules::util_shared_vm::require_new(c, Brand::DefaultController.name(), None)?;
             Err(throw(c, WebError::IllegalConstructor))
         }
-        _ => unreachable!("routed to the constructors"),
+        Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => unreachable!("routed to the constructors"),
     }
 }
 
@@ -112,7 +206,45 @@ fn stream_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
         Member::IsDisturbed | Member::IsErrored | Member::IsReadable => {
             stream_flag(c, this, member)
         }
-        _ => unreachable!("routed to the stream members"),
+        Member::Construct
+        | Member::From
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => unreachable!("routed to the stream members"),
     }
 }
 
@@ -134,7 +266,54 @@ fn stream_flag(c: &mut Context<'_>, this: RootId, member: Member) -> Outcome {
     let value = match member {
         Member::IsDisturbed => flag(c, stream, DISTURBED)?,
         Member::IsErrored => state(c, stream)? == State::Errored,
-        _ => state(c, stream)? == State::Readable,
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => state(c, stream)? == State::Readable,
     };
     Ok(c.boolean(value))
 }
@@ -155,7 +334,51 @@ fn reader_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: Mem
             &["stream", "readRequests", "close"],
             args,
         ),
-        _ => unreachable!("routed to the reader members"),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => unreachable!("routed to the reader members"),
     }
 }
 
@@ -188,7 +411,51 @@ fn controller_member(
             let data = c.object_rooted()?;
             custom_inspect(c, this, Brand::DefaultController.name(), data, args)
         }
-        _ => unreachable!("routed to the controller members"),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => unreachable!("routed to the controller members"),
     }
 }
 
@@ -224,7 +491,49 @@ fn callback_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outc
             }
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the controller callbacks"),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => unreachable!("routed to the controller callbacks"),
     }
 }
 
@@ -260,7 +569,49 @@ fn iterator_member(c: &mut Context<'_>, this: RootId, args: &[RootId], member: M
             fail(c, promise, failure)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the iterator members"),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => unreachable!("routed to the iterator members"),
     }
 }
 
@@ -302,7 +653,50 @@ fn tee_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome {
             tee_reader_error(c, tee, failure)?;
             Ok(c.undefined())
         }
-        _ => unreachable!("routed to the tee members"),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::From
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::FromPull
+        | Member::FromPulled
+        | Member::FromCancel
+        | Member::FromCanceled
+        | Member::FromSyncNext => unreachable!("routed to the tee members"),
     }
 }
 
@@ -336,6 +730,49 @@ fn from_member(c: &mut Context<'_>, args: &[RootId], member: Member) -> Outcome 
             let done = c.truthy_rooted(done)?;
             read_result(c, value, done)
         }
-        _ => unreachable!("routed to the from members"),
+        Member::Construct
+        | Member::Locked
+        | Member::Cancel
+        | Member::GetReader
+        | Member::PipeThrough
+        | Member::PipeTo
+        | Member::Tee
+        | Member::Values
+        | Member::Inspect
+        | Member::IsDisturbed
+        | Member::IsErrored
+        | Member::IsReadable
+        | Member::ReaderConstruct
+        | Member::ReaderRead
+        | Member::ReaderReleaseLock
+        | Member::ReaderClosed
+        | Member::ReaderCancel
+        | Member::ReaderInspect
+        | Member::ControllerConstruct
+        | Member::ControllerDesiredSize
+        | Member::ControllerClose
+        | Member::ControllerEnqueue
+        | Member::ControllerError
+        | Member::ControllerInspect
+        | Member::ErrorFunction
+        | Member::Nop
+        | Member::StartFulfilled
+        | Member::StartRejected
+        | Member::PullFulfilled
+        | Member::PullRejected
+        | Member::Ignore
+        | Member::IteratorNext
+        | Member::IteratorReturn
+        | Member::IteratorSelf
+        | Member::IteratorNextSteps
+        | Member::IteratorReturnSteps
+        | Member::IteratorReturnFulfilled
+        | Member::IteratorReturnRejected
+        | Member::TeePull
+        | Member::TeeCancel1
+        | Member::TeeCancel2
+        | Member::TeeChunk
+        | Member::TeeClose
+        | Member::TeeReaderError => unreachable!("routed to the from members"),
     }
 }

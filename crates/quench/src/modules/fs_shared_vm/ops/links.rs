@@ -74,7 +74,50 @@ pub(super) fn symlink(c: &mut Context<'_>, args: &[RootId]) -> Call {
 pub(super) fn link(c: &mut Context<'_>, args: &[RootId], op: Op) -> Call {
     let (from, to, name) = match op {
         Op::Link => ("existingPath", "newPath", "link"),
-        _ => ("oldPath", "newPath", "rename"),
+        Op::Access
+        | Op::Exists
+        | Op::Chmod
+        | Op::Fchmod
+        | Op::Lchmod
+        | Op::Chown
+        | Op::Fchown
+        | Op::Lchown
+        | Op::Utimes
+        | Op::Futimes
+        | Op::Lutimes
+        | Op::Stat
+        | Op::Fstat
+        | Op::Lstat
+        | Op::Statfs
+        | Op::Readdir
+        | Op::Mkdir
+        | Op::Rmdir
+        | Op::Rm
+        | Op::Mkdtemp
+        | Op::MkdtempDisposable
+        | Op::CopyFile
+        | Op::Cp
+        | Op::Symlink
+        | Op::Rename
+        | Op::Unlink
+        | Op::Readlink
+        | Op::Realpath
+        | Op::RealpathNative
+        | Op::Truncate
+        | Op::Ftruncate
+        | Op::Open
+        | Op::Close
+        | Op::Read
+        | Op::Write
+        | Op::Readv
+        | Op::Writev
+        | Op::Fsync
+        | Op::Fdatasync
+        | Op::ReadFile
+        | Op::WriteFile
+        | Op::AppendFile
+        | Op::Opendir
+        | Op::Glob => ("oldPath", "newPath", "rename"),
     };
     let source = args::path(c, args[0], from)?;
     let destination = args::path(c, args[1], to)?;

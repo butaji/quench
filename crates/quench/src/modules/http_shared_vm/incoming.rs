@@ -127,7 +127,19 @@ fn head_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Member
             let (error, callback) = (arg(c, args, 0), arg(c, args, 1));
             destroy(c, this, error, callback).map(|_| c.undefined())
         }
-        _ => field_member(c, this, args, which),
+        Member::Headers
+        | Member::SetHeaders
+        | Member::HeadersDistinct
+        | Member::SetHeadersDistinct
+        | Member::Trailers
+        | Member::SetTrailers
+        | Member::TrailersDistinct
+        | Member::SetTrailersDistinct
+        | Member::AddHeaderLines
+        | Member::AddHeaderLine
+        | Member::AddHeaderLineDistinct
+        | Member::SocketFinished
+        | Member::DestroyDone => field_member(c, this, args, which),
     }
 }
 
@@ -142,7 +154,18 @@ fn field_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Membe
         Member::SetHeadersDistinct => set_folded(c, this, Fold::HeadersDistinct, args),
         Member::SetTrailers => set_folded(c, this, Fold::Trailers, args),
         Member::SetTrailersDistinct => set_folded(c, this, Fold::TrailersDistinct, args),
-        _ => header_member(c, this, args, which),
+        Member::Construct
+        | Member::Connection
+        | Member::SetConnection
+        | Member::SetTimeout
+        | Member::Read
+        | Member::Destroy
+        | Member::AddHeaderLines
+        | Member::AddHeaderLine
+        | Member::AddHeaderLineDistinct
+        | Member::Dump
+        | Member::SocketFinished
+        | Member::DestroyDone => header_member(c, this, args, which),
     }
 }
 
@@ -163,7 +186,21 @@ fn header_member(c: &mut Context<'_>, this: RootId, args: &[RootId], which: Memb
         }
         Member::SocketFinished => socket_finished(c, args).map(|_| c.undefined()),
         Member::DestroyDone => destroy_done(c).map(|_| c.undefined()),
-        _ => unreachable!("not an incoming member"),
+        Member::Construct
+        | Member::Connection
+        | Member::SetConnection
+        | Member::Headers
+        | Member::SetHeaders
+        | Member::HeadersDistinct
+        | Member::SetHeadersDistinct
+        | Member::Trailers
+        | Member::SetTrailers
+        | Member::TrailersDistinct
+        | Member::SetTrailersDistinct
+        | Member::SetTimeout
+        | Member::Read
+        | Member::Destroy
+        | Member::Dump => unreachable!("not an incoming member"),
     }
 }
 

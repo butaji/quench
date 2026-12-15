@@ -137,7 +137,12 @@ fn state<R>(
 ) -> Result<R, RootedError> {
     with_variant(c, this, |native| match native {
         Native::Cipher(state) => Some(f(state)),
-        _ => None,
+        Native::Signer(..)
+        | Native::Key(..)
+        | Native::Ecdh(..)
+        | Native::DiffieHellman(..)
+        | Native::Certificate(..)
+        | Native::CryptoKey(..) => None,
     })
 }
 

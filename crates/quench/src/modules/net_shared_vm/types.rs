@@ -211,7 +211,8 @@ impl Listener {
     pub(super) fn socket(&self) -> Option<&ListenerSocket> {
         match &self.state {
             ListenerState::Open(socket) => Some(socket),
-            _ => None,
+            ListenerState::CloseRequested
+            | ListenerState::Closing => None,
         }
     }
 }

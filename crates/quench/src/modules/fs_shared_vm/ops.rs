@@ -304,7 +304,43 @@ impl Op {
             Self::Chown => attributes::chown(c, args, Some(Follow::Yes)),
             Self::Lchown => attributes::chown(c, args, Some(Follow::No)),
             Self::Fchown => attributes::chown(c, args, None),
-            _ => return None,
+            Self::Utimes
+            | Self::Futimes
+            | Self::Lutimes
+            | Self::Stat
+            | Self::Fstat
+            | Self::Lstat
+            | Self::Statfs
+            | Self::Readdir
+            | Self::Mkdir
+            | Self::Rmdir
+            | Self::Rm
+            | Self::Mkdtemp
+            | Self::MkdtempDisposable
+            | Self::CopyFile
+            | Self::Cp
+            | Self::Symlink
+            | Self::Link
+            | Self::Rename
+            | Self::Unlink
+            | Self::Readlink
+            | Self::Realpath
+            | Self::RealpathNative
+            | Self::Truncate
+            | Self::Ftruncate
+            | Self::Open
+            | Self::Close
+            | Self::Read
+            | Self::Write
+            | Self::Readv
+            | Self::Writev
+            | Self::Fsync
+            | Self::Fdatasync
+            | Self::ReadFile
+            | Self::WriteFile
+            | Self::AppendFile
+            | Self::Opendir
+            | Self::Glob => return None,
         })
     }
 
@@ -318,7 +354,44 @@ impl Op {
             Self::Lstat => inspect::stat(c, args, Follow::No, flavor),
             Self::Fstat => inspect::fstat(c, args),
             Self::Statfs => inspect::statfs(c, args),
-            _ => return None,
+            Self::Access
+            | Self::Exists
+            | Self::Chmod
+            | Self::Fchmod
+            | Self::Lchmod
+            | Self::Chown
+            | Self::Fchown
+            | Self::Lchown
+            | Self::Readdir
+            | Self::Mkdir
+            | Self::Rmdir
+            | Self::Rm
+            | Self::Mkdtemp
+            | Self::MkdtempDisposable
+            | Self::CopyFile
+            | Self::Cp
+            | Self::Symlink
+            | Self::Link
+            | Self::Rename
+            | Self::Unlink
+            | Self::Readlink
+            | Self::Realpath
+            | Self::RealpathNative
+            | Self::Truncate
+            | Self::Ftruncate
+            | Self::Open
+            | Self::Close
+            | Self::Read
+            | Self::Write
+            | Self::Readv
+            | Self::Writev
+            | Self::Fsync
+            | Self::Fdatasync
+            | Self::ReadFile
+            | Self::WriteFile
+            | Self::AppendFile
+            | Self::Opendir
+            | Self::Glob => return None,
         })
     }
 
@@ -333,7 +406,43 @@ impl Op {
             Self::MkdtempDisposable => temporary::mkdtemp_disposable(c, args, flavor),
             Self::Opendir => super::dir::opendir(c, args),
             Self::Glob => super::glob::glob(c, args),
-            _ => return None,
+            Self::Access
+            | Self::Exists
+            | Self::Chmod
+            | Self::Fchmod
+            | Self::Lchmod
+            | Self::Chown
+            | Self::Fchown
+            | Self::Lchown
+            | Self::Utimes
+            | Self::Futimes
+            | Self::Lutimes
+            | Self::Stat
+            | Self::Fstat
+            | Self::Lstat
+            | Self::Statfs
+            | Self::CopyFile
+            | Self::Cp
+            | Self::Symlink
+            | Self::Link
+            | Self::Rename
+            | Self::Unlink
+            | Self::Readlink
+            | Self::Realpath
+            | Self::RealpathNative
+            | Self::Truncate
+            | Self::Ftruncate
+            | Self::Open
+            | Self::Close
+            | Self::Read
+            | Self::Write
+            | Self::Readv
+            | Self::Writev
+            | Self::Fsync
+            | Self::Fdatasync
+            | Self::ReadFile
+            | Self::WriteFile
+            | Self::AppendFile => return None,
         })
     }
 
@@ -349,7 +458,42 @@ impl Op {
             Self::Readlink => links::readlink(c, args),
             Self::Realpath => links::realpath(c, args, false),
             Self::RealpathNative => links::realpath(c, args, true),
-            _ => return None,
+            Self::Access
+            | Self::Exists
+            | Self::Chmod
+            | Self::Fchmod
+            | Self::Lchmod
+            | Self::Chown
+            | Self::Fchown
+            | Self::Lchown
+            | Self::Utimes
+            | Self::Futimes
+            | Self::Lutimes
+            | Self::Stat
+            | Self::Fstat
+            | Self::Lstat
+            | Self::Statfs
+            | Self::Readdir
+            | Self::Mkdir
+            | Self::Rmdir
+            | Self::Rm
+            | Self::Mkdtemp
+            | Self::MkdtempDisposable
+            | Self::Truncate
+            | Self::Ftruncate
+            | Self::Open
+            | Self::Close
+            | Self::Read
+            | Self::Write
+            | Self::Readv
+            | Self::Writev
+            | Self::Fsync
+            | Self::Fdatasync
+            | Self::ReadFile
+            | Self::WriteFile
+            | Self::AppendFile
+            | Self::Opendir
+            | Self::Glob => return None,
         })
     }
 
@@ -362,7 +506,45 @@ impl Op {
             Self::Close => descriptors::close(c, args),
             Self::Fsync => descriptors::sync(c, args, false),
             Self::Fdatasync => descriptors::sync(c, args, true),
-            _ => return None,
+            Self::Access
+            | Self::Exists
+            | Self::Chmod
+            | Self::Fchmod
+            | Self::Lchmod
+            | Self::Chown
+            | Self::Fchown
+            | Self::Lchown
+            | Self::Utimes
+            | Self::Futimes
+            | Self::Lutimes
+            | Self::Stat
+            | Self::Fstat
+            | Self::Lstat
+            | Self::Statfs
+            | Self::Readdir
+            | Self::Mkdir
+            | Self::Rmdir
+            | Self::Rm
+            | Self::Mkdtemp
+            | Self::MkdtempDisposable
+            | Self::CopyFile
+            | Self::Cp
+            | Self::Symlink
+            | Self::Link
+            | Self::Rename
+            | Self::Unlink
+            | Self::Readlink
+            | Self::Realpath
+            | Self::RealpathNative
+            | Self::Read
+            | Self::Write
+            | Self::Readv
+            | Self::Writev
+            | Self::ReadFile
+            | Self::WriteFile
+            | Self::AppendFile
+            | Self::Opendir
+            | Self::Glob => return None,
         })
     }
 
@@ -382,7 +564,44 @@ impl Op {
             Self::ReadFile => file::read_file(c, args, flavor),
             Self::WriteFile => file::write_file(c, args, false),
             Self::AppendFile => file::write_file(c, args, true),
-            _ => return None,
+            Self::Access
+            | Self::Exists
+            | Self::Chmod
+            | Self::Fchmod
+            | Self::Lchmod
+            | Self::Chown
+            | Self::Fchown
+            | Self::Lchown
+            | Self::Utimes
+            | Self::Futimes
+            | Self::Lutimes
+            | Self::Stat
+            | Self::Fstat
+            | Self::Lstat
+            | Self::Statfs
+            | Self::Readdir
+            | Self::Mkdir
+            | Self::Rmdir
+            | Self::Rm
+            | Self::Mkdtemp
+            | Self::MkdtempDisposable
+            | Self::CopyFile
+            | Self::Cp
+            | Self::Symlink
+            | Self::Link
+            | Self::Rename
+            | Self::Unlink
+            | Self::Readlink
+            | Self::Realpath
+            | Self::RealpathNative
+            | Self::Truncate
+            | Self::Ftruncate
+            | Self::Open
+            | Self::Close
+            | Self::Fsync
+            | Self::Fdatasync
+            | Self::Opendir
+            | Self::Glob => return None,
         })
     }
 }

@@ -90,7 +90,9 @@ impl WorkerControl {
         }
         match &mut state.lifecycle {
             Lifecycle::Exited { exit: Some(exit) } => exit.error.take(),
-            _ => None,
+            Lifecycle::Starting { .. }
+            | Lifecycle::Online { .. }
+            | Lifecycle::Exited { .. } => None,
         }
     }
 
@@ -106,7 +108,9 @@ impl WorkerControl {
             {
                 exit.take().map(|exit| exit.code)
             }
-            _ => None,
+            Lifecycle::Starting { .. }
+            | Lifecycle::Online { .. }
+            | Lifecycle::Exited { .. } => None,
         }
     }
 

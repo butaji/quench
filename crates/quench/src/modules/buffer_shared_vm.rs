@@ -198,7 +198,8 @@ pub(crate) fn allocate_before_library(
 fn allocate_pooled(c: &mut Context<'_>, fast: RootId, size: usize) -> Result<RootId, RootedError> {
     let state = match node_state(c).borrow().modules.buffer_pool {
         PoolOwner::Host(state) => Some(state),
-        _ => None,
+        PoolOwner::Unborn
+        | PoolOwner::Library => None,
     };
     let mut state = match state {
         Some(state) => state,

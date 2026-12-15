@@ -205,7 +205,10 @@ fn encode_raw(
     use super::super::crypto_keypair_request::OutputEncoding;
     let raw = match encoding {
         OutputEncoding::RawPublic { compressed } => key.raw_public(compressed),
-        _ => key.raw_private(),
+        OutputEncoding::Bytes(..)
+        | OutputEncoding::Jwk
+        | OutputEncoding::RawPrivate
+        | OutputEncoding::RawSeed => key.raw_private(),
     };
     let bytes = Material::new(raw.map_err(|error| native_error(c, Failure::KeyPair(error)))?);
     super::super::buffer_shared_vm::from_bytes(c, &bytes)

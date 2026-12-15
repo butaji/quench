@@ -36,7 +36,19 @@ fn signature_settings(
             options.padding = Some(openssl::rsa::Padding::PKCS1);
             algorithm.hash
         }
-        _ => None,
+        Algorithm::RsaOaep
+        | Algorithm::Ecdh
+        | Algorithm::AesCtr
+        | Algorithm::AesCbc
+        | Algorithm::AesGcm
+        | Algorithm::AesKw
+        | Algorithm::Hmac
+        | Algorithm::Ed25519
+        | Algorithm::Ed448
+        | Algorithm::X25519
+        | Algorithm::X448
+        | Algorithm::Pbkdf2
+        | Algorithm::Hkdf => None,
     };
     Ok((hash, options))
 }

@@ -214,7 +214,7 @@ pub(crate) fn create_hash(
             .value
         {
             Value::Hash(state) => state.copy(output_length),
-            _ => return Err(fail(c, "Invalid native hash copy source")),
+            Value::Hmac(..) => return Err(fail(c, "Invalid native hash copy source")),
         };
         result.map_err(|error| errors::throw(c, Operation::Hash, error))?
     } else {

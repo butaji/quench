@@ -106,7 +106,11 @@ fn prototype_method(c: &mut Context<'_>, method: Member, this: RootId, args: &[R
             let parent = get(c, prototype, "_destroy")?;
             c.call_rooted(parent, this, &[error, callback])
         }
-        _ => unreachable!("not a prototype method"),
+        Member::Construct
+        | Member::Data
+        | Member::End
+        | Member::Error
+        | Member::Close => unreachable!("not a prototype method"),
     }
 }
 
@@ -138,7 +142,11 @@ fn listener_call(c: &mut Context<'_>, listener: Member, args: &[RootId]) -> Outc
             let [socket, _] = captured::<LISTENER_CAPTURES>(c)?;
             call_method(c, socket, "destroy", &[])
         }
-        _ => unreachable!("not a stream listener"),
+        Member::Construct
+        | Member::Read
+        | Member::Write
+        | Member::Final
+        | Member::Destroy => unreachable!("not a stream listener"),
     }
 }
 

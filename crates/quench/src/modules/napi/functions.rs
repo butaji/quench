@@ -130,7 +130,13 @@ fn property_key(
         .map_err(|_| Status::NameExpected)?;
     match value_type(c, name)? {
         ValueType::String | ValueType::Symbol => Ok(name),
-        _ => Err(Status::NameExpected),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Boolean
+        | ValueType::Number
+        | ValueType::BigInt
+        | ValueType::Object
+        | ValueType::Function => Err(Status::NameExpected),
     }
 }
 
@@ -246,7 +252,14 @@ fn arguments(env: &Env, argc: usize, argv: *const NapiValue) -> Result<Vec<RootI
 pub(super) fn callable(c: &mut Context<'_>, value: RootId) -> Result<RootId, Status> {
     match value_type(c, value)? {
         ValueType::Function => Ok(value),
-        _ => Err(Status::FunctionExpected),
+        ValueType::Undefined
+        | ValueType::Null
+        | ValueType::Boolean
+        | ValueType::Number
+        | ValueType::String
+        | ValueType::Symbol
+        | ValueType::BigInt
+        | ValueType::Object => Err(Status::FunctionExpected),
     }
 }
 

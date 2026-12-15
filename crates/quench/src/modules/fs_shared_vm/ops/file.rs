@@ -193,7 +193,8 @@ pub(crate) fn read_value(
         Encoding::Buffer if crate::modules::buffer_shared_vm::is_pooled(bytes.len()) => {
             unsafe_buffer(c, &bytes)
         }
-        _ => encoding.project(c, bytes),
+        Encoding::Buffer
+        | Encoding::Text(..) => encoding.project(c, bytes),
     }
 }
 
