@@ -1,18 +1,6 @@
 //! Lane semantics of own symbol proofs on accessor-bearing shapes, strict equality by kind, and
 //! class field defines on receivers with extras.
-use super::Vm;
-use crate::Engine;
-use crate::test_host::TestHost;
-use std::cell::RefCell;
-use std::rc::Rc;
-
-/// The lines `source` prints when it runs specialized in a fresh VM.
-fn printed_lines(source: &str, file: &str) -> Vec<String> {
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-    vm.execute(&Engine::specialize(source, file).unwrap()).unwrap();
-    output.take()
-}
+use crate::test_host::printed;
 
 #[test]
 fn class_fields_define_on_receivers_with_and_without_extras() {
@@ -34,7 +22,7 @@ for (let i = 0; i < 4; i++) {
 }
 print(out.join(','));
 "#;
-    let output = printed_lines(source, "class-field-extras.js");
+    let output = printed(source, "class-field-extras.js");
     assert_eq!(
         output,
         [r#"{"a":1,"b":2,"c":3,"d":4},0,E1,4,string,t,3,5,{"a":1,"b":2,"c":3}"#]
@@ -59,7 +47,7 @@ for (let round = 0; round < 3; round++) {
 }
 print(out.map(String).join(''));
 "#;
-    let output = printed_lines(source, "strict-equality-kinds.js");
+    let output = printed(source, "strict-equality-kinds.js");
     // Equal pairs: the diagonal (but NaN), the registered symbol, the BigInt and string pairs.
     let row = output[0].clone();
     let width = 21;
@@ -92,7 +80,7 @@ out.push(read(a, k), read(b, k));
 delete b[k]; out.push(String(read(b, k)), read(make(3), k));
 print(JSON.stringify(out));
 "#;
-    let output = printed_lines(source, "symbol-accessor-shapes.js");
+    let output = printed(source, "symbol-accessor-shapes.js");
     assert_eq!(
         output,
         [r#"[1,2,"get1","get2",1,"now-getter",2,"undefined",3]"#]
@@ -120,7 +108,7 @@ for (let i = 0; i < 5000; i++) {
 }
 print(out);
 "#;
-    let output = printed_lines(source, "arrow-this-fields.js");
+    let output = printed(source, "arrow-this-fields.js");
     assert_eq!(output, ["1,3,4,20;1,3,4,20;"]);
 }
 
@@ -149,7 +137,7 @@ rab.resize(10);
 out.push(s2, fixed.length);
 print(out.join(','));
 "#;
-    let output = printed_lines(source, "typed-length-epoch.js");
+    let output = printed(source, "typed-length-epoch.js");
     assert_eq!(
         output,
         ["160000,32,0,0,64,48000,48,60000,0"]

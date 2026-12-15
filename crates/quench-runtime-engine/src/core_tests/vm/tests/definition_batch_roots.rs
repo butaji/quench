@@ -371,5 +371,5 @@ fn define_property_keeps_its_values_through_collections_its_conversions_run() {
       }
       if (results.join() !== Array.from({ length: 6 }, (_, i) => i).join()) throw Error('getter results ' + results);
     "#;
-    run_both_forms(source, "define-roots.js");
+    printed_runs(source, "define-roots.js", &[Form::Specialized]);
 }

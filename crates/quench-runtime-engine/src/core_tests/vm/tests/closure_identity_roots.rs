@@ -83,7 +83,7 @@ const CALL_ONLY_CLOSURES_MAKE_THEIR_PROTOTYPE_WHEN_CALLER_REACHES_THEM_SOURCE: &
 fn call_only_closures_make_their_prototype_when_caller_reaches_them() {
     let source = CALL_ONLY_CLOSURES_MAKE_THEIR_PROTOTYPE_WHEN_CALLER_REACHES_THEM_SOURCE;
     assert_eq!(
-        printed_lines(source, "call-only-prototype.js"),
+        printed(source, "call-only-prototype.js"),
         [
             r#"[6,"object|true|object","object",["length,name,prototype|object|true|false|false|true|constructor|true",true]]"#
         ]

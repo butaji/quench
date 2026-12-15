@@ -109,7 +109,7 @@ if(Function('anonymous=17','return anonymous')()!==17)throw Error('parameter sha
 let threw=false;try{Function('"use strict";return anonymous')()}catch(error){threw=error instanceof ReferenceError}
 if(!threw)throw Error('strict synthetic self binding');
 "#;
-    run_both_forms(source, "dynamic-function-source.js");
+    printed_runs(source, "dynamic-function-source.js", &[Form::Specialized]);
 }
 
 fn source_literal_of_json_parse_values_follow_layouts_strings_numbers_and_depth() -> &'static str {

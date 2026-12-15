@@ -12,11 +12,7 @@ function rep(f, n = 3000) { let r; for (let i = 0; i < n; i++) r = f(i); return 
 
 /// What `source`, after the prelude, prints.
 pub(crate) fn printed(source: &str, file: &str) -> Vec<String> {
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut vm = quench_runtime::test_support::vm(TestHost::writing_to(output.clone()));
-    let program = Engine::specialize(&format!("{PRELUDE}{source}"), file).unwrap();
-    quench_runtime::test_support::execute(&mut vm, &program).unwrap();
-    output.take()
+    quench_runtime::test_host::printed(&format!("{PRELUDE}{source}"), file)
 }
 
 /// A chain of plain constructors (and classes with none) builds one object: missing

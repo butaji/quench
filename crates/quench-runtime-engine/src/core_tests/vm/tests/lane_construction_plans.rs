@@ -22,7 +22,7 @@ fn planned_constructions_store_string_literal_fields() {
       print(out.join(" "));
     "#;
     assert_eq!(
-        printed_lines(source, "planned-string-fields.js"),
+        printed(source, "planned-string-fields.js"),
         [concat!(
             r#"{"type":"t0","start":0,"end":0,"loc":null,"label":"name"}{"u":"été","s":0,"k":"x"} "#,
             r#"{"type":"t997","start":997,"end":0,"loc":null,"label":"name"}{"u":"été","s":997,"k":"x"} "#,

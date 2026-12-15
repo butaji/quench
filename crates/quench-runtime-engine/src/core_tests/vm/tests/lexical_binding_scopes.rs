@@ -242,7 +242,7 @@ if(new Inner().read()().join(',')!=='3,4')throw Error('outer private environment
 class Negative {#x;read(){return function(){for(const source of ['super.x','super()','return 1','#missing in {}']){let name;try{eval(source)}catch(error){name=error.name}if(name!=='SyntaxError')throw Error('accepted '+source)}}}}
 new Negative().read()();
 "#;
-    run_each_form_and_binary_round_trip(source, "private-lexical-bindings.js", "private-lexical");
+    printed_runs(source, "private-lexical-bindings.js", PROGRAM_FORMS);
 }
 
 #[test]

@@ -41,6 +41,11 @@ checkDisposal().then(()=>print('done'), e=>{print('unexpected');print(e);});
 fn regression_async_disposal_sync_fallback_discards_return_and_rejects_throw() {
     let mut expected = vec!["true"; 35];
     expected.push("done");
-    assert_output_in_program_forms(DISPOSAL_FALLBACK_SCRIPT, "disposal-fallback.js", &expected);
+    assert_output(
+        DISPOSAL_FALLBACK_SCRIPT,
+        "disposal-fallback.js",
+        &expected,
+        PROGRAM_FORMS,
+    );
 }
 

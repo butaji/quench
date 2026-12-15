@@ -350,7 +350,7 @@ fn lane_framed_calls_and_returns_keep_frames_and_their_semantics() {
     // and `eval` keep the general loop's results.
     let source = LANE_FRAMED_CALLS_AND_RETURNS_KEEP_FRAMES_AND_THEIR_SEMANTICS_SOURCE;
     assert_eq!(
-        printed_lines(source, "lane-framed-calls.js"),
+        printed(source, "lane-framed-calls.js"),
         [
             "3,3,2:0-a,object,u,6,0,TypeError,0,1,object,6,true,TypeError,4,4,2:1-a,object,u,6,0,TypeError,1,1,object,6,true,TypeError,5,5,2:2-a,object,u,6,0,TypeError,boom2,1,object,6,true,TypeError,6,6,2:3-a,object,u,6,0,TypeError,boom3,1,object,6,true,TypeError"
         ]
@@ -373,7 +373,7 @@ fn catch_bindings_live_in_registers_and_keep_their_thrown_values() {
       print(seen.join(','));
     "#;
     assert_eq!(
-        printed_lines(source, "catch-register.js"),
+        printed(source, "catch-register.js"),
         ["ok:0,bad:0,ok:1,bad:1,ok:2,bad:2"]
     );
     let wrap = program.function(1);
