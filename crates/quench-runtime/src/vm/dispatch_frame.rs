@@ -3,6 +3,8 @@ mod interpreter_frame;
 mod loop_stack;
 pub(super) use interpreter_frame::{InterpreterFrame, RowRun};
 mod materialized_stops;
+mod frame_handle;
+pub(in crate::vm) use frame_handle::{FrameHandle, Live};
 
 /// Values a pooled frame's buffers keep across activations; larger buffers are shrunk.
 const RETAINED_FRAME_VALUES: usize = 256;

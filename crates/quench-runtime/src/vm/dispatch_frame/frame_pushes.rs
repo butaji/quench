@@ -283,22 +283,35 @@ impl Vm {
         // `--stack_size` cannot exhaust the native worker stack first.
         let _call_guard = crate::stack::GuestCallGuard::enter()
             .map_err(|crate::stack::StackExhausted| self.guest_exhaustion_error(p.kind))?;
-        let result = self.with_coroutine_host_depth(|vm| {
-            let frame_index = vm.activate_user_frame(p, id, parent, this, args, context)?;
-            let view = if capture_constructor_this {
-                std::ptr::null()
-            } else {
-                vm.entered_lane_view(p, id)
-            };
-            // SAFETY: `view` is the entry's lane view, live for this call (`entered_lane_view`).
-            if unsafe { Self::runs_call_in_lane(view) } {
-                let cursor = vm.entry_cursor(p, id, view);
-                vm.run_frame_from_lane(p, frame_index, &cursor, 0)
-            } else {
-                vm.run_frame_general(p, frame_index)
-            }
-        });
-        self.complete_user_frame(result, capture_constructor_this)
+        let (frame, result) = self.with_coroutine_host_depth(|vm| {
+            let frame = vm.activate_user_frame(p, id, parent, this, args, context)?;
+            let result = vm.run_activated_frame(p, id, &frame, capture_constructor_this);
+            Ok((frame, result))
+        })?;
+        self.retire_user_frame(frame, result, capture_constructor_this)
+    }
+
+    /// Runs the activation `frame` of function `id` to completion: in its lane when the lane runs the call, else in
+    /// the general loop. A constructor that captures its receiver runs in the general loop only.
+    fn run_activated_frame(
+        &mut self,
+        p: &ResidualProgram,
+        id: u32,
+        frame: &FrameHandle<Live>,
+        capture_constructor_this: bool,
+    ) -> Result<FrameOutcome, JsError> {
+        let view = if capture_constructor_this {
+            std::ptr::null()
+        } else {
+            self.entered_lane_view(p, id)
+        };
+        // SAFETY: `view` is the entry's lane view, live for this call (`entered_lane_view`).
+        if unsafe { Self::runs_call_in_lane(view) } {
+            let cursor = self.entry_cursor(p, id, view);
+            self.run_frame_from_lane(p, frame.index(), &cursor, 0)
+        } else {
+            self.run_frame_general(p, frame.index())
+        }
     }
 
     /// The cursor of a call of function `id` of the active program `p` that enters `view`, a
@@ -336,7 +349,22 @@ impl Vm {
         result: Result<FrameOutcome, JsError>,
         capture_constructor_this: bool,
     ) -> Result<FrameOutcome, JsError> {
+        let live = FrameHandle::top_of(self.frames.len());
+        self.retire_user_frame(live, result, capture_constructor_this)
+    }
+
+    /// Retires the live activation `live`, the innermost frame, which ran to `result` on the native stack. Its
+    /// handle is consumed here, so the frame is popped and pooled exactly once.
+    pub(in crate::vm) fn retire_user_frame(
+        &mut self,
+        live: FrameHandle<Live>,
+        result: Result<FrameOutcome, JsError>,
+        capture_constructor_this: bool,
+    ) -> Result<FrameOutcome, JsError> {
+        let index = live.index();
+        let _retired = live.retire();
         let mut frame = self.frames.pop().unwrap();
+        debug_assert_eq!(self.frames.len(), index);
         self.deactivate_frame(&mut frame, &result);
         match result? {
             FrameOutcome::Complete(value) => {

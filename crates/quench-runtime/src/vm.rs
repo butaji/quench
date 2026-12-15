@@ -1,5 +1,5 @@
 pub mod builtin_table;
-mod placements;
+pub mod placements;
 pub mod allocation_forms;
 pub mod engine_types;
 pub mod rewrite;

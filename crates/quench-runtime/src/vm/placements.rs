@@ -5,6 +5,41 @@ use crate::Value;
 use crate::staged::lifetime::Placement;
 use crate::vm::{ProgramId, Vm};
 
+/// A record's lifetime as a type: each marker is one `Placement`, and its `place` is the one effect that placement
+/// has on an allocated object.
+pub trait Lifetime {
+    /// Applies this lifetime to `value`, the object a site just allocated.
+    fn place(vm: &mut Vm, value: Value);
+}
+
+/// A record on the collector's arena: nothing to do at allocation.
+pub struct Collector;
+
+/// A record of the image's static data: pinned as a root.
+pub struct Static;
+
+/// A record of the running activation's region: recorded for the activation to free on return.
+pub struct Region;
+
+impl Lifetime for Collector {
+    #[inline(always)]
+    fn place(_vm: &mut Vm, _value: Value) {}
+}
+
+impl Lifetime for Static {
+    #[inline(always)]
+    fn place(vm: &mut Vm, value: Value) {
+        vm.heap.pin_static(value);
+    }
+}
+
+impl Lifetime for Region {
+    #[inline(always)]
+    fn place(vm: &mut Vm, value: Value) {
+        vm.record_region(value);
+    }
+}
+
 impl Vm {
     /// The placement of the allocation at `pc` of `function` in `program`: the published columns' answer, else
     /// `Placement::Collector`. A generator or async body is always on the collector (`placeable`).
@@ -24,14 +59,10 @@ impl Vm {
             .is_some_and(|code| !(code.is_async || code.is_generator))
     }
 
-    /// Applies `placement` to `value`, the object a site just allocated: a static object is pinned as a root, an
-    /// activation's is recorded in the running activation's region, and a collector object is left as it is.
-    pub fn place_allocated(&mut self, placement: Placement, value: Value) -> Value {
-        match placement {
-            Placement::Collector => {}
-            Placement::StaticData => self.heap.pin_static(value),
-            Placement::ActivationFrame => self.record_region(value),
-        }
+    /// Applies the lifetime `L` to `value`, the object a site just allocated. The site's form chooses `L` once, at
+    /// the placement edge (`allocation_forms`), so no runtime match remains here.
+    pub fn place_allocated<L: Lifetime>(&mut self, value: Value) -> Value {
+        L::place(self, value);
         value
     }
 

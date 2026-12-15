@@ -12,7 +12,7 @@ pub use frame_record::extend_this_env_roots;
 pub(in crate::vm) use frame_record::frames_made;
 #[cfg(any(test, feature = "test-support"))]
 pub(in crate::vm) use frame_record::note_frame_made;
-pub use generator_record::GeneratorRecord;
+pub use generator_record::{Gen, GeneratorRecord, generator_state};
 
 /// The only state that crosses an activation boundary. The value is kept as a
 /// child of the suspension's owner and is consumed by the resumer according
