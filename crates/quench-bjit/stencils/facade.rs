@@ -92,7 +92,7 @@ pub(crate) mod float_layout;
 /// The stencil's view of the runtime's `typed_ir`: the same `Type`, `TypeKind`, `IntRange` and
 /// `Representation` the interpreter and the u-jit use, so a row folds the same facts.
 pub(crate) mod typed_ir {
-    pub(crate) use super::binding::{BindingTime, Division, Proof};
+    pub(crate) use super::binding::{BindingTime, Division};
     pub(crate) use super::int_range::IntRange;
     pub(crate) use super::lattice::{Type, TypeKind, language_bit};
     pub(crate) use super::lattice_trait::Lattice;

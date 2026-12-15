@@ -11,7 +11,7 @@ use crate::binding::{Dep, Generation, Stable, Stamp, Static};
 use crate::projection::{Facts, Projection};
 use crate::combinator::{Test, Trip};
 use crate::region::{FunctionId, Program, Region};
-use crate::snapshot::{Proof, Snapshot};
+use crate::snapshot::{Proof, ProvenFact, Snapshot};
 use crate::{Combinator, Ir, Effects, RowRef, RowTable, Tier};
 
 /// Opcode 3 writes the heap, 4 reads it, the rest are pure; a call costs 10, a guard 2.
@@ -44,7 +44,7 @@ pub fn leaf(op: u16) -> Combinator {
 pub struct NoFacts;
 
 impl Facts for NoFacts {
-    fn holds(&self, _: u32) -> bool {
+    fn holds(&self, _: ProvenFact) -> bool {
         false
     }
 }
@@ -145,11 +145,11 @@ pub fn profitable() -> crate::admission::Admission {
     }
 }
 
-/// A snapshot with one stable value (4, under `dep` at `generation`) and the proof that the target 4 is 4, which is
-/// fact 1. Its stamps are `(dep, generation)` once each.
+/// A snapshot with one stable value (4, under `dep` at `generation`) and the proof that the target 4 is 4. Its stamps
+/// are `(dep, generation)` once each.
 pub fn observed(dep: Dep, generation: Generation) -> Snapshot {
     let stable = Stable::lift(Static::new(4), dep, generation);
     let proven = prove_site(SiteFact::Target(4), Observed::Target(4)).expect("target 4 is 4");
     let stamp = Stamp { dependency: dep, generation };
-    Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(1, &proven, stamp)])
+    Snapshot::new(Vec::new(), vec![stable], Vec::new(), vec![Proof::new(&proven, stamp)])
 }

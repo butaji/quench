@@ -3,6 +3,7 @@
 //! loop's entry projected, or to the VM, and which of the VM's entries completes what no arm
 //! takes (its own-field hit, through the bound slot first, or its adding entries).
 
+use crate::staged::CallKind;
 use super::Stage;
 use super::property::{
     Owner, PlanSource, PropertyFrame, StoreArm, StoreJoin, StorePlan, base_word,
@@ -222,6 +223,7 @@ fn polymorphic_store_answer<S: Stage, F: PropertyFrame<S>>(
 ) -> Option<S::Word> {
     let at = receiver_at(stage, frame, base, miss)?;
     let tagged = source;
+    stage.call(CallKind::Helper);
     frame.field_store_polymorphic(stage, at.1, atom, site, tagged, (id, slot))?;
     Some(source)
 }
@@ -367,8 +369,12 @@ fn vm_store<S: Stage, F: PropertyFrame<S>>(
     miss: S::Miss,
 ) -> Option<()> {
     match join {
-        StoreJoin::Host => frame.field_store_host(stage, object, atom, site, value, miss),
+        StoreJoin::Host => {
+            stage.call(CallKind::Helper);
+            frame.field_store_host(stage, object, atom, site, value, miss)
+        }
         StoreJoin::Bound => {
+            stage.call(CallKind::Helper);
             frame.field_store_bound(stage, owner, object, (atom, site), (value, fact), miss)
         }
         StoreJoin::Add => frame.field_add(stage, object, atom, site, value, miss),

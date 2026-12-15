@@ -285,7 +285,7 @@ mod tests {
     fn an_abstraction_plans_its_facts_on_the_snapshots_stamps() {
         let snapshot = observed(DEP, Generation::INITIAL);
         let plan = abstraction_plan(&Proofs, &snapshot);
-        assert!(Facts::holds(plan.residual(), 1));
+        assert!(Facts::holds(plan.residual(), crate::snapshot::ProvenFact::Site(crate::specialization::SiteFact::Target(4))));
         assert_eq!(plan.stamps(), snapshot.stamps().as_slice());
     }
 }

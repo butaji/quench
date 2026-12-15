@@ -3,11 +3,11 @@
 //! reads the union it leaves.
 
 use super::effects::{HEAP_READ, HEAP_WRITE, Effects, reads, writes};
-use super::sem_fold::{Folded, Primitive, Summary};
+use super::sem_fold::{Primitive, Summarized, Summary};
 use super::{AllocKind, CallKind};
 
 /// The effect summary of a row: the union of what its primitives may do.
-pub type EffectsStage = Folded<Effects>;
+pub type EffectsStage = Summarized<Effects>;
 
 impl Summary for Effects {
     fn of(primitive: Primitive) -> Self {

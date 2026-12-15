@@ -8,7 +8,8 @@ pub(crate) mod sealed {
 }
 
 /// A fact about a non-word subject: a site's shape, the closed world. Word facts are `Word`s, carried by `Value<F>`.
-pub trait Fact: sealed::Sealed + Copy {
+/// A fact is a value, never a proof of itself: only `check` turns one into a `Proven`.
+pub trait Fact: sealed::Sealed {
     /// What the fact is about. A proof keeps its subject, so the subject is cheap to copy (a raw word, a record id).
     type Subject: Clone;
 }
@@ -16,7 +17,7 @@ pub trait Fact: sealed::Sealed + Copy {
 /// The check of a fact. Crate-private, so the predicate that decides a fact is reachable only through `check`.
 pub(crate) trait Holds: Fact {
     /// Whether `subject` has this fact.
-    fn holds(self, subject: &Self::Subject) -> bool;
+    fn holds(&self, subject: &Self::Subject) -> bool;
 }
 
 /// The one check every prover runs: the proof exists only where the fact holds.
@@ -37,8 +38,8 @@ pub struct Proven<F: Fact> {
 
 impl<F: Fact> Proven<F> {
     /// The fact, carrying any data it names.
-    pub fn fact(&self) -> F {
-        self.fact
+    pub fn fact(&self) -> &F {
+        &self.fact
     }
     /// The subject the proof holds of (for a value fact, the raw word).
     pub fn subject(&self) -> &F::Subject {

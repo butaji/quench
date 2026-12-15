@@ -17,6 +17,7 @@ pub(super) fn step<S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     let miss = frame.miss();
     let (base_word, key_word) = (frame.tagged(stage, base), frame.tagged(stage, key));
+    stage.call(CallKind::Helper);
     match frame.delete_property(stage, base_word, key_word, strict, miss) {
         Some((deleted, fact)) => {
             frame.write(stage, destination, deleted, fact);

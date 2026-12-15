@@ -7,6 +7,7 @@
 //! A native that reaches guest code which observes the frames ends with the status the lane
 //! left with, which `complete_call` takes to the frame's `unfinished` edge.
 
+use crate::staged::CallKind;
 use super::invoke::{CallFrame, callee_this, fill_arguments};
 use super::plan::{DirectPlan, NativeId};
 use super::protocol::complete_call;
@@ -50,6 +51,7 @@ pub(super) fn enter_native<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     if !native.beside {
         frame.call_link(stage, miss)?;
     }
+    stage.call(CallKind::Host);
     let entered = frame.call_native(stage, native, this, arguments, miss)?;
     let value = complete_call(
         stage,

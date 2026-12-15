@@ -4,14 +4,11 @@
 //! derives every per-point fact the rows fold (`module::object`). A function, a region or a combinator alone is no
 //! closed world, so `project` and `project_region` refuse.
 use quench_rows::region::Region;
+use quench_rows::snapshot::ProvenFact;
 use super::refusal::{ProgramRefusal, Rule};
 use quench_rows::{Combinator, Exits, JonesOptimal, Projection, ResidualExits, Tier, certify};
 use quench_runtime::ResidualProgram;
 use quench_runtime::vm::native_code::NativeTarget;
-
-/// The fact every AOT residual assumes (`quench_edge::ClosedWorld`): the program is the whole world (no `eval`, no code
-/// loaded later), so the solve's facts of it hold everywhere it runs.
-pub(super) const CLOSED_WORLD: u32 = 0;
 
 /// The dependency the closed world rests on: the program itself, which no run changes (an image is rebuilt from a
 /// changed script, never patched).
@@ -21,7 +18,7 @@ const PROGRAM: quench_rows::Dep = quench_rows::Dep::global(quench_rows::Global::
 /// object (`replay_support`) alone, so it assumes that
 /// - the program is the whole world: it constructs no code at run time (`eval`, `new Function`, `with`; the engine
 ///   image runs those, behind `--engine-for-dynamic-code`), so every fact the closed solve proves of it holds on
-///   every run (`CLOSED_WORLD`);
+///   every run (`ProvenFact::ClosedWorld`);
 /// - values cross to the support object in the one value encoding (`staged::value_encoding::ValueLayout`), which
 ///   both include from one file;
 /// - the target is the one it is projected for (`NativeTarget`).
@@ -39,7 +36,7 @@ pub(super) fn contract(program: &ResidualProgram) -> Result<quench_rows::snapsho
     let open_because = program.dynamic_code();
     match quench_edge::prove_closed_world(open_because) {
         Some(proven) => {
-            let proof = Proof::new(CLOSED_WORLD, &proven, stamp);
+            let proof = Proof::new(&proven, stamp);
             Ok(Snapshot::new(Vec::new(), Vec::new(), Vec::new(), vec![proof]))
         }
         None => Err(Rule::DynamicCode(open_because.unwrap_or_default().to_string())),
@@ -98,7 +95,7 @@ impl Projection for Aot<'_> {
         program: &Self::Program,
         facts: &impl quench_rows::projection::Facts,
     ) -> Result<Self::Residual, ProgramRefusal> {
-        if !facts.holds(CLOSED_WORLD) {
+        if !facts.holds(ProvenFact::ClosedWorld) {
             return Err(ProgramRefusal::Program(Rule::OpenWorld));
         }
         let object = super::module::object(program, self.target, &self.path, (self.realm)(&self.path))?;

@@ -461,7 +461,7 @@ fn unknown(stage: &mut Abstract, frame: &mut AbstractFrame, instruction: WideIns
     for register in instruction.written_registers() {
         frame.write(stage, register, Slot::ANY.value, Slot::ANY.ty);
     }
-    stage.escape_by(instruction.op().effect());
+    stage.escape_by(crate::staged::op_summary::effects_of_op(instruction.op()));
 }
 
 /// The staged operation of `instruction`, as the interpreter's plan decodes it (`FunctionPlan`): a

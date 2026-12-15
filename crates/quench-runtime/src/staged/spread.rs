@@ -4,6 +4,7 @@
 //! registers are operands (`GatheredCall::operands`), and the VM's call or construction is the one
 //! definition every tier runs (`HostStepFrame::gathered_call`).
 
+use crate::staged::CallKind;
 use super::callout::defining;
 use super::{Arguments, NumericFrame, NumericStage, Operation, Step};
 use crate::bytecode::{Operand, Register};
@@ -186,11 +187,13 @@ pub(super) fn step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match operation.gathered_call() {
         Some((call, destination)) => {
+            stage.call(CallKind::Host);
             if let Some((site, array)) = call.applied(destination)
                 && let Some(value) = frame.call_array(stage, &site, array)
             {
                 return Step::Value(value);
             }
+            stage.call(CallKind::Guest);
             let answer = frame.gathered_call(stage, call);
             defining(stage, frame, answer, destination)
         }

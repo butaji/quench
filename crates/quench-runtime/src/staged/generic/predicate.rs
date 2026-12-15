@@ -382,6 +382,7 @@ fn equality_by_vm<S: NumericStage, F: ArithFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
     let answer = frame.general_binary(stage, call);
     crate::staged::callout::defining(stage, frame, answer, Some(destination))
 }

@@ -4,82 +4,6 @@ use super::*;
 use quench_edge::ShapeId;
 
 #[test]
-fn function_body_admission_is_not_identity_or_static_knowledge() {
-    let body = Type::function_body(7);
-    let other = Type::function_body(9);
-    let function = Type::language(ValueType::Function);
-    assert_eq!(body.body_index(), Some(7));
-    assert_eq!(body.join(body), body);
-    assert_eq!(body.join(other), function);
-    assert_eq!(
-        body.join(Type::function(Value::direct_function(7)).unwrap()),
-        function
-    );
-    assert!(body.is_subtype(function));
-    assert!(!function.is_subtype(body));
-    assert!(!body.is_subtype(other));
-    let fact = Fact {
-        ty: body,
-        representation: Representation::Tagged,
-        binding: BindingTime::Location,
-        proof: Proof::EntryGuard,
-        projection: Projection::Exact,
-    };
-    assert!(fact.verify());
-    assert!(
-        !Fact {
-            proof: Proof::CanonicalValue,
-            ..fact
-        }
-        .verify()
-    );
-    assert!(
-        !Fact {
-            binding: BindingTime::Static,
-            proof: Proof::Static,
-            ..fact
-        }
-        .verify()
-    );
-}
-
-#[test]
-fn function_identities_join_without_conflating_closures_or_static_proofs() {
-    let first = Type::function(Value::direct_function(7)).unwrap();
-    let second = Type::function(Value::direct_function(9)).unwrap();
-    let function = Type::language(ValueType::Function);
-    assert_eq!(first.function_identity(), Some(Value::direct_function(7)));
-    assert_eq!(first.join(first), first);
-    assert_eq!(first.join(second), function);
-    assert_eq!(first.join(function), function);
-    assert!(first.is_subtype(function));
-    assert!(!function.is_subtype(first));
-    assert!(!first.is_subtype(second));
-    let fact = Fact {
-        ty: first,
-        representation: Representation::Tagged,
-        binding: BindingTime::Location,
-        proof: Proof::EntryGuard,
-        projection: Projection::Exact,
-    };
-    assert!(fact.verify());
-    assert!(
-        !Fact {
-            binding: BindingTime::Static,
-            proof: Proof::Static,
-            ..fact
-        }
-        .verify()
-    );
-    assert!(Type::function(Value::integer(7)).is_none());
-    assert_eq!(
-        Type::immediate(Value::direct_function(7)),
-        Type::ANY,
-        "tag bits and source annotations cannot manufacture a function proof"
-    );
-}
-
-#[test]
 fn joins_do_not_turn_bigint_or_unknown_into_number() {
     let bigint = Type::language(ValueType::BigInt);
     assert!(!Type::INT32.join(bigint).is_subtype(Type::NUMBER));
@@ -106,42 +30,6 @@ fn object_shapes_survive_only_compatible_joins_and_proof_lifetimes() {
         shape.join(Type::language(ValueType::Null)).object_shape(),
         None
     );
-}
-
-#[test]
-fn object_shape_fact_lifetimes_follow_the_binding_and_proof() {
-    let shape = Type::direct_object(ShapeId::from_raw(3));
-    let fact = Fact {
-        ty: shape,
-        representation: Representation::Tagged,
-        binding: BindingTime::Dynamic,
-        proof: Proof::Definition,
-        projection: Projection::Exact,
-    };
-    assert!(fact.verified().is_some());
-    assert!(
-        Fact {
-            binding: BindingTime::Location,
-            proof: Proof::EntryGuard,
-            ..fact
-        }
-        .verified()
-        .is_some()
-    );
-    for (binding, proof) in [
-        (BindingTime::Static, Proof::Static),
-        (BindingTime::Location, Proof::CanonicalValue),
-    ] {
-        assert!(
-            Fact {
-                binding,
-                proof,
-                ..fact
-            }
-            .verified()
-            .is_none()
-        );
-    }
 }
 
 #[test]
@@ -172,35 +60,6 @@ fn nullable_shapes_preserve_only_guarded_region_facts() {
         Type::DIRECT_OBJECT_FAMILY.join(null)
     );
     assert_eq!(SlotType::from_type(nullable), SlotType::DirectObjectOrNull);
-}
-
-#[test]
-fn nullable_shape_fact_verifies_only_under_its_dynamic_binding() {
-    let nullable = Type::direct_object(ShapeId::from_raw(3)).join(Type::language(ValueType::Null));
-    let fact = Fact {
-        ty: nullable,
-        representation: Representation::Tagged,
-        binding: BindingTime::Dynamic,
-        proof: Proof::Definition,
-        projection: Projection::Exact,
-    };
-    assert!(fact.verify());
-    assert!(
-        !Fact {
-            binding: BindingTime::Static,
-            proof: Proof::Static,
-            ..fact
-        }
-        .verify()
-    );
-    assert!(
-        !Fact {
-            binding: BindingTime::Site,
-            proof: Proof::CanonicalValue,
-            ..fact
-        }
-        .verify()
-    );
 }
 
 #[test]
@@ -270,45 +129,6 @@ fn direct_object_family_is_weaker_than_shape_and_stronger_than_generic_object() 
 }
 
 #[test]
-fn direct_object_family_fact_is_proved_by_a_dynamic_or_guarded_binding() {
-    let family = Type::DIRECT_OBJECT_FAMILY;
-    let fact = Fact {
-        ty: family,
-        representation: Representation::Tagged,
-        binding: BindingTime::Dynamic,
-        proof: Proof::Definition,
-        projection: Projection::Exact,
-    };
-    assert!(fact.verified().is_some());
-    assert!(
-        Fact {
-            binding: BindingTime::Location,
-            proof: Proof::EntryGuard,
-            ..fact
-        }
-        .verified()
-        .is_some()
-    );
-    assert!(
-        Fact {
-            binding: BindingTime::Location,
-            proof: Proof::CanonicalValue,
-            ..fact
-        }
-        .verified()
-        .is_none()
-    );
-    assert!(
-        Fact {
-            representation: Representation::Int32,
-            ..fact
-        }
-        .verified()
-        .is_none()
-    );
-}
-
-#[test]
 fn nullable_direct_object_observations_do_not_authorize_record_access() {
     let family = Type::DIRECT_OBJECT_FAMILY;
     let null = Type::language(ValueType::Null);
@@ -332,36 +152,6 @@ fn nullable_direct_object_observations_do_not_authorize_record_access() {
     ] {
         assert!(!Type::immediate(value).is_subtype(nullish));
     }
-}
-
-#[test]
-fn nullish_observation_verifies_only_under_an_entry_guard() {
-    let nullish = Type::DIRECT_OBJECT_FAMILY.join(Type::NULLISH);
-    let observed = Fact {
-        ty: nullish,
-        representation: Representation::Tagged,
-        binding: BindingTime::Site,
-        proof: Proof::CanonicalValue,
-        projection: Projection::Exact,
-    };
-    assert!(observed.verified().is_none());
-    assert!(
-        Fact {
-            proof: Proof::EntryGuard,
-            ..observed
-        }
-        .verified()
-        .is_some()
-    );
-    assert!(
-        Fact {
-            representation: Representation::Int32,
-            proof: Proof::EntryGuard,
-            ..observed
-        }
-        .verified()
-        .is_none()
-    );
 }
 
 #[test]

@@ -108,6 +108,7 @@ fn allocation_step_of<const KIND: u16, S: Stage, F: AllocationFrame<S>>(
             proof,
         } => {
             if const { op_kind::admits(KIND, &[op_kind::ALLOCATE]) } {
+                stage.allocate(AllocKind::Record);
                 frame.allocate_value(stage, destination, allocation, proof)
             } else {
                 unreachable!()
@@ -202,6 +203,7 @@ fn index_set_helper_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
         unreachable!()
     };
     if const { op_kind::admits(KIND, &[op_kind::INDEX_SET_HELPER]) } {
+        stage.call(CallKind::Helper);
         defined_step(
             value,
             frame.index_set_helper(stage, base, key, value, proof),
@@ -229,6 +231,7 @@ fn field_store_miss_step_of<const KIND: u16, S: NumericStage, F: NumericFrame<S>
         unreachable!()
     };
     if const { op_kind::admits(KIND, &[op_kind::FIELD_STORE_MISS]) } {
+        stage.call(CallKind::Helper);
         defined_step(
             value,
             frame.field_store_miss(stage, object, atom, site, value, proof),

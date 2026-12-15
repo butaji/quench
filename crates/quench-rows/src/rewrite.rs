@@ -65,7 +65,7 @@ impl Rewrite for ElideShapeCheck {
     fn covers<E: EffectSet, S: Epoch>(&self, input: &Guarded<E, S, S>, proofs: &[Proven<SiteFact>]) -> bool {
         proofs
             .iter()
-            .any(|proof| matches!(proof.fact(), SiteFact::Shape(shape) if shape == input.fact()))
+            .any(|proof| matches!(*proof.fact(), SiteFact::Shape(shape) if shape == input.fact()))
     }
 
     fn apply<E: EffectSet, S: Epoch>(&self, input: Guarded<E, S, S>, _proof: Assumes<Cons<Shape, Nil>>) -> Term<E, S, S> {

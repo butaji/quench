@@ -97,13 +97,13 @@ impl Specializations {
         leaf: RowRef,
         build: impl FnOnce(&GuardedLeaf, &Snapshot) -> Result<Plan<Pending, LaneRow>, Decline<F>>,
     ) -> Option<LaneRow> {
-        let request = GuardedLeaf { fact: specialization.proof().fact(), leaf };
+        let request = GuardedLeaf { fact: specialization.fact().id()?, leaf };
         let key = Key::single(request, specialization.stamp());
         let mut budget = NO_CODE;
         registry(|registry| {
             self.installed
                 .get_or_specialize(registry, &QUICKENED, &mut budget, key, || {
-                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof()]);
+                    let snapshot = Snapshot::new(vec![], vec![], vec![], vec![specialization.proof().clone()]);
                     build(&request, &snapshot)
                 })
                 .ok()

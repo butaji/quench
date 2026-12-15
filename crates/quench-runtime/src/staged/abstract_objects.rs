@@ -5,6 +5,7 @@
 //! A read joins the own cell with what the link reads, to the end of the chain: `undefined` there,
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_program::Location;
 use super::abstract_frame::{AbstractFrame, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue, Site};
@@ -353,13 +354,14 @@ impl AbstractFrame {
 
 /// A row its plan leaves takes the abstract VM's read and store in place; an element access is
 /// the access of an array site's elements cell, a read past them `undefined`.
-impl super::NumericFrame<Abstract> for AbstractFrame {
+impl<T: AbstractHalf> super::NumericFrame<T> for AbstractFrame {
     fn field_load(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         lookup: FieldLookup,
         destination: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let read = match lookup {
             FieldLookup::Atom { atom, base, .. } => {
                 let base = self.base(stage, base);
@@ -372,7 +374,8 @@ impl super::NumericFrame<Abstract> for AbstractFrame {
         Some((read.value, read.ty))
     }
 
-    fn field_store(&mut self, stage: &mut Abstract, store: NamedStore) -> Option<AbstractValue> {
+    fn field_store(&mut self, stage: &mut T, store: NamedStore) -> Option<AbstractValue> {
+        let stage = stage.abstract_half();
         let base = store.object.map_or(self.this, |object| self.slot(object));
         self.effect = Some(super::abstract_frame::Effect::Field {
             base,
@@ -387,14 +390,15 @@ impl super::NumericFrame<Abstract> for AbstractFrame {
 
 /// An allocation is a record of its site (`Abstract::allocate`); a closure is a function, a
 /// concatenation a string, any other literal an object.
-impl super::AllocationFrame<Abstract> for AbstractFrame {
+impl<T: AbstractHalf> super::AllocationFrame<T> for AbstractFrame {
     fn allocate_value(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         destination: Register,
         allocation: super::Allocation,
         _proof: (),
     ) -> Option<AbstractValue> {
+        let stage = stage.abstract_half();
         let value = stage.allocate(self.at, allocation);
         let ty = match allocation {
             Allocation::Closure { function } => {
@@ -418,11 +422,12 @@ impl super::AllocationFrame<Abstract> for AbstractFrame {
     /// An element definition stores the value whose register the row read last (`Frame::tagged`).
     fn define_element(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         array: AbstractValue,
         _index: u32,
         value: AbstractValue,
     ) -> Option<()> {
+        let stage = stage.abstract_half();
         let value = self
             .tagged
             .filter(|slot| slot.value == value)

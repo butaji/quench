@@ -5,6 +5,7 @@
 //! `Function::parent` links out, and a root slot the declaration projects is the global it names
 //! (`ResidualProgram::root_slot_rule`).
 
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_program::Location;
 use super::abstract_frame::{AbstractFrame, Effect, Slot, constant_word};
 use super::abstract_stage::{Abstract, AbstractValue};
@@ -320,10 +321,10 @@ fn answer(slot: Slot) -> Option<(AbstractValue, Type)> {
     Some((slot.value, slot.ty))
 }
 
-impl HostStepFrame<Abstract> for AbstractFrame {
+impl<T: AbstractHalf> HostStepFrame<T> for AbstractFrame {
     fn call_array(
         &mut self,
-        _stage: &mut Abstract,
+        _stage: &mut T,
         site: &super::Invocation,
         array: Register,
     ) -> Option<AbstractValue> {
@@ -334,10 +335,11 @@ impl HostStepFrame<Abstract> for AbstractFrame {
     /// A name step on the binding it names; a `typeof` is a string of the binding's value.
     fn global_name(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         name: GlobalName,
         source: Option<Register>,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let (binding, store) = match name {
             GlobalName::Load { atom, .. } => (Binding::Name(atom), false),
             GlobalName::Write { atom, .. } => (Binding::Name(atom), true),
@@ -367,10 +369,11 @@ impl HostStepFrame<Abstract> for AbstractFrame {
     /// A field definition is the abstract VM's definition (`Abstract::define`).
     fn protocol(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         step: super::Protocol,
         [first, second]: [Option<Register>; 2],
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         match step {
             super::Protocol::Class(super::protocol_classes::ClassStep::DefineField {
                 atom,
@@ -394,10 +397,11 @@ impl HostStepFrame<Abstract> for AbstractFrame {
     /// `LoadNameCall` of a global: its binding, called with an `undefined` receiver.
     fn name_call(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         atom: u32,
         _site: u16,
     ) -> Option<[(AbstractValue, Type); 2]> {
+        let stage = stage.abstract_half();
         let callee = self.read(stage, Binding::Name(atom));
         let this = constant_word(Constant::untyped(Value::UNDEFINED));
         Some([(callee.value, callee.ty), this])
@@ -406,17 +410,18 @@ impl HostStepFrame<Abstract> for AbstractFrame {
     /// A for-in's read of `base[key]`: any property of `base` (`Abstract::keyed_load`).
     fn enumerated_get(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         base: Register,
         key: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         answer(stage.read_key(self.slot(base), self.slot(key), &self.stored).0)
     }
 
     /// A for-in's next key: a key the solve does not know, or the end.
     fn for_in_next(
         &mut self,
-        _stage: &mut Abstract,
+        _stage: &mut T,
         _state: Register,
     ) -> Option<(AbstractValue, Type)> {
         answer(Slot::ANY)
@@ -426,9 +431,10 @@ impl HostStepFrame<Abstract> for AbstractFrame {
     /// does not see.
     fn property_key(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         source: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         stage.converted([self.slot(source)]);
         let key =
             Type::language(crate::ValueType::String).join(Type::language(crate::ValueType::Symbol));
@@ -438,10 +444,11 @@ impl HostStepFrame<Abstract> for AbstractFrame {
     /// A load or store of the running function's own environment slot.
     fn local_step(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         step: LocalStep,
         operand: Option<Register>,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let at = |slot| stage.bindings().scopes.slot(self.at.0, slot);
         match step {
             LocalStep::Load { slot } => {

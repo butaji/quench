@@ -41,6 +41,7 @@ fn host_name<S: NumericStage, F: NumericFrame<S>>(
     name: GlobalName,
     (source, destination): (Option<Register>, Option<Register>),
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     let answer = frame.global_name(stage, name, source);
     defining(stage, frame, answer, destination)
 }
@@ -74,6 +75,7 @@ pub(super) fn set_function_name<S: NumericStage, F: NumericFrame<S>>(
     (name, site): (u32, u16),
 ) -> Step<S::Word, F::Control> {
     let word = frame.tagged(stage, function);
+    stage.call(CallKind::Helper);
     match frame.set_function_name(stage, word, name, site) {
         Some(()) => Step::Value(word),
         None => Step::Unresolved,

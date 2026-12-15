@@ -144,6 +144,7 @@ pub(super) fn general_unary<S: NumericStage, F: ArithFrame<S>>(
 ) -> Step<S::Word, F::Control> {
     match source.register_index() {
         Some(value) if frame.general_operators() => {
+            stage.call(CallKind::Guest);
             let answer = frame.general_unary(stage, operator, value);
             callout::defining(stage, frame, answer, Some(destination))
         }
@@ -276,6 +277,7 @@ pub(super) fn general_update<S: NumericStage, F: ArithFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
     let answer = frame.general_update(stage, update, source);
     callout::defining(stage, frame, answer, Some(destination))
 }

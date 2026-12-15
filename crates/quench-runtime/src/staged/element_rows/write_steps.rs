@@ -86,6 +86,7 @@ fn store_added<S: NumericStage, F: ElementFrame<S>>(
     (object, key, word): (S::Word, S::Word, S::Word),
     miss: S::Miss,
 ) -> Option<()> {
+    stage.allocate(AllocKind::Storage);
     let records = frame.addition_records(stage)?;
     let chain = frame.index_free_chain(stage)?;
     super::super::elements::store_added(stage, records, chain, (object, key, word), miss)

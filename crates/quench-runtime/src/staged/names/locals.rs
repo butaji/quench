@@ -105,6 +105,7 @@ pub(super) fn iterator_cleanup_push<S: NumericStage, F: NumericFrame<S>>(
     iterator: Register,
     done: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     match frame.iterator_push(stage, iterator, done) {
         Some(()) => Step::Value(stage.constant(0)),
         None => Step::Unresolved,
@@ -118,6 +119,7 @@ pub(super) fn iterator_cleanup_pop<S: NumericStage, F: NumericFrame<S>>(
     stage: &mut S,
     frame: &mut F,
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     match frame.iterator_pop(stage) {
         Some(()) => Step::Value(stage.constant(0)),
         None => Step::Unresolved,
@@ -186,6 +188,7 @@ pub(super) fn store_environment<S: NumericStage, F: NumericFrame<S>>(
     (source, slot, initialize): (Register, u16, bool),
     result: Option<Register>,
 ) -> Step<S::Word, F::Control> {
+    stage.allocate(AllocKind::Storage);
     #[cfg(not(stencil_build))]
     if frame.environment_copy(stage, slot, source).is_some() {
         return Step::Value(copied_environment_store(stage, frame, source, result));
@@ -220,6 +223,7 @@ pub(super) fn for_in_next<S: NumericStage, F: NumericFrame<S>>(
     destination: Register,
     state: Register,
 ) -> Step<S::Word, F::Control> {
+    stage.call(CallKind::Helper);
     match frame.for_in_next(stage, state) {
         Some((key, fact)) => {
             let exhausted = stage.eq_imm(key, Value::DELETED.to_bits());
@@ -261,6 +265,7 @@ pub(super) fn enumerated_get<S: NumericStage, F: NumericFrame<S>>(
             return Step::Value(value);
         }
     }
+    stage.call(CallKind::Helper);
     let answer = frame.enumerated_get(stage, base, key);
     defining(stage, frame, answer, Some(destination))
 }

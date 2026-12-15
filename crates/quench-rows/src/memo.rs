@@ -320,7 +320,7 @@ mod tests {
             entry
                 .expect("the new generation installs")
                 .residual()
-                .holds(1)
+                .holds(crate::snapshot::ProvenFact::Site(crate::specialization::SiteFact::Target(4)))
         );
     }
 

@@ -146,7 +146,7 @@ impl Discharge for Nil {
 impl<K: Establishes, T: Discharge> Discharge for Cons<K, T> {
     fn discharge(proofs: &[Proven<SiteFact>]) -> Option<Assumes<Self>> {
         let rest = T::discharge(proofs)?;
-        proofs.iter().any(|proof| K::admits(proof.fact())).then(|| rest.assume::<K>())
+        proofs.iter().any(|proof| K::admits(*proof.fact())).then(|| rest.assume::<K>())
     }
 }
 

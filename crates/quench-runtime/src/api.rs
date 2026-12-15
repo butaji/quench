@@ -374,7 +374,7 @@ impl<H: Host> Runtime<H> {
             )]);
         }
         let eval = request.kind == SourceKind::Eval;
-        let program = Engine::compile(request)?;
+        let mut program = Engine::compile(request)?;
         if !eval && program.validate().is_ok() {
             program.validated.establish();
         }

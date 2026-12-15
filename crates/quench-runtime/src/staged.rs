@@ -53,6 +53,7 @@ pub mod abstract_program;
 pub mod abstract_host;
 pub mod abstract_realm;
 #[cfg(not(stencil_build))]
+pub mod abstract_half;
 pub mod abstract_stage;
 #[cfg(not(stencil_build))]
 pub mod abstract_word;
@@ -60,6 +61,7 @@ pub mod abstract_word;
 pub mod guided;
 pub mod sem_cost;
 pub mod sem_effects;
+pub mod op_summary;
 pub mod sem_fold;
 #[cfg(not(stencil_build))]
 pub mod int32_facts;

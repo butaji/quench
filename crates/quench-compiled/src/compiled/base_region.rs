@@ -51,6 +51,7 @@ pub use function::inlined_exit_key;
 pub mod globals;
 pub mod link;
 pub mod locals;
+mod entry_liveness;
 pub mod numbers;
 pub mod plan;
 pub mod proofs;

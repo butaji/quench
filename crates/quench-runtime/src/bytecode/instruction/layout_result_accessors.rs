@@ -5,7 +5,7 @@ macro_rules! layout_result_accessors {
     ($instruction:ty) => {
         impl $instruction {
             pub(crate) fn effect(self) -> Effects {
-                let mut effect = self.op().effect();
+                let mut effect = crate::staged::op_summary::effects_of_op(self.op());
                 if self.writes_current_this() {
                     effect = effect.union(crate::staged::effects::HEAP_WRITE);
                 }

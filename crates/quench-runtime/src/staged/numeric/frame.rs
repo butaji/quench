@@ -245,8 +245,8 @@ pub trait NumberProof<S: Stage>: Sized {
 }
 
 /// A Number proof a staged stage holds as its own word (`Emit`, `Abstract`): the token carries the word it
-/// was proven from, so no consumer re-reads the register.
-#[derive(Clone, Copy, Debug)]
+/// was proven from, so no consumer re-reads the register. Moved into the one consumer that reads its word.
+#[derive(Debug)]
 pub struct Proven<W>(W);
 
 impl<W> Proven<W> {

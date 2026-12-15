@@ -2,13 +2,13 @@
 //! of its class (`PRIMITIVE_COST`, read from `quench_rows::CALIBRATED`). A condition costs its worse arm (`max`), as
 //! the row runs one arm; the statements around it add.
 
-use super::sem_fold::{Folded, Primitive, Summary};
+use super::sem_fold::{Primitive, Summarized, Summary};
 use super::{AllocKind, CallKind};
 use quench_rows::Ir;
 use quench_rows::cost::{CALIBRATED, CostKind};
 
 /// The cost summary of a row: the Ir its primitives charge.
-pub type CostStage = Folded<Ir>;
+pub type CostStage = Summarized<Ir>;
 
 /// The cost class of a primitive: the key of `PRIMITIVE_COST`. Classes that share a row (a load and a heap read)
 /// are one class each, so each primitive names its class and the table alone names the kind.

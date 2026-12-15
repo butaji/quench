@@ -86,11 +86,13 @@ enum Proof {
 }
 
 impl Proof {
-    /// The watched prototype this proof names; `Unproved` names none.
-    fn subject(self) -> Option<u32> {
+    /// Whether this proof names watched prototype `subject`; `Unproved` names none.
+    fn names(self, subject: u32) -> bool {
         match self {
-            Proof::Intact { subject, .. } | Proof::Popped { subject, .. } => Some(subject),
-            Proof::Unproved => None,
+            Proof::Intact { subject: proved, .. } | Proof::Popped { subject: proved, .. } => {
+                proved == subject
+            }
+            Proof::Unproved => false,
         }
     }
 }
@@ -194,7 +196,7 @@ impl Fuses {
     /// Watched prototype `subject` died: no proof names it.
     pub(crate) fn forget(&mut self, subject: u32) {
         for (fuse, record) in self.records.iter_mut().enumerate() {
-            if record.subject() == Some(subject) {
+            if record.names(subject) {
                 if matches!(record, Proof::Intact { .. }) {
                     self.changed |= 1 << fuse;
                 }

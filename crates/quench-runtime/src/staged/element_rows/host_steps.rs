@@ -1,6 +1,7 @@
 //! The element rows' host read a row takes where its dense arm leaves, decided in line before its
 //! cold call so a frame without the step never hands itself over.
 
+use crate::staged::CallKind;
 use super::super::{ElementFrame, NumericStage};
 use crate::bytecode::Operand;
 
@@ -32,5 +33,6 @@ fn index_host_read<S: NumericStage, F: ElementFrame<S>>(
     miss: S::Miss,
 ) -> Option<S::Word> {
     let key = frame.key_word(stage, key)?;
+    stage.call(CallKind::Helper);
     frame.index_get_host(stage, object, key, miss)
 }

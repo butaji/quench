@@ -2,7 +2,7 @@
 //! was observed to be, so its result is memoizable on the snapshot's stamps alone (`lifecycle::abstraction_plan`).
 
 use crate::projection::Facts;
-use crate::snapshot::Snapshot;
+use crate::snapshot::{ProvenFact, Snapshot};
 
 /// Facts computed from a snapshot. No effects: it returns its facts, never a `M`.
 pub trait Abstraction {
@@ -10,12 +10,12 @@ pub trait Abstraction {
     fn abstract_(&self, snapshot: &Snapshot) -> Self::Facts;
 }
 
-/// A set of fact identifiers, the facts an abstraction computed.
+/// The facts, proved by an edge, that an abstraction computed.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FactSet(Vec<u32>);
+pub struct FactSet(Vec<ProvenFact>);
 
 impl Facts for FactSet {
-    fn holds(&self, fact: u32) -> bool {
+    fn holds(&self, fact: ProvenFact) -> bool {
         self.0.contains(&fact)
     }
 }
@@ -34,13 +34,14 @@ impl Abstraction for Proofs {
 mod tests {
     use super::*;
     use crate::binding::{Dep, Generation, Space};
+    use crate::specialization::SiteFact;
     use crate::testing::observed;
 
     #[test]
     fn proofs_abstract_the_facts_an_edge_proved() {
         let snapshot = observed(Dep::owner(Space::from_raw(9), 7), Generation::INITIAL);
         let facts = Proofs.abstract_(&snapshot);
-        assert!(facts.holds(1));
-        assert!(!facts.holds(2));
+        assert!(facts.holds(ProvenFact::Site(SiteFact::Target(4))));
+        assert!(!facts.holds(ProvenFact::Site(SiteFact::Target(5))));
     }
 }

@@ -286,6 +286,7 @@ fn inc_dec_local_by_vm<S: NumericStage, F: NumericFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
     match frame.general_update(stage, super::NumericUpdate::Step { decrement }, source) {
         // The update has run, so the local must take it: a frame that answers an update keeps its locals.
         Some((word, fact)) => {

@@ -43,7 +43,7 @@ impl From<Instr> for Site {
 /// use quench_rows::specialization::{SiteFact, Specialization};
 /// let _ = Specialization { site: todo!(), fact: SiteFact::Shape(1), proof: todo!() };
 /// ```
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Specialization {
     site: Site,
     fact: SiteFact,
@@ -57,9 +57,9 @@ impl Specialization {
     pub const fn fact(&self) -> SiteFact {
         self.fact
     }
-    /// The proof a snapshot carries: the fact's id and the stamp `install` checks.
-    pub const fn proof(&self) -> Proof {
-        self.proof
+    /// The proof a snapshot carries: the fact and the stamp `install` checks.
+    pub const fn proof(&self) -> &Proof {
+        &self.proof
     }
     pub fn stamp(&self) -> Stamp {
         self.proof.stamp()
@@ -92,13 +92,14 @@ pub fn observe(
     dependency: Dep,
     proven: Proven<SiteFact>,
 ) -> Option<Observation> {
-    let fact = proven.fact();
-    let id = fact.id()?;
+    let fact = *proven.fact();
+    // A fact its image cannot name (`SiteFact::id`) is not proven: no specialization is made of it.
+    fact.id()?;
     let stamp = Stamp {
         dependency,
         generation: registry.generation(dependency),
     };
-    let proof = Proof::new(id, &proven, stamp);
+    let proof = Proof::new(&proven, stamp);
     Some(Observation {
         specialization: Specialization { site: site.into(), fact, proof },
         proof: proven,

@@ -13,7 +13,7 @@
 //! PromiseResolve, which observes nothing. The emit and stencil
 //! frames answer none of the call-outs yet, so the row stays unresolved there and the tier exits at
 //! its exact PC for the interpreter to suspend.
-use super::{CallFrame, Operation, Register, Stage, Step};
+use super::{CallFrame, CallKind, Operation, Register, Stage, Step};
 #[cfg(not(stencil_build))]
 use crate::bytecode::{Op, WideInstruction};
 
@@ -202,7 +202,10 @@ fn yield_value<S: Stage, F: CallFrame<S>>(
     let yielded = frame.tagged(stage, value);
     let value = match (frame.asynchronous()?, conversion) {
         (false, _) => yielded,
-        (true, YieldConversion::Resolve) => frame.promise_resolve(stage, yielded)?,
+        (true, YieldConversion::Resolve) => {
+            stage.call(CallKind::Guest);
+            frame.promise_resolve(stage, yielded)?
+        }
         (true, YieldConversion::AwaitSource) => await_source(stage, frame, yielded)?,
     };
     Some(Suspending::after(SuspendEffect::Yield, value, destination))
@@ -222,7 +225,10 @@ pub fn await_source<S: Stage, F: CallFrame<S>>(
     stage.choose_leaving(
         object,
         #[inline(always)]
-        |stage| frame.promise_resolve(stage, awaited),
+        |stage| {
+            stage.call(CallKind::Guest);
+            frame.promise_resolve(stage, awaited)
+        },
         #[inline(always)] |_| Some(awaited),
     )
 }

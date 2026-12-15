@@ -24,7 +24,7 @@ fn observe(
     seen: &Observed,
 ) -> Option<Specialization> {
     specialization::observe(registry, site, dependency, prove_site(fact, *seen)?)
-        .map(|observation| *observation.specialization())
+        .map(|observation| observation.specialization().clone())
 }
 
 fn shape(registry: &Dependencies, dependency: Dep, id: u32) -> Specialization {
@@ -43,7 +43,7 @@ fn snapshot(facts: &[Specialization]) -> Snapshot {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        facts.iter().map(Specialization::proof).collect(),
+        facts.iter().map(|fact| fact.proof().clone()).collect(),
     )
 }
 

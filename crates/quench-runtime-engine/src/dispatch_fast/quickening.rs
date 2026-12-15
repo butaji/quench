@@ -9,6 +9,7 @@ use quench_rows::lifecycle::{Subject, specialize};
 use quench_rows::snapshot::Snapshot;
 use quench_rows::projection::Facts;
 use quench_rows::specialization::{Observation, Observed, SiteFact};
+use quench_rows::snapshot::ProvenFact;
 use quench_edge::ShapeId;
 use quench_rows::{Combinator, Dep, Global, GuardedLeaf, Program, Projection, Region, RowRef, Tier};
 use quench_runtime::vm::engine_types::{Ip, LaneContext, LaneRow};
@@ -103,7 +104,8 @@ impl Subject<Quickening> for GuardedLeaf {
 
 impl Quickening {
     fn select(&self, request: GuardedLeaf, facts: &impl Facts) -> Result<LaneRow, NoForm> {
-        if !facts.holds(request.fact) {
+        let fact = SiteFact::from_id(request.fact).ok_or(NoForm)?;
+        if !facts.holds(ProvenFact::Site(fact)) {
             return Err(NoForm);
         }
         (self.candidate.kind().quickened_leaf() == Some(request))

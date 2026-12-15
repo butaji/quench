@@ -1,14 +1,22 @@
-//! A summary instance of `Stage`: a row run over `Folded<S>` sums, primitive by primitive, what the summary `S` says
-//! of each primitive it runs. The two summaries are the effects (`sem_effects`) and the cost (`sem_cost`), so each
-//! row's declaration (its loads, stores, calls, allocations, guards) is read by both from one run. A condition's arms
-//! join (`Summary::either`); the statements around them follow (`Summary::then`).
+//! A summary instance of `Stage`: a row run over `Summarized<S>` runs every operation on the abstract stage
+//! (`inner`, so the row's words and conditions are the analysis's) and adds each primitive it runs to the summary `S`,
+//! what `S` says of that primitive. The two summaries are the effects (`sem_effects`) and the cost (`sem_cost`), so
+//! each row's declaration (its loads, stores, calls, allocations, guards) is read by both from one run. A condition's
+//! arms join (`Summary::either`); the statements around them follow (`Summary::then`).
 
-use super::region::{Access, Region};
+#[path = "sem_fold/numeric.rs"]
+mod numeric;
+#[path = "sem_fold/stage.rs"]
+mod stage;
+
+use super::abstract_stage::{Abstract, AbstractValue};
+use super::abstract_word::AbstractCond;
+use super::machine::Machine;
+use super::region::Region;
 use super::wasm::Width;
-use super::{AllocKind, CallKind, Float64, Stage, StagedRecordSpace, Table};
+use super::{AllocKind, CallKind};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
-use super::machine::Machine;
 
 /// One primitive a row runs. A summary says what it does: `sem_effects::Primitive::effects`, `sem_cost`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,204 +50,88 @@ pub trait Summary: Copy + Default {
     fn either(self, other: Self) -> Self;
 }
 
-/// An operand the summaries do not price: a constant or a site hole.
-#[derive(Clone, Copy, Debug)]
-pub struct Hole;
-
-impl From<u64> for Hole {
-    fn from(_: u64) -> Self {
-        Hole
-    }
-}
-impl From<u32> for Hole {
-    fn from(_: u32) -> Self {
-        Hole
-    }
+/// The stage that sums a summary over a row: the abstract stage every operation runs on, and the summary of the
+/// primitives the row has run.
+#[derive(Default)]
+pub struct Summarized<S: Summary> {
+    inner: Abstract,
+    summary: S,
 }
 
-/// The stage that sums a summary over a row: each primitive a row runs is folded into `total`.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Folded<S: Summary> {
-    total: S,
-}
+crate::projection!([S: Summary] Summarized<S> => as Abstract);
 
-crate::projection!([S: Summary] Folded<S> => Concrete);
-
-impl<S: Summary> Folded<S> {
+impl<S: Summary> Summarized<S> {
     /// The summary of everything the row has run.
     pub fn summary(&self) -> S {
-        self.total
+        self.summary
+    }
+
+    /// The abstract stage the summary runs its operations on, which the abstract frame's impls run on.
+    pub(in crate::staged) fn inner_mut(&mut self) -> &mut Abstract {
+        &mut self.inner
     }
 
     fn note(&mut self, primitive: Primitive) {
-        self.total = self.total.then(S::of(primitive));
+        self.summary = self.summary.then(S::of(primitive));
     }
 
-    /// The summary of the arm `run` runs, which leaves `total` as it was.
-    fn arm(&mut self, run: impl FnOnce(&mut Self)) -> S {
-        let outer = std::mem::take(&mut self.total);
-        run(self);
-        std::mem::replace(&mut self.total, outer)
+    /// Runs `run` as one arm of a condition: its summary alone, and its writes weak, since the arm may not run.
+    fn arm<T>(&mut self, run: impl FnOnce(&mut Self) -> T) -> (T, S) {
+        let outer = std::mem::take(&mut self.summary);
+        self.inner.enter_undecided();
+        let word = run(self);
+        self.inner.leave_undecided();
+        (word, std::mem::replace(&mut self.summary, outer))
     }
 }
 
-impl<S: Summary> Machine for Folded<S> {
-    type Word = ();
+impl<S: Summary> Machine for Summarized<S> {
+    type Word = AbstractValue;
 
-    fn operate(&mut self, _operator: IntegerBinary, _width: Width, _left: (), _right: ()) {
-        self.note(Primitive::Alu);
-    }
-
-    fn convert(&mut self, _operator: ScalarConversionOperator, _value: ()) {
-        self.note(Primitive::Alu);
-    }
-}
-
-impl<S: Summary> Stage for Folded<S> {
-    type Proof = ();
-    type Cond = ();
-    type Miss = ();
-    type Imm = Hole;
-
-    fn site(&mut self, _v: u64) -> Hole {
-        Hole
-    }
-    fn constant(&mut self, _bits: u64) {}
-    fn imm_word(&mut self, _imm: Hole) {}
-    fn table(&mut self, _table: Table) {}
-    fn load_u32(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_u64(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_u8(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_u16(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_site(&mut self, at: Access, _base: (), _offset: Hole) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_table(&mut self, at: Access, _address: ()) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_i8(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_i16(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_i32(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_f32(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn load_f64(&mut self, at: Access, _base: (), _offset: i32) {
-        self.note(Primitive::Load(at.region));
-    }
-    fn store_u32(&mut self, at: Access, _base: (), _offset: i32, _value: ()) {
-        self.note(Primitive::Store(at.region));
-    }
-    fn store_u64(&mut self, at: Access, _base: (), _offset: i32, _value: ()) {
-        self.note(Primitive::Store(at.region));
-    }
-    fn store_u8(&mut self, at: Access, _base: (), _offset: i32, _value: ()) {
-        self.note(Primitive::Store(at.region));
-    }
-    fn store_u16(&mut self, at: Access, _base: (), _offset: i32, _value: ()) {
-        self.note(Primitive::Store(at.region));
-    }
-    fn store_f32(&mut self, at: Access, _base: (), _offset: i32, _value: ()) {
-        self.note(Primitive::Store(at.region));
-    }
-    fn store_f64(&mut self, at: Access, _base: (), _offset: i32, _value: ()) {
-        self.note(Primitive::Store(at.region));
-    }
-    fn store_gate(&mut self, _space: StagedRecordSpace, _record_id: (), _value: ()) {
-        self.note(Primitive::Load(Region::HeapMeta));
-    }
-    fn immediate_store_open(&mut self) {}
-    fn assumption(&mut self, _watch: Hole) {
-        self.note(Primitive::Guard);
-    }
-    fn guard(&mut self, _cond: (), _miss: ()) -> Option<()> {
-        self.note(Primitive::Guard);
-        Some(())
-    }
-    fn known(&self, _cond: ()) -> Option<bool> {
-        None
-    }
-    fn sar32_imm(&mut self, _a: (), _shift: u32) {
-        self.note(Primitive::Alu);
-    }
-    fn ult(&mut self, _a: (), _b: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn eq(&mut self, _a: (), _b: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn uextend32(&mut self, _a: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn select(&mut self, _cond: (), _then: (), _otherwise: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn f64_from_bits(&mut self, _bits: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn box_number(&mut self, _number: Float64<()>) {
-        self.note(Primitive::Alu);
-    }
-    fn clamp_u8(&mut self, _a: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn not(&mut self, _cond: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn any(&mut self, _a: (), _b: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn pick(&mut self, _cond: (), _then: (), _otherwise: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn number_truthy(&mut self, _bits: ()) {
-        self.note(Primitive::Alu);
-    }
-    fn shape_in(&mut self, _shape: (), _shapes: &[u32]) {
-        self.note(Primitive::Alu);
-    }
-    fn shape_in_site(&mut self, _shape: (), _shapes: &[u32]) {
-        self.note(Primitive::Alu);
-    }
-    fn call(&mut self, kind: CallKind) {
-        self.note(Primitive::Call(kind));
-    }
-    fn allocate(&mut self, kind: AllocKind) {
-        self.note(Primitive::Allocate(kind));
-    }
-    fn heap_read(&mut self) {
-        self.note(Primitive::HeapRead);
-    }
-    fn heap_write(&mut self) {
-        self.note(Primitive::HeapWrite);
-    }
-    /// Both arms summarized from nothing: the row's cost is the worse arm, its effects either arm's.
-    fn choose(&mut self, _cond: (), then: impl FnOnce(&mut Self), otherwise: impl FnOnce(&mut Self)) {
-        let taken = self.arm(then);
-        let other = self.arm(otherwise);
-        self.total = self.total.then(taken.either(other));
-    }
-    /// The body is emitted once, so its summary is taken once.
-    fn loop_words<const N: usize>(
+    fn operate(
         &mut self,
-        _init: [(); N],
-        mut body: impl FnMut(&mut Self, [(); N]) -> ((), [(); N]),
-    ) -> [(); N] {
+        operator: IntegerBinary,
+        width: Width,
+        left: AbstractValue,
+        right: AbstractValue,
+    ) -> AbstractValue {
+        self.note(Primitive::Alu);
+        self.inner.operate(operator, width, left, right)
+    }
+
+    fn convert(&mut self, operator: ScalarConversionOperator, value: AbstractValue) -> AbstractValue {
+        self.note(Primitive::Alu);
+        self.inner.convert(operator, value)
+    }
+}
+
+impl<S: Summary> Summarized<S> {
+    /// Both arms run, each summarized alone; the word is the arm the condition picks, or their join where it is undecided.
+    fn choose_of(
+        &mut self,
+        cond: AbstractCond,
+        then: impl FnOnce(&mut Self) -> AbstractValue,
+        otherwise: impl FnOnce(&mut Self) -> AbstractValue,
+    ) -> AbstractValue {
+        let (taken, taken_summary) = self.arm(then);
+        let (other, other_summary) = self.arm(otherwise);
+        self.summary = self.summary.then(taken_summary.either(other_summary));
+        match cond.known() {
+            Some(true) => taken,
+            Some(false) => other,
+            None => self.inner.join(taken, other),
+        }
+    }
+
+    /// The body runs once for its summary, its writes weak; the state it leaves joins the entry state.
+    fn loop_words_of<const N: usize>(
+        &mut self,
+        init: [AbstractValue; N],
+        mut body: impl FnMut(&mut Self, [AbstractValue; N]) -> (AbstractCond, [AbstractValue; N]),
+    ) -> [AbstractValue; N] {
         self.note(Primitive::Loop);
-        body(self, [(); N]);
-        [(); N]
+        let ((_, next), summary) = self.arm(|stage| body(stage, init));
+        self.summary = self.summary.then(summary);
+        std::array::from_fn(|index| self.inner.join(init[index], next[index]))
     }
 }

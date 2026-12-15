@@ -3,6 +3,7 @@
 //! spread steps. Each is one definition every tier runs; what runs guest code or the host's
 //! binding rules (the generic iterator protocol, a store's TDZ and constant checks) is a
 //! host step the frame answers or declines (`HostStepFrame::global_name`, `local_step`, `protocol`).
+use crate::staged::CallKind;
 use super::callout::defining;
 use super::op_kind;
 use super::{NumericFrame, NumericStage, Operation, Register, Step};
@@ -279,6 +280,7 @@ fn protocol_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
             operands,
         } => {
             admitted::<KIND, { op_kind::PROTOCOL }>();
+            stage.call(CallKind::Guest);
             let answer = frame.protocol(stage, step, operands);
             defining(stage, frame, answer, destination)
         }

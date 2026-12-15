@@ -5,6 +5,7 @@
 
 use crate::Combinator;
 use crate::region::Region;
+use crate::snapshot::ProvenFact;
 use quench_stack::projection::Sealed;
 
 /// The tiers. `UJit` and `Aot` are one projection (`Emit`) over an open and a closed world.
@@ -45,9 +46,9 @@ impl Tier {
 
 /// The facts a projection may assume: proven at edges, never checked again in the residual.
 pub trait Facts {
-    fn holds(&self, fact: u32) -> bool;
+    fn holds(&self, fact: ProvenFact) -> bool;
     /// Whether `fact` holds at a program point (a closed program's per-point facts); by default, wherever it holds.
-    fn holds_at(&self, fact: u32, point: crate::region::Point) -> bool {
+    fn holds_at(&self, fact: ProvenFact, point: crate::region::Point) -> bool {
         let _ = point;
         self.holds(fact)
     }

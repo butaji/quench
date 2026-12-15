@@ -4,6 +4,7 @@
 //! (`ANY_KEY`), and a read of one joins every cell along the chain, with any value for what the
 //! realm holds there.
 
+use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_bindings::Stored;
 use super::abstract_frame::{AbstractFrame, Access, Effect, Slot};
 use super::abstract_objects::{ELEMENTS, records, undefined};
@@ -217,7 +218,7 @@ fn single_atom(atoms: &[u32]) -> Option<u32> {
     }
 }
 
-impl super::ElementFrame<Abstract> for AbstractFrame {
+impl<T: AbstractHalf> super::ElementFrame<T> for AbstractFrame {
     fn general_stores(&self) -> bool {
         true
     }
@@ -226,10 +227,11 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
     }
     fn element_load(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         [base, index]: [Operand; 2],
         destination: Register,
     ) -> Option<(AbstractValue, Type)> {
+        let stage = stage.abstract_half();
         let base = self.operand_in(stage, base).unwrap_or(Slot::ANY);
         let key = self.operand_in(stage, index).unwrap_or(Slot::ANY);
         let (read, named) = stage.read_key(base, key, &self.stored);
@@ -241,9 +243,10 @@ impl super::ElementFrame<Abstract> for AbstractFrame {
     }
     fn element_store(
         &mut self,
-        stage: &mut Abstract,
+        stage: &mut T,
         store: super::KeyedStore,
     ) -> Option<AbstractValue> {
+        let stage = stage.abstract_half();
         let (base, key) = (self.slot(store.object), self.slot(store.index));
         let value = self.slot(store.value);
         if let Some(atom) = stage.write_key(base, key, value) {

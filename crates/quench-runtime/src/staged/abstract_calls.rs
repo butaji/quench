@@ -1,5 +1,6 @@
 //! Abstract calls resolve the target once, including native forwarding and constructors.
 
+use crate::staged::CallKind;
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
@@ -44,6 +45,7 @@ pub(super) fn realize(
     };
     let direct = array.is_none() && !site.forwards && call.this.is_some();
     let parsed = direct.then(|| {
+        stage.call(CallKind::Host);
         frame.host_call(stage, program, call.callee, &site, &passed.listed)
             .or_else(|| stage.math_result(frame, call.callee, &site, &passed.listed, program))
             .or_else(|| stage.input_slice(frame.at, call.callee, call.this?, &passed.listed))

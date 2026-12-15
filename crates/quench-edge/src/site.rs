@@ -40,8 +40,8 @@ impl Fact for SiteFact {
 }
 
 impl Holds for SiteFact {
-    fn holds(self, seen: &Observed) -> bool {
-        match self {
+    fn holds(&self, seen: &Observed) -> bool {
+        match *self {
             SiteFact::Shape(fact) => matches!(*seen, Observed::Shape(seen) if fact == seen),
             SiteFact::Target(fact) => matches!(*seen, Observed::Target(seen) if fact == seen),
             SiteFact::Form(fact) => matches!(*seen, Observed::Form(seen) if fact == seen),
@@ -87,5 +87,22 @@ impl SiteFact {
             SiteFact::IntKinds(kinds) => (INT_KINDS, kinds as u32),
         };
         if payload < 1 << PAYLOAD { Some(kind << PAYLOAD | payload) } else { None }
+    }
+
+    /// The fact an id names: the exact inverse of `id`, so an id the algebra or an image carries decodes to the one
+    /// fact a proof holds.
+    pub fn from_id(id: u32) -> Option<Self> {
+        let (kind, payload) = (id >> PAYLOAD, id & ((1 << PAYLOAD) - 1));
+        Some(match kind {
+            SHAPE => SiteFact::Shape(payload),
+            OPERANDS => SiteFact::Operands(u16::try_from(payload).ok()?),
+            TARGET => SiteFact::Target(payload),
+            RANGE if payload >> (u8::BITS + 1) == 0 => {
+                SiteFact::Range { signed: payload >> u8::BITS == 1, bits: payload as u8 }
+            }
+            FORM => SiteFact::Form(u16::try_from(payload).ok()?),
+            INT_KINDS => SiteFact::IntKinds(u16::try_from(payload).ok()?),
+            _ => return None,
+        })
     }
 }

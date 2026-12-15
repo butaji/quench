@@ -1,6 +1,7 @@
 //! The property operations as staged rows: each operation's admission under its kind, then the
 //! word its plan or its frame produces. The stores go through `property_write`.
 
+use crate::staged::CallKind;
 use super::super::{
     NamedStore, NumericFrame, NumericStage, Operation, Step, callout, op_kind, property_write,
 };
@@ -202,6 +203,7 @@ fn index_step<const KIND: u16, S: NumericStage, F: NumericFrame<S>>(
         let Operation::IndexGetHost { base, key } = operation else {
             unreachable!()
         };
+        stage.call(CallKind::Helper);
         frame.index_get_host(stage, base, key, miss)
     } else {
         unreachable!()

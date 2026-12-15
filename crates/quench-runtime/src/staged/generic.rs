@@ -241,6 +241,7 @@ fn binary_row<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
         if !frame.general_operators() {
             return Step::Unresolved;
         }
+        stage.call(CallKind::Guest);
         let answer = frame.general_binary(stage, GeneralBinary { operator, left, right });
         super::callout::defining(stage, frame, answer, Some(destination))
     })
@@ -256,6 +257,7 @@ fn unary_row<const KIND: u16, S: NumericStage, F: ArithFrame<S>>(
     operator: u32,
 ) -> Step<S::Word, F::Control> {
     admitted_row!(KIND, super::op_kind::UNARY, {
+        stage.call(CallKind::Guest);
         let answer = frame.general_unary(stage, operator, source);
         super::callout::defining(stage, frame, answer, Some(destination))
     })
@@ -310,6 +312,7 @@ fn unary_add_string<S: NumericStage, F: ArithFrame<S>>(
     if !frame.general_operators() {
         return Step::Unresolved;
     }
+    stage.call(CallKind::Guest);
     let answer = frame.general_unary(stage, operator, source);
     super::callout::defining(stage, frame, answer, Some(destination))
 }

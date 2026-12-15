@@ -131,7 +131,7 @@ script_handler! {
     /// the step has not written.
     pub(crate) fn operator_row<OP: u16, ACC: u8, OPERATOR: u8, FORM: u8>(cx, r, ip, i, view) {
         let full: Handler = operator_row_full::<OP, ACC, OPERATOR, FORM>;
-        if const { ACC != ACC_NONE || !(form_facts(FORM).int32_constant || form_facts(FORM).proven || form_facts(FORM).guarded) } {
+        if const { ACC != ACC_NONE || !(form_facts(FORM).int32_constant || form_facts(FORM).proven() || form_facts(FORM).guarded()) } {
             sibling!(full, r, ip, view)
         }
         // Every steady form's left operand is a register (`specialize_plain_operators`), and the register pairs' right
@@ -148,10 +148,10 @@ script_handler! {
         let (left, right) = (Operand(i.b).payload(), Operand(i.c).payload());
         // A guarded pair of int32s runs the proven body here, its operands already decoded.
         let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
-        if const { form_facts(FORM).guarded } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
+        if const { form_facts(FORM).guarded() } && (r.int(left, &edge).is_none() || r.int(right, &edge).is_none()) {
             sibling!(full, r, ip, view)
         }
-        if const { form_facts(FORM).int32_constant && !form_facts(FORM).proven } && r.int(left, &edge).is_none() {
+        if const { form_facts(FORM).int32_constant && !form_facts(FORM).proven() } && r.int(left, &edge).is_none() {
             sibling!(full, r, ip, view)
         }
         let (left, right) = (Operand::new(OperandKind::Register, left), Operand::new(right_kind, right));
@@ -208,7 +208,7 @@ script_handler! {
         // The guarded form: each register's int32 tag is tested here, once per execution; an int32 pair runs the
         // proven instance over the same record, and any other pair requickens the record to its general form for
         // good. The register kinds are asserted above.
-        if const { form_facts(FORM).guarded } {
+        if const { form_facts(FORM).guarded() } {
             // SAFETY: both operands are registers (asserted above).
             let (left, right) = unsafe { (Operand(i.b).register_index().unwrap_unchecked(), Operand(i.c).register_index().unwrap_unchecked()) };
             let edge = quench_runtime::staged::FactEdge::at(quench_runtime::staged::EdgeEvent::Miss);
@@ -244,7 +244,7 @@ script_handler! {
         }
         // The view's int32 kinds proved each register operand an int32 (`int_kinds`), which an
         // overflowing update of a speculative one retires before it writes a double.
-        if const { form_facts(FORM).proven } { frame.operands_int = true; }
+        if const { form_facts(FORM).proven() } { frame.operands_int = true; }
         // A Number form completes a double, an int32 overflow and a `% 0` itself, so no miss sees them: it notes its
         // operand pair where the step left int32 (`note_unless_int32`), read before the step writes its register.
         // An int32 or proven form completes int32s only.

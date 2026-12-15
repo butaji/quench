@@ -281,7 +281,7 @@ impl ProgramBuilder {
 
     /// Validates the built program and establishes its `ValidationProof`.
     pub fn build_validated(self) -> Result<ResidualProgram, String> {
-        let program = self.build();
+        let mut program = self.build();
         program.validate()?;
         program.validated.establish();
         Ok(program)

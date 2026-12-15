@@ -175,7 +175,7 @@ pub(crate) use op_roles::{
 };
 
 macro_rules! opcodes {
-    ($d:tt; $($name:ident => $effect:expr; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? $(; class $class:ident)? $(; staged $decoder:ident)? $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
+    ($d:tt; $($name:ident; layout $layout:ident $(; meaning $immediate_role:ident)? $(; flow $flow:ident)? $(; js $js_denotation:ident)? $(; class $class:ident)? $(; staged $decoder:ident)? $(; step $step:ident)? $(; owned $owned:ident)? $(; value $value:ident)? $(; traits $($trait:ident)+)?, @ $result:ident, @ fields($a:ident, $b:ident, $c:ident)),+ $(,)?) => {
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         #[repr(u16)]
         #[quench_macros::native_operation_exports(19, "quench_js_op_")]
@@ -210,7 +210,6 @@ macro_rules! opcodes {
                     $(Self::$name => crate::native_js_operation_entry::<{ Self::$name as usize }>),+
                 }
             }
-            const EFFECTS: [Effects; Self::COUNT] = [$($effect),+];
             const RESULT_LAYOUTS: [ResultLayout; Self::COUNT] = [$(
                 opcodes!(@result $result)),+
             ];
@@ -231,19 +230,15 @@ macro_rules! opcodes {
                 opcodes!(@js $($js_denotation)?)),+
             ];
 
-            #[inline(always)] pub(crate) const fn effect(self) -> Effects {
-                Self::EFFECTS[self as usize]
-            }
-
             /// Whether the opcode's step may allocate or call guest code, so a collection may be due
             /// after it (`Effects::ALLOCATES`).
-            #[inline(always)] pub const fn may_allocate(self) -> bool {
-                self.effect().contains(Effects::ALLOCATES)
+            #[inline(always)] pub fn may_allocate(self) -> bool {
+                crate::staged::op_summary::effects_of_op(self).contains(Effects::ALLOCATES)
             }
 
             /// Whether the opcode's row may write a record of the heap (its effect class).
-            #[inline(always)] pub const fn writes_heap(self) -> bool {
-                self.effect().contains(Effects::WRITES_HEAP)
+            #[inline(always)] pub fn writes_heap(self) -> bool {
+                crate::staged::op_summary::effects_of_op(self).contains(Effects::WRITES_HEAP)
             }
 
             #[inline(always)] pub const fn immediate_layout(self) -> ImmediateLayout {

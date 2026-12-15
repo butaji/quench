@@ -14,6 +14,7 @@ mod nullish;
 pub(in crate::staged) use equality::{equality, stored_equality};
 pub use nullish::nullish_of;
 
+use crate::staged::CallKind;
 use super::numeric::OperandObservation;
 use super::{ArithFrame, Domain, GeneralBinary, NumericStage, Operation, Step};
 use crate::bytecode::Operand;
@@ -331,6 +332,7 @@ fn vm_word<S: NumericStage, F: ArithFrame<S>>(
     frame: &mut F,
     binary: GeneralBinary,
 ) -> Option<S::Word> {
+    stage.call(CallKind::Guest);
     frame.general_decision(stage, binary).map(|(word, _)| word)
 }
 

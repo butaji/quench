@@ -18,6 +18,7 @@
 //! `concrete_*`); the u-jit's lane frame emits them. `ret` completes an activation with a register.
 //! A native's entry is `native_call`.
 
+use crate::staged::CallKind;
 use super::plan::{CallEntry, CalleeKind, DirectPlan, NativeId, WordList};
 use super::protocol::{complete_call, fill_call};
 use super::{
@@ -367,6 +368,7 @@ pub(crate) fn invoke<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
             }
         },
         CallEntry::Helper => {
+            stage.call(CallKind::Guest);
             #[cfg(not(stencil_build))]
             if let Some(control) = frame.call_activate(stage, &site) {
                 return Step::Control(control);
@@ -439,6 +441,7 @@ fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
     let file = frame.call_registers(stage)?;
     let this = callee_this(stage, frame, file, miss, (site, &plan))?;
     let room = frame.call_room(stage, miss)?;
+    stage.call(CallKind::Guest);
     if let Some(control) = frame.call_hand_over(stage, this, room) {
         return Some(Direct::Activated(control));
     }
@@ -449,6 +452,7 @@ fn enter_direct<S: Stage, F: CallFrame<S> + PropertyFrame<S>>(
         room.top,
         (site, &plan, frame.call_fill().unwrap_or(plan.registers)),
     )?;
+    stage.call(CallKind::Guest);
     let entered = frame.call_enter(stage, this, room)?;
     let receiver = constructs.then_some(this);
     let value = complete_call(

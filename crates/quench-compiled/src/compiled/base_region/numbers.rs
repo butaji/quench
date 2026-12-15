@@ -14,6 +14,7 @@
 //! guards check and what a write changes.
 
 use super::arg_facts::ArgFacts;
+use super::entry_liveness::ReadFlow;
 use super::repr::{Variant, variant_of};
 use super::steps::Step;
 use super::*;
@@ -472,8 +473,9 @@ pub fn entry_reads(
         }
         before
     };
-    let outs = quench_runtime::dataflow::live_out(predecessors(span, decoded), capacity, transfer);
-    let live = outs.into_iter().enumerate().map(|(row, out)| transfer(row, out)).collect();
+    let mut flow = ReadFlow { predecessors: predecessors(span, decoded), capacity, transfer: &transfer };
+    let outs = quench_runtime::dataflow::solve_backward(&mut flow);
+    let live = outs.into_iter().enumerate().map(|(row, out)| transfer(row, out.expect("seeded"))).collect();
     finish_reads(span, kept, capacity, live)
 }
 

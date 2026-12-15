@@ -32,12 +32,13 @@ pub struct Int32<W>(W);
 #[repr(transparent)]
 pub struct Float64<W>(W);
 
-/// A fact that a word is an int32's low 32 bits. Only a fact makes one.
-#[derive(Clone, Copy, Debug)]
+/// A fact that a word is an int32's low 32 bits. Only a fact makes one, and it is moved into the one `by_fact`
+/// that consumes it: a fact proves one word.
+#[derive(Debug)]
 pub struct IntFact(());
 
-/// A fact that a word is a binary64's IEEE bits. Only a fact makes one.
-#[derive(Clone, Copy, Debug)]
+/// A fact that a word is a binary64's IEEE bits. Only a fact makes one, moved into the `by_fact` that consumes it.
+#[derive(Debug)]
 pub struct NumberFact(());
 
 impl IntFact {
@@ -259,8 +260,8 @@ pub struct Shaped<W>(W);
 
 /// A fact that a record has the exact shape a read was planned for. Only a guard
 /// (`Shaped::fact`), a type (`of_type`), a region's entry guard (`entry_guard`) or a held code
-/// dependency (`HeldShapes::hold`, `HeldLayouts::hold`) makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// dependency (`HeldShapes::hold`, `HeldLayouts::hold`) makes one. Moved into the read it proves: no copy.
+#[derive(Debug, PartialEq, Eq)]
 pub struct ShapeFact(());
 
 impl ShapeFact {
@@ -382,8 +383,8 @@ pub struct Viewed<W> {
 
 /// A fact that a typed array's view proved earlier still holds: its bytes have not moved, its
 /// length has not changed, its buffer is attached and not shared. Only a view guard
-/// (`Viewed::fact`) or a held code dependency (`HeldViews::hold`) makes one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// (`Viewed::fact`) or a held code dependency (`HeldViews::hold`) makes one. Moved into the access it proves: no copy.
+#[derive(Debug, PartialEq, Eq)]
 pub struct TypedViewFact(());
 
 impl<W: Copy> Viewed<W> {

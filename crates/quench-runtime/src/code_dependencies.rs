@@ -50,9 +50,9 @@ pub fn new_dependency() -> Rc<PublishedCode<()>> {
 pub struct PublishedCode<T> {
     code: std::cell::RefCell<Option<Rc<T>>>,
     live_code: Weak<T>,
-    /// Whether `code` still holds it: read on every cache hit, so a plain flag rather than a
+    /// Where the publication stands: read on every cache hit, so a copy of the state rather than a
     /// borrow of `code`.
-    published: std::cell::Cell<bool>,
+    publication: std::cell::Cell<Publication>,
     /// Set when the code retires, for runs already inside it (`Invalidation`).
     invalidation: Invalidation,
     /// The entry words to put back (`stub`) while they still hold this code's `entry`.
@@ -61,6 +61,13 @@ pub struct PublishedCode<T> {
     roots: Rc<std::cell::RefCell<FoldedRoots>>,
     /// Its id in the reader table (`DependentCode::reader_id`).
     reader_id: std::cell::Cell<u64>,
+}
+
+/// Where a publication stands: `Published` until its registry retires the code, and `Retired` for good.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Publication {
+    Published,
+    Retired,
 }
 
 /// An entry word, the entry it holds, the stub it returns to, and its cell's liveness flag (`EntryCell`).
@@ -100,7 +107,7 @@ impl<T> PublishedCode<T> {
         Self {
             code: std::cell::RefCell::new(Some(code)),
             live_code,
-            published: std::cell::Cell::new(true),
+            publication: std::cell::Cell::new(Publication::Published),
             invalidation,
             entry_links: Default::default(),
             roots: Default::default(),
@@ -125,7 +132,7 @@ impl<T> PublishedCode<T> {
     }
     #[inline(always)]
     pub fn is_published(&self) -> bool {
-        self.published.get()
+        self.publication.get() == Publication::Published
     }
     fn unlink_entries(&self) {
         for link in self.entry_links.borrow_mut().drain(..) {
@@ -146,7 +153,7 @@ impl<T> PublishedCode<T> {
         if self.live_code.strong_count() == 0 {
             *self.roots.borrow_mut() = FoldedRoots::default();
         }
-        self.published.set(false);
+        self.publication.set(Publication::Retired);
     }
 }
 
@@ -171,7 +178,7 @@ impl<T> DependentCode for PublishedCode<T> {
 
 impl<T: 'static> RootedCode for PublishedCode<T> {
     fn is_published(&self) -> bool {
-        self.published.get() || self.live_code.strong_count() > 0
+        self.publication.get() == Publication::Published || self.live_code.strong_count() > 0
     }
     fn extend_roots(&self, roots: &mut Vec<crate::Value>) {
         self.roots.borrow().extend_roots(roots);
