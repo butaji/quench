@@ -223,7 +223,7 @@ impl ArrayObject {
     /// The elements for any change, including their backing's: the running lane's array
     /// storage proofs retire first (`retire_array_storage_proofs`).
     #[inline(always)]
-    pub fn elements_mut<'a>(
+    pub(in crate::heap) fn elements_mut<'a>(
         &'a mut self,
         extras: &'a mut ExtrasArena,
         arena: &mut ElementArena,

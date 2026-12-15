@@ -366,7 +366,7 @@ impl Object {
     pub(crate) fn window_depth(&self, extras: &ExtrasArena) -> Option<usize> {
         self.rare(extras)?.window_depth.map(|depth| depth as usize)
     }
-    pub fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
+    pub(in crate::heap) fn set_window_depth(&mut self, extras: &mut ExtrasArena, depth: usize) {
         if let Some(rare) = self.rare_existing_mut(extras) {
             rare.window_depth = u32::try_from(depth).ok();
         }
