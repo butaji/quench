@@ -17,7 +17,7 @@ pub(super) fn write_declared_types(
     write_declared_entries(out, declared);
     write_declared_members(out, declared);
     write_declared_parameters(out, declared);
-    write_declared_docs(out, &declared.docs);
+    out.list(&declared.docs, plain::write_declared_doc);
     write_declared_layouts(out, declared);
     write_type_names(out, declared.type_names.as_deref());
 }
@@ -56,38 +56,15 @@ fn write_declared_members(out: &mut BinaryWriter, declared: &crate::bytecode::De
         out.u16(field.elements);
         out.u8(u8::from(field.is_static));
     });
-    out.list(&declared.signatures, |out, signature| {
-        out.u32(signature.start);
-        out.u16(signature.returns);
-        out.u16(signature.rest);
-        out.u16(signature.this);
-    });
-    out.list(&declared.locals, |out, local| {
-        out.u32(local.function);
-        out.string(&local.name);
-        out.u16(local.languages);
-        out.u16(local.elements);
-    });
-    out.list(&declared.members, |out, member| {
-        out.u32(member.function);
-        out.u16(member.parameter);
-        out.string(&member.name);
-        out.u16(member.languages);
-    });
+    out.list(&declared.signatures, plain::write_declared_signature);
+    out.list(&declared.locals, plain::write_declared_local);
+    out.list(&declared.members, plain::write_declared_member);
 }
 
 /// The parameter classes and parameter language sets of a declared environment.
 fn write_declared_parameters(out: &mut BinaryWriter, declared: &crate::bytecode::DeclaredTypes) {
-    out.list(&declared.parameter_classes, |out, parameter| {
-        out.u32(parameter.function);
-        out.u16(parameter.parameter);
-        out.u32(parameter.class);
-    });
-    out.list(&declared.parameters, |out, parameter| {
-        out.u32(parameter.function);
-        out.u16(parameter.parameter);
-        out.u16(parameter.languages);
-    });
+    out.list(&declared.parameter_classes, plain::write_declared_parameter_class);
+    out.list(&declared.parameters, plain::write_declared_parameter);
 }
 
 /// The receiver layouts and local members of a declared environment.
@@ -96,12 +73,7 @@ fn write_declared_layouts(out: &mut BinaryWriter, declared: &crate::bytecode::De
         out.u32(layout.class_start);
         out.list(&layout.names, |out, name| out.string(name));
     });
-    out.list(&declared.local_members, |out, member| {
-        out.u32(member.function);
-        out.string(&member.local);
-        out.string(&member.member);
-        out.u16(member.languages);
-    });
+    out.list(&declared.local_members, plain::write_declared_local_member);
 }
 
 /// The declared type names, or none (0) when the environment has none (1 otherwise).
@@ -141,7 +113,7 @@ pub(super) fn read_declared_types(
     read_declared_entries(input, &mut declared)?;
     read_declared_members(input, &mut declared)?;
     read_declared_parameters(input, &mut declared)?;
-    declared.docs = read_declared_docs(input)?;
+    declared.docs = input.list(plain::read_declared_doc)?;
     read_declared_layouts(input, &mut declared)?;
     declared.type_names = read_type_names(input)?;
     Ok(Some(Box::new(declared)))
@@ -182,9 +154,9 @@ fn read_declared_members(
     declared: &mut crate::bytecode::DeclaredTypes,
 ) -> Result<(), String> {
     declared.fields = input.list(read_declared_field)?;
-    declared.signatures = input.list(read_declared_signature)?;
-    declared.locals = input.list(read_declared_local)?;
-    declared.members = input.list(read_declared_member)?;
+    declared.signatures = input.list(plain::read_declared_signature)?;
+    declared.locals = input.list(plain::read_declared_local)?;
+    declared.members = input.list(plain::read_declared_member)?;
     Ok(())
 }
 
@@ -210,61 +182,13 @@ fn read_declared_field(
     })
 }
 
-/// One signature's positions and language sets, as `write_declared_members` wrote them.
-fn read_declared_signature(
-    input: &mut BinaryReader<'_>,
-) -> Result<crate::bytecode::DeclaredSignature, String> {
-    Ok(crate::bytecode::DeclaredSignature {
-        start: input.u32()?,
-        returns: input.u16()?,
-        rest: input.u16()?,
-        this: input.u16()?,
-    })
-}
-
-/// One declared local, as `write_declared_members` wrote it.
-fn read_declared_local(
-    input: &mut BinaryReader<'_>,
-) -> Result<crate::bytecode::DeclaredLocal, String> {
-    Ok(crate::bytecode::DeclaredLocal {
-        function: input.u32()?,
-        name: input.string()?.into_boxed_str(),
-        languages: input.u16()?,
-        elements: input.u16()?,
-    })
-}
-
-/// One property a parameter's type literal declares, as `write_declared_members` wrote it.
-fn read_declared_member(
-    input: &mut BinaryReader<'_>,
-) -> Result<crate::bytecode::DeclaredMember, String> {
-    Ok(crate::bytecode::DeclaredMember {
-        function: input.u32()?,
-        parameter: input.u16()?,
-        name: input.string()?.into_boxed_str(),
-        languages: input.u16()?,
-    })
-}
-
 /// The parameter classes and parameter language sets (`write_declared_parameters`).
 fn read_declared_parameters(
     input: &mut BinaryReader<'_>,
     declared: &mut crate::bytecode::DeclaredTypes,
 ) -> Result<(), String> {
-    declared.parameter_classes = input.list(|input| {
-        Ok(crate::bytecode::DeclaredParameterClass {
-            function: input.u32()?,
-            parameter: input.u16()?,
-            class: input.u32()?,
-        })
-    })?;
-    declared.parameters = input.list(|input| {
-        Ok(crate::bytecode::DeclaredParameter {
-            function: input.u32()?,
-            parameter: input.u16()?,
-            languages: input.u16()?,
-        })
-    })?;
+    declared.parameter_classes = input.list(plain::read_declared_parameter_class)?;
+    declared.parameters = input.list(plain::read_declared_parameter)?;
     Ok(())
 }
 
@@ -281,14 +205,7 @@ fn read_declared_layouts(
             names: names.into_boxed_slice(),
         })
     })?;
-    declared.local_members = input.list(|input| {
-        Ok(crate::bytecode::DeclaredLocalMember {
-            function: input.u32()?,
-            local: input.string()?.into_boxed_str(),
-            member: input.string()?.into_boxed_str(),
-            languages: input.u16()?,
-        })
-    })?;
+    declared.local_members = input.list(plain::read_declared_local_member)?;
     Ok(())
 }
 
@@ -326,28 +243,4 @@ fn read_type_names(
         }
         _ => Err("invalid saved type names tag".to_string()),
     }
-}
-
-/// The JSDoc comments that type functions from outside their text (`DeclaredDoc`).
-fn write_declared_docs(
-    out: &mut BinaryWriter,
-    docs: &[crate::bytecode::declared_types::DeclaredDoc],
-) {
-    out.list(docs, |out, doc| {
-        out.u32(doc.function);
-        out.u32(doc.start);
-        out.u32(doc.end);
-    });
-}
-
-fn read_declared_docs(
-    input: &mut BinaryReader<'_>,
-) -> Result<Vec<crate::bytecode::declared_types::DeclaredDoc>, String> {
-    input.list(|input| {
-        Ok(crate::bytecode::declared_types::DeclaredDoc {
-            function: input.u32()?,
-            start: input.u32()?,
-            end: input.u32()?,
-        })
-    })
 }
