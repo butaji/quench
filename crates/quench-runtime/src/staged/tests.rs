@@ -9,8 +9,17 @@ mod steps;
 /// Arithmetic and control rows share the arena-capable interpreter frame.
 /// Rows that address a fixture's records use that fixture's own heap instead.
 pub(super) fn stage() -> Concrete {
-    thread_local! { static EMPTY: Heap = Heap::new(); }
-    EMPTY.with(Concrete::reading)
+    // Keep exactly the storage the stage borrows. A thread-local Heap would
+    // retire dependencies after its thread-local reader registry can be gone.
+    #[derive(Default)]
+    struct Empty {
+        values: crate::value_vec::ValueArena,
+        extras: crate::heap::extras_arena::ExtrasArena,
+        elements: crate::heap::ElementArena,
+        environments: crate::heap::EnvironmentRuns,
+    }
+    thread_local! { static EMPTY: Empty = Empty::default(); }
+    EMPTY.with(|a| Concrete::over(Arenas::of(&a.values, &a.extras, &a.elements, &a.environments)))
 }
 
 /// The registers an allocation row reads from its window.
