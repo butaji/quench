@@ -3,6 +3,7 @@
 //! and stores it through the instance rule (`WasmFrame::wasm_global_load`, `WasmFrame::wasm_global_store`),
 //! and a binding that is no mutable global leaves the row to its miss, which raises.
 
+use crate::staged::Arenas;
 use super::register_frame::WasmRep;
 use super::{Concrete, Constant, DecodeContext, Fields, Operation, Stage, Step, WasmFrame};
 use crate::bytecode::{Op, Register};

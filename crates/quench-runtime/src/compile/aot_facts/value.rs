@@ -1,6 +1,7 @@
 //! The facts the closed-world analyses carry: what a register holds, and which binding a write
 //! reaches.
 
+use crate::bytecode::Atom;
 use quench_edge::Lattice;
 use crate::typed_ir::{Rep, Type};
 

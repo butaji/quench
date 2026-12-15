@@ -1,5 +1,9 @@
 //! The interpreter's stage: every staged operation run on machine words of live memory.
 
+use crate::staged::ArenaStage;
+use crate::staged::LoadCell;
+use crate::staged::Resolve;
+use crate::staged::StoreCell;
 use quench_rows::ShapeId;
 use super::machine::Machine;
 use super::region::Access;

@@ -1,6 +1,7 @@
 //! The frame-local rows: the arguments, the environment slots, the for-in and enumeration state, and
 //! the iterator cleanup stack. Each is one definition every tier runs, answered by the frame or
 //! left to the VM's callout.
+use crate::staged::CallKind;
 use crate::staged::ArenaStage;
 use super::super::environment::environment_slot;
 use super::super::iteration::for_in_keyed_get;

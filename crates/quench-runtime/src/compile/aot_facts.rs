@@ -11,6 +11,7 @@
 //! The analyses run over the bytecode (`flow`, `effects`) and reuse its dataflow driver
 //! (`dataflow.rs`), its successor table and its register uses. Owner: AOT facts.
 
+use crate::bytecode::Atom;
 mod blocks;
 pub(crate) use blocks::Blocks;
 mod census;

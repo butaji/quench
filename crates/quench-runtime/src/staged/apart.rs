@@ -2,6 +2,7 @@
 //! that runs every operation through one call site. Inlined there, the whole of `step` was one 367 KB function
 //! (`compiled::lane_region::Lowering::step_with`, the u-jit's lowering), compiled by one LLVM thread on every edit to
 //! any staged rule; apart, an edit recompiles the kinds whose arms reach it, spread over `SHARDS` codegen units.
+use crate::staged::op_kind::KindGroup;
 use super::operation::kind;
 use super::*;
 

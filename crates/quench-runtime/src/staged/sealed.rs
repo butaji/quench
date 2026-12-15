@@ -7,6 +7,7 @@
 //! field. Every tier that keeps an object in this layout reads and writes it through the lenses of
 //! `staged::optic` (`FieldLens`, `ElementLens`), which hold the one load and the one store of each.
 
+use crate::bytecode::Atom;
 use super::Stage;
 use quench_facts::held::StoredValue;
 use super::machine::{Lane, Machine, MachineScalar, Unary};

@@ -3,6 +3,7 @@
 //! spread steps. Each is one definition every tier runs; what runs guest code or the host's
 //! binding rules (the generic iterator protocol, a store's TDZ and constant checks) is a
 //! host step the frame answers or declines (`HostStepFrame::global_name`, `local_step`, `protocol`).
+use crate::staged::ArenaStage;
 use super::op_kind::{self, kind_group};
 use super::{NumericFrame, NumericStage, Register, Step};
 

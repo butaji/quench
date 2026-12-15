@@ -15,6 +15,7 @@
 //! What the callee reads before it writes is undefined in an activation and stale in a window, so
 //! such a callee does not unfold; nor does one an instruction of which names a field no rename
 //! covers (a local slot, an environment), or one that passes more arguments than the call has.
+use crate::bytecode::Atom;
 use super::{
     Algebra, Dataflow, FieldBase, FieldLayout, Function, ImmediateLayout, ImmediateRole,
     InstructionField, Op, Operand, Register, Successors, WideInstruction, fold_code,

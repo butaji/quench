@@ -8,6 +8,10 @@
 //! one value per (allocation site, alias region, field) joined over every store to it, which is
 //! what makes a row's own shape test decide where every record of a site has one shape.
 
+use crate::staged::ArenaStage;
+use crate::staged::LoadCell;
+use crate::staged::Resolve;
+use crate::staged::StoreCell;
 #[path = "abstract_stage/operate.rs"]
 mod operate;
 

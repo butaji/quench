@@ -28,8 +28,8 @@ macro_rules! kind_group {
         $(#[$meta])*
         pub struct $name;
 
-        impl KindGroup for $name {
-            const MASK: u128 = $(<$member as KindGroup>::MASK)|+;
+        impl $crate::staged::op_kind::KindGroup for $name {
+            const MASK: u128 = $(<$member as $crate::staged::op_kind::KindGroup>::MASK)|+;
         }
     };
 }

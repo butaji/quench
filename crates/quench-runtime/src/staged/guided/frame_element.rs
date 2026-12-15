@@ -1,6 +1,7 @@
 //! `PropertyFrame` and `ElementFrame` of the product. The generic hooks that take the row's closures
 //! (`probed`, `entried`, `stored`, `element_probed`) keep the trait's defaults; see `frame.rs`.
 
+use crate::staged::ArenaStage;
 use crate::bytecode::Atom;
 use quench_rows::ShapeId;
 

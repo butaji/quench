@@ -2,6 +2,7 @@
 //! values, the records and layouts it holds, and the VM's own reads and stores. Every default
 //! declines, which leaves the operation to the host path.
 
+use crate::staged::ArenaStage;
 use crate::bytecode::Atom;
 use quench_rows::ShapeId;
 

@@ -5,6 +5,7 @@
 //! A read joins the own cell with what the link reads, to the end of the chain: `undefined` there,
 //! except an atom the realm's prototype at that end holds, which reads any value.
 
+use crate::bytecode::Atom;
 use crate::staged::abstract_half::AbstractHalf;
 use super::abstract_program::Location;
 use super::abstract_errors::ErrorRecord;
