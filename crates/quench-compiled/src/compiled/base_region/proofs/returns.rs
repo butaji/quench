@@ -27,7 +27,7 @@ fn returned(row: &Decoded, held: &Proved) -> ReturnFact {
     match returned_register(row) {
         Some(register) if out.holds(register) => ReturnFact {
             object: true,
-            layout: out.layout(register),
+            layout: out.layout(register).and_then(LayoutSet::single),
         },
         _ => ReturnFact::UNKNOWN,
     }
@@ -52,6 +52,6 @@ pub(super) fn called(proved: &mut Proved, row: &Decoded) {
     }
     proved_object(proved, dst);
     if let Some(layout) = row.returns.layout {
-        proved.layouts.push((dst, layout));
+        proved.layouts.push((dst, LayoutSet::one(layout)));
     }
 }

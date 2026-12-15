@@ -1,7 +1,7 @@
 //! What a heap's slot representations record of the values its slots hold, and the
 //! admission a native writer's domain takes before it stores raw.
 use crate::heap::Heap;
-use crate::typed_ir::{Referent, SlotObservation, SlotType};
+use crate::typed_ir::{LayoutSet, Referent, SlotObservation, SlotType};
 
 impl Heap {
     /// Admit a generated writer's domain before execution. Widening retires readers
@@ -54,7 +54,7 @@ impl Heap {
     }
 
     /// The one layout of every direct object held in the slot, when known.
-    pub fn slot_layout(&self, shape: u32, slot: usize) -> Option<u32> {
+    pub fn slot_layout(&self, shape: u32, slot: usize) -> Option<LayoutSet> {
         self.slot_facts(shape, slot).layout()
     }
 

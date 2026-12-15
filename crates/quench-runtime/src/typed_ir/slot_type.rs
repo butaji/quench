@@ -1,5 +1,5 @@
 //! Compact types of slot contents, joined by every store before it lands (`ValueArena::owner_types`).
-use super::{Type, TypeKind};
+use super::{LayoutSet, Type, TypeKind};
 use crate::{Value, ValueType};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -179,35 +179,44 @@ impl SlotType {
     }
 }
 
-/// The exact referent every value a slot holds names, joined beside its `SlotType`: the layout and
-/// shape of a direct object, or the shape alone once two layouts of one shape join. `Mixed` once
-/// referents of different shapes join.
+/// The exact referent every value a slot holds names, joined beside its `SlotType`: the layouts and
+/// shape of a direct object. The shape alone once the layouts of one shape join past `LayoutSet::CAPACITY`.
+/// `Mixed` once referents of different shapes join.
 ///
-/// A reader that relies on `Shape(S)` or `Layout { shape: S, .. }` must also hold a shape-departure
+/// A reader that relies on `Shape(S)` or `Layouts { shape: S, .. }` must also hold a shape-departure
 /// dependency on `S` (`subscribe_shape`): an object in the slot changing shape or layout is no store
-/// into the slot. A reader that relies on a layout (`SlotDependency::layout`) holds that dependency
+/// into the slot. A reader that relies on a layout set (`SlotDependency::layout`) holds that dependency
 /// too, since a layout change keeps the shape (`Object::note_shape_layout_change`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Referent {
     /// No store has joined a referent yet.
     Unseen,
-    /// Every value is a direct object of this layout, whose shape is `shape`.
-    Layout { layout: u32, shape: u32 },
+    /// Every value is a direct object of one of `layouts`, whose shape is `shape`.
+    Layouts { layouts: LayoutSet, shape: u32 },
     Shape(u32),
     Mixed,
 }
 
 impl Referent {
-    /// The least referent holding both: `Unseen` is its identity. Two layouts of one shape join to
-    /// that shape; distinct shapes mix.
+    /// The least referent holding both: `Unseen` is its identity. The layouts of one shape join to
+    /// their union, or to that shape past `LayoutSet::CAPACITY`; distinct shapes mix.
     #[inline]
     pub(crate) fn join(self, other: Self) -> Self {
         match (self, other) {
             (Self::Unseen, other) | (other, Self::Unseen) => other,
             (left, right) if left == right => left,
             (
-                Self::Layout { shape, .. } | Self::Shape(shape),
-                Self::Layout { shape: other, .. } | Self::Shape(other),
+                Self::Layouts { layouts, shape },
+                Self::Layouts {
+                    layouts: other,
+                    shape: other_shape,
+                },
+            ) if shape == other_shape => {
+                layouts.union(other).map_or(Self::Shape(shape), |layouts| Self::Layouts { layouts, shape })
+            }
+            (
+                Self::Layouts { shape, .. } | Self::Shape(shape),
+                Self::Layouts { shape: other, .. } | Self::Shape(other),
             ) if shape == other => Self::Shape(shape),
             _ => Self::Mixed,
         }
@@ -250,7 +259,7 @@ impl SlotObservation {
     /// shape `S`, and the class's type otherwise.
     pub fn ty(self) -> Type {
         match self.referent {
-            Referent::Layout { shape, .. } | Referent::Shape(shape)
+            Referent::Layouts { shape, .. } | Referent::Shape(shape)
                 if self.class == SlotType::DirectObject =>
             {
                 Type::direct_object(shape)
@@ -259,10 +268,10 @@ impl SlotObservation {
         }
     }
 
-    /// The layout every value of the slot has, where every one is a direct object of one layout.
-    pub fn layout(self) -> Option<u32> {
+    /// The layouts every value of the slot may have, where every one is a direct object of one of them.
+    pub fn layout(self) -> Option<LayoutSet> {
         match self.referent {
-            Referent::Layout { layout, .. } if self.class == SlotType::DirectObject => Some(layout),
+            Referent::Layouts { layouts, .. } if self.class == SlotType::DirectObject => Some(layouts),
             _ => None,
         }
     }

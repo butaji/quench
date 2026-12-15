@@ -15,6 +15,7 @@ use quench_rows::guard::{Assumes, Cons, Nil, Shape};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::staged::Form;
 use quench_runtime::staged::ic::{form_of_layout, layout_shape};
+use quench_runtime::typed_ir::LayoutSet;
 use quench_rows::call_facts::ReturnFact;
 
 mod keys;
@@ -33,10 +34,11 @@ use witness::*;
 /// specialized (`guard::stores`), and no row since has run code that could rewrite that word (`runs_code`): a store the
 /// proofs admit needs no test of its own. `released`: a call on some path cleared `stores`, and no store re-read the word
 /// since (`Decoded::recheck`).
-/// `layouts`: the direct objects whose layout a loop receiver's entry proved, a class receiver's entry proved, a typed read of
-/// a slot whose every value has one proved, a call's return (`returns::called`) or an arena store's after layout (`relaid`)
-/// names (keyed by the register that holds the value, read through `layout`), which a site's expected layout
-/// (`Decoded::formed`) can match. A row is flat exactly where its receiver's layout is the one its site expects (`flat_layout`).
+/// `layouts`: the set of layouts each direct object holds, of a loop receiver the entry proved, a class receiver the entry
+/// proved, a typed read of a slot whose every value has one of the layouts proved, a call's return (`returns::called`) or an
+/// arena store's after layout (`relaid`), keyed by the register that holds the value and read through `layout`. A single
+/// layout is a set of one; a join of two paths holds their union (`meet_layouts`). A row is flat where every layout of its
+/// receiver's set places the read as its site expects (`flat_layouts`).
 #[derive(Clone, Default, PartialEq)]
 struct Proved {
     objects: Vec<Register>,
@@ -44,7 +46,7 @@ struct Proved {
     copies: Vec<(Register, Register)>,
     shapes: Vec<Register>,
     loop_held: Vec<Register>,
-    layouts: Vec<(Register, u32)>,
+    layouts: Vec<(Register, LayoutSet)>,
     stores: bool,
     released: bool,
 }
@@ -62,13 +64,13 @@ impl Proved {
         self.objects.contains(&self.root(register))
     }
 
-    /// The layout of the direct object `register` holds, where a typed read proved one.
-    fn layout(&self, register: Register) -> Option<u32> {
+    /// The layouts the direct object `register` holds is one of, where a typed read or an entry proved them.
+    fn layout(&self, register: Register) -> Option<LayoutSet> {
         let root = self.root(register);
         self.layouts
             .iter()
             .find(|(held, _)| *held == root)
-            .map(|(_, layout)| *layout)
+            .map(|(_, layouts)| *layouts)
     }
 
     /// `register` written: its proof, its copy and the copies of its old value go.
@@ -201,7 +203,7 @@ fn reshape(row: &Decoded, before: &Proved, proved: &mut Proved) {
         proved.layouts.clear();
         if let Some((object, layout)) = relaid(row, before) {
             proved_object(proved, object);
-            proved.layouts.push((object, layout));
+            proved.layouts.push((object, LayoutSet::one(layout)));
         }
     } else if matches!(row.heap, Some(Heap::SiteStore)) {
         proved.shapes.clear();
@@ -263,8 +265,8 @@ fn typed_object(proved: &mut Proved, row: &Decoded) {
         return;
     };
     proved_object(proved, dst);
-    if let Some(layout) = row.typed.and_then(|dependency| dependency.layout) {
-        proved.layouts.push((dst, layout));
+    if let Some(layouts) = row.typed.and_then(|dependency| dependency.layout) {
+        proved.layouts.push((dst, layouts));
     }
 }
 
@@ -286,7 +288,7 @@ fn meet(a: &Proved, b: &Proved) -> Proved {
         copies: held_in_both(&a.copies, &b.copies),
         shapes: held_in_both(&a.shapes, &b.shapes),
         loop_held: held_in_both(&a.loop_held, &b.loop_held),
-        layouts: held_in_both(&a.layouts, &b.layouts),
+        layouts: meet_layouts(&a.layouts, &b.layouts),
         stores: a.stores && b.stores,
         released: a.released || b.released,
     }
@@ -295,6 +297,17 @@ fn meet(a: &Proved, b: &Proved) -> Proved {
 /// The entries of `a` that `b` also holds, in `a`'s order.
 fn held_in_both<T: Copy + PartialEq, C: FromIterator<T>>(a: &[T], b: &[T]) -> C {
     a.iter().filter(|held| b.contains(held)).copied().collect()
+}
+
+/// The layouts both paths hold a register's direct object of, as their union: the register may be of either path's layout
+/// (`LayoutSet::union`), and it keeps a set only where both paths name one that fits.
+fn meet_layouts(a: &[(Register, LayoutSet)], b: &[(Register, LayoutSet)]) -> Vec<(Register, LayoutSet)> {
+    a.iter()
+        .filter_map(|&(register, layouts)| {
+            let (_, other) = b.iter().find(|(held, _)| *held == register)?;
+            layouts.union(*other).map(|joined| (register, joined))
+        })
+        .collect()
 }
 
 /// Whether `row`, reached with `held`, is a store the inline-cache known-set row takes: its receiver `held` proves a direct
@@ -391,7 +404,10 @@ pub fn prove(
         objects: entry.to_vec(),
         shapes: shaped.to_vec(),
         loop_held: loops.to_vec(),
-        layouts: layouts.to_vec(),
+        layouts: layouts
+            .iter()
+            .map(|&(register, layout)| (register, LayoutSet::one(layout)))
+            .collect(),
         stores: true,
         ..Proved::default()
     });
@@ -428,18 +444,18 @@ fn propagate(rows: &[Decoded], span: &Span, before: &mut [Option<Proved>]) {
     }
 }
 
-/// Whether `layout`, the layout `row`'s receiver is proved of, is the one its flat read expects: the site's own layout hint
-/// where it has one (`Decoded::formed`), else an arena layout of the row's exact shape, whose slot the shape gives. The
-/// shape is the low half of the inline-cache hole (`decode::fields::ic_hole`); a layout names it with its form
-/// (`layout_shape`, `form_of_layout`), so no table beyond the heap's is read.
-fn flat_layout(row: &Decoded, layout: u32) -> bool {
-    match row.formed {
+/// Whether every layout of `layouts`, the layouts `row`'s receiver is proved of, places the read where the flat read expects:
+/// the site's own layout hint where it has one (`Decoded::formed`), else arena layouts of the row's exact shape. The shape is
+/// the low half of the inline-cache hole (`decode::fields::ic_hole`), and an arena layout of that shape reads the field at the
+/// hole's offset, so the set is flat as one; a member in another storage form or of another shape keeps the compare.
+fn flat_layouts(row: &Decoded, layouts: LayoutSet) -> bool {
+    layouts.iter().all(|layout| match row.formed {
         Some(formed) => layout == formed,
         None => {
             form_of_layout(layout) == Form::Arena
                 && row.ic.is_some_and(|hole| layout_shape(layout) == hole as u32)
         }
-    }
+    })
 }
 
 /// Each reached row's proofs, from the `before` of the fixpoint: its receiver, its re-read (`Decoded::recheck`), its
@@ -461,7 +477,7 @@ fn settle(
         row.proven = receiver(row).is_some_and(|register| held.holds(register));
         row.flat = row.proven
             && receiver(row)
-                .is_some_and(|register| held.layout(register).is_some_and(|layout| flat_layout(row, layout)));
+                .is_some_and(|register| held.layout(register).is_some_and(|layouts| flat_layouts(row, layouts)));
         row.recheck = rechecked.contains(k);
         if let Some(Step::Call(shape)) = row.step {
             row.arg_facts = ArgFacts::of_call(shape.window, shape.argc, |register| {
