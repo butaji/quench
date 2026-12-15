@@ -23,8 +23,6 @@ pub fn reachable(span: &Span, decoded: &[Decoded]) -> Result<Bits, Refusal> {
     Ok(reached)
 }
 
-}
-
 /// A row that leaves at `pc` unless the frame slot at byte offset `slot` holds a Number.
 pub fn number_guard(pc: u32, slot: u64) -> Result<Planned, Refusal> {
     Ok(Planned {
