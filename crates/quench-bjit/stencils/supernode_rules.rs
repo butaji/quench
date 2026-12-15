@@ -29,6 +29,7 @@
 //! hole roles (`roles`). A tile with no variant is planned as single rows.
 
 /// The library mounted beside the rules: the build script's own, the lib's `numeric::library` (through `supernodes.rs`).
+use super::library;
 use library::*;
 pub use library::Node;
 use std::collections::BTreeSet;
