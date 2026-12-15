@@ -61,47 +61,6 @@ impl Heap {
         }
     }
 
-    /// Marks an await state and its roots.
-    pub(super) fn mark_await<R>(&mut self, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
-    where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        if !self.await_records.mark(record_id) {
-            return;
-        }
-        // SAFETY: a direct await Value names an initialized record.
-        unsafe { self.await_records.get_live(record_id) }.extend_roots(ctx.work);
-    }
-
-    /// Marks a promise with its object children and roots.
-    pub(super) fn mark_promise<R>(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        if !self.promise_records.mark(record_id) {
-            return;
-        }
-        // SAFETY: a direct promise Value names an initialized record.
-        let promise = unsafe { self.promise_records.get_live(record_id) };
-        Self::object_children(
-            value,
-            &promise.object,
-            &self.properties,
-            &self.extras_arena,
-            &self.element_arena,
-            ctx.work,
-            ctx.object_roots,
-            ctx.trace_kind,
-            &mut ctx.last_proto,
-        );
-        promise.record.append_roots(&self.promise_rare, ctx.work);
-        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-    }
-
     /// Marks a legacy heap cell (`mark_rare_value`), the last kind a value can be.  // AUDIT(TOD-2541 #67) open work order (do it, then delete this comment; never delete it unfixed): Remove mark_legacy_cell: ordinary objects have one representation, record space, so this legacy cell arm is deleted.
     pub(super) fn mark_legacy_cell<R>(
         &mut self,

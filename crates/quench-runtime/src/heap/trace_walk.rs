@@ -2,9 +2,10 @@
 //! `MarkVisitor` (what a visit writes to) and a `TraceSpace` (the record marks and readers a
 //! visit uses), and `trace_kind` holds the walk of each kind once.
 
-use super::*;
+use super::collection_entries::CollectionReader;
 use super::element_arena::ElementRead;
 use super::extras_arena::ExtrasRead;
+use super::*;
 
 /// The state a visit writes to: the work list and object roots of a child walk, the
 /// prototypes pushed last, and the weak map entries a newly marked value may release.
@@ -35,13 +36,27 @@ pub(crate) trait TraceSpace {
     fn mark_vector(&mut self, id: RecordId) -> bool;
     /// Marks an iterator, answering whether it was newly marked.
     fn mark_iterator(&mut self, id: RecordId) -> bool;
+    /// Marks a collection, answering whether it was newly marked.
+    fn mark_collection(&mut self, id: RecordId) -> bool;
+    /// Marks a promise, answering whether it was newly marked.
+    fn mark_promise(&mut self, id: RecordId) -> bool;
+    /// Marks an await state, answering whether it was newly marked.
+    fn mark_await(&mut self, id: RecordId) -> bool;
     /// The record of a marked iterator.
     fn iterator(&self, id: RecordId) -> &IteratorRecord;
+    /// The record of a marked collection.
+    fn collection(&self, id: RecordId) -> &CollectionRecord;
+    /// The record of a marked promise.
+    fn promise(&self, id: RecordId) -> &PromiseCell;
+    /// The state of a marked await.
+    fn await_state(&self, id: RecordId) -> &AwaitState;
     fn properties(&self) -> &ValueArena;
     fn extras(&self) -> &Self::Extras;
     fn elements(&self) -> &Self::Elements;
     fn iterator_helpers(&self) -> &BoxSlab<IteratorHelper>;
     fn generators(&self) -> &BoxSlab<GeneratorRecord>;
+    fn collection_arenas(&self) -> CollectionReader;
+    fn promise_rare(&self) -> &PromiseRareTable;
     /// Answers whether a value is marked so far.
     fn mark_test(&self) -> impl Fn(Value) -> bool + '_;
 }
@@ -65,6 +80,9 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
             space.mark_vector(id);
         }
         HeapReference::IteratorRecord(id) => trace_iterator(space, value, id, v),
+        HeapReference::CollectionRecord(id) => trace_collection(space, value, id, v),
+        HeapReference::PromiseRecord(id) => trace_promise(space, value, id, v),
+        HeapReference::AwaitRecord(id) => trace_await(space, id, v),
         _ => unreachable!("trace_kind walks only the kinds it is dispatched"),
     }
 }
@@ -75,28 +93,77 @@ fn notify_marked<S: TraceSpace, V: MarkVisitor>(space: &S, v: &mut V, value: Val
     v.weak_entry(value, None, &marks);
 }
 
+/// The object children of `owner` (`Heap::object_children`), into `parts`.
+fn object_children_of<S: TraceSpace>(
+    space: &S,
+    parts: &mut VisitParts<'_>,
+    owner: Value,
+    object: &Object,
+) {
+    Heap::object_children(
+        owner,
+        object,
+        space.properties(),
+        space.extras(),
+        space.elements(),
+        parts.work,
+        &mut parts.object_roots,
+        parts.trace_kind,
+        parts.last_proto,
+    );
+}
+
 /// The walk of a direct iterator: its object children, its edges, then the weak entries.
 fn trace_iterator<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_iterator(id) {
         return;
     }
-    let space = &*space;
+    let space: &S = space;
     let iterator = space.iterator(id);
     v.with_parts(|mut parts| {
-        Heap::object_children(
-            value,
-            &iterator.object,
-            space.properties(),
-            space.extras(),
-            space.elements(),
-            parts.work,
-            &mut parts.object_roots,
-            parts.trace_kind,
-            parts.last_proto,
-        );
+        object_children_of(space, &mut parts, value, &iterator.object);
         Heap::iterator_edges(iterator, space.iterator_helpers(), space.generators(), parts.work);
     });
     notify_marked(space, v, value);
+}
+
+/// The walk of a direct collection: its object children, then its entries.
+fn trace_collection<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+    if !space.mark_collection(id) {
+        return;
+    }
+    let space: &S = space;
+    let collection = space.collection(id);
+    let arenas = space.collection_arenas();
+    v.with_parts(|mut parts| {
+        object_children_of(space, &mut parts, value, &collection.object);
+        Heap::collection_edges(arenas, collection, parts.work);
+    });
+    notify_marked(space, v, value);
+}
+
+/// The walk of a direct promise: its object children, then its roots.
+fn trace_promise<S: TraceSpace, V: MarkVisitor>(space: &mut S, value: Value, id: RecordId, v: &mut V) {
+    if !space.mark_promise(id) {
+        return;
+    }
+    let space: &S = space;
+    let promise = space.promise(id);
+    let rare = space.promise_rare();
+    v.with_parts(|mut parts| {
+        object_children_of(space, &mut parts, value, &promise.object);
+        promise.record.append_roots(rare, parts.work);
+    });
+    notify_marked(space, v, value);
+}
+
+/// The walk of an await state: its roots. An await notifies no weak entry.
+fn trace_await<S: TraceSpace, V: MarkVisitor>(space: &mut S, id: RecordId, v: &mut V) {
+    if !space.mark_await(id) {
+        return;
+    }
+    let state = space.await_state(id);
+    v.with_parts(|parts| state.extend_roots(parts.work));
 }
 
 impl TraceSpace for Heap {
@@ -115,9 +182,36 @@ impl TraceSpace for Heap {
         self.iterator_records.mark(id)
     }
 
+    fn mark_collection(&mut self, id: RecordId) -> bool {
+        self.collection_records.mark(id)
+    }
+
+    fn mark_promise(&mut self, id: RecordId) -> bool {
+        self.promise_records.mark(id)
+    }
+
+    fn mark_await(&mut self, id: RecordId) -> bool {
+        self.await_records.mark(id)
+    }
+
     fn iterator(&self, id: RecordId) -> &IteratorRecord {
         // SAFETY: the caller marked this direct iterator Value, which names an initialized record.
         unsafe { self.iterator_records.get_live(id) }
+    }
+
+    fn collection(&self, id: RecordId) -> &CollectionRecord {
+        // SAFETY: the caller marked this direct collection Value, which names an initialized record.
+        unsafe { self.collection_records.get_live(id) }
+    }
+
+    fn promise(&self, id: RecordId) -> &PromiseCell {
+        // SAFETY: the caller marked this direct promise Value, which names an initialized record.
+        unsafe { self.promise_records.get_live(id) }
+    }
+
+    fn await_state(&self, id: RecordId) -> &AwaitState {
+        // SAFETY: the caller marked this direct await Value, which names an initialized record.
+        unsafe { self.await_records.get_live(id) }
     }
 
     fn properties(&self) -> &ValueArena {
@@ -138,6 +232,14 @@ impl TraceSpace for Heap {
 
     fn generators(&self) -> &BoxSlab<GeneratorRecord> {
         &self.generators
+    }
+
+    fn collection_arenas(&self) -> CollectionReader {
+        self.collection_arenas.reader()
+    }
+
+    fn promise_rare(&self) -> &PromiseRareTable {
+        &self.promise_rare
     }
 
     fn mark_test(&self) -> impl Fn(Value) -> bool + '_ {

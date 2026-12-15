@@ -19,13 +19,13 @@ impl<'heap> ParallelMarkView<'heap> {
         match reference {
             HeapReference::IteratorRecord(_)
             | HeapReference::V128Record(_)
-            | HeapReference::SymbolRecord(_) => {
+            | HeapReference::SymbolRecord(_)
+            | HeapReference::CollectionRecord(_)
+            | HeapReference::PromiseRecord(_)
+            | HeapReference::AwaitRecord(_) => {
                 let mut space = *self;
                 trace_walk::trace_kind(&mut space, value, reference, visit);
             }
-            HeapReference::CollectionRecord(id) => self.mark_rare_collection(value, id, visit),
-            HeapReference::PromiseRecord(id) => self.mark_rare_promise(value, id, visit),
-            HeapReference::AwaitRecord(id) => self.mark_rare_await(id, visit.work),
             HeapReference::EnvironmentRecord(id) => self.mark_rare_environment(value, id, visit),
             // A Wasm GC object's payload holds the references it keeps: marking it pushes them.
             HeapReference::WasmGcRecord(id) => {
@@ -39,39 +39,6 @@ impl<'heap> ParallelMarkView<'heap> {
                 unreachable!("mark_value visits objects, arrays, functions and strings inline")
             }
         }
-    }
-
-    /// `mark_rare_value` of a collection: marked with its object children and entries.
-    fn mark_rare_collection(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
-        if !self.collections.mark_if_new(id) {
-            return;
-        }
-        // SAFETY: this view just marked the occupied record.
-        let collection = unsafe { self.collections.get(id) };
-        visit.object_children(value, &collection.object, self.properties, &self.extras, &self.elements);
-        Heap::collection_edges(self.collection_arenas, collection, visit.work);
-        self.note_marked_key(value, visit.batch);
-    }
-
-    /// `mark_rare_value` of a promise: marked with its object children and roots.
-    fn mark_rare_promise(&self, value: Value, id: RecordId, visit: &mut Visit<'_>) {
-        if !self.promises.mark_if_new(id) {
-            return;
-        }
-        // SAFETY: this view just marked the occupied record.
-        let promise = unsafe { self.promises.get(id) };
-        visit.object_children(value, &promise.object, self.properties, &self.extras, &self.elements);
-        promise.record.append_roots(self.promise_rare, visit.work);
-        self.note_marked_key(value, visit.batch);
-    }
-
-    /// `mark_rare_value` of an await state: marked with its roots.
-    fn mark_rare_await(&self, id: RecordId, work: &mut Vec<Value>) {
-        if !self.awaits.mark_if_new(id) {
-            return;
-        }
-        // SAFETY: this view just marked the occupied record.
-        unsafe { self.awaits.get(id) }.extend_roots(work);
     }
 
     /// `mark_rare_value` of an environment: marked with its children, or set aside for the
@@ -164,6 +131,41 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
     fn iterator(&self, id: RecordId) -> &IteratorRecord {
         // SAFETY: the walk marked this record in this view before reading it.
         unsafe { self.iterators.get(id) }
+    }
+
+    fn mark_collection(&mut self, id: RecordId) -> bool {
+        self.collections.mark_if_new(id)
+    }
+
+    fn mark_promise(&mut self, id: RecordId) -> bool {
+        self.promises.mark_if_new(id)
+    }
+
+    fn mark_await(&mut self, id: RecordId) -> bool {
+        self.awaits.mark_if_new(id)
+    }
+
+    fn collection(&self, id: RecordId) -> &CollectionRecord {
+        // SAFETY: the walk marked this record in this view before reading it.
+        unsafe { self.collections.get(id) }
+    }
+
+    fn promise(&self, id: RecordId) -> &PromiseCell {
+        // SAFETY: the walk marked this record in this view before reading it.
+        unsafe { self.promises.get(id) }
+    }
+
+    fn await_state(&self, id: RecordId) -> &AwaitState {
+        // SAFETY: the walk marked this record in this view before reading it.
+        unsafe { self.awaits.get(id) }
+    }
+
+    fn collection_arenas(&self) -> CollectionReader {
+        self.collection_arenas
+    }
+
+    fn promise_rare(&self) -> &PromiseRareTable {
+        self.promise_rare
     }
 
     fn properties(&self) -> &ValueArena {

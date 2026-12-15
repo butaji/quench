@@ -35,30 +35,6 @@ impl MarkVisitor for Visit<'_> {
     }
 }
 
-impl Visit<'_> {
-    /// `Heap::object_children` of `object`, owned by `owner`, into this visit's state.
-    pub(super) fn object_children(
-        &mut self,
-        owner: Value,
-        object: &Object,
-        properties: &ValueArena,
-        extras: &impl ExtrasRead,
-        elements: &impl ElementRead,
-    ) {
-        Heap::object_children(
-            owner,
-            object,
-            properties,
-            extras,
-            elements,
-            self.work,
-            &mut object_roots_sink(self.object_roots, &mut self.batch.object_roots),
-            self.trace_kind,
-            self.last_proto,
-        );
-    }
-}
-
 /// Where a visit's object roots go: appended to the round's shared trace when it has one, else
 /// deferred to the collector in `deferred` (`ParallelMarkBatch::object_roots`).
 pub(super) fn object_roots_sink<'a>(

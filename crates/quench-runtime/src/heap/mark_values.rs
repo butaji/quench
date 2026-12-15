@@ -141,12 +141,12 @@ impl Heap {
         match reference {
             HeapReference::IteratorRecord(_)
             | HeapReference::V128Record(_)
-            | HeapReference::SymbolRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
-            HeapReference::CollectionRecord(id) => self.mark_collection(value, id, ctx),
+            | HeapReference::SymbolRecord(_)
+            | HeapReference::CollectionRecord(_)
+            | HeapReference::PromiseRecord(_)
+            | HeapReference::AwaitRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
             HeapReference::EnvironmentRecord(id) => self.mark_environment(value, id, ctx),
             HeapReference::WasmGcRecord(id) => self.mark_wasm_gc(value, id, ctx),
-            HeapReference::AwaitRecord(id) => self.mark_await(id, ctx),
-            HeapReference::PromiseRecord(id) => self.mark_promise(value, id, ctx),
             HeapReference::LegacySlot(index) => self.mark_legacy_cell(value, index, ctx),
             HeapReference::ObjectRecord(_)
             | HeapReference::ArrayRecord(_)
@@ -155,34 +155,5 @@ impl Heap {
                 unreachable!("mark_value visits objects, arrays, functions and strings inline")
             }
         }
-    }
-
-    /// Marks a direct collection, with its object children and entries (`mark_rare_value`).
-    pub(super) fn mark_collection<R>(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        if !self.collection_records.mark(record_id) {
-            return;
-        }
-        // SAFETY: a direct collection Value names an initialized record.
-        let collection = unsafe { self.collection_records.get_live(record_id) };
-        Self::object_children(
-            value,
-            &collection.object,
-            &self.properties,
-            &self.extras_arena,
-            &self.element_arena,
-            ctx.work,
-            ctx.object_roots,
-            ctx.trace_kind,
-            &mut ctx.last_proto,
-        );
-        Self::collection_edges(self.collection_arenas.reader(), collection, ctx.work);
-        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 }
