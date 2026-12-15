@@ -69,36 +69,36 @@ pub(super) fn lower_numeric(
     numeric::apply(function, live.as_deref());
 }
 
-/// The promotions of a specialized function's objects and loop constants.
+/// The promotions of a specialized function's objects and loop constants. The lowered tables are
+/// read-only, so the context views them as replays that never write.
 pub(super) fn promote_specialized(
     function: &mut BcFunction,
     tables: &LoweringTables<'_>,
     scratch: &mut CompileScratch,
 ) {
-    if coalescing_repays(function) {
-        rewrite::coalesce_promoted_moves(
-            function,
-            tables.methods,
-            tables.field_sites,
-            tables.superinstructions,
-            scratch,
-        );
+    let mut field_sites = SiteTable::replay(tables.field_sites, tables.field_sites.len());
+    let mut superinstructions =
+        SiteTable::replay(tables.superinstructions, tables.superinstructions.len());
+    let mut cx = rewrite::RewriteCx {
+        function,
+        methods: tables.methods,
+        field_sites: &mut field_sites,
+        superinstructions: &mut superinstructions,
+        current: None,
+        scratch,
+    };
+    if coalescing_repays(cx.function) {
+        rewrite::coalesce_promoted_moves(&mut cx);
     }
     object_registers::promote(
-        function,
-        tables.methods,
-        tables.field_sites,
-        tables.superinstructions,
+        cx.function,
+        cx.methods,
+        cx.field_sites.as_slice(),
+        cx.superinstructions.as_slice(),
         tables.object_sites,
-        scratch,
+        cx.scratch,
     );
-    rewrite::hoist_loop_constants(
-        function,
-        tables.methods,
-        tables.field_sites,
-        tables.superinstructions,
-        scratch,
-    );
+    rewrite::hoist_loop_constants(&mut cx);
 }
 
 /// The live sets of the final code, when it still has plain local stores to fuse.

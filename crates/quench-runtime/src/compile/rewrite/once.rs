@@ -72,43 +72,23 @@ fn fuse_at(
 }
 
 pub(super) fn rewrite_once(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &mut SiteTable<'_, FieldSite>,
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
     // A pass without a rule-shaped pair changes nothing, and liveness is needed only to judge
     // pairs. A pair is an instruction and the next one that is not a `Nop`.
-    if !has_rewrite_pair(&function.code) {
+    if !has_rewrite_pair(&cx.function.code) {
         return false;
     }
-    let Some(facts) = CodeLiveness::of(
-        current,
-        function,
-        methods,
-        field_sites.as_slice(),
-        superinstructions,
-        scratch,
-    ) else {
+    let Some(facts) = CodeLiveness::of(cx) else {
         return false;
     };
-    let protected = function.protected_positions();
-    let rewritten = rewrite_pairs(function, field_sites, superinstructions, &protected, &facts);
+    let protected = cx.function.protected_positions();
+    let rewritten = rewrite_pairs(cx, &protected, &facts);
     if rewritten.is_empty() {
-        *current = Some(CodeFacts::Live(facts));
+        cx.current = Some(CodeFacts::Live(facts));
         return false;
     }
-    *current = Some(finish_rewrites(
-        facts,
-        &rewritten,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    ));
+    cx.current = Some(finish_rewrites(facts, &rewritten, cx));
     true
 }
 
@@ -117,22 +97,11 @@ pub(super) fn rewrite_once(
 fn finish_rewrites(
     mut facts: CodeLiveness,
     rewritten: &[usize],
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &mut SiteTable<'_, FieldSite>,
-    superinstructions: &[Superinstruction],
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> CodeFacts {
     drop(facts.live);
-    scratch.recycle_successors(facts.successors);
-    update_transfers(
-        &mut facts.transfers,
-        rewritten,
-        function,
-        methods,
-        field_sites.as_slice(),
-        superinstructions,
-    );
+    cx.scratch.recycle_successors(facts.successors);
+    update_transfers(&mut facts.transfers, rewritten, cx);
     CodeFacts::Transfers(facts.transfers)
 }
 
@@ -152,31 +121,21 @@ fn pair_rewrites(first: &Instr, second: &Instr) -> bool {
 /// drops once lowering ends. No pc moves, so the live sets, indexed by pc, stay those of the code
 /// each pair is judged on.
 fn rewrite_pairs(
-    function: &mut BcFunction,
-    field_sites: &mut SiteTable<'_, FieldSite>,
-    superinstructions: &[Superinstruction],
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     protected: &crate::bitset::BitSet,
     facts: &CodeLiveness,
 ) -> Vec<usize> {
     let mut rewritten = Vec::new();
-    for index in 0..function.code.len() {
-        let Some((second_pc, rules)) = pair_rules(function, index, protected) else {
+    for index in 0..cx.function.code.len() {
+        let Some((second_pc, rules)) = pair_rules(cx.function, index, protected) else {
             continue;
         };
         // The same control-flow facts justify frame roots and every removed register write.
         let live_out = liveness::live_out(&facts.successors, &facts.live, second_pc);
-        let replacement = pair_replacement(
-            function,
-            index,
-            second_pc,
-            rules,
-            live_out,
-            field_sites,
-            superinstructions,
-        );
+        let replacement = pair_replacement(cx, index, second_pc, rules, live_out);
         if let Some(instruction) = replacement {
-            function.code[index] = instruction;
-            function.code[second_pc] = Instr::new(
+            cx.function.code[index] = instruction;
+            cx.function.code[second_pc] = Instr::new(
                 NOP,
                 0,
                 0,
@@ -213,30 +172,31 @@ fn pair_rules(
 /// The first rule's replacement for the pair at `index` and `second_pc` whose removed register
 /// writes `live_out` does not keep live.
 fn pair_replacement(
-    function: &BcFunction,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     index: usize,
     second_pc: usize,
     rules: &[Recipe],
     live_out: RegisterSet,
-    field_sites: &mut SiteTable<'_, FieldSite>,
-    superinstructions: &[Superinstruction],
 ) -> Option<Instr> {
-    let first = function.code[index];
-    let second = function.code[second_pc];
-    let original_definitions = liveness::definitions(first.as_wide(), superinstructions)
-        | liveness::definitions(second.as_wide(), superinstructions);
-    rules.iter().find_map(|&rule| {
-        let replacement = apply_rule(
+    let first = cx.function.code[index];
+    let second = cx.function.code[second_pc];
+    let original_definitions = cx.definitions(first.as_wide()) | cx.definitions(second.as_wide());
+    for &rule in rules {
+        let Some(replacement) = apply_rule(
             rule,
             first,
             second,
-            field_sites,
-            &function.source_positions,
+            cx.field_sites,
+            &cx.function.source_positions,
             index,
             second_pc,
-        )?;
-        let removed_definitions =
-            original_definitions & !liveness::definitions(replacement.as_wide(), superinstructions);
-        (live_out & removed_definitions == 0).then_some(replacement)
-    })
+        ) else {
+            continue;
+        };
+        let removed_definitions = original_definitions & !cx.definitions(replacement.as_wide());
+        if live_out & removed_definitions == 0 {
+            return Some(replacement);
+        }
+    }
+    None
 }

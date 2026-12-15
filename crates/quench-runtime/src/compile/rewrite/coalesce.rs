@@ -7,73 +7,39 @@ const MOVE_REGISTERS: u32 = 2;
 /// `dst = producer; ...; Nop`. Call arguments are evaluated before their window is
 /// reserved, so each argument computed ahead of another argument's evaluation ends in such
 pub(super) fn coalesce_distant_producer_moves(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
     // Liveness is the expensive part; a function without a `Move` has nothing to coalesce.
-    let Some(mut analysis) = candidate_analysis(
-        function,
-        |instruction| instruction.op() == MOVE,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-        scratch,
-    ) else {
+    let Some(mut analysis) = candidate_analysis(cx, |instruction| instruction.op() == MOVE) else {
         return false;
     };
-    let (changed, live_exact) = coalesce_moves(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        &mut analysis,
-    );
-    finish_coalescing(
-        analysis,
-        &changed,
-        live_exact,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-    )
+    let (changed, live_exact) = coalesce_moves(cx, &mut analysis);
+    finish_coalescing(analysis, &changed, live_exact, cx)
 }
 
 /// Coalesces the moves of `analysis`'s code in code order: the pcs changed, and whether the live
 /// sets stay exact.
 fn coalesce_moves(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     analysis: &mut CodeLiveness,
 ) -> (Vec<usize>, bool) {
-    let protected = function.protected_positions();
-    let storage = parameter_storage(function);
+    let protected = cx.function.protected_positions();
+    let storage = parameter_storage(cx.function);
     let mut changed = Vec::new();
     let mut live_exact = true;
-    for target in 0..function.code.len() {
-        let mov = function.code[target];
+    for target in 0..cx.function.code.len() {
+        let mov = cx.function.code[target];
         if mov.op() != MOVE || mov.is_wide() || protected.contains(target) {
             continue;
         }
         if mov.register_b() == mov.result_register() {
-            drop_self_move(function, target, &mut changed);
+            drop_self_move(cx.function, target, &mut changed);
             live_exact = false;
             continue;
         }
         if live_exact
             && let Some(producer) = coalesce_move(
-                function,
-                methods,
-                field_sites,
-                superinstructions,
+                cx,
                 analysis,
                 &protected,
                 storage,
@@ -106,30 +72,18 @@ fn finish_coalescing(
     analysis: CodeLiveness,
     changed: &[usize],
     live_exact: bool,
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    current: &mut Option<CodeFacts>,
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
     if live_exact {
         debug_assert!(
-            liveness::analyze_successors(function, &analysis.transfers, &analysis.successors)
+            liveness::analyze_successors(cx.function, &analysis.transfers, &analysis.successors)
                 == analysis.live,
             "coalesced liveness matches the code"
         );
-        *current = Some(CodeFacts::Live(analysis));
+        cx.current = Some(CodeFacts::Live(analysis));
         return !changed.is_empty();
     }
-    hand_on(
-        analysis,
-        changed,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        current,
-    )
+    hand_on(analysis, changed, cx)
 }
 
 /// The parameters' promoted storage, which legacy `f.arguments` reflection reads; no other
@@ -154,22 +108,19 @@ pub(super) fn parameter_storage(function: &BcFunction) -> RegisterSet {
 /// coalesced span updates the transfer masks and live sets it changes before the next move is
 /// read (`CodeLiveness::coalesce`), so spans may nest and chain within one pass.
 fn coalesce_move(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     analysis: &mut CodeLiveness,
     protected: &crate::bitset::BitSet,
     storage: RegisterSet,
     target: usize,
 ) -> Option<usize> {
-    let mov = function.code[target];
+    let mov = cx.function.code[target];
     let (source, destination) = (mov.register_b(), mov.result_register());
-    let producer = distant_producer(function, protected, analysis, storage, target)?;
-    let mut retargeted = function.code[producer];
+    let producer = distant_producer(cx.function, protected, analysis, storage, target)?;
+    let mut retargeted = cx.function.code[producer];
     retargeted.set_result_register(destination);
-    function.code[producer] = retargeted;
-    function.code[target] = Instr::new(
+    cx.function.code[producer] = retargeted;
+    cx.function.code[target] = Instr::new(
         NOP,
         0,
         0,
@@ -182,7 +133,7 @@ fn coalesce_move(
         source: register_bit(source),
         destination_out: register_bit(destination) & analysis.live[target + 1],
     };
-    analysis.coalesce(&span, function, methods, field_sites, superinstructions);
+    analysis.coalesce(&span, cx);
     Some(producer)
 }
 

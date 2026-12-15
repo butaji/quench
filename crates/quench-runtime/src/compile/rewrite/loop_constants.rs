@@ -38,66 +38,28 @@ impl Loop {
     }
 }
 
-/// The per-instruction register facts the liveness of the code is derived from.
-struct Tables<'a, M: liveness::MethodArguments + ?Sized> {
-    methods: &'a M,
-    fields: &'a [FieldSite],
-    superinstructions: &'a [Superinstruction],
-}
-
-impl<M: liveness::MethodArguments + ?Sized> Tables<'_, M> {
-    fn uses(&self, instruction: WideInstruction) -> RegisterSet {
-        liveness::uses(
-            instruction,
-            self.methods,
-            self.fields,
-            self.superinstructions,
-        )
-    }
-
-    fn definitions(&self, instruction: WideInstruction) -> RegisterSet {
-        liveness::definitions(instruction, self.superinstructions)
-    }
-}
-
 /// Hoists the loop-invariant `LoadConst`s of `function` (see the module docs). Returns whether
 /// any load moved. Runs before `remove_nops`, which drops the loads it `Nop`s.
-pub(in crate::compile) fn hoist_loop_constants<M: liveness::MethodArguments + ?Sized>(
-    function: &mut BcFunction,
-    methods: &M,
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
-    scratch: &mut CompileScratch,
+pub(in crate::compile) fn hoist_loop_constants(
+    cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) -> bool {
-    let usable = usable_loops(function);
-    let in_loop_load = function.code.iter().enumerate().any(|(pc, instruction)| {
+    let usable = usable_loops(cx.function);
+    let in_loop_load = cx.function.code.iter().enumerate().any(|(pc, instruction)| {
         instruction.op() == LOAD_CONST
             && !instruction.is_wide()
             && usable.iter().any(|lp| lp.contains(pc))
     });
-    if !in_loop_load || function.registers >= liveness::ROOT_MAP_REGISTERS {
+    if !in_loop_load || cx.function.registers >= liveness::ROOT_MAP_REGISTERS {
         return false;
     }
-    let Some(analysis) = CodeLiveness::of(
-        &mut None,
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        scratch,
-    ) else {
+    let Some(analysis) = CodeLiveness::of(cx) else {
         return false;
     };
-    let tables = Tables {
-        methods,
-        fields: field_sites,
-        superinstructions,
-    };
-    let mut hoister = Hoister::new(function, analysis, usable);
-    for pc in 0..function.code.len() {
-        hoister.try_hoist(function, pc, &tables);
+    let mut hoister = Hoister::new(cx.function, analysis, usable);
+    for pc in 0..cx.function.code.len() {
+        hoister.try_hoist(cx, pc);
     }
-    hoister.apply(function, scratch)
+    hoister.apply(cx.function, cx.scratch)
 }
 
 /// The loops whose heads only their own code enters, innermost first. A loop is excluded when a
@@ -179,13 +141,12 @@ impl Hoister {
     }
 
     /// Hoists the load at `pc`, when it is a load a loop can hoist.
-    fn try_hoist<M: liveness::MethodArguments + ?Sized>(
+    fn try_hoist(
         &mut self,
-        function: &mut BcFunction,
+        cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
         pc: usize,
-        tables: &Tables<'_, M>,
     ) {
-        let packed = function.code[pc];
+        let packed = cx.function.code[pc];
         if self.touched.contains(pc)
             || self.handled.contains(pc)
             || packed.op() != LOAD_CONST
@@ -206,22 +167,21 @@ impl Hoister {
         let Some(register) = self.register_for(constant) else {
             return;
         };
-        if let Some(rewrites) = self.walk_hoist(function, pc, destination, register, tables) {
-            self.commit(function, pc, head, constant, register, rewrites);
+        if let Some(rewrites) = self.walk_hoist(cx, pc, destination, register) {
+            self.commit(cx.function, pc, head, constant, register, rewrites);
         }
     }
 
     /// The rewrites that hoisting the load at `pc` into `hoisted` needs, if its walk finds them.
-    fn walk_hoist<M: liveness::MethodArguments + ?Sized>(
+    fn walk_hoist(
         &self,
-        function: &BcFunction,
+        cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
         pc: usize,
         destination: Register,
         hoisted: Register,
-        tables: &Tables<'_, M>,
     ) -> Option<Vec<(usize, Instr)>> {
         let walk = Walk {
-            function,
+            function: &*cx.function,
             analysis: &self.analysis,
             touched: &self.touched,
             protected: &self.protected,
@@ -229,7 +189,7 @@ impl Hoister {
             destination,
             hoisted,
         };
-        walk.run(pc, tables)
+        walk.run(pc, cx)
     }
 
     /// The head of the first usable loop containing `pc`.
@@ -320,10 +280,10 @@ impl Walk<'_> {
 
     /// The rewrites that move every read the load at `load` supplies onto the hoisted register,
     /// or `None` when one cannot move or another value reaches a read the load would supply.
-    fn run<M: liveness::MethodArguments + ?Sized>(
+    fn run(
         &self,
         load: usize,
-        tables: &Tables<'_, M>,
+        cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     ) -> Option<Vec<(usize, Instr)>> {
         let mut rewrites = Vec::new();
         for at in (load + 1..).take(WALK_LIMIT) {
@@ -342,7 +302,7 @@ impl Walk<'_> {
                 return None;
             }
             if self.function.code[at].op() != NOP {
-                let (rewrite, falls_through) = self.visit(at, tables)?;
+                let (rewrite, falls_through) = self.visit(at, cx)?;
                 rewrites.extend(rewrite);
                 if !falls_through {
                     return Some(rewrites);
@@ -354,19 +314,19 @@ impl Walk<'_> {
 
     /// The rewrite of the instruction at `at`, if it reads the register, and whether control falls
     /// on past it with the register still live.
-    fn visit<M: liveness::MethodArguments + ?Sized>(
+    fn visit(
         &self,
         at: usize,
-        tables: &Tables<'_, M>,
+        cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     ) -> Option<(Option<(usize, Instr)>, bool)> {
         let packed = self.function.code[at];
         let instruction = self.function.widened(packed);
-        let (read, written) = (tables.uses(instruction), tables.definitions(instruction));
+        let (read, written) = (cx.uses(instruction), cx.definitions(instruction));
         let bit = self.bit();
         let rewrite = if (read & bit).is_empty() {
             None
         } else {
-            Some((at, self.redirect(packed, read, written, tables)?))
+            Some((at, self.redirect(packed, read, written, cx)?))
         };
         if !(written & bit).is_empty() {
             return Some((rewrite, false));
@@ -385,12 +345,12 @@ impl Walk<'_> {
 
     /// `packed` with its reads of the destination moved to the hoisted register, when no other
     /// read or write of the instruction changes.
-    fn redirect<M: liveness::MethodArguments + ?Sized>(
+    fn redirect(
         &self,
         packed: Instr,
         read: RegisterSet,
         written: RegisterSet,
-        tables: &Tables<'_, M>,
+        cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     ) -> Option<Instr> {
         if packed.is_wide() {
             return None;
@@ -398,7 +358,7 @@ impl Walk<'_> {
         let rewritten = substitute_register_read(packed, self.destination, self.hoisted)?;
         let expected = (read & !self.bit()) | register_bit(self.hoisted);
         let after = rewritten.as_wide();
-        (tables.uses(after) == expected && tables.definitions(after) == written)
+        (cx.uses(after) == expected && cx.definitions(after) == written)
             .then_some(rewritten)
     }
 }
