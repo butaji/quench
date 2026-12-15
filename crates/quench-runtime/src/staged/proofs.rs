@@ -5,6 +5,7 @@
 //! prove. The view has no mutable access and no public fields, so the lowering cannot widen a fact it was given.
 use super::abstract_flow::Solved;
 use super::abstract_frame::{Effect, Snapshot};
+use super::abstract_program::callees_of;
 use super::abstract_stage::Abstract;
 use super::closed_numbers::Absent;
 use super::lifetime::{Evidence, HeldLifetime, Passable, Plans, StoreProof};
@@ -35,7 +36,7 @@ pub struct Proofs<'a> {
 }
 
 /// What the solve proves of the call a row makes (`Effect`'s call families), in the lowering's terms.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
     /// The host row proved the call only writes a line.
     Line,
@@ -45,6 +46,8 @@ pub enum Target {
     Clock,
     /// An array construction with a dense length, held at its site.
     Allocated(Site),
+    /// The callee is a finite set of known closures: the source functions of each, in site order.
+    Among(Vec<u32>),
     /// The callee is read but its body is not one the solve names.
     Ambiguous,
     /// The row proves no callee at all.
@@ -183,9 +186,14 @@ impl<'a> Proofs<'a> {
             Some(Effect::Direct(body)) => Target::Direct(body),
             Some(Effect::Clock) => Target::Clock,
             Some(Effect::Allocated(site)) => Target::Allocated(site),
-            Some(Effect::Callee(_)) => Target::Ambiguous,
+            Some(Effect::Callee(_)) => self.callees_at(function, pc).map_or(Target::Ambiguous, Target::Among),
             _ => Target::Unresolved,
         }
+    }
+
+    /// The global functions the call row `pc` of `function` may enter, where the solve names them all (`callees_of`).
+    pub fn callees_at(&self, function: u32, pc: usize) -> Option<Vec<u32>> {
+        callees_of(self.stage, self.bodies, self.effect(function, pc))
     }
 
     /// How body `function` leaves, or `None` where the solve does not reach it.
@@ -340,8 +348,8 @@ impl<'a> Proofs<'a> {
     }
 
     /// The proof that register `register`, before row `pc` of `function`, may be passed to parameter `index` of the
-    /// callee the row calls (index 0 is `this`, `k + 1` the positional `k`). A region value passes only where the
-    /// callee is one closed body whose parameter is confined (`Confined`).
+    /// callee the row calls (index 0 is `this`, `k + 1` the positional `k`). A region value passes only where every
+    /// callee the row may enter (`callees_at`) confines that parameter (`Confined`).
     pub fn passable_at(&self, function: u32, pc: usize, index: usize, register: Register) -> Option<Passable> {
         let held = self.lifetime_at(function, pc, register);
         if let Some(passable) = held.passable() {
@@ -353,13 +361,10 @@ impl<'a> Proofs<'a> {
         self.callee_confined(function, pc, index).map(Passable::confined)
     }
 
-    /// The evidence that the call at `pc` of `function` confines its parameter `index`: its one callee does.
+    /// The evidence that the call at `pc` of `function` confines its parameter `index`: every callee it may enter does.
     fn callee_confined(&self, function: u32, pc: usize, index: usize) -> Option<Evidence> {
-        let Target::Direct(body) = self.target_at(function, pc) else {
-            return None;
-        };
-        let callee = self.source_of(body)?;
-        self.plans.confined().evidence(callee, index)
+        let callees = self.callees_at(function, pc)?;
+        self.plans.confined().evidence(&callees, index)
     }
 
     /// The lifetime of the value `function` returns, over all its returns (`Solved::returned`).

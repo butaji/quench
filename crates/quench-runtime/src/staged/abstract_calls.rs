@@ -3,7 +3,7 @@
 use super::abstract_frame::{AbstractFrame, Effect, Slot};
 use super::abstract_host::callbacks;
 use super::abstract_objects::{ELEMENTS, Position, TIME_VALUE};
-use super::abstract_program::Calls;
+use super::abstract_program::{Calls, closures};
 use super::abstract_stage::Abstract;
 use super::edge_checks::parameter_entry;
 use super::{Allocation, Frame, Invocation};
@@ -315,17 +315,10 @@ fn constructed(stage: &mut Abstract, this: Slot, returned: Slot) -> Slot {
 /// names makes; `None` where any site it may name makes no closure.
 #[cold]
 fn callees(stage: &Abstract, value: Slot, known: Option<u32>) -> Option<Vec<u32>> {
-    if let Some(function) = known {
-        return Some(vec![function]);
+    match known {
+        Some(function) => Some(vec![function]),
+        None => closures(stage, value),
     }
-    stage
-        .sites(value.value)
-        .iter()
-        .map(|&site| match stage.allocation(site) {
-            Allocation::Closure { function } => Some(function),
-            _ => None,
-        })
-        .collect()
 }
 
 /// The values `site` passes: its registers' in order, then `undefined`; a forwarding call's
