@@ -1,6 +1,7 @@
 //! Snapshot tags of suspended activations: call contexts, completions and async generator requests.
 
 use super::*;
+use crate::snapshot::snap_via_enum;
 
 // A suspended generator or iterator helper: its saved activation is plain data, whose program
 // counter names the same instruction of the same function record once restored.
@@ -11,19 +12,6 @@ use crate::vm::activation::{
 snapshot_enum!(async_generator_operation: AsyncGeneratorOperation { Next, Return, Throw });
 snapshot_enum!(iterator_zip_mode: IteratorZipMode { Shortest, Longest, Strict });
 
-macro_rules! snap_via_enum {
-    ($($ty:ty => $module:ident;)*) => {$(
-        impl Snap for $ty {
-            fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-                $module::write(writer, *self);
-                Ok(())
-            }
-            fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-                $module::read(reader)
-            }
-        }
-    )*};
-}
 snap_via_enum! {
     AsyncGeneratorOperation => async_generator_operation;
     IteratorZipMode => iterator_zip_mode;
