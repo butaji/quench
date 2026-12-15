@@ -257,7 +257,7 @@ fn quicken_ordinary_store<const TYPED: bool>(
     let pc = unsafe { super::this_trust::record_pc(cx, ip) } as u32;
     let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
         view.retiring_hint(pc, element_protocol_row(false, TYPED));
-    if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
+    if !quench_runtime::tier_surface::subscribe_stamps(&[quench_runtime::code_dependencies::integrity_stamp()], &hint) {
         return;
     }
     let row = lane_row!(generated_row; ELEMENT_WRITE, ACC_NONE, FLAG_ORDINARY, TYPED);

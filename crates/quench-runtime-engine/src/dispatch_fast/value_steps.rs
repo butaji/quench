@@ -326,7 +326,7 @@ unsafe fn activation_field_write(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let decoded = Operation::<(), ()>::decode(instruction, DecodeContext::of(code));
-    let (value, object, atom, site, _) =
+    let (value, object, atom, site, strict) =
         quench_runtime::staged::meaning_fast::set_field_store(decoded.as_ref())?;
     let r = unsafe { (*cx).registers };
     if strict {

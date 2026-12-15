@@ -391,7 +391,7 @@ fn publish_added_plan(
 fn initial_construct_plan(callee: Value, prototype: Value, source_shape: ShapeId) -> ConstructPlan {
     ConstructPlan {
         callee,
-        callee_layout: (ShapeId::from_raw(0), SlotIndex::from_word(0)),
+        callee_layout: (ShapeId::from_raw(0), SlotIndex::from_word(0).index()),
         prototype,
         shape: source_shape,
         ..EMPTY_CONSTRUCT_PLAN
@@ -409,7 +409,7 @@ fn publish_construct_plan(
     source_shape: ShapeId,
     layout: (ShapeId, SlotIndex),
 ) {
-    plan.callee_layout = layout;
+    plan.callee_layout = (layout.0, layout.1.index());
     plan.shape = vm
         .object_data(this)
         .map_or(source_shape, |object| object.shape());

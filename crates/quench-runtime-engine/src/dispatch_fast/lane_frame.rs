@@ -202,11 +202,6 @@ impl LocalSlots {
 
 /// The plain lane frame: a row of the live activation.
 pub(crate) const MODE_PLAIN: u8 = 0;
-/// An operator row's frame (`operator_frame`): its operands, lane context and feedback over the registers.
-pub(crate) const MODE_OPERATOR: u8 = 1;
-/// A literal row's frame (`literal_step`): its allocations and element definitions in the lane context, with the
-/// window scope its record names (`scope`) as data rather than as a type.
-pub(crate) const MODE_LITERAL: u8 = 2;
 
 /// The interpreter's frame: the live register file and the accumulator view a producer
 /// carries. `ACC` names the record's accumulator field (`read`); `MODE` is the row kind the frame steps

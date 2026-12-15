@@ -52,7 +52,6 @@ impl Analysis<'_> {
         let registers = function.registers;
         let (_, memory_slot) = memory;
         let (first, second) = op.bindings(instruction);
-        let (first, second) = (first.map(Register::from_raw), second.map(Register::from_raw));
         let words = op.words(instruction);
         match op {
             TableOp::SegmentDrop => Some(()),

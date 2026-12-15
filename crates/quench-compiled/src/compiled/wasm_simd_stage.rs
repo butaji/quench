@@ -243,7 +243,7 @@ impl Analysis<'_> {
     ) -> Option<()> {
         let (memory_register, memory_slot) = memory;
         if let Some(named) = step.memory(instruction) {
-            self.vector_memory(function, state, Register::from_raw(named), memory_register, memory_slot)?;
+            self.vector_memory(function, state, named, memory_register, memory_slot)?;
         }
         match step {
             Simd::Address | Simd::Load | Simd::Store => {

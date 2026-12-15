@@ -205,7 +205,7 @@ impl<const ACC: u8> Frame<Concrete<Arenas>> for LaneFrame<ACC> {
     ) -> Option<()> {
         let host = self.host?;
         // SAFETY: as `type_of`.
-        unsafe { set_function_name_in_lane(host.cx, Value::from_bits(function), name.raw(), site) }
+        unsafe { set_function_name_in_lane(host.cx, Value::from_bits(function), name, site) }
     }
 
     /// A row builds its frame anew, with every capability field set: where a call took its address, every field was

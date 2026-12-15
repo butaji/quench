@@ -230,7 +230,6 @@ impl Analysis<'_> {
         let registers = function.registers;
         let (memory_register, memory_slot) = memory;
         for named in step.memories(instruction).into_iter().flatten() {
-            let named = Register::from_raw(named);
             (Some(named) == memory_register && state.get(named, registers) == Some(Slot::Memory))
                 .then_some(())?;
         }
@@ -239,7 +238,6 @@ impl Analysis<'_> {
         .then_some(())?;
         (!step.needs_callouts() || self.callouts).then_some(())?;
         for operand in step.operands(instruction).into_iter().flatten() {
-            let operand = Register::from_raw(operand);
             (value_kind(state.get(operand, registers)?)? == Kind::I32).then_some(())?;
         }
         match step {

@@ -14,7 +14,7 @@ pub(super) enum ShapeWitness {
 impl ShapeWitness {
     /// The witness of the exact shape a producer proved for the receiver (`None`: no shape proven).
     pub(super) fn of(proven: Option<quench_edge::ShapeId>) -> Self {
-        match proven.and_then(|shape| Assumes::NONE.produced::<Shape>(SiteFact::Shape(shape.raw()))) {
+        match proven.and_then(|shape| Assumes::NONE.produced::<Shape>(SiteFact::Shape(shape))) {
             Some(assumes) => Self::Proved(assumes),
             None => Self::Unproved(Assumes::NONE),
         }

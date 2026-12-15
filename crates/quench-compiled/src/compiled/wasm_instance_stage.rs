@@ -151,8 +151,8 @@ impl Analysis<'_> {
             let constant = self.constant(instruction.constant_index())?;
             let slot = self.constant_slot(constant);
             return defined
-                .into_iter()
-                .try_for_each(|register| state.set(Register::from_raw(register), registers, slot));
+                .registers()
+                .try_for_each(|register| state.set(register, registers, slot));
         }
         match step {
             Instance::Move => {

@@ -229,7 +229,7 @@ pub(super) fn planned_receiver_in_lane(
     {
         let plan = ConstructPlan {
             callee,
-            callee_layout,
+            callee_layout: (callee_layout.0, callee_layout.1.index()),
             prototype,
             shape,
             kind: ConstructPlanKind::Forwarding,

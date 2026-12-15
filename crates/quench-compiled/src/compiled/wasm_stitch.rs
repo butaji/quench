@@ -109,7 +109,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
                     .registers().map(|register| {
                         row(
                             (codes::CONSTANT, 0, codes::W64, codes::IMMEDIATE),
-                            [slot(Register::from_raw(register)), 0, value],
+                            [slot(register), 0, value],
                             None,
                         )
                     })

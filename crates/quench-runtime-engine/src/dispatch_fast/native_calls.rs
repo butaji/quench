@@ -204,7 +204,7 @@ fn quicken_ordinary_native<const ROW: u8>(cx: *mut LaneContext, ip: Ip, receiver
     let pc = unsafe { crate::dispatch_fast::this_trust::record_pc(cx, ip) } as u32;
     let hint: std::rc::Rc<dyn quench_runtime::code_dependencies::DependentCode> =
         view.retiring_hint(pc, builtin_handler(ROW));
-    if !quench_runtime::code_dependencies::subscribe_integrity(&hint) {
+    if !quench_runtime::tier_surface::subscribe_stamps(&[quench_runtime::code_dependencies::integrity_stamp()], &hint) {
         return;
     }
     requicken(
