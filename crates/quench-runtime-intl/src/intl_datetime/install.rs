@@ -24,7 +24,7 @@ impl Vm {
             IntlIntrinsic::DateTimeFormatFallbackSymbol,
             fallback_symbol,
         );
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.DateTimeFormat")?;
         Ok((constructor, prototype))
     }

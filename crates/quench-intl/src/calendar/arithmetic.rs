@@ -15,7 +15,7 @@ pub fn calendar_date_add(
     calendar: CalendarId,
     overflow: Overflow,
 ) -> Option<(i32, u32, u32)> {
-    if matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory) {
+    if calendar.is_gregorian() {
         let result = quench_temporal::add_iso_date(
             quench_temporal::IsoDate {
                 year: date.0,
@@ -133,7 +133,7 @@ pub fn calendar_date_to_iso_with_overflow(
     if let Some(iso) = temporal_endpoint_iso(year, month, day, calendar) {
         return Some(iso);
     }
-    if matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory) {
+    if calendar.is_gregorian() {
         return iso_overflow_date(year, month, day, overflow);
     }
     let kind = calendar_kind(calendar)?;
@@ -227,7 +227,7 @@ fn unprojected_lunisolar_date(
     overflow: Overflow,
     calendar: CalendarId,
 ) -> Option<(i32, u32, u32)> {
-    if !matches!(calendar, CalendarId::Chinese | CalendarId::Dangi) {
+    if !calendar.is_chinese_lunisolar() {
         return None;
     }
     let month = if overflow == Overflow::Constrain {

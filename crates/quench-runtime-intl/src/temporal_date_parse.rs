@@ -164,10 +164,7 @@ fn valid_calendar_source(text: &str) -> bool {
         || parse_iso_month_day_from_full_date(date).is_some()
         || parse_calendar_time(base).is_some()
         || parse_calendar_partial_date(date).is_some()
-        || matches!(
-            CalendarId::from_spelling(&text.to_ascii_lowercase()),
-            Some(CalendarId::Iso8601 | CalendarId::Gregory)
-        )
+        || CalendarId::from_spelling(&text.to_ascii_lowercase()).is_some_and(CalendarId::is_gregorian)
 }
 
 fn parse_calendar_time(text: &str) -> Option<()> {

@@ -97,7 +97,7 @@ impl Vm {
             IntlIntrinsic::NumberFormatFallbackSymbol,
             fallback_symbol,
         );
-        self.link_constructor(constructor, prototype)?;
+        self.link_frozen_constructor(constructor, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.NumberFormat")?;
         self.install_number_format_methods(global, prototype)?;
         self.set_builtin_value_named(intl, "NumberFormat", constructor)?;
@@ -105,18 +105,6 @@ impl Vm {
             self.native_with_realm(Native::IntlNumberFormatSupportedLocalesOf, global, global);
         self.set_builtin_function_name(supported, "supportedLocalesOf")?;
         self.set_builtin_value_named(constructor, "supportedLocalesOf", supported)
-    }
-
-    /// Sets a constructor's `prototype` (fixed, non-writable) and the prototype's `constructor`.
-    pub(crate) fn link_constructor(&mut self, constructor: Value, prototype: Value) -> Result<(), JsError> {
-        self.set_builtin_value_named(constructor, "prototype", prototype)?;
-        let prototype_atom = self.prototype_atom();
-        self.set_property_attributes(
-            constructor,
-            PropertyKey::string(prototype_atom),
-            PropertyAttributes::FROZEN,
-        );
-        self.set_builtin_value_named(prototype, "constructor", constructor)
     }
 
     fn install_number_format_getter(
@@ -242,7 +230,7 @@ impl Vm {
             .intrinsics
             .set_intl(global, IntlIntrinsic::LocalePrototype, prototype);
         self.set_builtin_function_name(locale, "Locale")?;
-        self.link_constructor(locale, prototype)?;
+        self.link_frozen_constructor(locale, prototype)?;
         self.install_builtin_to_string_tag(prototype, "Intl.Locale")?;
         for &(name, native) in LOCALE_METHODS {
             let method = self.native_with_realm(native, global, global);

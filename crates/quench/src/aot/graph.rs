@@ -11,6 +11,7 @@ use oxc_ast_visit::{Visit, walk};
 use oxc_span::GetSpan;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::ModuleRequest;
+use quench_runtime::dense_map::FlatSet;
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
@@ -144,9 +145,9 @@ struct Requests<'s> {
     scoping: &'s oxc_semantic::Scoping,
     loaders: &'s LoaderBindings<'s>,
     specifiers: BTreeMap<String, RequestKind>,
-    classified_requires: BTreeSet<u32>,
-    dynamic_requires: BTreeSet<u32>,
-    dynamic_imports: BTreeSet<u32>,
+    classified_requires: FlatSet<u32>,
+    dynamic_requires: FlatSet<u32>,
+    dynamic_imports: FlatSet<u32>,
     literal_imports: BTreeSet<String>,
     host_globals: BTreeSet<String>,
     host_only_globals: BTreeSet<String>,
@@ -167,8 +168,8 @@ impl<'s> Requests<'s> {
             loaders,
             specifiers: BTreeMap::new(),
             classified_requires: loaders.transfers(),
-            dynamic_requires: BTreeSet::new(),
-            dynamic_imports: BTreeSet::new(),
+            dynamic_requires: FlatSet::new(),
+            dynamic_imports: FlatSet::new(),
             literal_imports: BTreeSet::new(),
             host_globals: BTreeSet::new(),
             host_only_globals: BTreeSet::new(),

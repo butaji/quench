@@ -76,8 +76,16 @@ impl<K: Ord, V> FlatMap<K, V> {
         Some(self.entries.remove(index).1)
     }
 
-    pub fn keys(&self) -> impl Iterator<Item = &K> + '_ {
-        self.entries.iter().map(|(k, _)| k)
+    pub fn pop_first(&mut self) -> Option<(K, V)> {
+        (!self.entries.is_empty()).then(|| self.entries.remove(0))
+    }
+
+    pub fn pop_last(&mut self) -> Option<(K, V)> {
+        self.entries.pop()
+    }
+
+    pub fn keys(&self) -> std::iter::Map<std::slice::Iter<'_, (K, V)>, fn(&(K, V)) -> &K> {
+        self.entries.iter().map(flat_map_key)
     }
 
     pub fn iter(&self) -> impl Iterator<Item = (&K, &V)> + '_ {
@@ -118,6 +126,10 @@ impl<K: Ord, V> FlatMap<K, V> {
     }
 }
 
+fn flat_map_key<K, V>((key, _): &(K, V)) -> &K {
+    key
+}
+
 impl<K: Ord, V: Default> FlatMap<K, V> {
     pub fn get_or_default(&mut self, key: K) -> &mut V {
         self.get_or_insert_with(key, V::default)
@@ -149,5 +161,103 @@ impl<K: Ord, V> FromIterator<(K, V)> for FlatMap<K, V> {
         entries.sort_by(|(a, _), (b, _)| a.cmp(b));
         entries.dedup_by(|a, b| a.0 == b.0);
         Self { entries }
+    }
+}
+
+/// A sorted vector set keeping one element per key, wrapping `FlatMap<T, ()>` at zero cost.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FlatSet<T>(FlatMap<T, ()>);
+
+impl<T> Default for FlatSet<T> {
+    fn default() -> Self {
+        Self(FlatMap::default())
+    }
+}
+
+impl<T: Ord> FlatSet<T> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn with_capacity(capacity: usize) -> Self {
+        Self(FlatMap::with_capacity(capacity))
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+
+    pub fn contains(&self, value: &T) -> bool {
+        self.0.contains_key(value)
+    }
+
+    pub fn insert(&mut self, value: T) -> bool {
+        self.0.insert(value, ()).is_none()
+    }
+
+    pub fn remove(&mut self, value: &T) -> bool {
+        self.0.remove(value).is_some()
+    }
+
+    pub fn pop_first(&mut self) -> Option<T> {
+        self.0.pop_first().map(|(key, ())| key)
+    }
+
+    pub fn pop_last(&mut self) -> Option<T> {
+        self.0.pop_last().map(|(key, ())| key)
+    }
+
+    pub fn iter(&self) -> std::iter::Map<std::slice::Iter<'_, (T, ())>, fn(&(T, ())) -> &T> {
+        self.0.keys()
+    }
+}
+
+impl<'a, T: Ord> IntoIterator for &'a FlatSet<T> {
+    type Item = &'a T;
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, (T, ())>, fn(&(T, ())) -> &T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl<T: Ord> FromIterator<T> for FlatSet<T> {
+    fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
+        Self(iter.into_iter().map(|value| (value, ())).collect())
+    }
+}
+
+impl<T: Ord, const N: usize> From<[T; N]> for FlatSet<T> {
+    fn from(items: [T; N]) -> Self {
+        Self::from_iter(items)
+    }
+}
+
+impl<T: Ord> Extend<T> for FlatSet<T> {
+    fn extend<I: IntoIterator<Item = T>>(&mut self, iter: I) {
+        for value in iter {
+            self.insert(value);
+        }
+    }
+}
+
+fn flat_set_key<T>((key, ()): (T, ())) -> T {
+    key
+}
+
+impl<T> IntoIterator for FlatSet<T> {
+    type Item = T;
+    type IntoIter = std::iter::Map<std::vec::IntoIter<(T, ())>, fn((T, ())) -> T>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter().map(flat_set_key)
     }
 }

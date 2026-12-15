@@ -72,7 +72,7 @@ pub fn calendar_fields_from_iso(
     day: u32,
     calendar: CalendarId,
 ) -> Option<CalendarDate> {
-    if matches!(calendar, CalendarId::Iso8601 | CalendarId::Gregory) {
+    if calendar.is_gregorian() {
         return gregorian_fields(year, month, day, calendar == CalendarId::Gregory);
     }
     temporal_year_month_edge_fields(year, month, day, calendar)
@@ -242,13 +242,7 @@ pub fn calendar_month_from_code(year: i32, code: &str, calendar: CalendarId) -> 
     {
         return None;
     }
-    if month == MAX_CALENDAR_MONTHS_PER_YEAR
-        && !leap
-        && matches!(
-            calendar,
-            CalendarId::Coptic | CalendarId::Ethiopic | CalendarId::EthiopicAmeteAlem
-        )
-    {
+    if month == MAX_CALENDAR_MONTHS_PER_YEAR && !leap && calendar.has_epagomenal_month() {
         return Some(month);
     }
     resolved_month(year, code, (number, leap), kind)
@@ -339,6 +333,5 @@ pub fn calendar_days_in_month_for_code(year: i32, code: &str, calendar: Calendar
 }
 
 pub fn calendar_uses_eras(calendar: CalendarId) -> bool {
-    calendar_kind(calendar).is_some()
-        && !matches!(calendar, CalendarId::Chinese | CalendarId::Dangi)
+    calendar_kind(calendar).is_some() && !calendar.is_chinese_lunisolar()
 }
