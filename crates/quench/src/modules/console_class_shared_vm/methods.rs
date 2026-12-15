@@ -66,26 +66,26 @@ impl Method {
 
 /// `Console.prototype`'s keys in Node's order: (key, function name, method, length). The
 /// `dirxml` and `groupCollapsed` aliases keep their target's name.
-pub(super) const PROTOTYPE_KEYS: [(&str, &str, Method, f64); 19] = [
-    ("log", "log", Method::Log, 0.0),
-    ("info", "info", Method::Log, 0.0),
-    ("debug", "debug", Method::Log, 0.0),
-    ("warn", "warn", Method::Warn, 0.0),
-    ("error", "error", Method::Warn, 0.0),
-    ("dir", "dir", Method::Dir, 2.0),
-    ("time", "time", Method::Time, 0.0),
-    ("timeEnd", "timeEnd", Method::TimeEnd, 0.0),
-    ("timeLog", "timeLog", Method::TimeLog, 0.0),
-    ("trace", "trace", Method::Trace, 0.0),
-    ("assert", "assert", Method::Assert, 1.0),
-    ("clear", "clear", Method::Clear, 0.0),
-    ("count", "count", Method::Count, 0.0),
-    ("countReset", "countReset", Method::CountReset, 0.0),
-    ("group", "group", Method::Group, 0.0),
-    ("groupEnd", "groupEnd", Method::GroupEnd, 0.0),
-    ("table", "table", Method::Table, 2.0),
-    ("dirxml", "log", Method::Log, 0.0),
-    ("groupCollapsed", "group", Method::Group, 0.0),
+pub(super) const PROTOTYPE_KEYS: [(&str, &str, Method, u8); 19] = [
+    ("log", "log", Method::Log, 0),
+    ("info", "info", Method::Log, 0),
+    ("debug", "debug", Method::Log, 0),
+    ("warn", "warn", Method::Warn, 0),
+    ("error", "error", Method::Warn, 0),
+    ("dir", "dir", Method::Dir, 2),
+    ("time", "time", Method::Time, 0),
+    ("timeEnd", "timeEnd", Method::TimeEnd, 0),
+    ("timeLog", "timeLog", Method::TimeLog, 0),
+    ("trace", "trace", Method::Trace, 0),
+    ("assert", "assert", Method::Assert, 1),
+    ("clear", "clear", Method::Clear, 0),
+    ("count", "count", Method::Count, 0),
+    ("countReset", "countReset", Method::CountReset, 0),
+    ("group", "group", Method::Group, 0),
+    ("groupEnd", "groupEnd", Method::GroupEnd, 0),
+    ("table", "table", Method::Table, 2),
+    ("dirxml", "log", Method::Log, 0),
+    ("groupCollapsed", "group", Method::Group, 0),
 ];
 
 /// `method` run against `console` with `args`.
