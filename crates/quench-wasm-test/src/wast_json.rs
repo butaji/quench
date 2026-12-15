@@ -8,9 +8,10 @@ use wast::core::{AbstractHeapType, HeapType, NanPattern, V128Pattern, WastArgCor
 use wast::lexer::Lexer;
 use wast::parser::{self, ParseBuffer};
 use wast::token::{F32, F64};
-use wast::{QuoteWat, Wast, WastArg, WastDirective, WastExecute, WastInvoke, WastRet, Wat};
+use wast::{QuoteWat, Wast, WastArg, WastDirective, WastExecute, WastInvoke, WastRet};
 
 use crate::legacy_try::unfold_if_legacy;
+use crate::wast_script::DirectiveKind;
 
 /// `source` (the script at `filename`) as `{"commands": [...]}`, or the parse error.
 pub fn wast_to_json(filename: &str, source: &str) -> Result<Value, String> {
@@ -37,10 +38,10 @@ pub fn wast_to_json(filename: &str, source: &str) -> Result<Value, String> {
 fn directive_json(directive: &mut WastDirective<'_>) -> Value {
     match directive {
         WastDirective::Module(module) => {
-            json!({"cmd": "module", "name": quote_name(module), "binary": quote_binary(module)})
+            json!({"cmd": "module", "name": quote_name(module), "binary": binary_json(module.encode())})
         }
         WastDirective::ModuleDefinition(module) => json!({
-            "cmd": "module_definition", "name": quote_name(module), "binary": quote_binary(module)
+            "cmd": "module_definition", "name": quote_name(module), "binary": binary_json(module.encode())
         }),
         WastDirective::ModuleInstance {
             instance, module, ..
@@ -51,14 +52,14 @@ fn directive_json(directive: &mut WastDirective<'_>) -> Value {
         }),
         WastDirective::AssertMalformed { module, .. }
         | WastDirective::AssertMalformedCustom { module, .. } => {
-            json!({"cmd": "assert_malformed", "binary": quote_binary(module)})
+            json!({"cmd": "assert_malformed", "binary": binary_json(module.encode())})
         }
         WastDirective::AssertInvalid { module, .. }
         | WastDirective::AssertInvalidCustom { module, .. } => {
-            json!({"cmd": "assert_invalid", "binary": quote_binary(module)})
+            json!({"cmd": "assert_invalid", "binary": binary_json(module.encode())})
         }
         WastDirective::AssertUnlinkable { module, .. } => {
-            json!({"cmd": "assert_unlinkable", "binary": wat_binary(module)})
+            json!({"cmd": "assert_unlinkable", "binary": binary_json(module.encode())})
         }
         other => execution_json(other),
     }
@@ -85,16 +86,7 @@ fn execution_json(directive: &mut WastDirective<'_>) -> Value {
         WastDirective::AssertException { exec, .. } => {
             json!({"cmd": "assert_exception", "action": execute_json(exec)})
         }
-        other => json!({"cmd": "unsupported", "kind": directive_kind(other)}),
-    }
-}
-
-fn directive_kind(directive: &WastDirective<'_>) -> &'static str {
-    match directive {
-        WastDirective::AssertSuspension { .. } => "assert_suspension",
-        WastDirective::Thread(_) => "thread",
-        WastDirective::Wait { .. } => "wait",
-        _ => "other",
+        other => json!({"cmd": "unsupported", "kind": DirectiveKind::of(other).as_str()}),
     }
 }
 
@@ -102,17 +94,9 @@ fn quote_name(module: &QuoteWat<'_>) -> Option<String> {
     module.name().map(|id| id.name().to_owned())
 }
 
-/// The module's binary as hex; `null` when it does not encode (text-level malformation).
-fn quote_binary(module: &mut QuoteWat<'_>) -> Value {
-    module
-        .encode()
-        .map_or(Value::Null, |bytes| json!(hex(&bytes)))
-}
-
-fn wat_binary(module: &mut Wat<'_>) -> Value {
-    module
-        .encode()
-        .map_or(Value::Null, |bytes| json!(hex(&bytes)))
+/// A module's encoded binary as hex; `null` when it does not encode (text-level malformation).
+fn binary_json(encoded: Result<Vec<u8>, wast::Error>) -> Value {
+    encoded.map_or(Value::Null, |bytes| json!(hex(&bytes)))
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -134,7 +118,7 @@ fn execute_json(exec: &mut WastExecute<'_>) -> Value {
         WastExecute::Get { module, global, .. } => {
             json!({"type": "get", "module": module.map(|id| id.name()), "field": global})
         }
-        WastExecute::Wat(module) => json!({"type": "module", "binary": wat_binary(module)}),
+        WastExecute::Wat(module) => json!({"type": "module", "binary": binary_json(module.encode())}),
     }
 }
 
@@ -173,13 +157,6 @@ fn ret_core_json(ret: &WastRetCore<'_>) -> Value {
         WastRetCore::Either(options) => json!({
             "type": "either", "values": options.iter().map(ret_core_json).collect::<Vec<_>>()
         }),
-        _ => ref_ret_json(ret),
-    }
-}
-
-/// The expected value of a reference result; `ret_core_json` owns the numeric ones.
-fn ref_ret_json(ret: &WastRetCore<'_>) -> Value {
-    match ret {
         WastRetCore::RefNull(_) => json!({"type": "null"}),
         WastRetCore::RefExtern(id) => json!({"type": "externref", "id": id}),
         WastRetCore::RefHost(id) => json!({"type": "hostref", "id": id}),
@@ -189,12 +166,6 @@ fn ref_ret_json(ret: &WastRetCore<'_>) -> Value {
         WastRetCore::RefArray => json!({"type": "ref", "heap": "array"}),
         WastRetCore::RefStruct => json!({"type": "ref", "heap": "struct"}),
         WastRetCore::RefI31 | WastRetCore::RefI31Shared => json!({"type": "ref", "heap": "i31"}),
-        WastRetCore::I32(_)
-        | WastRetCore::I64(_)
-        | WastRetCore::F32(_)
-        | WastRetCore::F64(_)
-        | WastRetCore::V128(_)
-        | WastRetCore::Either(_) => unreachable!("numeric and choice results are not references"),
     }
 }
 

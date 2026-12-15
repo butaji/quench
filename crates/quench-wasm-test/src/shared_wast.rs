@@ -29,16 +29,17 @@ enum Export {
     Host(RootId),
 }
 
+/// A prepared module: its exports and, once instantiated, its lowered instance.
+struct Ready {
+    module: Rc<Validated<Module<'static>>>,
+    exports: HashMap<String, Export>,
+    lowered: Option<WasmInstance>,
+}
+
 // A failed replacement stays current: following invokes must never fall back
 // to the last successful module. Named aliases share the same instance state.
-enum Instance {
-    Ready {
-        module: Rc<Validated<Module<'static>>>,
-        exports: HashMap<String, Export>,
-        lowered: Option<WasmInstance>,
-    },
-    Unsupported(String),
-}
+// The error is why the module does not run on the shared VM.
+type Instance = Result<Ready, String>;
 type InstanceRef = Rc<RefCell<Instance>>;
 
 struct Definition {
@@ -66,12 +67,9 @@ impl Store {
             host_references: HashMap::new(),
         };
         let module = spectest_module();
-        let mut instance = store.prepare(Rc::new(module)).unwrap_or_else(|_| {
+        let mut ready = store.prepare(Rc::new(module)).unwrap_or_else(|_| {
             panic!("static spectest resources must instantiate on the shared VM")
         });
-        let Instance::Ready { exports, .. } = &mut instance else {
-            unreachable!()
-        };
         for (index, (name, params)) in SPECTEST_FUNCTIONS.iter().enumerate() {
             let function = store
                 .runtime
@@ -84,11 +82,11 @@ impl Store {
                     },
                 )
                 .expect("static spectest host function");
-            exports.insert((*name).into(), Export::Host(function));
+            ready.exports.insert((*name).into(), Export::Host(function));
         }
         store
             .named
-            .insert("spectest".into(), Rc::new(RefCell::new(instance)));
+            .insert("spectest".into(), Rc::new(RefCell::new(Ok(ready))));
         store
     }
 
@@ -101,21 +99,19 @@ impl Store {
             return Outcome::Missing;
         };
         let mut instance = instance.borrow_mut();
-        let Instance::Ready {
-            module,
-            exports,
-            lowered,
-        } = &mut *instance
-        else {
-            let Instance::Unsupported(error) = &*instance else {
-                unreachable!()
-            };
-            return Outcome::Unimplemented(error.clone());
+        let ready = match &mut *instance {
+            Ok(ready) => ready,
+            Err(error) => return Outcome::Unimplemented(error.clone()),
         };
-        let Some(&Export::Wasm(ExternalKind::Global, index)) = exports.get(global_name) else {
+        let Some(&Export::Wasm(ExternalKind::Global, index)) = ready.exports.get(global_name)
+        else {
             return Outcome::Missing;
         };
-        let instance = match Self::instantiate_bindings(&mut self.runtime, module, lowered) {
+        let instance = match Self::instantiate_bindings(
+            &mut self.runtime,
+            &ready.module,
+            &mut ready.lowered,
+        ) {
             Ok(instance) => instance,
             Err(error) => return Outcome::Unimplemented(error),
         };
@@ -145,8 +141,8 @@ impl Store {
 
     fn release_unreferenced(&mut self, previous: Option<InstanceRef>) {
         if let Some(previous) = previous.filter(|previous| Rc::strong_count(previous) == 1) {
-            if let Instance::Ready { lowered, .. } = &mut *previous.borrow_mut() {
-                if let Some(instance) = lowered.take() {
+            if let Ok(ready) = &mut *previous.borrow_mut() {
+                if let Some(instance) = ready.lowered.take() {
                     self.runtime.release_wasm(instance);
                 }
             }
@@ -190,7 +186,7 @@ impl Store {
             })
         });
         let error = prepared.as_ref().err().cloned();
-        let instance = Rc::new(RefCell::new(prepared.unwrap_or_else(Instance::Unsupported)));
+        let instance = Rc::new(RefCell::new(prepared));
         let previous_named =
             name.and_then(|name| self.named.insert(name.to_owned(), instance.clone()));
         let previous_current = self.current.replace(instance);
@@ -220,7 +216,6 @@ impl Store {
         &mut self,
         instance: Option<&str>,
         module: Option<&str>,
-        _features: WasmFeatures,
     ) -> Result<(), String> {
         let definition = match module {
             Some(name) => self
@@ -243,8 +238,8 @@ impl Store {
         }
         .ok_or_else(|| "unknown module instance".to_owned())?;
         let result = match &*instance.borrow() {
-            Instance::Ready { .. } => Ok(()),
-            Instance::Unsupported(error) => Err(error.clone()),
+            Ok(_) => Ok(()),
+            Err(error) => Err(error.clone()),
         };
         let previous = self.named.insert(name.to_owned(), instance.clone());
         self.release_unreferenced(previous);
@@ -295,25 +290,18 @@ impl Store {
             return Outcome::Missing;
         };
         let mut instance = instance.borrow_mut();
-        let Instance::Ready {
-            module,
-            exports,
-            lowered,
-        } = &mut *instance
-        else {
-            let Instance::Unsupported(error) = &*instance else {
-                unreachable!()
-            };
-            return Outcome::Unimplemented(error.clone());
+        let ready = match &mut *instance {
+            Ok(ready) => ready,
+            Err(error) => return Outcome::Unimplemented(error.clone()),
         };
-        let Some(&export) = exports.get(invoke.name) else {
+        let Some(&export) = ready.exports.get(invoke.name) else {
             return Outcome::Unimplemented(format!("unknown function export: {}", invoke.name));
         };
         call_export(
             &mut self.runtime,
             export,
-            module,
-            lowered,
+            &ready.module,
+            &mut ready.lowered,
             invoke.name,
             &args,
         )
