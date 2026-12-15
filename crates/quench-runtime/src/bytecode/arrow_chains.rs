@@ -57,6 +57,7 @@ fn instruction_reads(
             | Op::DeleteName
             | Op::StoreName
             | Op::StoreResolvedName
+            | Op::StoreResolvedNameStrict
             | Op::StoreVarBinding
             | Op::LoadGlobalLexical
             | Op::StoreGlobalLexical => true,

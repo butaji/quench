@@ -39,7 +39,7 @@ fn detached(program: &ResidualProgram, instruction: WideInstruction) -> bool {
     match instruction.op() {
         Op::MakeClosure => !arrow_chain_reads_implicit_bindings(program, instruction.closure_function_index()),
         Op::Call => !instruction.resolves_dynamic_scope(),
-        Op::Construct | Op::SetIndex | Op::LoadName => true,
+        Op::Construct | Op::SetIndex | Op::SetIndexStrict | Op::LoadName => true,
         _ => false,
     }
 }

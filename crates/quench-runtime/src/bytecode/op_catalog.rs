@@ -290,7 +290,7 @@ op_predicates! {
     is_binary => Binary,
     is_move => Move,
     is_get_index => GetIndex,
-    is_set_index => SetIndex,
+    is_set_index => SetIndex | SetIndexStrict,
     is_for_in_start => ForInStart,
     is_for_in_next => ForInNext,
     is_get_enumerated => GetEnumerated,

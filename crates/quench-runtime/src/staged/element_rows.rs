@@ -66,11 +66,11 @@ impl<W, P> Operation<W, P> {
                     key: instruction.operand_c(),
                 },
             },
-            Op::SetIndex => Self::ElementWrite {
+            op @ (Op::SetIndex | Op::SetIndexStrict) => Self::ElementWrite {
                 value: instruction.register_a(),
                 base: instruction.register_b(),
                 key: instruction.register_c(),
-                strict: instruction.boolean_flag().unwrap_or(false),
+                strict: op.is_strict_store(),
             },
             _ => return None,
         })

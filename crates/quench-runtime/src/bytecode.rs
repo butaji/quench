@@ -169,8 +169,8 @@ pub use op_catalog::{
     opcode_name,
 };
 pub(crate) use op_roles::{
-    CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
-    env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
+    CALL_INVOKE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, OpSet, REGISTER_MOVE, RETURN_OP,
+    SLOPPY_ELEMENT_STORE, env_local_twin, negated_jump, op_table, row_ops, strict_variant, the_op,
 };
 
 macro_rules! opcodes {

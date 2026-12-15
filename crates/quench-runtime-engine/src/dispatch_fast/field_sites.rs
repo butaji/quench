@@ -107,16 +107,10 @@ pub(crate) fn is_typed_element_row(kind: RowKind, read: bool) -> bool {
         if row_op == op && TYPED_KIND_SITES.contains(&flag))
 }
 
-/// The opcode of the catalog's named field store of `receiver`, strict or not (`Op::field_store`),
-/// whose generated row (`generated_row`) a store record runs: its hint as a layout store.
-pub(super) const fn field_store_opcode(receiver: StoreReceiver, strict: bool) -> u16 {
-    Op::field_store_with(FieldStore { receiver, strict }) as u16
-}
-
 /// The generated own-field store (`generated_row` of the store opcode) of a store record whose
 /// receiver and strictness `store` names.
 pub(super) const fn field_store_row(store: FieldStore, typed: bool) -> LaneRow {
-    plain_field_row(field_store_opcode(store.receiver, store.strict), typed)
+    plain_field_row(Op::field_store_with(store) as u16, typed)
 }
 
 /// Whether store opcode `op` takes `this` as its receiver (`THIS_FIELD_STORE`, `THIS_FIELD_STORE_STRICT`).

@@ -1,6 +1,6 @@
 use super::*;
 use crate::bytecode::{
-    CALL_INVOKE, ELEMENT_STORE, JUMP_IF_FALSE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op,
+    CALL_INVOKE, JUMP_IF_FALSE, SLOPPY_ELEMENT_STORE, OBJECT_FIELD_STORE, REGISTER_MOVE, Traits, the_op,
 };
 
 /// The op that reads a template site cache.
@@ -65,9 +65,9 @@ impl FunctionCompiler<'_, '_> {
                 .as_ref()
                 .map(|cooked| self.literal(Constant::String(cooked.as_str().into())))
                 .unwrap_or_else(|| self.literal(Constant::Undefined));
-            self.emit(ELEMENT_STORE, string, strings, key, 0);
+            self.emit(SLOPPY_ELEMENT_STORE, string, strings, key, 0);
             let raw = self.literal(Constant::String(quasi.value.raw.as_str().into()));
-            self.emit(ELEMENT_STORE, raw, raw_strings, key, 0);
+            self.emit(SLOPPY_ELEMENT_STORE, raw, raw_strings, key, 0);
         }
     }
 

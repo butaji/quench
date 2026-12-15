@@ -22,13 +22,8 @@ impl FunctionCompiler<'_, '_> {
             BindingPattern::BindingIdentifier(id) => {
                 let atom = self.owner.atom(id.name.as_str());
                 if let Some(reference) = reference {
-                    self.emit(
-                        Op::StoreResolvedName,
-                        value,
-                        reference,
-                        u16::from(self.strict),
-                        atom,
-                    );
+                    let store = self.strict_form(Op::StoreResolvedName, Op::StoreResolvedNameStrict);
+                    self.emit(store, value, reference, 0, atom);
                 } else {
                     self.initialize_atom(atom, value);
                 }

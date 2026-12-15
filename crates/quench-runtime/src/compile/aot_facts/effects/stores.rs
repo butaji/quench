@@ -242,7 +242,7 @@ fn class_definition_store(
 /// An indexed store (`SetIndex a=value b=base c=key`) into the array a field holds joins the field's element
 /// type (`Key::Element`), whatever form it decodes to.
 fn element_store(instruction: WideInstruction, state: &[Fact], events: &mut Events) {
-    if instruction.op() == crate::bytecode::Op::SetIndex
+    if matches!(instruction.op().class(), crate::bytecode::Class::SetIndex)
         && let Some(Origin::Member(atom) | Origin::MemberOn { atom, .. }) =
             state[usize::from(instruction.register_b())].origin
     {

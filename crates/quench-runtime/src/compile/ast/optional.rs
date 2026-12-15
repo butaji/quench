@@ -228,7 +228,8 @@ impl FunctionCompiler<'_, '_> {
             }
         };
         if let Some((receiver, key)) = reference {
-            self.emit(Op::Delete, result, receiver, key, u32::from(self.strict));
+            let delete = self.strict_form(Op::Delete, Op::DeleteStrict);
+            self.emit(delete, result, receiver, key, 0);
         }
         self.close_optional_chain(parent_chain);
         result

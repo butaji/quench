@@ -118,13 +118,13 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
     }
 }
 
-/// The value register, receiver (`None` for `this`), atom, cache site and strictness of a decoded `SetField`, where
+/// The value register, receiver (`None` for `this`), atom and cache site of a decoded `SetField`, where
 /// `operation` is one.
 pub fn set_field_store<W, P>(
     operation: Option<&Operation<W, P>>,
-) -> Option<(Register, Option<Register>, u32, u16, bool)> {
+) -> Option<(Register, Option<Register>, u32, u16)> {
     let fields = operation?.as_set_field()?;
-    Some((fields.value, fields.base, fields.atom, fields.site, fields.strict))
+    Some((fields.value, fields.base, fields.atom, fields.site))
 }
 
 /// Whether the decoded `operation` is a comparison jump whose comparison is the one `operator` names (`Comparison::of_operator`).
@@ -162,12 +162,11 @@ pub enum ElementAccess {
         key: Operand,
         destination: Register,
     },
-    /// `base[key]` takes `value`, strictly where `strict`.
+    /// `base[key]` takes `value`.
     Write {
         value: Register,
         base: Register,
         key: Register,
-        strict: bool,
     },
 }
 
@@ -184,16 +183,8 @@ pub fn element_access<W, P>(operation: Operation<W, P>) -> Option<ElementAccess>
             destination,
         }),
         Operation::ElementWrite {
-            value,
-            base,
-            key,
-            strict,
-        } => Some(ElementAccess::Write {
-            value,
-            base,
-            key,
-            strict,
-        }),
+            value, base, key, ..
+        } => Some(ElementAccess::Write { value, base, key }),
         _ => None,
     }
 }

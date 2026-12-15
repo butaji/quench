@@ -149,7 +149,8 @@ impl FunctionCompiler<'_, '_> {
             }
         };
         let dst = self.reg();
-        self.emit(Op::Delete, dst, target, key, u32::from(self.strict));
+        let delete = self.strict_form(Op::Delete, Op::DeleteStrict);
+        self.emit(delete, dst, target, key, 0);
         dst
     }
 
