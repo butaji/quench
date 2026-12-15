@@ -111,6 +111,8 @@ pub struct Objects {
     pub(super) message: u32,
     /// The sites that are Error records, by class: each holds its message at its record's `MESSAGE_WORD`.
     pub(super) errors: BTreeMap<Site, ErrorClass>,
+    /// The text of the empty string (`ProgramSet::empty_text`): the message of an Error record its construction gave none.
+    pub(super) empty: Option<crate::staged::program_set::TextId>,
 }
 
 pub(super) fn undefined() -> Slot {

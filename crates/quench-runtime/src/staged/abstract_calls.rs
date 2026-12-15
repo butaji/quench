@@ -151,10 +151,9 @@ fn realm_construction(stage: &mut Abstract, call: &Call, (made, passed): (Made, 
             stage.definite_fields(record, &[TIME_VALUE]);
             record
         }
-        // A construction (`new Error(message)`) makes the record; a call that binds a receiver (`Error(message)`, or a
-        // `super(message)` of a subclass, which initializes its `this`) is released, since its record is not one of its own.
-        Made::Error(class) if call.this.is_none() => stage.error_construction(record, class, passed.at(0)),
-        Made::Error(_) => released(stage, call, passed),
+        // `new Error(message)` and a plain `Error(message)` both make the record: the realm's Error constructors make one
+        // whatever the receiver, and a missing message is the empty string (`abstract_errors::message_of`).
+        Made::Error(class) => stage.error_construction(record, class, passed.at(0)),
         Made::Wraps | Made::Opaque => record,
     }
 }

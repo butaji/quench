@@ -426,6 +426,16 @@ impl<'a> Proofs<'a> {
         }
     }
 
+    /// Whether register `register` holds `undefined` as a constant word before row `pc` of `function`: the criterion
+    /// `abstract_errors` reads a construction's missing message by, so the message word the lowering writes is the
+    /// empty string exactly where the solve holds one.
+    pub fn held_undefined(&self, function: u32, pc: usize, register: Register) -> bool {
+        self.slot(function, pc, register).is_some_and(|slot| {
+            slot.value.word.as_constant().is_some()
+                && slot.ty.is_subtype(Type::language(ValueType::Undefined))
+        })
+    }
+
     /// Whether register `register` holds an object or function value before row `pc` of `function`.
     pub fn object_valued(&self, function: u32, pc: usize, register: Register) -> bool {
         let objects = Type::language(ValueType::Object).join(Type::language(ValueType::Function));
