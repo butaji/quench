@@ -1,5 +1,6 @@
 //! Lowering of Wasm operators: the dispatch over each operator family, and its numeric forms.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 /// How a scalar numeric operator lowers: i32 binary operators name their own
@@ -156,7 +157,7 @@ impl Lowering<'_> {
             Operator::Nop => Ok(()),
             operator => Err(Diagnostic::unsupported(
                 self.name,
-                format!("unsupported shared Wasm operator: {operator:?}"),
+                WasmUnsupported::Operator(format!("{operator:?}")),
             )),
         }
     }
@@ -210,7 +211,7 @@ impl Lowering<'_> {
         if local_index >= u32::from(self.locals) {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm local out of bounds",
+                WasmUnsupported::LocalOutOfBounds,
             ));
         }
         if self.path == Reachability::Dead {
@@ -259,11 +260,11 @@ impl Lowering<'_> {
         let signature = self
             .signatures
             .get(function_index as usize)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm call target out of bounds"))?;
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::CallTargetOutOfBounds))?;
         let params = u16::try_from(signature.params.len())
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm call parameters"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyCallParameters))?;
         let results = u16::try_from(signature.results.len())
-            .map_err(|_| Diagnostic::unsupported(self.name, "too many Wasm call results"))?;
+            .map_err(|_| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyCallResults))?;
         if self.path == Reachability::Dead {
             return Ok(());
         }
@@ -279,7 +280,7 @@ impl Lowering<'_> {
                 |_| {
                     Diagnostic::unsupported(
                         self.name,
-                        "Wasm call target exceeds function index layout",
+                        WasmUnsupported::CallTargetLayoutOverflow,
                     )
                 },
             )?)),

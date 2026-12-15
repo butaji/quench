@@ -1,5 +1,6 @@
 //! One initializer expression, evaluated against static or instance global facts.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::integer::{I32BinaryOperator, I64BinaryOperator};
 use super::{WasmGlobal, WasmGlobalInitializer, WasmType, WasmValue};
 use crate::{Diagnostic, Engine};
@@ -162,7 +163,7 @@ where
             let value = stack.pop().expect("validated: i31 operand");
             super::i31::I31Operator::New
                 .apply(value)
-                .map_err(|_| Diagnostic::unsupported(name, "invalid Wasm i31 initializer"))
+                .map_err(|_| Diagnostic::unsupported(name, WasmUnsupported::InvalidI31Initializer))
         }
         ConstantOperator::I32(_) | ConstantOperator::I64(_) => binary_value(operator, name, stack),
     }
@@ -182,10 +183,10 @@ fn null_value(
         None => WasmType::from_wasm(ty),
     }
     .ok_or_else(|| {
-        Diagnostic::unsupported(name, "Wasm null initializer requires a declaration owner")
+        Diagnostic::unsupported(name, WasmUnsupported::NullInitializerOwner)
     })?;
     ty.default_value()
-        .ok_or_else(|| Diagnostic::unsupported(name, "invalid Wasm null result contract"))
+        .ok_or_else(|| Diagnostic::unsupported(name, WasmUnsupported::InvalidNullResultContract))
 }
 
 /// The operands an array constructor consumes, and the stack height its result replaces.
@@ -233,10 +234,10 @@ where
     D: FnMut(WasmInitializerEffect<'_>) -> Result<WasmValue, Diagnostic>,
 {
     let owner = declarations.ok_or_else(|| {
-        Diagnostic::unsupported(name, "Wasm array initializer requires a declaration owner")
+        Diagnostic::unsupported(name, WasmUnsupported::ArrayInitializerOwner)
     })?;
     owner.array_field(index).ok_or_else(|| {
-        Diagnostic::unsupported(name, "invalid Wasm array initializer declaration")
+        Diagnostic::unsupported(name, WasmUnsupported::InvalidArrayInitializer)
     })?;
     let (base, initialization) = array_initialization(mode, stack);
     let result = dependency(WasmInitializerEffect::Array {
@@ -259,10 +260,10 @@ where
     D: FnMut(WasmInitializerEffect<'_>) -> Result<WasmValue, Diagnostic>,
 {
     let owner = declarations.ok_or_else(|| {
-        Diagnostic::unsupported(name, "Wasm struct initializer requires a declaration owner")
+        Diagnostic::unsupported(name, WasmUnsupported::StructInitializerOwner)
     })?;
     let fields = owner.struct_fields(index).ok_or_else(|| {
-        Diagnostic::unsupported(name, "invalid Wasm struct initializer declaration")
+        Diagnostic::unsupported(name, WasmUnsupported::InvalidStructInitializer)
     })?;
     let descriptor = mode.described().then(|| {
         stack
@@ -303,7 +304,7 @@ fn binary_value(
         }
         _ => unreachable!("validated: constant operands match the operator"),
     };
-    value.map_err(|trap| Diagnostic::unsupported(name, trap.to_string()))
+    value.map_err(|trap| Diagnostic::unsupported(name, WasmUnsupported::Foreign(trap.to_string())))
 }
 
 impl Engine {
@@ -318,12 +319,12 @@ impl Engine {
         let mut operators = operators.into_iter();
         while let Some(operator) = operators.next() {
             let operator =
-                operator.map_err(|error| Diagnostic::unsupported(name, error.to_string()))?;
+                operator.map_err(|error| Diagnostic::unsupported(name, WasmUnsupported::Foreign(error.to_string())))?;
             if let Operator::End = operator {
                 if operators.next().is_some() {
                     return Err(Diagnostic::unsupported(
                         name,
-                        "operators after Wasm constant expression end",
+                        WasmUnsupported::OperatorsAfterConstantEnd,
                     ));
                 }
                 return finish_expression(name, expected, admitted);
@@ -332,7 +333,7 @@ impl Engine {
         }
         Err(Diagnostic::unsupported(
             name,
-            "missing Wasm constant expression end",
+            WasmUnsupported::MissingConstantEnd,
         ))
     }
 }
@@ -376,7 +377,7 @@ fn fold_static(
         unreachable!("static initializer has no instance dependencies")
     })?;
     if !leaves_one_of(&stack, expected) {
-        return Err(Diagnostic::unsupported(name, "Wasm initializer of another type"));
+        return Err(Diagnostic::unsupported(name, WasmUnsupported::InitializerOfAnotherType));
     }
     Ok(WasmConstantExpression {
         expected,
@@ -453,7 +454,7 @@ fn global_dependency(
     let global = globals
         .get(global_index as usize)
         .filter(|global| !global.mutable)
-        .ok_or_else(|| Diagnostic::unsupported(name, "invalid Wasm constant global dependency"))?;
+        .ok_or_else(|| Diagnostic::unsupported(name, WasmUnsupported::InvalidConstantGlobalDependency))?;
     Ok(match &global.initial {
         WasmGlobalInitializer::Expression(WasmConstantExpression {
             representation: ConstantExpression::Known(value),
@@ -476,7 +477,7 @@ fn binary_operator(name: &str, operator: &Operator<'_>) -> Result<ConstantOperat
     } else {
         Err(Diagnostic::unsupported(
             name,
-            "unsupported Wasm constant expression operator",
+            WasmUnsupported::UnsupportedConstantOperator,
         ))
     }
 }

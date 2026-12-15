@@ -3,6 +3,7 @@
 
 mod ancestry;
 mod equivalence;
+use crate::wasm::unsupported::WasmUnsupported;
 use equivalence::Equivalence;
 mod fingerprint;
 
@@ -446,13 +447,13 @@ impl WasmTypes {
         let error = |message| crate::Diagnostic::unsupported(name, message);
         let (group, member) = self
             .locate(index)
-            .ok_or_else(|| error("Wasm type index out of bounds"))?;
+            .ok_or_else(|| error(WasmUnsupported::TypeIndexOutOfBounds))?;
         let ty = &group[member];
         if ty.composite_type.shared
             || ty.composite_type.descriptor_idx.is_some()
             || ty.composite_type.describes_idx.is_some()
         {
-            return Err(error("shared Wasm shared or descriptor types"));
+            return Err(error(WasmUnsupported::SharedOrDescriptorType));
         }
         self.function_shape(name, index)
     }
@@ -463,13 +464,13 @@ impl WasmTypes {
         let error = |message| crate::Diagnostic::unsupported(name, message);
         let ty = self
             .get(index)
-            .ok_or_else(|| error("Wasm type index out of bounds"))?;
+            .ok_or_else(|| error(WasmUnsupported::TypeIndexOutOfBounds))?;
         match &ty.composite_type.inner {
             CompositeInnerType::Func(function) => Ok(function),
             CompositeInnerType::Array(_) | CompositeInnerType::Struct(_) => {
-                Err(error("shared Wasm GC types"))
+                Err(error(WasmUnsupported::SharedGcType))
             }
-            CompositeInnerType::Cont(_) => Err(error("shared Wasm continuation types")),
+            CompositeInnerType::Cont(_) => Err(error(WasmUnsupported::SharedContinuationType)),
         }
     }
 }

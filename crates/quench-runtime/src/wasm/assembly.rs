@@ -1,3 +1,4 @@
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 /// The module's tables and signatures, converted once and shared by the residual program
@@ -129,7 +130,7 @@ pub(super) fn wasm_residual_program(
 fn validated_residual(name: &str, mut program: ResidualProgram) -> Result<ResidualProgram, Diagnostic> {
     program
         .validate()
-        .map_err(|e| Diagnostic::unsupported(name, e))?;
+        .map_err(|e| Diagnostic::unsupported(name, WasmUnsupported::Foreign(e)))?;
     program.validated.establish();
     Ok(program)
 }

@@ -1,3 +1,4 @@
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 /// The table, memory and instance-binding limits, which are checked before any function
@@ -27,7 +28,7 @@ pub(super) fn check_instance_declarations(
     {
         return Err(Diagnostic::unsupported(
             name,
-            "too many Wasm instance bindings",
+            WasmUnsupported::TooManyInstanceBindings,
         ));
     }
     Ok(())
@@ -38,9 +39,9 @@ pub(super) fn check_instance_declarations(
 fn check_tag_types(name: &str, types: &WasmTypes, tags: &[WasmTag]) -> Result<(), Diagnostic> {
     for tag in tags {
         let index = usize::try_from(tag.ty)
-            .map_err(|_| Diagnostic::unsupported(name, "unknown Wasm tag type"))?;
+            .map_err(|_| Diagnostic::unsupported(name, WasmUnsupported::UnknownTagType))?;
         if !types.function(name, index)?.results().is_empty() {
-            return Err(Diagnostic::unsupported(name, "a Wasm tag type has results"));
+            return Err(Diagnostic::unsupported(name, WasmUnsupported::TagTypeHasResults));
         }
     }
     Ok(())
@@ -59,14 +60,14 @@ fn check_table_and_memory_declarations(
     {
         return Err(Diagnostic::unsupported(
             name,
-            "unsupported Wasm table declaration",
+            WasmUnsupported::UnsupportedTableDeclaration,
         ));
     }
     if memories
         .iter()
         .any(|memory| !memory::supported_memory(&memory.ty))
     {
-        return Err(Diagnostic::unsupported(name, "invalid Wasm memory limits"));
+        return Err(Diagnostic::unsupported(name, WasmUnsupported::InvalidMemoryLimits));
     }
     Ok(())
 }
@@ -80,7 +81,7 @@ pub(super) fn check_element_segments(
 ) -> Result<(), Diagnostic> {
     for element in elements {
         if u32::try_from(element.items.len()).is_err() {
-            return Err(Diagnostic::unsupported(name, "too many Wasm element items"));
+            return Err(Diagnostic::unsupported(name, WasmUnsupported::TooManyElementItems));
         }
         if types
             .callable_value_type(wasmparser::ValType::Ref(element.element_type))
@@ -88,13 +89,13 @@ pub(super) fn check_element_segments(
         {
             return Err(Diagnostic::unsupported(
                 name,
-                "unsupported Wasm element reference type",
+                WasmUnsupported::UnsupportedElementReferenceType,
             ));
         }
         if let WasmElementMode::Active { table, .. } = &element.mode {
             tables
                 .get(*table as usize)
-                .ok_or_else(|| Diagnostic::unsupported(name, "Wasm element table out of bounds"))?;
+                .ok_or_else(|| Diagnostic::unsupported(name, WasmUnsupported::ElementTableOutOfBounds))?;
         }
     }
     Ok(())
@@ -109,12 +110,12 @@ pub(super) fn check_data_segments(
         if u32::try_from(segment.bytes.len()).is_err() {
             return Err(Diagnostic::unsupported(
                 name,
-                "Wasm data segment exceeds index domain",
+                WasmUnsupported::DataSegmentIndexOverflow,
             ));
         }
         if let WasmDataMode::Active { memory, .. } = &segment.mode {
             memories.get(*memory as usize).ok_or_else(|| {
-                Diagnostic::unsupported(name, "Wasm data memory index out of bounds")
+                Diagnostic::unsupported(name, WasmUnsupported::DataMemoryOutOfBounds)
             })?;
         }
     }
@@ -140,7 +141,7 @@ pub(super) fn check_import_indices(
     {
         return Err(Diagnostic::unsupported(
             name,
-            "invalid Wasm import index domain",
+            WasmUnsupported::InvalidImportIndexDomain,
         ));
     }
     Ok(())
