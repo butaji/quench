@@ -2,6 +2,7 @@
 //! part reads the ones before it, so they are built in this order.
 
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use crate::modules::js::{get, node_state, Context, Outcome};
 
@@ -70,7 +71,7 @@ fn build_classes(
 fn build_intrinsics(c: &mut Context<'_>, global: RootId) -> Result<Intrinsics, RootedError> {
     let slots = retain_slots(c)?;
     let ticks = retain_ticks(c)?;
-    let nop = c.host_function_named(crate::host::shared_vm::operation!("streamNop"), "nop")?;
+    let nop = c.host_function_named(operation!("streamNop"), "nop")?;
     let nop = c.retain(nop)?;
     let promise = get(c, global, "Promise")?;
     let promise_prototype = get(c, promise, "prototype")?;

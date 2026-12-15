@@ -114,7 +114,3 @@ impl Vm {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../setter_tests.rs"]
-pub(crate) mod tests;

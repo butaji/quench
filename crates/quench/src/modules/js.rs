@@ -211,17 +211,6 @@ pub(crate) fn weak_position(
     Ok(None)
 }
 
-/// Removes the entries whose weak identity `is_live` reports dead and returns them, last first,
-/// so each one's weak root is released in the order the table held them.
-pub(crate) fn remove_dead<T>(entries: &mut Vec<T>, is_live: impl Fn(&T) -> bool) -> Vec<T> {
-    let dead = entries
-        .iter()
-        .enumerate()
-        .filter_map(|(index, entry)| (!is_live(entry)).then_some(index))
-        .collect::<Vec<_>>();
-    dead.into_iter().rev().map(|index| entries.remove(index)).collect()
-}
-
 /// A module's hidden per-object slot: the key its own symbol table resolves it to.
 pub(crate) trait SlotKey: Copy {
     fn key(self, c: &mut Context<'_>) -> Outcome;
@@ -281,6 +270,17 @@ pub(crate) fn cache(c: &mut Context<'_>, key: &str, value: RootId) -> Outcome {
     state.borrow_mut().apis.builtin_cache.insert(key.into(), value);
     Ok(value)
 }
+
+/// `binding(c)` for a binding module: `memo` of `build` under `key`, with `c` typed as the given
+/// context (`Context` or `NativeContext`). The shape every binding module shares.
+macro_rules! memo_binding {
+    ($ctx:ident, $key:expr, $build:expr) => {
+        pub(crate) fn binding(c: &mut $ctx<'_>) -> Result<RootId, RootedError> {
+            crate::modules::js::memo(c, $key, $build)
+        }
+    };
+}
+pub(crate) use memo_binding;
 
 /// A captured-class constructor called without `new` on a receiver that is not its instance:
 /// the class, for the caller to construct (`if (!(this instanceof C)) return new C(...)`).

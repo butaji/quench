@@ -41,6 +41,10 @@ fn main() -> ExitCode {
 
 fn run() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|arg| arg == "--print-modes") {
+        quench_runtime::jit_mode::print_modes();
+        return ExitCode::SUCCESS;
+    }
     match quench_lua::run_cli(&args) {
         Ok(exit) => exit,
         Err(err) => {

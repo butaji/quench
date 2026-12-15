@@ -3,66 +3,25 @@
 use super::*;
 use crate::ext_traits::*;
 
+use crate::test_oracle::{BOTH_FORMS, Form, assert_output, binary_round_trip};
 use quench_runtime::test_host::TestHost;
 
-#[path = "api_tests/array_buffers.rs"]
-mod array_buffers;
-#[path = "api_tests/arrays.rs"]
-mod arrays;
-#[path = "api_tests/calls.rs"]
-mod calls;
 #[path = "api_tests/class_eval.rs"]
 mod class_eval;
-#[path = "api_tests/class_fields.rs"]
-mod class_fields;
-#[path = "api_tests/coercion.rs"]
-mod coercion;
 #[path = "api_tests/constructors.rs"]
 mod constructors;
 #[path = "api_tests/dates.rs"]
 mod dates;
-#[path = "api_tests/descriptors.rs"]
-mod descriptors;
 #[path = "api_tests/errors.rs"]
 mod errors;
-#[path = "api_tests/eval.rs"]
-mod eval;
-#[path = "api_tests/field_eval.rs"]
-mod field_eval;
-#[path = "api_tests/functions.rs"]
-mod functions;
 #[path = "api_tests/gc_roots.rs"]
 mod gc_roots;
-#[path = "api_tests/generators.rs"]
-mod generators;
-#[path = "api_tests/integrity.rs"]
-mod integrity;
-#[path = "api_tests/intl.rs"]
-mod intl;
-#[path = "api_tests/iterators.rs"]
-mod iterators;
-#[path = "api_tests/json.rs"]
-mod json;
 #[path = "api_tests/modules.rs"]
 mod modules;
-#[path = "api_tests/numbers.rs"]
-mod numbers;
-#[path = "api_tests/promises.rs"]
-mod promises;
-#[path = "api_tests/proxies.rs"]
-mod proxies;
-#[path = "api_tests/proxy_revocation.rs"]
-mod proxy_revocation;
-#[path = "api_tests/regexp.rs"]
-mod regexp;
-#[path = "api_tests/regexp_strings.rs"]
-mod regexp_strings;
 #[path = "api_tests/scopes.rs"]
 mod scopes;
 #[path = "api_tests/stack_limits.rs"]
 mod stack_limits;
-#[path = "api_tests/strings.rs"]
-mod strings;
 #[path = "api_tests/typed_arrays.rs"]
 mod typed_arrays;
 
@@ -90,24 +49,35 @@ fn a_restored_runtime_adopts_the_process_tier_enrollment_again() {
     );
 }
 
+/// Runs `source` as `regression.js` in both compile forms, each interpreted: it must print `expected`.
 fn assert_output_in_execution_modes(source: &str, expected: &[&str]) {
-    for (mode, compile) in [
-        ("specialized", Engine::specialize as fn(&str, &str) -> _),
-        ("unspecialized", Engine::specialize_unspecialized),
-    ] {
-        let host = TestHost::default().with_test262();
-        let view = host.clone();
-        let mut runtime = Runtime::new(host);
-        let program = compile(source, "regression.js").unwrap();
-        if let Err(error) = runtime.execute(&program) {
-            panic!(
-                "{mode}: {} (output: {:?})",
-                runtime.format_error(&program, &error),
-                view.lines().as_slice(),
-            );
+    assert_output(source, "regression.js", expected, BOTH_FORMS);
+}
+
+/// Checks every `fixtures/output` file prints its expected lines, in the `Form`s its `// forms:`
+/// line names (default: both compile forms).
+#[test]
+fn output_fixtures_print_their_expected_lines() {
+    // The subset fixtures are sized for the runtime's worker stack, not the test thread's.
+    quench_runtime::test_host::on_worker_stack(|| {
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/output"));
+        let mut failures = Vec::new();
+        for fixture in quench_runtime::test_host::fixtures(dir) {
+            let forms: Vec<Form> = match fixture.forms() {
+                Some(names) => names
+                    .into_iter()
+                    .map(|name| Form::named(name).unwrap())
+                    .collect(),
+                None => BOTH_FORMS.to_vec(),
+            };
+            let expected: Vec<&str> = fixture.expected.iter().map(String::as_str).collect();
+            let check = || assert_output(&fixture.source, &fixture.name, &expected, &forms);
+            if std::panic::catch_unwind(check).is_err() {
+                failures.push(fixture.name);
+            }
         }
-        assert_eq!(view.lines().as_slice(), expected, "{mode}");
-    }
+        assert!(failures.is_empty(), "failing fixtures: {failures:?}");
+    });
 }
 
 /// Runs `program` in a fresh runtime and checks the lines it printed.
@@ -116,28 +86,6 @@ fn assert_prints(program: &ResidualProgram, expected: &[&str]) {
     let view = host.clone();
     Runtime::new(host).execute(program).unwrap();
     assert_eq!(view.lines().as_slice(), expected);
-}
-
-/// Writes `program` to a temp file, reads it back, and removes the file.
-fn binary_round_trip(program: &ResidualProgram, name: &str) -> ResidualProgram {
-    let path = std::env::temp_dir().join(format!("quench-{name}-{}", std::process::id()));
-    program.write_binary(&path).unwrap();
-    let decoded = ResidualProgram::read_binary(&path).unwrap();
-    std::fs::remove_file(path).unwrap();
-    decoded
-}
-
-/// Checks `source` prints `expected` in both engine modes, and again after a binary round trip.
-fn assert_output_in_program_forms(source: &str, name: &str, expected: &[&str]) {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let program = compile(source, name).unwrap();
-        let decoded = binary_round_trip(&program, name);
-        assert_prints(&program, expected);
-        assert_prints(&decoded, expected);
-    }
 }
 
 #[test]

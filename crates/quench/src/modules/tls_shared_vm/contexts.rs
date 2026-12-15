@@ -1,7 +1,9 @@
 //! SSL_CTX ownership is weakly tied to its VM object; SSL streams retain OpenSSL refs.
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::{
     host::NodeHost,
-    modules::js::{THIRD_ARGUMENT, node_state, remove_dead},
+    modules::js::{THIRD_ARGUMENT, node_state},
+    modules::weak_entries,
 };
 use foreign_types::ForeignTypeRef;
 use openssl::ssl::{NameType, Ssl, SslContextBuilder, SslOptions, SslSessionCacheMode};
@@ -91,6 +93,7 @@ struct Entry {
     identity: HostWeakRoot,
     phase: Phase,
 }
+weak_entries::identified_by_field!(Entry);
 enum Phase {
     Allocated,
     Initialized(SslContextBuilder),
@@ -131,8 +134,7 @@ pub(crate) fn owner(
     if let Some(index) = crate::modules::js::weak_position(context, identities, receiver)? {
         return Ok(index);
     }
-    let error = context.type_error_rooted("Illegal invocation")?;
-    Err(context.throw(error))
+        Err(illegal_invocation(context))
 }
 
 pub(crate) fn register(
@@ -319,10 +321,7 @@ impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         super::sessions::cleanup(runtime);
         let shared = runtime.host_mut().shared_state();
-        let entries = std::mem::take(&mut shared.borrow_mut().modules.tls_contexts.entries);
-        for entry in entries {
-            runtime.release_host_weak_root(entry.identity);
-        }
+        weak_entries::drain(&mut shared.borrow_mut().modules.tls_contexts.entries, runtime);
         shared
             .borrow_mut()
             .modules
@@ -338,12 +337,6 @@ impl crate::host::Teardown for State {
     fn prune(runtime: &mut Runtime<NodeHost>) {
         super::sessions::prune(runtime);
         let shared = runtime.host_mut().shared_state();
-        let dead = remove_dead(
-            &mut shared.borrow_mut().modules.tls_contexts.entries,
-            |entry| runtime.host_weak_root_is_live(entry.identity),
-        );
-        for entry in dead {
-            runtime.release_host_weak_root(entry.identity);
-        }
+        weak_entries::prune(&mut shared.borrow_mut().modules.tls_contexts.entries, runtime);
     }
 }

@@ -88,16 +88,6 @@ pub const STRING_RUN_OFFSET: i32 =
 pub const STRING_LATIN1_UNIT_BYTES: u64 = size_of::<u8>() as u64;
 pub const STRING_WIDE_UNIT_BYTES: u64 = size_of::<u16>() as u64;
 
-/// The bases native code addresses the unit arenas by: the Latin-1 and wide arenas (`heap::string_arena`).
-/// The record range is the `StringRecords` family's (`Table::StringRecords`), resolved by id. Each is a
-/// word, so a stencil holds them in its payload and the interpreter in its call.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(C)]
-pub struct StringBases<W> {
-    pub latin1: W,
-    pub wide: W,
-}
-
 impl StringRecordHead {
     /// The record of the flat text `text`, ASCII when `ascii` says so.
     pub const fn flat(text: StringText, ascii: bool) -> Self {

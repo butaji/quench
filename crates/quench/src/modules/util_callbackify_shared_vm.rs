@@ -1,4 +1,5 @@
 //! Native callbackify lifecycle: call original, settle, queue, invoke.
+use crate::host::shared_vm::operation;
 use crate::modules::js::{get, set};
 
 /// A promise settles one way or the other, so a callbackified call attaches two handlers.
@@ -7,10 +8,7 @@ use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
 
 pub(crate) fn function(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    context.host_function_named(
-        crate::host::shared_vm::operation!("callbackify"),
-        "callbackify",
-    )
+    context.host_function_named(operation!("callbackify"), "callbackify")
 }
 
 pub(crate) fn callbackify(
@@ -25,7 +23,7 @@ pub(crate) fn callbackify(
         )?);
     }
     let function = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("utilCallbackified"),
+        operation!("utilCallbackified"),
         "callbackified",
         original,
     )?;
@@ -75,10 +73,7 @@ pub(crate) fn callbackified(
     for rejection in [false, true] {
         let rejection = context.boolean(rejection);
         let data = context.array_rooted(&[callback, receiver, rejection])?;
-        handlers.push(context.host_function_with_data(
-            crate::host::shared_vm::operation!("utilCallbackifySettled"),
-            data,
-        )?);
+        handlers.push(context.host_function_with_data(operation!("utilCallbackifySettled"), data)?);
     }
     context.call_rooted(then, promise, &handlers)?;
     Ok(context.undefined())
@@ -90,10 +85,7 @@ pub(crate) fn settled(
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
     let data = context.host_function_data()?;
-    let forward = context.host_function_with_data(
-        crate::host::shared_vm::operation!("utilCallbackifyInvoke"),
-        data,
-    )?;
+    let forward = context.host_function_with_data(operation!("utilCallbackifyInvoke"), data)?;
     let value = args.first().copied().unwrap_or_else(|| context.undefined());
     let undefined = context.undefined();
     super::process_shared_vm::next_tick(context, undefined, &[forward, value])

@@ -2,7 +2,7 @@
 //! `CompressionStream`, `DecompressionStream` over the zlib streams
 //! (`lib/internal/webstreams/compression.js`).
 
-mod text;
+use crate::host::shared_vm::operation;
 
 use super::transform::{create_transform, side};
 use super::{
@@ -12,6 +12,7 @@ use super::{
 use crate::modules::host_members::{captured, current, function, members};
 use quench_runtime::{RootId, RootedError};
 
+mod text;
 use self::text::{decode, decode_flush, encode, encode_flush};
 
 members!(
@@ -259,7 +260,7 @@ fn construct_decoder(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outc
     // The startup `TextDecoder`, a lazy global read by name: its initializer is linked
     // with this read, which only a constructed `TextDecoderStream` makes.
     let decoder = c.with_startup_intrinsics(|c| {
-        let _ = crate::host::shared_vm::operation!("textDecoderInitialize");
+        let _ = operation!("textDecoderInitialize");
         let global = c.global_root()?;
         get(c, global, "TextDecoder")
     })?;

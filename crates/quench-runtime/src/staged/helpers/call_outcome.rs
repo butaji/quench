@@ -9,7 +9,7 @@
 //! outcome's discriminant (`LaneStatus`, the one table of the status numbers).
 //!
 //! Core only: the stencil build mounts this file (`quench-bjit/stencils/staged.rs`), the host mounts
-//! it through `quench-bjit/src/call_record.rs`, and the runtime through `staged/helpers/mod.rs`.
+//! it through `quench-facts/src/call_record.rs`, and the runtime through `staged/helpers/mod.rs`.
 
 /// The payload types of a tier's call outcome.
 pub trait CallProtocol {
@@ -99,10 +99,6 @@ pub const fn return_status_pc(status: u32) -> Option<u32> {
         None
     }
 }
-
-/// The bits of a record's word its completion's PC is read from: the trampoline keeps their low 32
-/// bits, which its IR narrows into the status word after the add of `GENERAL_RETURN_STATUS_BASE`.
-pub const RETURN_PC_MASK: u32 = u32::MAX;
 
 /// The discriminant table of the compiled status words: the one definition the stencils and the host
 /// both read. Each named status is a word a body or entry returns; a return status (`return_status`)

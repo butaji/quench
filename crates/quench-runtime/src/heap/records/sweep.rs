@@ -14,6 +14,16 @@ struct Sweeper<'v, D, V> {
     visit: &'v mut V,
 }
 
+/// Calls `visit` with the record id of each set bit of `bits`, lowest first: `base` plus the bit's
+/// position.
+#[inline(always)]
+fn for_each_set_id(base: RecordId, mut bits: u64, mut visit: impl FnMut(RecordId)) {
+    while bits != 0 {
+        visit(base + bits.trailing_zeros());
+        bits &= bits - 1;
+    }
+}
+
 impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE> {
     /// Frees the occupied record `id` now, as `sweep` frees a dead one: its mark and occupancy cleared, and `dispose`
     /// run on it; the record is dropped where `dispose` answers `true`, else forgotten. The next claim scans down from
@@ -197,15 +207,12 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         let dead = occupied & !marked;
         let id_base =
             (block_index * RECORDS_PER_BLOCK + word_index * OCCUPANCY_WORD_BITS) as RecordId;
-        let mut live = marked & shown;
-        while live != 0 {
-            let id = id_base + live.trailing_zeros();
+        for_each_set_id(id_base, marked & shown, |id| {
             // SAFETY: a mark bit is set only for an occupied record.
             (visit.visit)(RecordSweep::Keep(id, unsafe {
                 (*records.add(id as usize)).assume_init_ref()
             }));
-            live &= live - 1;
-        }
+        });
         block.occupied[word_index] = marked;
         (
             marked.count_ones() as usize,
@@ -252,28 +259,23 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Queues the promoted records of the word at `base`, the bits of `promoted`.
-    fn push_promoted(&mut self, base: RecordId, mut promoted: u64) {
-        while promoted != 0 {
-            self.promoted.push(base + promoted.trailing_zeros());
-            promoted &= promoted - 1;
-        }
+    fn push_promoted(&mut self, base: RecordId, promoted: u64) {
+        for_each_set_id(base, promoted, |id| self.promoted.push(id));
     }
 
     /// Shows `visit` the kept records of the word at `base`, the bits of `kept`.
     fn visit_kept(
         &self,
         base: RecordId,
-        mut kept: u64,
+        kept: u64,
         visit: &mut Sweeper<impl FnMut(RecordId, &T) -> bool, impl FnMut(RecordSweep<'_, T>)>,
     ) {
-        while kept != 0 {
-            let id = base + kept.trailing_zeros();
+        for_each_set_id(base, kept, |id| {
             // SAFETY: a kept record is marked or aged, so occupied.
             (visit.visit)(RecordSweep::Keep(id, unsafe {
                 (*self.base().add(id as usize)).assume_init_ref()
             }));
-            kept &= kept - 1;
-        }
+        });
     }
 
     /// Hands `visit` the `dead` records of the word starting at `id_base`, whose occupancy
@@ -282,12 +284,11 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     fn release(
         &mut self,
         id_base: RecordId,
-        mut dead: u64,
+        dead: u64,
         visit: &mut Sweeper<impl FnMut(RecordId, &T) -> bool, impl FnMut(RecordSweep<'_, T>)>,
     ) -> usize {
         let freed = dead.count_ones() as usize;
-        while dead != 0 {
-            let id = id_base + dead.trailing_zeros();
+        for_each_set_id(id_base, dead, |id| {
             // SAFETY: the occupied bit proved initialization, and clearing it transferred the
             // record to the sweep, which forgets one disposed of and moves any other out to
             // the drop callback.
@@ -295,8 +296,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
             if (visit.dispose)(id, unsafe { record.assume_init_ref() }) {
                 (visit.visit)(RecordSweep::Dead(id, unsafe { record.assume_init_read() }));
             }
-            dead &= dead - 1;
-        }
+        });
         freed
     }
 }

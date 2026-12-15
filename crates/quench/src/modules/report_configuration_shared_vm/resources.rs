@@ -1,6 +1,6 @@
 //! The report's resource members: the process's `getrusage` figures, memory and CPU usage,
 //! the environment, the user limits and the shared objects loaded into the process.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{node_state, Context};
@@ -130,13 +130,7 @@ fn copy_cpu_members(
         "kernelCpuConsumptionPercent",
     ] {
         let value = context.get_named_property_rooted(cpu, name)?;
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            record,
-            &[(Key::Rooted(install_key), value)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(context, record, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -189,21 +183,9 @@ pub(super) fn user_limits(context: &mut Context<'_>) -> Result<RootId, RootedErr
             } else {
                 context.number(value as f64)
             };
-            let install_key = context.string_rooted(field);
-            define_data(
-                context,
-                record,
-                &[(Key::Rooted(install_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(context, record, field, value, Attrs::ENUMERABLE)?;
         }
-        let install_key = context.string_rooted(name);
-        define_data(
-            context,
-            result,
-            &[(Key::Rooted(install_key), record)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(context, result, name, record, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }

@@ -2,7 +2,7 @@
 //! event group's shared data (`SharedNodeState::event_targets_api`) that builds the DOM event
 //! family on first use.
 
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::event_target_shared_vm::{
     Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
 };
@@ -73,16 +73,16 @@ pub(crate) fn initialize_targets(context: &mut Context<'_>) -> Result<(), Rooted
     let dispose_symbol = get(context, symbol, "dispose")?;
     set_checked(context, data, "disposeKey", dispose_symbol, "install shared events property ")?;
     let dispose_factory =
-        context.host_function(crate::host::shared_vm::operation!("disposableFactory"))?;
+        context.host_function(operation!("disposableFactory"))?;
     set_checked(context, data, "disposeFactory", dispose_factory, "install shared events property ")?;
     set_checked(context, data, "brandKey", brand_key, "install shared events property ")?;
     let retained = context.retain(data)?;
     node_state(context).borrow_mut().apis.event_targets_api = Some(retained);
     // The DOM event family is built on first use.
     let initialize =
-        context.host_function(crate::host::shared_vm::operation!("eventGlobalsInitialize"))?;
+        context.host_function(operation!("eventGlobalsInitialize"))?;
     context.define_lazy_data_properties_rooted(global, EVENT_GLOBALS, false, initialize)?;
-    let messaging = context.host_function(crate::host::shared_vm::operation!(
+    let messaging = context.host_function(operation!(
         "messagingGlobalsInitialize"
     ))?;
     context.define_lazy_data_properties_rooted(global, MESSAGING_GLOBALS, false, messaging)?;
@@ -146,10 +146,10 @@ fn install_strict_operations(
     data: RootId,
 ) -> Result<(), RootedError> {
     let assign = context
-        .host_function_named(crate::host::shared_vm::operation!("strictAssign"), "assign")?;
+        .host_function_named(operation!("strictAssign"), "assign")?;
     set_checked(context, data, "assign", assign, "install shared events property ")?;
     let delete = context
-        .host_function_named(crate::host::shared_vm::operation!("strictDelete"), "delete")?;
+        .host_function_named(operation!("strictDelete"), "delete")?;
     set_checked(context, data, "delete", delete, "install shared events property ")?;
     let string = get(context, global, "String")?;
     set_checked(context, data, "stringCtor", string, "install shared events property ")
@@ -293,7 +293,7 @@ pub(crate) fn add_abort_listener(
     validate_abort_listener_arguments(context, signal, listener)?;
     let registration = register_abort_listener(context, signal, listener)?;
     let dispose = context.host_function_with_data(
-        crate::host::shared_vm::operation!("abortListenerDispose"),
+        operation!("abortListenerDispose"),
         registration,
     )?;
     let data = super::event_target_shared_vm::api(context)?;
@@ -337,7 +337,7 @@ fn register_abort_listener(
 ) -> Result<RootId, RootedError> {
     if super::abort_controller_shared_vm::aborted(context, signal)? {
         let job = context.host_function_with_data(
-            crate::host::shared_vm::operation!("abortedListenerJob"),
+            operation!("abortedListenerJob"),
             listener,
         )?;
         context.queue_microtask_rooted(job, &[])?;
@@ -430,7 +430,7 @@ pub(crate) fn disposable_factory(
     let method = Member::Method(
         Method::keyed(
             Key::Rooted(key),
-            crate::host::shared_vm::marked_operation!("disposableDispose"),
+            marked_operation!("disposableDispose"),
             MethodData::Capture(0),
         )
         .with_function_name(FunctionName::Exact("[Symbol.dispose]")),

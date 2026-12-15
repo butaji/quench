@@ -26,8 +26,9 @@ pub(crate) use compat::member as compat_member;
 pub(crate) use server::member as server_member;
 pub(crate) use session::member as session_member;
 pub(crate) use stream::member as stream_member;
+use crate::host::shared_vm::operation;
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
 use crate::modules::buffer_codec;
 use crate::modules::handle_state::Latch;
@@ -398,8 +399,7 @@ fn constants_object(c: &mut Context<'_>) -> Outcome {
             constants::Constant::Number(number) => c.number(number),
             constants::Constant::Text(text) => c.string_rooted(text),
         };
-        let key = c.string_rooted(name);
-        define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Enumerable]))?;
+        define_value(c, object, name, value, Attrs::of(&[Attr::Enumerable]))?;
     }
     Ok(object)
 }
@@ -444,7 +444,7 @@ pub(crate) fn module_member(c: &mut Context<'_>, _this: RootId, args: &[RootId])
 fn url(c: &mut Context<'_>, text: RootId) -> Outcome {
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("utilLazyPropertyInitialize");
+    let _ = operation!("utilLazyPropertyInitialize");
     let class = get(c, global, "URL")?;
     c.construct_rooted(class, class, &[text])
 }
@@ -466,11 +466,6 @@ fn throw(c: &mut Context<'_>, fault: Fault, values: &[&str]) -> RootedError {
 
 /// `process.emitWarning(message[, kind])`.
 fn emit_warning(c: &mut Context<'_>, message: &str, kind: Option<&str>) -> Result<(), RootedError> {
-    let global = c.global_root()?;
-    let process = get(c, global, "process")?;
-    let mut values = vec![c.string_rooted(message)];
-    if let Some(kind) = kind {
-        values.push(c.string_rooted(kind));
-    }
-    call_method(c, process, "emitWarning", &values).map(drop)
+    let process = crate::modules::warnings::global_process(c)?;
+    crate::modules::warnings::emit_kind(c, process, message, kind, None, None)
 }

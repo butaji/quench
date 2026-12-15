@@ -48,11 +48,7 @@ fn assert_cmp_loop_runs_natively(
     function_id: usize,
     policy: quench_runtime::MemoryPolicy,
 ) {
-    let output = Rc::new(RefCell::new(Vec::new()));
-    let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-    compiled.set_memory_policy(policy);
-    compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-    compiled.programs.enable_js_jit_diagnostics();
+    let (mut compiled, output) = compiled_vm(policy, true);
     compiled.execute(program).unwrap();
     assert_eq!(output.borrow().as_slice(), ["-4498"], "{policy:?}");
     if !crate::compiled::loop_tier_compiles(policy) {

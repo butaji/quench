@@ -1,6 +1,7 @@
 //! `bind`: the address resolved, the handle bound and listening started.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `bind(port, address, callback)` / `bind(options, callback)`.
 pub(crate) fn bind(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -23,11 +24,7 @@ pub(crate) fn bind(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     } else {
         default_bind_address(c, this)?
     };
-    let bound = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramAfterBindLookup"),
-        &[this, port],
-    )?;
+    let bound = closure(c, operation!("dgramAfterBindLookup"), &[this, port])?;
     call_method(c, handle, "lookup", &[address, bound])?;
     Ok(this)
 }
@@ -38,16 +35,8 @@ fn once_bound(c: &mut Context<'_>, this: RootId, callback: RootId) -> Result<(),
         return Ok(());
     }
     let pair = c.array_rooted(&[])?;
-    let remove = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramBindRemove"),
-        &[this, pair],
-    )?;
-    let listening = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramBindListening"),
-        &[this, pair, callback],
-    )?;
+    let remove = closure(c, operation!("dgramBindRemove"), &[this, pair])?;
+    let listening = closure(c, operation!("dgramBindListening"), &[this, pair, callback])?;
     put(c, pair, "0", remove)?;
     put(c, pair, "1", listening)?;
     let error_event = c.string_rooted("error");

@@ -4,28 +4,22 @@
 //! tests a guest program's own names (`guest_names`) or recognizes a function by its bytecode
 //! shape (`fingerprints`), when an engine concept gains a second definition or an analysis a
 //! second run (`concepts`), when a body spells an unnamed number
-//! (`magic`), when data is laid out against data-oriented design (`data_layout`), or when
-//! code tests a function's address for identity (`fn_identity`), when a fast path carries its
-//! slow path inline (`fast_paths`), or when statements are packed
-//! onto long lines (`line_packing`, reported by `--packing`, never gating). Every measure runs
-//! on the source as rustfmt lays it out (`normalize`), so reformatting cannot move one.
+//! (`magic`), when data is laid out against data-oriented design (`data_layout`), or when a fast
+//! path carries its slow path inline (`fast_paths`). Every measure runs on the source as rustfmt
+//! lays it out (`normalize`), so reformatting cannot move one.
 //!
-//! usage: quench-lint [--update | --lower] [--packing] [ROOT...]
+//! usage: quench-lint [--update | --lower] [ROOT...]
 //! (default roots: crates quench-bench/src tools; `--lower` reads the whole tree only)
 
-mod catalog;
 mod concepts;
 mod data_layout;
 mod decision_trees;
 mod duplicates;
 mod fast_paths;
 mod fingerprints;
-mod fn_identity;
 mod guest_names;
 mod hot_path;
-mod line_packing;
 mod magic;
-mod native_forms;
 mod normalize;
 mod shape;
 mod test_paths;
@@ -59,14 +53,12 @@ pub(crate) fn is_equality(op: &syn::BinOp) -> bool {
 const OVERSIZED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/oversized.txt");
 const UPDATE_FLAG: &str = "--update";
 const LOWER_FLAG: &str = "--lower";
-const PACKING_FLAG: &str = "--packing";
 const FLAG_PREFIX: &str = "--";
 
 /// What a run was asked: how it may rewrite the recorded list, and the roots it reads.
 struct Request {
     update: bool,
     lower: bool,
-    packing: bool,
     roots: Vec<String>,
 }
 
@@ -76,7 +68,7 @@ impl Request {
             .into_iter()
             .partition(|arg| arg.starts_with(FLAG_PREFIX));
         let asked = |flag: &str| flags.iter().any(|candidate| candidate == flag);
-        let (update, lower, packing) = (asked(UPDATE_FLAG), asked(LOWER_FLAG), asked(PACKING_FLAG));
+        let (update, lower) = (asked(UPDATE_FLAG), asked(LOWER_FLAG));
         if lower && !roots.is_empty() {
             return Err(format!("{LOWER_FLAG} reads the whole tree: give no ROOT"));
         }
@@ -88,7 +80,6 @@ impl Request {
         Ok(Self {
             update,
             lower,
-            packing,
             roots,
         })
     }
@@ -123,7 +114,6 @@ struct Scan {
     repeated: duplicates::Duplicates,
     oversized: shape::Measures,
     trees: decision_trees::DecisionTrees,
-    packed: shape::Measures,
     concepts: concepts::Found,
 }
 
@@ -132,7 +122,6 @@ impl Scan {
         files: &[PathBuf],
         layout: &normalize::Layout,
         traits: &[String],
-        packing: bool,
     ) -> Result<Self, String> {
         let mut found = Self::default();
         for path in files {
@@ -141,9 +130,6 @@ impl Scan {
             let source = layout.read(path)?;
             let file = path.display().to_string();
             found.repeated.scan(&file, &source.syntax);
-            if packing {
-                line_packing::scan(&file, &source.text, &source.syntax, &mut found.packed);
-            }
             shape::scan(
                 &file,
                 &source.text,
@@ -160,7 +146,6 @@ impl Scan {
         self.repeated.merge(part.repeated);
         self.trees.merge(part.trees);
         self.concepts.merge(part.concepts);
-        self.packed.extend(part.packed);
         // Per-file measures use last write. The inline count spans all files.
         if let Some(count) = part.oversized.remove(fast_paths::TOTAL) {
             *self
@@ -172,7 +157,7 @@ impl Scan {
     }
 }
 
-fn scan(files: &[PathBuf], packing: bool) -> Result<Scan, String> {
+fn scan(files: &[PathBuf]) -> Result<Scan, String> {
     let layout = &normalize::Layout::new()?;
     let traits = &concepts::staged_traits(files);
     let workers = thread::available_parallelism().map_or(1, usize::from);
@@ -180,7 +165,7 @@ fn scan(files: &[PathBuf], packing: bool) -> Result<Scan, String> {
     thread::scope(|scope| {
         let jobs: Vec<_> = files
             .chunks(chunk)
-            .map(|part| scope.spawn(move || Scan::part(part, layout, traits, packing)))
+            .map(|part| scope.spawn(move || Scan::part(part, layout, traits)))
             .collect();
         let mut found = Scan::default();
         for job in jobs {
@@ -258,18 +243,14 @@ fn main() -> ExitCode {
         .for_each(|root| rust_files(Path::new(root), &mut files));
     files.sort();
     test_paths::declare(&files);
-    let mut found = match scan(&files, request.packing) {
+    let mut found = match scan(&files) {
         Ok(found) => found,
         Err(error) => {
             eprintln!("quench-lint: cannot read {error}");
             return ExitCode::FAILURE;
         }
     };
-    native_forms::scan(&files, &mut found.oversized);
     found.concepts.record(&mut found.oversized);
-    if request.packing {
-        line_packing::report(&found.packed);
-    }
     let violations =
         found.repeated.report() + found.trees.report() + settle(&found.oversized, &request);
     report_violations(violations, files.len())

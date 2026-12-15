@@ -11,6 +11,7 @@ use super::tables::{FAMILIES, FAMILY_LIST, IPV4, IPV6, ORDERS, ORDER_LIST, THIRD
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::util_shared_vm::{validate_boolean, validate_function};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The settings `lookup(hostname, options)` reads.
 struct LookupOptions {
@@ -379,7 +380,7 @@ fn getaddrinfo_request(
     let all = c.boolean(settings.all);
     define_data(c, request, &[(Key::Name("all"), all)], Attrs::HIDDEN)?;
     let complete = c.host_function_named(
-        crate::host::shared_vm::operation!("dnsOnLookup"),
+        operation!("dnsOnLookup"),
         if settings.all {
             "onlookupall"
         } else {

@@ -84,42 +84,6 @@ pub unsafe fn concrete_replace_elements(
     }
 }
 
-/// `concrete_replace_elements` of the contiguous elements from `first` by `values`, in
-/// passes the compiler vectorizes: count the others leaving and arriving, then copy.
-///
-/// # Safety
-/// As `concrete_replace_element`, for every index.
-#[inline(always)]
-pub unsafe fn concrete_replace_run(backing: *mut crate::Value, first: usize, values: &[u64]) {
-    let mut stage = Concrete::new();
-    // SAFETY: the caller's contract.
-    let elements =
-        unsafe { std::slice::from_raw_parts_mut(backing.add(first).cast::<u64>(), values.len()) };
-    let others = stage.load_u32(
-        Region::Elements.mutable(),
-        backing as u64,
-        from_values(ELEMENT_RUN_OTHERS_OFFSET),
-    );
-    if others != u64::from(crate::heap::OTHERS_UNKNOWN) {
-        let count = |bits: &[u64]| {
-            bits.iter()
-                .map(|&bits| other(&mut Concrete::new(), bits))
-                .sum::<u64>()
-        };
-        let (added, removed) = (count(values), count(elements));
-        if added != removed {
-            let others = recount(&mut stage, others, added, removed);
-            stage.store_u32(
-                Region::Elements.mutable(),
-                backing as u64,
-                from_values(ELEMENT_RUN_OTHERS_OFFSET),
-                others,
-            );
-        }
-    }
-    elements.copy_from_slice(values);
-}
-
 /// The interpreter's reading of `append_in_room`: `value` appended to the direct array `array` among
 /// the array records where its backing is writable and has room; false (changing
 /// nothing) leaves the append to the VM, which grows the backing. A reference passes the write

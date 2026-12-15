@@ -1,3 +1,4 @@
+use crate::intl_namespace::OptionValue;
 use crate::intl_number::{intl_slot_option, intl_slot_string};
 use crate::intl_prelude::*;
 use crate::option_read::get_option;
@@ -117,13 +118,14 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        intl_slot_string(self, p, this, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
-        let parts = self.list_format_parts(p, this, args.first().copied())?;
-        let text = parts
-            .iter()
-            .flat_map(|part| part.value.units().iter())
-            .collect::<Vec<_>>();
-        Ok(self.allocate_string(JsString::from_units(&text)))
+        self.with_slots_checked(p, this, (LIST_FORMAT_LOCALE_SLOT, "ListFormat"), |vm, _| {
+            let parts = vm.list_format_parts(p, this, args.first().copied())?;
+            let text = parts
+                .iter()
+                .flat_map(|part| part.value.units().iter())
+                .collect::<Vec<_>>();
+            Ok(vm.allocate_string(JsString::from_units(&text)))
+        })
     }
 
     pub(super) fn intl_list_format_format_to_parts(
@@ -132,9 +134,10 @@ impl Vm {
         this: Value,
         args: &[Value],
     ) -> Result<Value, JsError> {
-        intl_slot_string(self, p, this, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
-        let parts = self.list_format_parts(p, this, args.first().copied())?;
-        self.format_parts_array(parts.into_iter().map(|part| (part.kind, part.value, None)))
+        self.with_slots_checked(p, this, (LIST_FORMAT_LOCALE_SLOT, "ListFormat"), |vm, _| {
+            let parts = vm.list_format_parts(p, this, args.first().copied())?;
+            vm.format_parts_array(parts.into_iter().map(|part| (part.kind, part.value, None)))
+        })
     }
 
     pub(super) fn list_format_resolved_options(
@@ -142,16 +145,17 @@ impl Vm {
         p: &ResidualProgram,
         this: Value,
     ) -> Result<Value, JsError> {
-        let locale = intl_slot_string(self, p, this, LIST_FORMAT_LOCALE_SLOT, "ListFormat")?;
-        let kind =
-            intl_slot_option::<ListType>(self, p, this, LIST_FORMAT_TYPE_SLOT, "ListFormat")?;
-        let style =
-            intl_slot_option::<ListStyle>(self, p, this, LIST_FORMAT_STYLE_SLOT, "ListFormat")?;
-        let result = self.object();
-        self.set_hidden_string(result, "locale", &locale)?;
-        self.set_hidden_string(result, "type", kind.name())?;
-        self.set_hidden_string(result, "style", style.name())?;
-        Ok(result)
+        self.with_slots_checked(p, this, (LIST_FORMAT_LOCALE_SLOT, "ListFormat"), |vm, locale| {
+            let kind =
+                intl_slot_option::<ListType>(vm, p, this, LIST_FORMAT_TYPE_SLOT, "ListFormat")?;
+            let style =
+                intl_slot_option::<ListStyle>(vm, p, this, LIST_FORMAT_STYLE_SLOT, "ListFormat")?;
+            vm.plain_object_from_rows(&[
+                ("locale", OptionValue::Str(locale)),
+                ("type", OptionValue::Str(kind.name().into())),
+                ("style", OptionValue::Str(style.name().into())),
+            ])
+        })
     }
 
     fn list_format_parts(

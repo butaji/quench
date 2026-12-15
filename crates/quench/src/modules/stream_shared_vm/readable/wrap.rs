@@ -2,6 +2,7 @@
 //! `Readable.wrap` builds a readable over one.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `Readable.prototype.wrap(stream)`: adopt an old-style stream as this readable's source.
 pub(crate) fn wrap(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -12,12 +13,7 @@ pub(crate) fn wrap(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     put(c, record, "source", source)?;
     put(c, record, "paused", paused)?;
     listen_to_source(c, source, record)?;
-    let read = closure(
-        c,
-        crate::host::shared_vm::operation!("streamWrapRead"),
-        "",
-        &[record],
-    )?;
+    let read = closure(c, operation!("streamWrapRead"), "", &[record])?;
     put(c, this, "_read", read)?;
     adopt_source_methods(c, this, source)?;
     Ok(this)
@@ -31,23 +27,11 @@ fn listen_to_source(
     record: RootId,
 ) -> Result<(), RootedError> {
     for (event, operation) in [
-        (
-            "data",
-            crate::host::shared_vm::operation!("streamWrapOnData"),
-        ),
-        ("end", crate::host::shared_vm::operation!("streamWrapOnEnd")),
-        (
-            "error",
-            crate::host::shared_vm::operation!("streamWrapOnError"),
-        ),
-        (
-            "close",
-            crate::host::shared_vm::operation!("streamWrapOnClose"),
-        ),
-        (
-            "destroy",
-            crate::host::shared_vm::operation!("streamWrapOnClose"),
-        ),
+        ("data", operation!("streamWrapOnData")),
+        ("end", operation!("streamWrapOnEnd")),
+        ("error", operation!("streamWrapOnError")),
+        ("close", operation!("streamWrapOnClose")),
+        ("destroy", operation!("streamWrapOnClose")),
     ] {
         let listener = closure(c, operation, "", &[record])?;
         on(c, source, event, listener)?;
@@ -141,12 +125,7 @@ pub(crate) fn wrap_static(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Ou
         let object = get(c, global, "Object")?;
         call_method(c, object, "assign", &[settings, options])?;
     }
-    let destroy = closure(
-        c,
-        crate::host::shared_vm::operation!("streamWrapDestroy"),
-        "destroy",
-        &[source],
-    )?;
+    let destroy = closure(c, operation!("streamWrapDestroy"), "destroy", &[source])?;
     put(c, settings, "destroy", destroy)?;
     let readable = intrinsic(c, |i| i.class(Class::Readable))?;
     let wrapper = c.construct_rooted(readable, readable, &[settings])?;

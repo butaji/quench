@@ -1,6 +1,7 @@
 //! Closing: `close`, the abort signal, `asyncDispose` and the health check.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let state = state(c, this)?;
@@ -11,11 +12,7 @@ pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     }
     let queue = get(c, state, "queue")?;
     if !is_undefined(c, queue) {
-        let pending = closure(
-            c,
-            crate::host::shared_vm::operation!("dgramQueuedClose"),
-            &[this],
-        )?;
+        let pending = closure(c, operation!("dgramQueuedClose"), &[this])?;
         call_method(c, queue, "push", &[pending])?;
         return Ok(this);
     }
@@ -29,11 +26,7 @@ pub(crate) fn close(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outco
     let null = c.null();
     put(c, state, "handle", null)?;
     let event = c.string_rooted("close");
-    let announce = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramEmitEvent"),
-        &[this, event],
-    )?;
+    let announce = closure(c, operation!("dgramEmitEvent"), &[this, event])?;
     next_tick(c, announce, &[])?;
     Ok(this)
 }

@@ -17,8 +17,6 @@ mod phase;
 mod residency;
 mod segments;
 mod touched;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-mod tracked;
 
 pub(crate) use compile::compile_module;
 pub use compile::{
@@ -29,17 +27,13 @@ pub use compile::{
 pub(crate) use phase::COMPILED_ENTRY_SYMBOL;
 pub use phase::quench_entry_compiled;
 pub use touched::map_touched_pages_only;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-pub use tracked::{release_read_record, release_tracked_bytes};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use pacing::{held, record_release, released_within, released_within_pace, LOAD_RELEASE_INTERVAL};
+use pacing::{record_release, released_within, released_within_pace, LOAD_RELEASE_INTERVAL};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use residency::{file_pages_weigh, NEW_HIGH};
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use segments::{loaded_segments, unwritten_relro_pages, ReleasedSegment};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use tracked::TRACKED_MAPPINGS;
 
 /// Releases the read-only pages after a library load unless they were released less than
 /// `LOAD_RELEASE_INTERVAL` ago.
@@ -93,9 +87,6 @@ pub fn release_read_only_pages_at_boundary() {
 /// its pace the refaults stay bounded however large the heap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn release_read_only_pages_weighed(weighed: bool) {
-    if held() {
-        return;
-    }
     record_release();
     NEW_HIGH.released_now();
     if weighed && !file_pages_weigh() {
@@ -105,7 +96,6 @@ fn release_read_only_pages_weighed(weighed: bool) {
     for &(start, end) in segments.iter().chain(unwritten_relro_pages()) {
         discard_file_pages(start, end - start);
     }
-    release_tracked_mappings();
 }
 
 /// A collection boundary's release (`at_collection_boundary`). Memory-first returns the
@@ -148,19 +138,6 @@ pub(super) fn discard_file_pages(start: usize, length: usize) {
     }
 }
 
-/// Discards the pages of every tracked mapping, and the deferred ranges with them. Held while
-/// releasing, so no tracked mapping is unmapped meanwhile.
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-fn release_tracked_mappings() {
-    if let Ok(mut mappings) = TRACKED_MAPPINGS.lock() {
-        mappings.pending.clear();
-        mappings.pending_bytes = 0;
-        for (start, length) in mappings.outside.iter().copied() {
-            discard_file_pages(start, length);
-        }
-    }
-}
-
 /// Releases the read-only pages and, besides them, the clean pages of the read-only data
 /// mappings, for a compilation's phase boundaries: a small program's peak is its entry
 /// compilation, when the parser's constants and the code generator's would be resident
@@ -171,9 +148,6 @@ fn release_tracked_mappings() {
 /// it can drop or swap.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub fn release_read_only_code_and_data() {
-    if held() {
-        return;
-    }
     release_read_only_pages();
     for (start, end) in loaded_segments(ReleasedSegment::LibraryData) {
         // SAFETY: paging out never changes a mapping's contents.
@@ -211,12 +185,6 @@ pub fn release_read_only_pages() {}
 /// Releases the read-only pages at a run's one-off boundary; nothing to release here.
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn release_read_only_pages_at_boundary() {}
-
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub fn release_tracked_bytes(_bytes: &[u8]) {}
-
-#[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
-pub fn release_read_record(_bytes: &[u8]) {}
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 pub fn release_read_only_pages_after_load() {}

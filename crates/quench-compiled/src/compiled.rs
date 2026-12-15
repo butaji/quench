@@ -100,7 +100,6 @@ pub mod osr_lane;
 pub use base_body::image_body;
 pub mod base_rows;
 pub mod stencil_run;
-pub use lane_facts::bind_callees as bind_region_callees;
 #[cfg(feature = "jit")]
 pub use osr_compile::loop_pending;
 pub use osr_compile::{
@@ -121,7 +120,7 @@ pub use region_facts::RelocKind;
 pub mod admission;
 #[path = "compiled/ahead_images.rs"]
 pub mod ahead_images;
-pub mod declared_checks;
+pub use quench_runtime::staged::declared_checks;
 #[path = "compiled/emit_machine.rs"]
 pub mod emit_machine;
 #[path = "compiled/entry_cell.rs"]
@@ -159,10 +158,7 @@ pub mod wasm_growth;
 pub mod wasm_instance_stage;
 #[path = "compiled/wasm_stage.rs"]
 pub mod wasm_stage;
-mod wasm_numeric_walk;
-mod wasm_gc_walk;
-mod wasm_memory_walk;
-mod wasm_table_walk;
+mod wasm_op_walk;
 pub use instance_context::{InstanceContext, InstanceRecord, NativeRoots};
 pub mod wasm_call_stage;
 pub mod wasm_flow_stage;
@@ -210,11 +206,8 @@ pub mod lane_storage;
 pub use lane_body_run::{
     BodyRun, CALLEE_ACTIVATION_PENDING, EntryCall, EntryPath, EntrySite, NO_PENDING_ACTIVATIONS,
 };
-#[path = "compiled/constructions.rs"]
-pub mod constructions;
 #[path = "compiled/general_elements.rs"]
 pub mod general_elements;
-pub mod general_store;
 pub mod eager;
 #[cfg(all(target_arch = "aarch64", any(target_os = "linux", target_os = "macos")))]
 pub mod guard_aarch64;
@@ -269,13 +262,13 @@ pub use osr_loop::{
 pub use wasm_views::*;
 
 /// The most records a native function body covers.
-const MAX_NATIVE_RECORDS: usize = quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS as usize;
+const MAX_NATIVE_RECORDS: usize = quench_facts::call_record::GENERAL_DISPATCH_BLOCKS as usize;
 /// Return statuses encode the returning record's PC without colliding with the shared
 /// entry's small stop, resume, or trap statuses.
 #[quench_macros::test_visible]
-const RETURN_STATUS_BASE: u32 = quench_bjit::call_record::GENERAL_RETURN_STATUS_BASE;
+const RETURN_STATUS_BASE: u32 = quench_facts::call_record::GENERAL_RETURN_STATUS_BASE;
 const _: () =
-    assert!(MAX_NATIVE_RECORDS as u32 == quench_bjit::call_record::GENERAL_DISPATCH_BLOCKS);
+    assert!(MAX_NATIVE_RECORDS as u32 == quench_facts::call_record::GENERAL_DISPATCH_BLOCKS);
 
 const _: () = assert!(RETURN_STATUS_BASE > TERMINATED_STATUS as u32);
 pub mod field_emit_arrays;
@@ -319,9 +312,12 @@ pub use lane_body_context::*;
 #[path = "compiled/lane_method_facts.rs"]
 pub mod lane_method_facts;
 pub use lane_method_facts::*;
-#[path = "compiled/lane_statuses.rs"]
-pub mod lane_statuses;
-pub use lane_statuses::*;
+/// The lane body's completion and exception statuses, and the statuses of its native calls, defined
+/// once in `quench_facts::call_record`.
+pub use quench_facts::call_record::{
+    LANE_BODY_RETIRED, LANE_BODY_RETURNED, LANE_BODY_THREW, LANE_CALL_BRANCHED, LANE_CALL_COMPLETED,
+    LANE_CALL_HOLDS, LANE_CALL_LEFT, LANE_CALL_MISSED, LANE_CALL_RETIRED, LANE_CALL_TERMINATED,
+};
 #[path = "compiled/pending_units.rs"]
 pub mod pending_units;
 pub use pending_units::*;
@@ -447,7 +443,7 @@ use quench_runtime::vm::engine_types::StaticJsOperation;
 
 pub use quench_runtime::vm::engine_types::NativeJsOperationEntry;
 
-pub use quench_bjit::call_record::NATIVE_JS_STOPPED;
+pub use quench_facts::call_record::NATIVE_JS_STOPPED;
 #[cfg(feature = "native-execution")]
 const JS_NO_STOP_PC: usize = usize::MAX;
 

@@ -2,7 +2,8 @@
 //! tell a replaced handler from Node's own, and the dispatch of a file to its handler.
 
 use super::*;
-use std::path::Path;
+use crate::modules::js::set;
+use crate::host::shared_vm::operation;
 
 /// `Module._extensions`' key in the builtin cache; each default handler is cached under the
 /// key with its extension appended.
@@ -39,11 +40,8 @@ pub(crate) fn extensions(context: &mut NativeContext<'_>) -> Result<RootId, Root
     }
     let extensions = context.null_object_rooted()?;
     for extension in DEFAULT_EXTENSIONS {
-        let handler = context.host_function_named(
-            crate::host::shared_vm::operation!("moduleExtensionDefault"),
-            "",
-        )?;
-        set_checked(context, extensions, extension, handler, "install module.")?;
+        let handler = context.host_function_named(operation!("moduleExtensionDefault"), "")?;
+        set(context, extensions, extension, handler)?;
         cache(context, format!("{EXTENSIONS_KEY}{extension}"), handler)?;
     }
     cache(context, EXTENSIONS_KEY.to_owned(), extensions)?;

@@ -16,22 +16,122 @@ impl Cell {
         extras: &impl ExtrasRead,
     ) -> SnapshotResult<()> {
         match self {
-            Self::ArrayBuffer { .. } | Self::TypedArray { .. } | Self::DataView { .. } => {
-                write_buffer_cell(self, writer, extras)
+            Self::ArrayBuffer {
+                object,
+                bytes,
+                state,
+            } => write_array_buffer(writer, extras, object, bytes, *state),
+            Self::TypedArray {
+                object,
+                buffer,
+                length,
+            } => write_typed_array(writer, extras, object, *buffer, *length),
+            Self::DataView {
+                object,
+                buffer,
+                length,
+            } => write_data_view(writer, extras, object, *buffer, *length),
+            Self::WeakMap { object, entries } => {
+                writer.u8(tag::WEAK_MAP);
+                write_object(writer, extras, object)?;
+                writer.len(entries.len());
+                for (key, value) in entries.iter() {
+                    writer.value(*key);
+                    writer.value(*value);
+                }
+                Ok(())
             }
-            Self::WeakMap { .. }
-            | Self::WeakSet { .. }
-            | Self::WeakRef { .. }
-            | Self::FinalizationRegistry { .. } => write_weak_cell(self, writer, extras),
-            Self::ShadowRealm { .. } | Self::Proxy { .. } | Self::BindingReference { .. } => {
-                write_reference_cell(self, writer, extras)
+            Self::WeakSet { object, entries } => {
+                writer.u8(tag::WEAK_SET);
+                write_object(writer, extras, object)?;
+                writer.values(&entries.to_vec());
+                Ok(())
             }
-            Self::BigInt(_)
-            | Self::Date { .. }
-            | Self::RegExp { .. }
-            | Self::Error(_)
-            | Self::PromiseResolvingState { .. }
-            | Self::AccessorPair { .. } => write_value_cell(self, writer, extras),
+            Self::WeakRef { object, target } => {
+                writer.u8(tag::WEAK_REF);
+                write_object(writer, extras, object)?;
+                writer.option_value(target.map(|handle| handle.value));
+                Ok(())
+            }
+            Self::FinalizationRegistry {
+                object,
+                callback,
+                entries,
+            } => write_finalization_registry(writer, extras, object, *callback, entries),
+            Self::ShadowRealm {
+                object,
+                caller_global,
+                realm_global,
+            } => {
+                writer.u8(tag::SHADOW_REALM);
+                write_object(writer, extras, object)?;
+                writer.value(*caller_global);
+                writer.value(*realm_global);
+                Ok(())
+            }
+            Self::Proxy {
+                object,
+                kind,
+                target,
+                handler,
+            } => {
+                writer.u8(tag::PROXY);
+                write_object(writer, extras, object)?;
+                proxy_kind::write(writer, *kind);
+                writer.value(*target);
+                writer.value(*handler);
+                Ok(())
+            }
+            Self::BindingReference {
+                environment,
+                slot,
+                kind,
+            } => {
+                writer.u8(tag::BINDING_REFERENCE);
+                writer.value(*environment);
+                writer.u16(*slot);
+                lexical_binding_kind::write(writer, *kind);
+                Ok(())
+            }
+            Self::BigInt(value) => {
+                writer.u8(tag::BIGINT);
+                writer.bytes(&value.to_num().to_signed_bytes_le());
+                Ok(())
+            }
+            Self::ExactInt64(value) => {
+                writer.u8(tag::EXACT_INT64);
+                writer.u64(*value as u64);
+                Ok(())
+            }
+            Self::Date {
+                milliseconds,
+                object,
+            } => {
+                writer.u8(tag::DATE);
+                writer.f64(*milliseconds);
+                write_object(writer, extras, object)
+            }
+            Self::RegExp { object, meta } => write_regexp(writer, extras, object, meta),
+            Self::Error(message) => {
+                writer.u8(tag::ERROR);
+                writer.str(message);
+                Ok(())
+            }
+            Self::PromiseResolvingState {
+                promise,
+                already_resolved,
+            } => {
+                writer.u8(tag::PROMISE_RESOLVING_STATE);
+                writer.value(*promise);
+                writer.bool(*already_resolved);
+                Ok(())
+            }
+            Self::AccessorPair { getter, setter } => {
+                writer.u8(tag::ACCESSOR_PAIR);
+                writer.value(*getter);
+                writer.value(*setter);
+                Ok(())
+            }
             Self::WasmTag {
                 object,
                 declarations,
@@ -60,25 +160,6 @@ fn unsupported_cell(cell: &Cell) -> SnapshotError {
         | Cell::TemporalInstant { .. } => "a Temporal object",
         _ => "WebAssembly",
     })
-}
-
-fn write_buffer_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
-    match cell {
-        Cell::ArrayBuffer { object, bytes, state } => {
-            write_array_buffer(writer, extras, object, bytes, *state)
-        }
-        Cell::TypedArray {
-            object,
-            buffer,
-            length,
-        } => write_typed_array(writer, extras, object, *buffer, *length),
-        Cell::DataView {
-            object,
-            buffer,
-            length,
-        } => write_data_view(writer, extras, object, *buffer, *length),
-        _ => unreachable!("the buffer group holds only array buffers and views"),
-    }
 }
 
 fn write_typed_array(
@@ -137,37 +218,6 @@ fn write_array_buffer(
     Ok(())
 }
 
-fn write_weak_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
-    match cell {
-        Cell::WeakMap { object, entries } => {
-            writer.u8(tag::WEAK_MAP);
-            write_object(writer, extras, object)?;
-            writer.len(entries.len());
-            for (key, value) in entries.iter() {
-                writer.value(*key);
-                writer.value(*value);
-            }
-        }
-        Cell::WeakSet { object, entries } => {
-            writer.u8(tag::WEAK_SET);
-            write_object(writer, extras, object)?;
-            writer.values(&entries.to_vec());
-        }
-        Cell::WeakRef { object, target } => {
-            writer.u8(tag::WEAK_REF);
-            write_object(writer, extras, object)?;
-            writer.option_value(target.map(|handle| handle.value));
-        }
-        Cell::FinalizationRegistry {
-            object,
-            callback,
-            entries,
-        } => write_finalization_registry(writer, extras, object, *callback, entries)?,
-        _ => unreachable!("the weak group holds only weak collections and references"),
-    }
-    Ok(())
-}
-
 fn write_finalization_registry(
     writer: &mut Writer,
     extras: &impl ExtrasRead,
@@ -185,107 +235,6 @@ fn write_finalization_registry(
         writer.option_value(entry.token.map(|handle| handle.value));
     }
     Ok(())
-}
-
-fn write_reference_cell(
-    cell: &Cell,
-    writer: &mut Writer,
-    extras: &impl ExtrasRead,
-) -> SnapshotResult<()> {
-    match cell {
-        Cell::ShadowRealm {
-            object,
-            caller_global,
-            realm_global,
-        } => {
-            writer.u8(tag::SHADOW_REALM);
-            write_object(writer, extras, object)?;
-            writer.value(*caller_global);
-            writer.value(*realm_global);
-        }
-        Cell::Proxy {
-            object,
-            kind,
-            target,
-            handler,
-        } => {
-            writer.u8(tag::PROXY);
-            write_object(writer, extras, object)?;
-            proxy_kind::write(writer, *kind);
-            writer.value(*target);
-            writer.value(*handler);
-        }
-        Cell::BindingReference { .. } => write_binding_reference(cell, writer),
-        _ => unreachable!("the reference group holds only realm, proxy and binding cells"),
-    }
-    Ok(())
-}
-
-/// A binding reference: its environment, its slot and the binding's kind.
-fn write_binding_reference(cell: &Cell, writer: &mut Writer) {
-    let Cell::BindingReference {
-        environment,
-        slot,
-        kind,
-    } = cell
-    else {
-        unreachable!("write_binding_reference takes a binding reference")
-    };
-    writer.u8(tag::BINDING_REFERENCE);
-    writer.value(*environment);
-    writer.u16(*slot);
-    lexical_binding_kind::write(writer, *kind);
-}
-
-fn write_value_cell(cell: &Cell, writer: &mut Writer, extras: &impl ExtrasRead) -> SnapshotResult<()> {
-    if write_scalar_value_cell(cell, writer) {
-        return Ok(());
-    }
-    match cell {
-        Cell::Date {
-            milliseconds,
-            object,
-        } => {
-            writer.u8(tag::DATE);
-            writer.f64(*milliseconds);
-            write_object(writer, extras, object)?;
-        }
-        Cell::RegExp { object, meta } => write_regexp(writer, extras, object, meta)?,
-        Cell::Error(message) => {
-            writer.u8(tag::ERROR);
-            writer.str(message);
-        }
-        Cell::PromiseResolvingState {
-            promise,
-            already_resolved,
-        } => {
-            writer.u8(tag::PROMISE_RESOLVING_STATE);
-            writer.value(*promise);
-            writer.bool(*already_resolved);
-        }
-        Cell::AccessorPair { getter, setter } => {
-            writer.u8(tag::ACCESSOR_PAIR);
-            writer.value(*getter);
-            writer.value(*setter);
-        }
-        _ => unreachable!("the value group holds only values, errors and promises"),
-    }
-    Ok(())
-}
-
-fn write_scalar_value_cell(cell: &Cell, writer: &mut Writer) -> bool {
-    match cell {
-        Cell::BigInt(value) => {
-            writer.u8(tag::BIGINT);
-            writer.bytes(&value.to_num().to_signed_bytes_le());
-        }
-        Cell::ExactInt64(value) => {
-            writer.u8(tag::EXACT_INT64);
-            writer.u64(*value as u64);
-        }
-        _ => return false,
-    }
-    true
 }
 
 fn write_regexp(

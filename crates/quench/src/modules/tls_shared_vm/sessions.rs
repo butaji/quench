@@ -1,8 +1,11 @@
 //! A TLS socket owns its SSL session before the physical connection exists.
-use crate::modules::js::{remove_dead, weak_position};
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::js::weak_position;
+use crate::modules::weak_entries;
 use crate::{host::NodeHost, modules::js::node_state};
 use openssl::ssl::Ssl;
 use quench_runtime::{HostWeakRoot, NativeContext, RootId, RootedError, Runtime};
+use crate::host::shared_vm::operation;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Purpose {
@@ -15,6 +18,7 @@ pub(crate) struct Session {
     pub(crate) pending: Option<Pending>,
     pub(crate) purpose: Purpose,
 }
+weak_entries::identified_by_field!(Session);
 pub(crate) struct Pending {
     pub(crate) ssl: Ssl,
     pub(crate) role: super::super::net_shared_vm::encrypted::Role,
@@ -31,9 +35,9 @@ pub(crate) fn register(
     role: super::super::net_shared_vm::encrypted::Role,
 ) -> Result<(), RootedError> {
     // A session's socket reuses its handle, which the transport finds unmarked (`create_handle`).
-    let _ = crate::host::shared_vm::operation!("tlsReusableHandle");
+    let _ = operation!("tlsReusableHandle");
     // Its first write starts its handshake (`net_shared_vm::write_operation`).
-    let _ = crate::host::shared_vm::operation!("tlsStartForWrite");
+    let _ = operation!("tlsStartForWrite");
     let identity = context.host_weak_root(socket)?;
     node_state(context)
         .borrow_mut()
@@ -56,8 +60,7 @@ pub(crate) fn owner(context: &mut NativeContext<'_>, socket: RootId) -> Result<u
     if let Some(index) = find_owner(context, socket)? {
         return Ok(index);
     }
-    let error = context.type_error_rooted("Illegal invocation")?;
-    Err(context.throw(error))
+        Err(illegal_invocation(context))
 }
 pub(crate) fn find_owner(
     context: &mut NativeContext<'_>,
@@ -91,18 +94,9 @@ pub(crate) fn set_purpose(
 }
 pub(crate) fn prune(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.tls_contexts.sessions.entries,
-        |entry| runtime.host_weak_root_is_live(entry.identity),
-    );
-    for entry in dead {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries, runtime);
 }
 pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let entries = std::mem::take(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries);
-    for entry in entries {
-        runtime.release_host_weak_root(entry.identity);
-    }
+    weak_entries::drain(&mut shared.borrow_mut().modules.tls_contexts.sessions.entries, runtime);
 }

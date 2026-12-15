@@ -5,7 +5,7 @@
 //!
 //! A report is one document of plain objects (`document`): `getReport` returns it, and the
 //! binding's `getReport` and `writeReport` serialize it.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::js::{
@@ -13,6 +13,7 @@ use crate::modules::js::{
     memo, node_state,
 };
 use quench_runtime::{RootId, RootedError, Value};
+use crate::host::shared_vm::operation;
 
 #[path = "report_configuration_shared_vm/api.rs"]
 mod api;
@@ -225,7 +226,7 @@ fn store(context: &mut Context<'_>, update: Update) {
 /// `process.report`: an enumerable, configurable getter of the one report object.
 pub(crate) fn install(context: &mut Context<'_>, process: RootId) -> Result<(), RootedError> {
     let getter =
-        context.host_function_named(crate::host::shared_vm::operation!("processReport"), "get")?;
+        context.host_function_named(operation!("processReport"), "get")?;
     accessor(context, process, Key::Name("report"), getter, None, ENUMERABLE_CONFIGURABLE)
 }
 
@@ -254,12 +255,12 @@ fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     for (index, setting) in SETTINGS.iter().enumerate() {
         let data = context.number(index as f64);
         let get = context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("reportConfigGet"),
+            operation!("reportConfigGet"),
             &format!("get {}", setting.property),
             data,
         )?;
         let set = context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("reportPropertySet"),
+            operation!("reportPropertySet"),
             &format!("set {}", setting.property),
             data,
         )?;
@@ -275,13 +276,7 @@ fn build_report(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     Ok(report)
 }
 
-pub(crate) fn binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        context,
-        "\0binding:report",
-        create_binding,
-    )
-}
+crate::modules::js::memo_binding!(Context, "\0binding:report", create_binding);
 fn create_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     let module = context.object_rooted()?;
     functions(
@@ -299,13 +294,7 @@ fn create_binding(context: &mut Context<'_>) -> Result<RootId, RootedError> {
             (setting.set, marked_operation!("reportConfigSet")),
         ] {
             let function = context.host_function_named_with_data(operation.id(), name, data)?;
-            let install_key = context.string_rooted(name);
-            define_data(
-                context,
-                module,
-                &[(Key::Rooted(install_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(context, module, name, function, Attrs::ENUMERABLE)?;
         }
     }
     Ok(module)

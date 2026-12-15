@@ -67,8 +67,6 @@ pub(crate) struct Sample {
     pub(crate) host_before: Option<HostSnapshot>,
     #[serde(default)]
     pub(crate) host_after: Option<HostSnapshot>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) contention: Option<contention::Assessment>,
     pub(crate) stdout: String,
     pub(crate) stderr: String,
 }
@@ -102,21 +100,6 @@ impl Sample {
             && !self.timed_out
             && self.score.is_some_and(f64::is_finite)
             && self.peak_rss_bytes.is_some_and(|rss| rss > 0)
-    }
-
-    pub(crate) fn valid_fixed_work(&self, plan: FixedWorkPlan, iterations: usize) -> bool {
-        let marker = fixed_work_marker(plan, iterations);
-        let marker_count = self
-            .stdout
-            .lines()
-            .filter(|line| line.starts_with(FIXED_WORK_MARKER_PREFIX))
-            .count();
-        self.status == 0
-            && !self.timed_out
-            && self.score.is_none()
-            && self.peak_rss_bytes.is_some_and(|rss| rss > 0)
-            && marker_count == FIXED_WORK_MARKER_COUNT
-            && self.stdout.lines().any(|line| line == marker)
     }
 }
 
@@ -204,109 +187,4 @@ pub(crate) struct HostRecord {
     #[serde(default)]
     pub(crate) logical_cpus: Option<usize>,
     pub(crate) process_metrics_backend: String,
-}
-
-#[derive(Clone, Copy, Serialize)]
-pub(crate) struct FixedWorkPlan {
-    pub(crate) fixture: &'static str,
-    pub(crate) suite: &'static str,
-    pub(crate) benchmark_count: usize,
-    pub(crate) iterations_per_benchmark: usize,
-}
-
-impl FixedWorkPlan {
-    pub(crate) fn total_run_calls(self) -> usize {
-        self.benchmark_count * self.iterations_per_benchmark
-    }
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkSummary {
-    pub(crate) work: FixedWorkProcessSummary,
-    pub(crate) setup_only: FixedWorkProcessSummary,
-    pub(crate) marginal_per_run: FixedWorkPerRunSummary,
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkProcessSummary {
-    pub(crate) median_wall_ns: Option<u128>,
-    pub(crate) median_cycles: Option<u64>,
-    pub(crate) median_instructions: Option<u64>,
-    pub(crate) median_max_rss_bytes: Option<u64>,
-    pub(crate) valid_samples: usize,
-    pub(crate) clean_samples: usize,
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkPerRunSummary {
-    pub(crate) median_wall_ns: Option<f64>,
-    pub(crate) median_cycles: Option<f64>,
-    pub(crate) median_instructions: Option<f64>,
-    pub(crate) paired_samples: usize,
-    pub(crate) clean_paired_samples: usize,
-}
-
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub(crate) enum FixedWorkSampleKind {
-    Work,
-    SetupOnly,
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkExecution {
-    pub(crate) engine: String,
-    pub(crate) sample: FixedWorkSampleKind,
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkRound {
-    pub(crate) round: usize,
-    pub(crate) execution_order: Vec<FixedWorkExecution>,
-    #[serde(default)]
-    pub(crate) rejected_attempts: Vec<FixedWorkRoundAttempt>,
-    pub(crate) selected_attempt: usize,
-    pub(crate) samples: BTreeMap<String, Sample>,
-    pub(crate) setup_only_samples: BTreeMap<String, Sample>,
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkRoundAttempt {
-    pub(crate) attempt: usize,
-    pub(crate) execution_order: Vec<FixedWorkExecution>,
-    pub(crate) samples: BTreeMap<String, Sample>,
-    pub(crate) setup_only_samples: BTreeMap<String, Sample>,
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkFixtureRecord {
-    pub(crate) source: Artifact,
-    pub(crate) materialized_source: Artifact,
-    pub(crate) setup_only_source: Artifact,
-    pub(crate) plan: FixedWorkPlan,
-    pub(crate) valid: bool,
-    pub(crate) output_equal: bool,
-    pub(crate) clean_rounds: usize,
-    pub(crate) summaries: BTreeMap<String, FixedWorkSummary>,
-    pub(crate) rounds: Vec<FixedWorkRound>,
-}
-
-#[derive(Clone, Serialize)]
-pub(crate) struct FixedWorkReport {
-    pub(crate) schema: u32,
-    pub(crate) measurement_mode: String,
-    pub(crate) created_unix_ns: u128,
-    pub(crate) rounds_requested: usize,
-    pub(crate) timeout_ms: u64,
-    pub(crate) source_revision: String,
-    pub(crate) source_dirty: bool,
-    pub(crate) corpus: CorpusRecord,
-    pub(crate) host: HostRecord,
-    pub(crate) contention_policy: contention::Policy,
-    pub(crate) measurement_runner: Artifact,
-    pub(crate) engines: Vec<EngineRecord>,
-    pub(crate) suite_inputs: Vec<Artifact>,
-    pub(crate) fixtures: BTreeMap<String, FixedWorkFixtureRecord>,
-    pub(crate) complete: bool,
-    pub(crate) qualification_ready: bool,
 }

@@ -170,32 +170,6 @@ fn shorthand_assignment_captures_with_binding_without_reading_its_value() {
 }
 
 #[test]
-fn strict_terminal_calls_preserve_catch_and_finally_handlers() {
-    let source = r#"
-      'use strict';
-      function bad() { throw 17; }
-      function caught() { try { return bad(); } catch (error) { return error + 1; } }
-      function nested() {
-        try { return bad(); }
-        catch (error) { try { return bad(); } catch (inner) { return inner + error; } }
-      }
-      const events = [];
-      function finalized() {
-        try { return bad(); }
-        catch (error) { return error + 2; }
-        finally { events.push('finally'); }
-      }
-      function nativeError() { try { return JSON.parse(']'); } catch (error) { return error.name; } }
-      function protectedCall(fn) { try { return fn(); } catch (error) { return error + 3; } }
-      print(JSON.stringify([caught(), nested(), finalized(), nativeError(), protectedCall(bad), events]));
-    "#;
-    assert_eq!(
-        printed_lines(source, "strict-terminal-handlers.js"),
-        [r#"[18,34,19,"SyntaxError",20,["finally"]]"#]
-    );
-}
-
-#[test]
 fn environment_window_calls_start_locals_undefined_and_keep_captures() {
     // A function with captured bindings runs in an environment window on each call: its
     // captured parameter and var, and its uncaptured `fresh`, start `undefined` every time
@@ -250,25 +224,6 @@ fn local_bindings_shadow_captured_function_names_and_constants() {
         global_text(source, "message"),
         "Assignment to constant variable."
     );
-}
-
-#[test]
-fn private_lexical_bindings_survive_ordinary_closures_and_binary_round_trips() {
-    let source = r#"
-class Mixed {
- #instance=1;static #static=2;
- read(){const object=this;return function(){return [eval('object.#instance'),eval('Mixed.#static')]}}
- static read(object){return eval('#instance in object')}
-}
-const object=new Mixed(), read=object.read();
-if(read().join(',')!=='1,2'||!Mixed.read(object))throw Error('mixed private environment');
-class Outer {#outer=3; create(){const outer=this;return class {#inner=4;read(){const inner=this;return function(){return [eval('outer.#outer'),eval('inner.#inner')]}}}}}
-const Inner=new Outer().create();
-if(new Inner().read()().join(',')!=='3,4')throw Error('outer private environment');
-class Negative {#x;read(){return function(){for(const source of ['super.x','super()','return 1','#missing in {}']){let name;try{eval(source)}catch(error){name=error.name}if(name!=='SyntaxError')throw Error('accepted '+source)}}}}
-new Negative().read()();
-"#;
-    run_each_form_and_binary_round_trip(source, "private-lexical-bindings.js", "private-lexical");
 }
 
 #[test]

@@ -2,6 +2,7 @@
 //! goes with it, and the destination's and source's end-of-stream callbacks.
 
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 use super::complete::finish_impl;
 use crate::modules::js::{arg, call_method, captures, closure, get, put, Context, Outcome};
@@ -32,7 +33,7 @@ pub(super) fn pipe(
     }
     let source_done = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineSourceDone"),
+        operation!("streamPipelineSourceDone"),
         "",
         &[link],
     )?;
@@ -55,7 +56,7 @@ fn link_record(
     put_bool(c, link, "ended", false)?;
     let closed = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineDestinationClosed"),
+        operation!("streamPipelineDestinationClosed"),
         "",
         &[link],
     )?;
@@ -67,7 +68,7 @@ fn link_record(
 fn end_with_source(c: &mut Context<'_>, link: RootId, source: RootId) -> Result<(), RootedError> {
     let end_destination = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineEndDestination"),
+        operation!("streamPipelineEndDestination"),
         "endFn",
         &[link],
     )?;

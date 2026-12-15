@@ -1,6 +1,7 @@
 use super::input::{FixtureInput, RoundInput, SampleInput};
 use super::report::{EngineMedians, RawSample, RoundEvidence};
-use super::stats::{is_sha256, median};
+use super::stats::is_sha256;
+use crate::stats::median;
 use std::collections::BTreeMap;
 
 /// One engine's measured scores and peak RSS, in round order.

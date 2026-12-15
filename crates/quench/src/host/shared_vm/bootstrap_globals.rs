@@ -2,6 +2,7 @@
 //! and `gc` under `--expose-gc`.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::node_state;
 
 /// The shared EventEmitter, and the process streams that take part in its protocol.
@@ -50,12 +51,12 @@ fn start_listening_on_signal_listeners(
     for (event, operation_name, name) in [
         (
             "newListener",
-            crate::host::shared_vm::operation!("processStartListeningSignal"),
+            operation!("processStartListeningSignal"),
             "startListeningIfSignal",
         ),
         (
             "removeListener",
-            crate::host::shared_vm::operation!("processStopListeningSignal"),
+            operation!("processStopListeningSignal"),
             "stopListeningIfSignal",
         ),
     ] {
@@ -74,7 +75,7 @@ pub(super) fn install_gc_global(context: &mut NativeContext<'_>) -> Result<(), R
     drop(shared);
     if expose_gc {
         // `gc()` collects at once; Node's `{ execution: 'async' }` form is not implemented.
-        let gc = context.host_function(crate::host::shared_vm::operation!("gc"))?;
+        let gc = context.host_function(operation!("gc"))?;
         let key = context.string_rooted("gc");
         let global = context.global_root()?;
         context.define_data_property_rooted(global, key, gc, true, true, false)?;

@@ -5,8 +5,8 @@ use super::destroy::{self, error_or_destroy};
 use super::errors::{self, StreamError};
 use super::state::{self, bits, change, readable::*};
 use super::{
-    emit, get_slot, intrinsic, listener_count, next_tick, number, on, once, put_bool, put_number,
-    remove_listener, tick, Class, Slot, Tick,
+    emit, get_slot, inherit, intrinsic, listener_count, next_tick, number, on, once, put_bool,
+    put_number, remove_listener, tick, Class, Slot, Tick,
 };
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_null, is_nullish, is_string, is_undefined, put,

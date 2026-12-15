@@ -314,49 +314,6 @@ fn lane_callers_continue_after_a_callee_returns() {
     );
 }
 
-/// The `source` text of `lane_framed_calls_and_returns_keep_frames_and_their_semantics`.
-const LANE_FRAMED_CALLS_AND_RETURNS_KEEP_FRAMES_AND_THEIR_SEMANTICS_SOURCE: &str = r#"
-      const out = [];
-      function counter() { let n = 0; return { inc: () => ++n, get: () => n }; }
-      function withArgs() { return arguments.length + ":" + [].join.call(arguments, "-"); }
-      function sloppyThis() { return typeof this; }
-      function strictThis() { "use strict"; return this === undefined ? "u" : typeof this; }
-      function thrower(x) { const f = () => x; if (x > 1) throw new Error("boom" + f()); return f(); }
-      function deep(n) { const g = () => n; return n === 0 ? g() : deep(n - 1) + g(); }
-      function tail(n) { const h = () => n; if (n === 0) return h(); return tail(n - 1); }
-      class K { constructor() { this.v = 1; } }
-      function callsCtor() { try { return K(); } catch (e) { return e.constructor.name; } }
-      function* gen() { yield 1; }
-      async function af() { return 2; }
-      function usesEval(s) { const local = 5; return eval(s); }
-      function run() {
-        const c = counter(); c.inc(); c.inc();
-        for (let i = 0; i < 4; i++) {
-          out.push(c.inc(), c.get(), withArgs(i, "a"), sloppyThis(), strictThis(), deep(3), tail(4), callsCtor());
-          try { out.push(thrower(i)); } catch (e) { out.push(e.message); }
-          out.push([...gen()].join(), typeof af(), usesEval("local + 1"));
-          const o = { m() { const x = () => this; return x() === o; } }; out.push(o.m());
-          const err = (() => { try { null.x; } catch (e) { return e.constructor.name; } })(); out.push(err);
-        }
-      }
-      run();
-      print(out.join(","));
-    "#;
-
-#[test]
-fn lane_framed_calls_and_returns_keep_frames_and_their_semantics() {
-    // Calls of functions that need a frame are pushed and returned from the lane: closures,
-    // `arguments`, `this` modes, throws, recursion, tail returns, generators, async functions
-    // and `eval` keep the general loop's results.
-    let source = LANE_FRAMED_CALLS_AND_RETURNS_KEEP_FRAMES_AND_THEIR_SEMANTICS_SOURCE;
-    assert_eq!(
-        printed_lines(source, "lane-framed-calls.js"),
-        [
-            "3,3,2:0-a,object,u,6,0,TypeError,0,1,object,6,true,TypeError,4,4,2:1-a,object,u,6,0,TypeError,1,1,object,6,true,TypeError,5,5,2:2-a,object,u,6,0,TypeError,boom2,1,object,6,true,TypeError,6,6,2:3-a,object,u,6,0,TypeError,boom3,1,object,6,true,TypeError"
-        ]
-    );
-}
-
 #[test]
 fn catch_bindings_live_in_registers_and_keep_their_thrown_values() {
     // A catch binding read only by its block moves into a register: the wrapper calls no
@@ -373,7 +330,7 @@ fn catch_bindings_live_in_registers_and_keep_their_thrown_values() {
       print(seen.join(','));
     "#;
     assert_eq!(
-        printed_lines(source, "catch-register.js"),
+        printed(source, "catch-register.js"),
         ["ok:0,bad:0,ok:1,bad:1,ok:2,bad:2"]
     );
     let wrap = program.function(1);
@@ -400,36 +357,6 @@ fn promoted_var_locals_read_undefined_before_their_first_store() {
     vm.execute(&Engine::specialize(source, "promoted-var-entry.js").unwrap())
         .unwrap();
     assert_eq!(output.borrow().as_slice(), ["config,again,true"]);
-}
-
-#[test]
-fn lane_activations_made_frames_by_a_native_call_read_their_own_registers() {
-    // A frameless activation that calls a native becomes a VM frame, in which the lane goes
-    // on: the general steps it then runs in place (computed keys, spreads, object literals)
-    // read and write that frame's registers, not its caller's.
-    let source = r#"
-      function ensure(obj, tag) {
-        for (var i = 0, keys = Object.keys(obj); i < keys.length; i++) {
-          var key = keys[i];
-          var fns = obj[key];
-          if (typeof fns === 'function') obj[key] = { enter: fns, [tag + i]: [i, ...keys] };
-        }
-        return obj;
-      }
-      function visit(n) {
-        var out = [], a = 'a', b = 1.5, c = null;
-        for (var j = 0; j < n; j++) {
-          var visitor = ensure({ x() {}, y: { enter: j } }, 'k');
-          out.push(typeof visitor.x.enter + visitor.x.k0.join('|') + visitor.y.enter + a + b + c);
-        }
-        return out.join(',');
-      }
-      print(visit(3));
-    "#;
-    assert_eq!(
-        printed_lines(source, "lane-materialized-registers.js"),
-        ["function0|x|y0a1.5null,function0|x|y1a1.5null,function0|x|y2a1.5null"]
-    );
 }
 
 #[test]

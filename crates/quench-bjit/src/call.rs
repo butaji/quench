@@ -94,7 +94,7 @@ pub fn stencil(row: CallRow) -> Result<&'static Stencil, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::call_record::{DirectHole, HelperHole};
+    use quench_facts::call_record::{DirectHole, HelperHole};
     use crate::{EXIT, NEXT, TAKEN};
 
     fn rows() -> Vec<CallRow> {

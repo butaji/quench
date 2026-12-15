@@ -1,6 +1,7 @@
 //! Standard streams: the terminal facts, `process.stdout`/`stderr` streams, their writes and ends, and `process._rawDebug`.
 
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::THIRD_ARGUMENT;
 use crate::{modules::js::node_state, modules::node_errors_shared_vm::throw_with_code};
 
@@ -26,26 +27,19 @@ pub(super) fn create_stream(
     let fd_value = context.number(fd as f64);
     install(context, stream, "fd", fd_value)?;
     let data = context.number(fd as f64);
-    let write = context.host_function_with_data(
-        crate::host::shared_vm::operation!("processStreamWrite"),
-        data,
-    )?;
+    let write = context.host_function_with_data(operation!("processStreamWrite"), data)?;
     install(context, stream, "write", write)?;
     // process.stdout/stderr are special Node streams: calling end() flushes
     // any final chunk, but it must not close the underlying process file
     // descriptor. Quench writes synchronously, so an end callback can run in
     // the next microtask after the final write has completed.
-    let end = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("processStdioEnd"),
-        "end",
-        stream,
-    )?;
+    let end =
+        context.host_function_named_with_data(operation!("processStdioEnd"), "end", stream)?;
     install(context, stream, "end", end)?;
     // Quench writes process stdio synchronously, so it has no native stream
     // handle whose reference state needs changing. Keep the Node stream API
     // shape available to callers which ref/unref stdio around IPC reads.
-    let reference =
-        context.host_function(crate::host::shared_vm::operation!("processStdioReference"))?;
+    let reference = context.host_function(operation!("processStdioReference"))?;
     install(context, stream, "ref", reference)?;
     install(context, stream, "unref", reference)?;
     Ok(stream)
@@ -111,10 +105,7 @@ fn queue_end_callback(
         return Ok(());
     }
     let pair = context.array_rooted(&[callback, stream])?;
-    let call = context.host_function_with_data(
-        crate::host::shared_vm::operation!("processStdioEndCallback"),
-        pair,
-    )?;
+    let call = context.host_function_with_data(operation!("processStdioEndCallback"), pair)?;
     context.queue_microtask_rooted(call, &[])?;
     Ok(())
 }

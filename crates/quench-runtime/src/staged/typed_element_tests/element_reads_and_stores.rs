@@ -33,10 +33,7 @@ fn a_read_leaves_past_the_elements_at_a_negative_index_and_for_a_kind_without_a_
         kind: ViewKind::Dynamic(Kind::BigInt64 as u64),
         within: false,
     };
-    let mut frame = Typed {
-        registers: [0, Value::integer(0).to_bits(), 0],
-        view,
-    };
+    let mut frame = typed_frame(view, [0, Value::integer(0).to_bits(), 0]);
     let heap = crate::heap::Heap::new();
     assert!(matches!(
         step(&mut Concrete::reading(&heap), &mut frame, READ),

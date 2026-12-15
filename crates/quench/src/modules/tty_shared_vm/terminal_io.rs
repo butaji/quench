@@ -2,6 +2,7 @@
 //! the window size it reports, and the cursor helpers that forward to `readline`.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The argument position of `_write`'s callback.
 const WRITE_CALLBACK_INDEX: usize = 2;
@@ -85,11 +86,7 @@ pub(crate) fn read(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     // SAFETY: poll reads and writes the one pollfd it is given.
     let count = unsafe { libc::poll(&mut ready, 1, 0) };
     if count <= 0 {
-        let retry = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("ttyReadRetry"),
-            "",
-            this,
-        )?;
+        let retry = c.host_function_named_with_data(operation!("ttyReadRetry"), "", this)?;
         let global = c.global_root()?;
         let delay = c.number(READ_POLL_INTERVAL_MS);
         call_method(c, global, "setTimeout", &[retry, delay])?;

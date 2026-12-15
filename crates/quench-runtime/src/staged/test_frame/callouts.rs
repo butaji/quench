@@ -1,16 +1,18 @@
 //! The property, element and call callouts of `TestFrame`, each answered as its `Hooks` say.
 
 use super::*;
+use crate::bytecode::Atom;
 use crate::staged::element_rows::ElementView;
 use crate::staged::plan::WordList;
 use crate::staged::property::Owner;
 use crate::staged::test_words::ANSWER;
 use crate::staged::{Entered, Invocation, RegisterList, Room, Shaped};
 
-impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
+impl<'p, F: Copy> PropertyFrame<Concrete<Arenas>> for TestFrame<'p, F> {
     type Plans = Option<&'p SitePlans>;
 
     fn plans(&self) -> Self::Plans {
+        self.plan_reads.set(self.plan_reads.get() + 1);
         self.plans
     }
 
@@ -18,13 +20,13 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
         self.hooks.value_type.unwrap_or(Type::ANY)
     }
 
-    fn proven_shape(&mut self, _stage: &mut Concrete, _owner: Owner) -> Option<ShapeId> {
+    fn proven_shape(&mut self, _stage: &mut Concrete<Arenas>, _owner: Owner) -> Option<ShapeId> {
         self.hooks.proven
     }
 
     fn prove_shape(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _owner: Owner,
         (shape, _): (ShapeId, Shaped<u64>),
         _direct: bool,
@@ -34,9 +36,9 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
 
     fn field_get_host(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _miss: (),
     ) -> Option<u64> {
@@ -45,9 +47,9 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
 
     fn field_add(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: u64,
         _miss: (),
@@ -57,9 +59,9 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
 
     fn field_store_host(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _object: u64,
-        _atom: u32,
+        _atom: Atom,
         _site: u16,
         _value: u64,
         _miss: (),
@@ -69,10 +71,10 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
 
     fn field_store_bound(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _owner: Owner,
         _object: u64,
-        _site: (u32, u16),
+        (_atom, _site): (Atom, u16),
         _value: (u64, Type),
         _miss: (),
     ) -> Option<()> {
@@ -81,7 +83,7 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
 
     fn entry_slot_store(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _site: u16,
         _value: u64,
         _miss: (),
@@ -91,7 +93,7 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
 
     fn delete_property(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _base: u64,
         _key: u64,
         strict: bool,
@@ -103,7 +105,7 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
 
     fn index_get_host(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _base: u64,
         _key: u64,
         _miss: (),
@@ -111,15 +113,19 @@ impl<'p, F: Copy> PropertyFrame<Concrete> for TestFrame<'p, F> {
         self.host_call("index_get_host").then_some(ANSWER)
     }
 
-    fn hoisted(&mut self, _stage: &mut Concrete, _lookup: FieldLookup) -> Option<u64> {
+    fn hoisted(&mut self, _stage: &mut Concrete<Arenas>, _lookup: FieldLookup) -> Option<u64> {
         self.hooks.field
     }
 }
 
-impl<'p, F: Copy> ElementFrame<Concrete> for TestFrame<'p, F> {
+impl<'p, F: Copy> ElementFrame<Concrete<Arenas>> for TestFrame<'p, F> {
+    fn rests_on_ordinary(&self) -> bool {
+        self.hooks.chain.is_some()
+    }
+
     fn kept_view(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _base: u64,
         _writable: bool,
     ) -> Option<ElementView<u64>> {
@@ -128,28 +134,28 @@ impl<'p, F: Copy> ElementFrame<Concrete> for TestFrame<'p, F> {
 
     fn proved_view(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _base: (Register, u64),
         _writable: bool,
     ) -> Option<DenseView<u64>> {
         self.hooks.span
     }
 
-    fn array_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.hooks.records.filter(|_| self.hooks.span.is_none())
+    fn array_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<()> {
+        (self.hooks.records && self.hooks.span.is_none()).then_some(())
     }
 
-    fn addition_records(&mut self, _stage: &mut Concrete) -> Option<u64> {
-        self.hooks.records
+    fn addition_records(&mut self, _stage: &mut Concrete<Arenas>) -> Option<()> {
+        self.hooks.records.then_some(())
     }
 
-    fn index_free_chain(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn index_free_chain(&mut self, _stage: &mut Concrete<Arenas>) -> Option<u64> {
         self.hooks.chain
     }
 
     fn array_store_gate(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<Arenas>,
         _base: u64,
         value: u64,
         _miss: (),
@@ -162,12 +168,12 @@ impl<'p, F: Copy> ElementFrame<Concrete> for TestFrame<'p, F> {
     }
 }
 
-impl<'p, F: Copy> CallFrame<Concrete> for TestFrame<'p, F> {
+impl<'p, F: Copy, A: Copy> CallFrame<Concrete<A>> for TestFrame<'p, F> {
     fn call_entry(&self, _site: &Invocation) -> CallEntry {
         self.hooks.entry.unwrap_or(CallEntry::Helper)
     }
 
-    fn call_registers(&mut self, _stage: &mut Concrete) -> Option<u64> {
+    fn call_registers(&mut self, _stage: &mut Concrete<A>) -> Option<u64> {
         self.hooks.calls.then(|| self.registers.as_ptr() as u64)
     }
 
@@ -184,7 +190,7 @@ impl<'p, F: Copy> CallFrame<Concrete> for TestFrame<'p, F> {
             .then(|| list.words(&self.hooks.constants))
     }
 
-    fn call_link(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<()> {
+    fn call_link(&mut self, _stage: &mut Concrete<A>, _miss: ()) -> Option<()> {
         if !self.hooks.calls {
             return None;
         }
@@ -194,7 +200,7 @@ impl<'p, F: Copy> CallFrame<Concrete> for TestFrame<'p, F> {
 
     fn call_native(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         native: NativeId,
         this: u64,
         (arguments, count): (u64, u16),
@@ -215,30 +221,30 @@ impl<'p, F: Copy> CallFrame<Concrete> for TestFrame<'p, F> {
         })
     }
 
-    fn call_result(&mut self, _stage: &mut Concrete, _site: &Invocation, value: u64) -> Option<()> {
+    fn call_result(&mut self, _stage: &mut Concrete<A>, _site: &Invocation, value: u64) -> Option<()> {
         self.hooks.calls.then(|| self.settled = Some(value))
     }
 
     fn call_method(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         receiver: u64,
-        atom: u32,
+        atom: Atom,
         site: u32,
         _miss: (),
     ) -> Option<u64> {
         if !self.hooks.calls {
             return None;
         }
-        self.loaded = Some((receiver, atom, site));
+        self.loaded = Some((receiver, atom.raw(), site));
         self.hooks.method
     }
 
-    fn call_receiver(&mut self, _stage: &mut Concrete, _constructor: u64) -> Option<u64> {
+    fn call_receiver(&mut self, _stage: &mut Concrete<A>, _constructor: u64) -> Option<u64> {
         self.hooks.calls.then(|| Value::integer(77).to_bits())
     }
 
-    fn call_room(&mut self, _stage: &mut Concrete, _miss: ()) -> Option<Room<u64>> {
+    fn call_room(&mut self, _stage: &mut Concrete<A>, _miss: ()) -> Option<Room<u64>> {
         if !self.hooks.calls {
             return None;
         }
@@ -253,7 +259,7 @@ impl<'p, F: Copy> CallFrame<Concrete> for TestFrame<'p, F> {
 
     fn call_enter(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         this: u64,
         _room: Room<u64>,
     ) -> Option<Entered<u64, ()>> {
@@ -270,7 +276,7 @@ impl<'p, F: Copy> CallFrame<Concrete> for TestFrame<'p, F> {
 
     fn call_settle(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         _site: &Invocation,
         _entered: Entered<u64, ()>,
         _room: Room<u64>,
@@ -281,7 +287,7 @@ impl<'p, F: Copy> CallFrame<Concrete> for TestFrame<'p, F> {
 
     fn call_helper(
         &mut self,
-        _stage: &mut Concrete,
+        _stage: &mut Concrete<A>,
         _site: &Invocation,
         direct: Option<u64>,
     ) -> Option<u64> {

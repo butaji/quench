@@ -459,7 +459,6 @@ impl Vm {
         if let Err(outcome) = self.admit_base_body(body, &code, parameters, caller) {
             return outcome;
         }
-        let _mark = quench_runtime::trace::CompileMark::begin("b-jit", "body", function, 0, || code.len());
         let Some(inputs) = self.folded_inputs(program, function, body, code, parameters, direct, key) else {
             return LaneBodyOutcome::Declined;
         };

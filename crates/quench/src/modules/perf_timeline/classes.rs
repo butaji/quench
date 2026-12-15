@@ -1,6 +1,7 @@
 //! The classes `build` exports: `PerformanceEntry` and its node, mark and measure subclasses,
 //! `PerformanceResourceTiming`, `PerformanceObserver` and the observer's entry list.
 use super::*;
+use crate::host::shared_vm::marked_operation;
 
 /// `value` kept in the group's data as `name`.
 fn share(c: &mut Context<'_>, name: &str, value: RootId) -> Result<(), RootedError> {
@@ -12,7 +13,7 @@ fn share(c: &mut Context<'_>, name: &str, value: RootId) -> Result<(), RootedErr
 const JSON_METHOD: [Member; 1] = [Member::Method(
     Method::named(
         "toJSON",
-        crate::host::shared_vm::marked_operation!("perfEntryToJson"),
+        marked_operation!("perfEntryToJson"),
         MethodData::Capture(0),
     )
     .with_length(0),
@@ -37,7 +38,7 @@ fn json_method(
 fn detail_getter(c: &mut Context<'_>, prototype: RootId, label: &'static str) -> Result<(), RootedError> {
     let members = [getter(
         "detail",
-        crate::host::shared_vm::marked_operation!("perfEntryDetail"),
+        marked_operation!("perfEntryDetail"),
         MethodData::Text(label),
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
@@ -48,7 +49,7 @@ pub(super) fn entry_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let entry = class(
         c,
         "PerformanceEntry",
-        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        marked_operation!("perfEntryConstructor"),
         0.0,
         None,
     )?;
@@ -58,7 +59,7 @@ pub(super) fn entry_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     define_inspect(
         c,
         entry_prototype,
-        crate::host::shared_vm::marked_operation!("perfEntryInspect"),
+        marked_operation!("perfEntryInspect"),
     )?;
     share(c, api::ENTRY_PROTOTYPE, entry_prototype)?;
     Ok(entry)
@@ -69,7 +70,7 @@ pub(super) fn node_entry_class(c: &mut Context<'_>, entry: RootId) -> Result<Roo
     let node_entry = class(
         c,
         "PerformanceNodeEntry",
-        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        marked_operation!("perfEntryConstructor"),
         0.0,
         Some(entry),
     )?;
@@ -85,7 +86,7 @@ pub(super) fn mark_class(c: &mut Context<'_>, entry: RootId) -> Result<RootId, R
     let mark = class(
         c,
         "PerformanceMark",
-        crate::host::shared_vm::marked_operation!("perfMarkConstructor"),
+        marked_operation!("perfMarkConstructor"),
         1.0,
         Some(entry),
     )?;
@@ -99,7 +100,7 @@ pub(super) fn measure_class(c: &mut Context<'_>, entry: RootId) -> Result<RootId
     let measure = class(
         c,
         "PerformanceMeasure",
-        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        marked_operation!("perfEntryConstructor"),
         0.0,
         Some(entry),
     )?;
@@ -126,7 +127,7 @@ pub(super) fn resource_class(c: &mut Context<'_>, entry: RootId) -> Result<RootI
     let resource = class(
         c,
         "PerformanceResourceTiming",
-        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        marked_operation!("perfEntryConstructor"),
         0.0,
         Some(entry),
     )?;
@@ -144,17 +145,17 @@ pub(super) fn resource_class(c: &mut Context<'_>, entry: RootId) -> Result<RootI
 const RESOURCE_HIDDEN_FIELDS: [Member; 3] = [
     getter(
         "name",
-        crate::host::shared_vm::marked_operation!("perfResourceName"),
+        marked_operation!("perfResourceName"),
         MethodData::Plain,
     ),
     getter(
         "startTime",
-        crate::host::shared_vm::marked_operation!("perfResourceStartTime"),
+        marked_operation!("perfResourceStartTime"),
         MethodData::Plain,
     ),
     getter(
         "duration",
-        crate::host::shared_vm::marked_operation!("perfResourceDuration"),
+        marked_operation!("perfResourceDuration"),
         MethodData::Plain,
     ),
 ];
@@ -162,7 +163,7 @@ const RESOURCE_HIDDEN_FIELDS: [Member; 3] = [
 /// `initiatorType`: an enumerable field reporting its own name.
 const RESOURCE_INITIATOR_FIELD: [Member; 1] = [getter(
     "initiatorType",
-    crate::host::shared_vm::marked_operation!("perfResourceField"),
+    marked_operation!("perfResourceField"),
     MethodData::Text("initiatorType"),
 )];
 
@@ -170,22 +171,22 @@ const RESOURCE_INITIATOR_FIELD: [Member; 1] = [getter(
 const RESOURCE_TRANSFER_MEMBERS: [Member; 4] = [
     getter(
         "transferSize",
-        crate::host::shared_vm::marked_operation!("perfResourceTransferSize"),
+        marked_operation!("perfResourceTransferSize"),
         MethodData::Plain,
     ),
     getter(
         "deliveryType",
-        crate::host::shared_vm::marked_operation!("perfResourceField"),
+        marked_operation!("perfResourceField"),
         MethodData::Text("deliveryType"),
     ),
     getter(
         "responseStatus",
-        crate::host::shared_vm::marked_operation!("perfResourceField"),
+        marked_operation!("perfResourceField"),
         MethodData::Text("responseStatus"),
     ),
     method(
         "toJSON",
-        crate::host::shared_vm::marked_operation!("perfResourceToJson"),
+        marked_operation!("perfResourceToJson"),
         0,
     ),
 ];
@@ -202,7 +203,7 @@ fn define_timing_getters(c: &mut Context<'_>, prototype: RootId) -> Result<(), R
         paths.push(c.array_rooted(&steps)?);
         members.push(getter(
             name,
-            crate::host::shared_vm::marked_operation!("perfResourceTiming"),
+            marked_operation!("perfResourceTiming"),
             MethodData::Capture(index),
         ));
     }
@@ -214,7 +215,7 @@ pub(super) fn observer_class(c: &mut Context<'_>) -> Result<RootId, RootedError>
     let observer = class(
         c,
         "PerformanceObserver",
-        crate::host::shared_vm::marked_operation!("perfObserverConstructor"),
+        marked_operation!("perfObserverConstructor"),
         1.0,
         None,
     )?;
@@ -224,7 +225,7 @@ pub(super) fn observer_class(c: &mut Context<'_>) -> Result<RootId, RootedError>
     define_inspect(
         c,
         observer_prototype,
-        crate::host::shared_vm::marked_operation!("perfObserverInspect"),
+        marked_operation!("perfObserverInspect"),
     )?;
     define_supported_entry_types(c, observer)?;
     Ok(observer)
@@ -234,7 +235,7 @@ pub(super) fn observer_class(c: &mut Context<'_>) -> Result<RootId, RootedError>
 /// shared list.
 const SUPPORTED_TYPES_GETTER: [Member; 1] = [getter(
     "supportedEntryTypes",
-    crate::host::shared_vm::marked_operation!("perfObserverSupportedTypes"),
+    marked_operation!("perfObserverSupportedTypes"),
     MethodData::Plain,
 )];
 
@@ -254,7 +255,7 @@ pub(super) fn observer_entry_list_class(c: &mut Context<'_>) -> Result<RootId, R
     let list = class(
         c,
         "PerformanceObserverEntryList",
-        crate::host::shared_vm::marked_operation!("perfEntryConstructor"),
+        marked_operation!("perfEntryConstructor"),
         0.0,
         None,
     )?;
@@ -264,7 +265,7 @@ pub(super) fn observer_entry_list_class(c: &mut Context<'_>) -> Result<RootId, R
     define_inspect(
         c,
         list_prototype,
-        crate::host::shared_vm::marked_operation!("perfListInspect"),
+        marked_operation!("perfListInspect"),
     )?;
     share(c, api::LIST_PROTOTYPE, list_prototype)?;
     Ok(list)

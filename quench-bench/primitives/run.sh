@@ -2,7 +2,7 @@
 # Per-primitive cost across engines: Quench modes and C under callgrind (Ir), and every engine
 # (Quench modes, C, Node, Bun) under a wall-clock/peak-RSS run.
 # Usage: run.sh QUENCH_BINARY [fixture...]     (fixture = name without .js; default: all of ALL)
-# Table 1, Ir per op: (Ir(N=6) - Ir(N=2)) / 4 / OPS_PER_ITER, callgrind as tools/tier-ir.sh.
+# Table 1, Ir per op: (Ir(N=6) - Ir(N=2)) / 4 / OPS_PER_ITER, callgrind.
 #   p0_hello has OPS_PER_ITER=0: its cell is total Ir at N=2 (startup) instead.
 #   FAIL: a compiled mode (b-jit, u-jit, default) has more Ir per op than no-jit.
 # Table 2: wall seconds and peak RSS at N=6, best of WALL_RUNS sequential runs per engine (a startup fixture: best of START_RUNS, in ms,
@@ -90,7 +90,7 @@ job() { # fixture engine N kind(cg|time)
     *) echo "job: unknown engine $e" >&2; return 2 ;;
   esac
   if [ "$k" = cg ]; then
-    # Exact counts: synchronous codegen and no ASLR (see tools/tier-ir.sh); the timed runs stay as shipped. A
+    # Exact counts: synchronous codegen and no ASLR; the timed runs stay as shipped. A
     # startup fixture runs no compiled code, and its start under a development switch maps no startup image.
     local dev=(QUENCH_DEV=sync-compile); [ "$(ops_of "$f")" = 0 ] && dev=()
     local profile=(fixed_env "${envs[@]}" "${dev[@]}" $PIDNS setarch -R valgrind)

@@ -8,6 +8,7 @@ use crate::modules::js::{
     FOURTH_ARGUMENT, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "state/accessors.rs"]
 mod accessors;
@@ -195,7 +196,7 @@ pub(crate) fn writable_state(c: &mut Context<'_>, this: RootId, args: &[RootId])
     put_number(c, this, "corked", 0.0)?;
     let onwrite = closure(
         c,
-        crate::host::shared_vm::operation!("streamOnWrite"),
+        operation!("streamOnWrite"),
         "bound onwrite",
         &[stream],
     )?;

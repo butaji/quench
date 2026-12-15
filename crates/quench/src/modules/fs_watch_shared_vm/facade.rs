@@ -4,6 +4,7 @@
 
 use crate::modules::js::{Context, Outcome, get, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "facade/recursive_class.rs"]
 mod recursive_class;
@@ -40,7 +41,7 @@ fn bound(c: &mut Context<'_>, native: RootId, values: &[RootId], name: &str) -> 
     captured.extend_from_slice(values);
     let environment = c.array_rooted(&captured)?;
     c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsWatchBoundCall"),
+        operation!("fsWatchBoundCall"),
         name,
         environment,
     )
@@ -67,7 +68,7 @@ pub(crate) fn make_iterator(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> 
         "Symbol.asyncIterator",
     )?;
     let identity = c.host_function_named(
-        crate::host::shared_vm::operation!("fsDirIteratorSelf"),
+        operation!("fsDirIteratorSelf"),
         "[Symbol.asyncIterator]",
     )?;
     c.set_property_rooted(iterator, key, identity, iterator)?;
@@ -87,7 +88,7 @@ fn receiver_method(
     captured.extend_from_slice(bound);
     let environment = c.array_rooted(&captured)?;
     let method = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsWatchReceiverCall"),
+        operation!("fsWatchReceiverCall"),
         key,
         environment,
     )?;
@@ -160,7 +161,7 @@ pub(crate) fn watch_api(c: &mut Context<'_>) -> Outcome {
     let api = c.object_rooted()?;
     let (watcher, prototype) = emitter_class(
         c,
-        crate::host::shared_vm::operation!("fsWatcherConstruct"),
+        operation!("fsWatcherConstruct"),
         "FSWatcher",
     )?;
     let yes = c.boolean(true);
@@ -169,19 +170,19 @@ pub(crate) fn watch_api(c: &mut Context<'_>) -> Outcome {
         c,
         prototype,
         "close",
-        crate::host::shared_vm::operation!("fsWatchClose"),
+        operation!("fsWatchClose"),
         &[],
     )?;
     ref_methods(
         c,
         prototype,
-        crate::host::shared_vm::operation!("fsWatchRef"),
+        operation!("fsWatchRef"),
         yes,
         no,
     )?;
     put(c, api, "FSWatcher", watcher)?;
     event_class(c, api, yes, no)?;
-    let watch = c.host_function_named(crate::host::shared_vm::operation!("fsWatch"), "watch")?;
+    let watch = c.host_function_named(operation!("fsWatch"), "watch")?;
     put(c, api, "watch", watch)?;
     let recursive = recursive_api(c)?;
     put(c, api, "recursive", recursive)?;
@@ -198,7 +199,7 @@ fn event_class(
     no: RootId,
 ) -> Result<(), RootedError> {
     let event = c.host_constructor_named(
-        crate::host::shared_vm::operation!("fsEventConstruct"),
+        operation!("fsEventConstruct"),
         "FSEvent",
     )?;
     let prototype = get(c, event, "prototype")?;
@@ -206,13 +207,13 @@ fn event_class(
         c,
         prototype,
         "close",
-        crate::host::shared_vm::operation!("fsWatchHandleClose"),
+        operation!("fsWatchHandleClose"),
         &[],
     )?;
     ref_methods(
         c,
         prototype,
-        crate::host::shared_vm::operation!("fsWatchHandleRef"),
+        operation!("fsWatchHandleRef"),
         yes,
         no,
     )?;
@@ -220,7 +221,7 @@ fn event_class(
         c,
         prototype,
         "hasRef",
-        crate::host::shared_vm::operation!("fsWatchHandleHasRef"),
+        operation!("fsWatchHandleHasRef"),
         &[],
     )?;
     handle_initialized(c, prototype)?;
@@ -229,12 +230,12 @@ fn event_class(
 
 /// The `initialized` accessor: `fsWatchHandleInitialized` run on the receiver.
 fn handle_initialized(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
-    let native = c.host_function(crate::host::shared_vm::operation!(
+    let native = c.host_function(operation!(
         "fsWatchHandleInitialized"
     ))?;
     let environment = c.array_rooted(&[native])?;
     let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("fsWatchReceiverCall"),
+        operation!("fsWatchReceiverCall"),
         "get initialized",
         environment,
     )?;
@@ -257,7 +258,7 @@ fn make_iterator_function(
     let finish = c.host_function(finish)?;
     let natives = c.array_rooted(&[next, finish])?;
     c.host_function_with_data(
-        crate::host::shared_vm::operation!("fsWatchMakeIterator"),
+        operation!("fsWatchMakeIterator"),
         natives,
     )
 }
@@ -276,7 +277,7 @@ fn promise_api(c: &mut Context<'_>) -> Outcome {
     }
     let error = get(c, global, "Error")?;
     let abort = c.host_constructor_named(
-        crate::host::shared_vm::operation!("fsEventConstruct"),
+        operation!("fsEventConstruct"),
         "AbortError",
     )?;
     let prototype = get(c, abort, "prototype")?;
@@ -286,8 +287,8 @@ fn promise_api(c: &mut Context<'_>) -> Outcome {
     put(c, api, "AbortError", abort)?;
     let make_iterator = make_iterator_function(
         c,
-        crate::host::shared_vm::operation!("fsPromiseWatchNext"),
-        crate::host::shared_vm::operation!("fsPromiseWatchReturn"),
+        operation!("fsPromiseWatchNext"),
+        operation!("fsPromiseWatchReturn"),
     )?;
     put(c, api, "makeIterator", make_iterator)?;
     Ok(api)
@@ -298,23 +299,23 @@ pub(crate) fn stat_watch_api(c: &mut Context<'_>) -> Outcome {
     let api = c.object_rooted()?;
     let (watcher, prototype) = emitter_class(
         c,
-        crate::host::shared_vm::operation!("fsStatWatcherConstruct"),
+        operation!("fsStatWatcherConstruct"),
         "StatWatcher",
     )?;
     let start =
-        c.host_function_named(crate::host::shared_vm::operation!("fsWatchNoop"), "start")?;
+        c.host_function_named(operation!("fsWatchNoop"), "start")?;
     put(c, prototype, "start", start)?;
     let yes = c.boolean(true);
     let no = c.boolean(false);
     stat_watcher_methods(c, prototype, yes, no)?;
     put(c, api, "StatWatcher", watcher)?;
     let watch = c.host_function_named(
-        crate::host::shared_vm::operation!("fsStatWatch"),
+        operation!("fsStatWatch"),
         "watchFile",
     )?;
     put(c, api, "watchFile", watch)?;
     let unwatch = c.host_function_named(
-        crate::host::shared_vm::operation!("fsStatUnwatch"),
+        operation!("fsStatUnwatch"),
         "unwatchFile",
     )?;
     put(c, api, "unwatchFile", unwatch)?;
@@ -332,13 +333,13 @@ fn stat_watcher_methods(
         c,
         prototype,
         "stop",
-        crate::host::shared_vm::operation!("fsStatWatchStop"),
+        operation!("fsStatWatchStop"),
         &[],
     )?;
     ref_methods(
         c,
         prototype,
-        crate::host::shared_vm::operation!("fsStatWatchRef"),
+        operation!("fsStatWatchRef"),
         yes,
         no,
     )

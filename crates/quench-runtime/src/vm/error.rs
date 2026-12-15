@@ -24,7 +24,7 @@ const CALL_SITE_METHODS: &[(&str, Native)] = &[
     ("toString", Native::CallSiteToString),
 ];
 
-const ERROR_CONSTRUCTORS: &[(&str, Native)] = &[
+pub(super) const ERROR_CONSTRUCTORS: &[(&str, Native)] = &[
     ("Error", Native::Error),
     ("AggregateError", Native::AggregateError),
     ("SuppressedError", Native::SuppressedError),

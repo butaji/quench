@@ -56,24 +56,14 @@ pub(in crate::vm) struct LegacyRegExpSnapshot(LegacyStatics);
 
 impl Vm {
     pub(in crate::vm) fn snapshot_regexp_legacy(&self) -> LegacyRegExpSnapshot {
-        match self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
-        {
+        match self.regexp_record() {
             Some(state) => LegacyRegExpSnapshot(state.legacy.clone()),
             None => LegacyRegExpSnapshot(LegacyStatics::EMPTY),
         }
     }
 
     pub(in crate::vm) fn restore_regexp_legacy(&mut self, snapshot: LegacyRegExpSnapshot) {
-        if let Some(state) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get_mut(&self.realm.globals)
-        {
+        if let Some(state) = self.regexp_record_mut() {
             state.legacy = snapshot.0;
         }
     }
@@ -180,12 +170,7 @@ impl Vm {
     pub(in crate::vm) fn regexp_legacy_text(&mut self, selector: Atom) -> Option<JsString> {
         self.resolve_regexp_legacy_match();
         let name = self.atom_name(selector);
-        let state = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
-            .expect("active realm has RegExp intrinsics");
+        let state = self.expect_regexp_record();
         if matches!(name, "input" | "$_") {
             state.legacy.input()
         } else {
@@ -224,13 +209,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         self.require_regexp_constructor_receiver(p, receiver)?;
         let value = self.coerce_js_string(p, args.first().copied().unwrap_or(Value::UNDEFINED))?;
-        self.realm
-            .intrinsics
-            .regexp_intrinsics
-            .get_mut(&self.realm.globals)
-            .expect("active realm has RegExp intrinsics")
-            .legacy
-            .input_override = Some(value);
+        self.expect_regexp_record_mut().legacy.input_override = Some(value);
         Ok(Value::UNDEFINED)
     }
 
@@ -242,12 +221,7 @@ impl Vm {
             matcher,
             start,
             ..
-        }) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
-            .map(|state| state.legacy.last.clone())
+        }) = self.regexp_record().map(|state| state.legacy.last.clone())
         else {
             return;
         };
@@ -256,12 +230,7 @@ impl Vm {
             .find_in_subject(&subject, start)
             .next()
             .expect("a pending legacy match begins at its start");
-        if let Some(state) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get_mut(&self.realm.globals)
-        {
+        if let Some(state) = self.regexp_record_mut() {
             state.legacy.last = LegacyRegExpMatch::Matched { input, matched };
         }
     }
@@ -333,11 +302,7 @@ impl Vm {
         &mut self,
         owner: crate::heap::RegExpLegacyOwner,
     ) -> Option<&mut LegacyStatics> {
-        let state = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get_mut(&self.realm.globals)?;
+        let state = self.regexp_record_mut()?;
         // Constructors are objects, whose SameValue is identity.
         matches!(owner, crate::heap::RegExpLegacyOwner::Enabled(constructor) if constructor == state.constructor)
             .then_some(&mut state.legacy)
@@ -351,12 +316,7 @@ impl Vm {
         input: JsString,
         matched: impl FnOnce(JsString) -> LegacyRegExpMatch,
     ) {
-        let state = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get_mut(&self.realm.globals)
-            .expect("active realm has RegExp intrinsics");
+        let state = self.expect_regexp_record_mut();
         // Constructors are objects, whose SameValue is identity.
         if owner.constructor() == state.constructor {
             match owner {

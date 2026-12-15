@@ -4,6 +4,7 @@ use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_e
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The capture slot that holds an abort's kill signal.
 const KILL_SIGNAL_CAPTURE: usize = 2;
@@ -66,7 +67,7 @@ fn reference(c: &mut Context<'_>, this: RootId, referenced: bool) -> Outcome {
     let referenced = c.boolean(referenced);
     invoke(
         c,
-        crate::host::shared_vm::operation!("childProcessReference"),
+        operation!("childProcessReference"),
         &[this, referenced],
     )?;
     Ok(c.undefined())
@@ -83,7 +84,7 @@ pub(crate) fn unreference_method(c: &mut Context<'_>, this: RootId, _: &[RootId]
 pub(crate) fn dispose_method(c: &mut Context<'_>, this: RootId, _: &[RootId]) -> Outcome {
     invoke(
         c,
-        crate::host::shared_vm::operation!("childProcessDispose"),
+        operation!("childProcessDispose"),
         &[this],
     )?;
     Ok(c.undefined())
@@ -94,7 +95,7 @@ pub(crate) fn dispose_method(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
 pub(super) fn exited(c: &mut Context<'_>, this: RootId, value: RootId, value2: RootId) -> Done {
     invoke(
         c,
-        crate::host::shared_vm::operation!("childProcessPrepareExit"),
+        operation!("childProcessPrepareExit"),
         &[this, value, value2],
     )?;
     let timer = get(c, this, TIMEOUT_TIMER)?;
@@ -115,7 +116,7 @@ pub(super) fn exited(c: &mut Context<'_>, this: RootId, value: RootId, value2: R
     let id = get(c, this, CHILD_ID)?;
     invoke(
         c,
-        crate::host::shared_vm::operation!("childProcessFlushStdio"),
+        operation!("childProcessFlushStdio"),
         &[id],
     )?;
     Ok(())
@@ -145,7 +146,7 @@ pub(super) fn subscribe_abort(
     }
     let abort = closure(
         c,
-        crate::host::shared_vm::operation!("childProcessAbort"),
+        operation!("childProcessAbort"),
         &[this, signal, kill_signal],
     )?;
     install_members(
@@ -189,7 +190,7 @@ pub(super) fn subscribe_timeout(
     if timed && !failed {
         let expire = closure(
             c,
-            crate::host::shared_vm::operation!("childProcessTimeout"),
+            operation!("childProcessTimeout"),
             &[this, kill_signal],
         )?;
         let global = c.global_root()?;
@@ -206,7 +207,7 @@ pub(crate) fn abort(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outcome {
     let error = abort_error(c, ABORTED, AbortLayout::NameCode, Some(Cause::EnumerableReason(signal)), None)?;
     let report = closure(
         c,
-        crate::host::shared_vm::operation!("childProcessReportError"),
+        operation!("childProcessReportError"),
         &[child, error],
     )?;
     c.queue_microtask_rooted(report, &[])?;

@@ -2,8 +2,7 @@
 
 mod support;
 
-use quench_stack::verdict::Verdict;
-use support::{observe_node_source, observe_source};
+use support::matches_node;
 
 /// A warmed for-of or destructuring step over built-in iterators (arrays with holes, a hole a
 /// prototype fills, arrays mutated under the loop, Map, Set, String, keys and entries, typed arrays,
@@ -11,10 +10,7 @@ use support::{observe_node_source, observe_source};
 /// a custom iterator closed by `break`, a throw out of the body), print what Node prints.
 #[test]
 fn warmed_iteration_steps_keep_iteration_semantics() {
-    let source = include_str!("../../../tests/lanes/for-of-in-place-steps.js");
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+    matches_node(include_str!(
+        "../../../tests/lanes/for-of-in-place-steps.js"
+    ));
 }

@@ -15,6 +15,7 @@ use std::{
     net::SocketAddr,
     rc::Rc,
 };
+use crate::host::shared_vm::operation;
 #[path = "udp_binding/lifecycle.rs"]
 mod lifecycle;
 #[path = "udp_binding/options.rs"]
@@ -44,7 +45,8 @@ pub(crate) use socket_ops::{
     recv_start, recv_stop, reference, sock_name,
 };
 pub(crate) use teardown::cleanup;
-use wrap::{address, id, status, uint32_value};
+use wrap::{address, id, uint32_value};
+use crate::modules::handle_state::{errno_status, status};
 pub(crate) use wrap::{construct, identity, send_wrap};
 #[derive(Default)]
 pub(crate) struct State {
@@ -69,6 +71,11 @@ struct SendBrand {
     weak: HostWeakRoot,
     resource: Rc<Cell<Option<u64>>>,
 }
+impl crate::modules::weak_entries::HasIdentity for SendBrand {
+    fn identity(&self) -> HostWeakRoot {
+        self.weak
+    }
+}
 enum Closed {
     WaitingNativeClose {
         handle: Option<RootId>,
@@ -86,7 +93,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0binding:udp_wrap", |c| {
         let b = c.object_rooted()?;
         let constructor =
-            c.host_constructor_named(crate::host::shared_vm::operation!("udpConstruct"), "UDP")?;
+            c.host_constructor_named(operation!("udpConstruct"), "UDP")?;
         crate::modules::js::memo(
             c,
             "\0native:UDPConstructor",
@@ -132,7 +139,7 @@ fn bind(
         .get_mut(&id)
         .ok_or_else(|| std::io::Error::from_raw_os_error(libc::EBADF))
         .and_then(|s| s.io.bind(address, flags));
-    Ok(status(c, result))
+    Ok(status(c, result, libc::EIO))
 }
 pub(crate) fn bind4(c: &mut Context<'_>, r: RootId, a: &[RootId]) -> Result<RootId, RootedError> {
     bind(c, r, a, false)
@@ -204,7 +211,7 @@ fn settle_send(
         }
         Err((token, error)) => {
             release_send_token(c, token);
-            Ok(status(c, Err(error)))
+            Ok(status(c, Err(error), libc::EIO))
         }
         Ok(Submission::Asynchronous) => {
             admit_async_send(c, shared, id, request)?;
@@ -323,7 +330,7 @@ fn queued_send(
     }
     let resource = copy_root(runtime, token.request)?;
     let callback = runtime
-        .host_function(crate::host::shared_vm::operation!("udpDeliverSend"))
+        .host_function(operation!("udpDeliverSend"))
         .map_err(|e| e.to_string())?;
     let args = send_args(runtime, status, size);
     shared.borrow_mut().scheduler.queue_shared_next_tick(
@@ -338,9 +345,7 @@ fn queued_send(
 }
 /// The errno-style status of a completed send: zero on success.
 fn send_status(result: std::io::Result<usize>) -> i32 {
-    result
-        .err()
-        .map_or(0, |e| -e.raw_os_error().unwrap_or(libc::EIO))
+    result.err().map_or(0, |e| errno_status(&e, libc::EIO))
 }
 
 pub(crate) fn poll(
@@ -474,7 +479,7 @@ fn report_buffer_size_error(
     error: std::io::Error,
     recv: bool,
 ) -> Result<RootId, RootedError> {
-    let errno = -error.raw_os_error().unwrap_or(libc::EIO);
+    let errno = errno_status(&error, libc::EIO);
     let number = c.number(errno as f64);
     define_data(c, ctx, &[(Key::Name("errno"), number)], Attrs::ENUMERABLE)?;
     let code = c.string_rooted(&super::util_system_error_shared_vm::system_error_name(

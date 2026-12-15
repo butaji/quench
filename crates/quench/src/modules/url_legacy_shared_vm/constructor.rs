@@ -1,9 +1,10 @@
 //! The `Url` class (lib/url.js): made once per realm, with its prototype methods, and the
 //! constructor that writes an empty `Url` object.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::define_value;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attrs};
 use crate::modules::js::memo;
+use crate::host::shared_vm::operation;
 
 /// The `Url` class, made once.
 const URL_CLASS: &str = "\0node/url/Url";
@@ -16,12 +17,11 @@ pub(crate) fn class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("urlLegacyConstruct"),
+        operation!("urlLegacyConstruct"),
         "Url",
     )?;
-    let key = c.string_rooted("length");
     let zero = c.number(0.0);
-    define_data(c, class, &[(Key::Rooted(key), zero)], Attrs::CONFIGURABLE)?;
+    define_value(c, class, "length", zero, Attrs::CONFIGURABLE)?;
     let prototype = get(c, class, "prototype")?;
     define_prototype_methods(c, prototype)?;
     Ok(class)
@@ -30,38 +30,16 @@ fn build_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// The prototype methods of `Url`, each with its `length`.
 fn define_prototype_methods(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedError> {
     for (name, operation_name, length) in [
-        (
-            "parse",
-            crate::host::shared_vm::operation!("urlLegacyParseMethod"),
-            PARSE_LENGTH,
-        ),
-        (
-            "format",
-            crate::host::shared_vm::operation!("urlLegacyFormatMethod"),
-            0.0,
-        ),
-        (
-            "resolve",
-            crate::host::shared_vm::operation!("urlLegacyResolveMethod"),
-            1.0,
-        ),
-        (
-            "resolveObject",
-            crate::host::shared_vm::operation!("urlLegacyResolveObjectMethod"),
-            1.0,
-        ),
-        (
-            "parseHost",
-            crate::host::shared_vm::operation!("urlLegacyParseHostMethod"),
-            0.0,
-        ),
+        ("parse", operation!("urlLegacyParseMethod"), PARSE_LENGTH),
+        ("format", operation!("urlLegacyFormatMethod"), 0.0),
+        ("resolve", operation!("urlLegacyResolveMethod"), 1.0),
+        ("resolveObject", operation!("urlLegacyResolveObjectMethod"), 1.0),
+        ("parseHost", operation!("urlLegacyParseHostMethod"), 0.0),
     ] {
         let function = c.host_function_named(operation_name, name)?;
-        let key = c.string_rooted("length");
         let length = c.number(length);
-        define_data(c, function, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
-        let key = c.string_rooted(name);
-        define_data(c, prototype, &[(Key::Rooted(key), function)], Attrs::ENUMERABLE)?;
+        define_value(c, function, "length", length, Attrs::CONFIGURABLE)?;
+        define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
     }
     Ok(())
 }

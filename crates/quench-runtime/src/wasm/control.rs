@@ -473,17 +473,7 @@ impl Lowering<'_> {
     fn patch_jump(&mut self, pc: usize, target: usize) -> Result<(), Diagnostic> {
         let target =
             u32::try_from(target).map_err(|_| self.control_error(WasmUnsupported::JumpTargetTooLarge))?;
-        if self.code[pc].is_wide() {
-            let index = self.code[pc].wide_index();
-            self.wide[index].set_jump_target(target);
-        } else if !self.code[pc].try_set_jump_target(target) {
-            let mut instruction = self.code[pc].as_wide();
-            instruction.set_jump_target(target);
-            let marker = Instr::wide(self.wide.len())
-                .ok_or_else(|| self.control_error(WasmUnsupported::ResidualTooLarge))?;
-            self.wide.push(instruction);
-            self.code[pc] = marker;
-        }
-        Ok(())
+        crate::bytecode::patch_at(&mut self.code, &mut self.wide, pc, target)
+            .map_err(|()| self.control_error(WasmUnsupported::ResidualTooLarge))
     }
 }

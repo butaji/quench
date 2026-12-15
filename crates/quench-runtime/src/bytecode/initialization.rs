@@ -81,23 +81,6 @@ impl Algebra for PlainFrameStores<'_> {
     }
 }
 
-/// The slots a `InitializeTdz` opens, the dead zone `initialized_locals` starts from.
-struct DeadZoneSlots(BitSet);
-
-impl Algebra for DeadZoneSlots {
-    type Out = BitSet;
-
-    fn instr(&mut self, _pc: usize, instruction: WideInstruction) {
-        if instruction.op().traits().has(Traits::TDZ_INITIALIZE) {
-            self.0.insert(instruction.local_slot());
-        }
-    }
-
-    fn finish(self) -> BitSet {
-        self.0
-    }
-}
-
 impl Function {
     /// Frame slots that can start without a value in SSA. The same analysis
     /// used for register promotion must prove a store before every read,
@@ -120,22 +103,6 @@ impl Function {
         ))
     }
 
-    /// The definite-initialization edge fact of this function's local slots (`Initialized`): a slot no
-    /// `InitializeTdz` names starts initialized (`undefined`) and stays so; a slot one names is initialized
-    /// where no read can reach it while maybe-uninitialized (`initialized_before_reads`).
-    pub fn initialized_locals(&self, superinstructions: &[Superinstruction]) -> Initialized {
-        let dead_zone = fold(self, DeadZoneSlots(BitSet::new(usize::from(self.locals))));
-        let initialized = initialized_before_reads(
-            self,
-            superinstructions,
-            &dead_zone,
-            &BitSet::default(),
-            &FlowCell::new(),
-        );
-        Initialized(BitSet::from_fn(usize::from(self.locals), |slot| {
-            !dead_zone.contains(slot) || initialized.contains(slot)
-        }))
-    }
 }
 
 /// The basic blocks of a function's control flow, built on the first analysis that needs them

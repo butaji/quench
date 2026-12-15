@@ -19,7 +19,7 @@ use super::call_plan::{CallForm, CallShape, DirectFacts};
 use super::callees::{Callees, chains};
 use super::*;
 use crate::compiled::Refusal;
-use quench_bjit::call_record::CallRecord;
+use quench_facts::call_record::CallRecord;
 use quench_bjit::{HOLES, padded_holes};
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::Function;

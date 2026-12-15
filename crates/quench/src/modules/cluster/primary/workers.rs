@@ -3,6 +3,7 @@
 //! and the callbacks waiting for the last worker.
 use super::servers::remove_handles;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The signal `worker.destroy()` sends when none is given.
 const DEFAULT_SIGNAL: &str = "SIGTERM";
@@ -108,12 +109,7 @@ pub(crate) fn disconnect(
     });
     let undefined = c.undefined();
     if workers.is_empty() {
-        let fire = function(
-            c,
-            crate::host::shared_vm::operation!("clusterDisconnectedAll"),
-            "",
-            undefined,
-        )?;
+        let fire = function(c, operation!("clusterDisconnectedAll"), "", undefined)?;
         next_tick(c, fire, undefined, &[])?;
     }
     for worker in workers {

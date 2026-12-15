@@ -16,6 +16,7 @@ use crate::modules::js::{
 };
 use crate::modules::stream_shared_vm::{next_tick, number, put_bool, put_number, truthy_member};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 /// The writes in a row that may make no progress before a write fails.
 const MAX_WRITE_RETRIES: f64 = 5.0;
@@ -110,7 +111,7 @@ fn write_all(
     let retries = c.number(retries);
     let done = closure(
         c,
-        crate::host::shared_vm::operation!("fsStreamsWriteWritten"),
+        operation!("fsStreamsWriteWritten"),
         "",
         &[stream, data, position, callback, retries],
     )?;
@@ -225,7 +226,7 @@ fn write_remaining(
 fn write_finished(c: &mut Context<'_>, stream: RootId, callback: RootId) -> Outcome {
     closure(
         c,
-        crate::host::shared_vm::operation!("fsStreamsWriteDone"),
+        operation!("fsStreamsWriteDone"),
         "",
         &[stream, callback],
     )

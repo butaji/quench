@@ -276,12 +276,7 @@ impl Vm {
         property_key: Value,
         atom: Option<Atom>,
     ) -> Result<bool, JsError> {
-        if self.heap.array(input).is_some()
-            || matches!(
-                self.heap.get(input),
-                Some(Cell::Proxy { .. } | Cell::TypedArray { .. })
-            )
-        {
+        if self.heap.array(input).is_some() || self.is_proxy_or_typed_array(input) {
             let descriptor = self.object_get_own_property_descriptor(p, &[input, property_key])?;
             return Ok(!descriptor.is_undefined()
                 && self.descriptor_flag(descriptor, self.atom.runtime.enumerable));

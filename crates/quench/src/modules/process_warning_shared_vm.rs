@@ -3,6 +3,7 @@
 
 use std::cell::Cell;
 use std::io::Write;
+use crate::host::shared_vm::operation;
 
 use crate::modules::js::{get, is_undefined, node_state, Context};
 use quench_runtime::{RootId, RootedError};
@@ -67,7 +68,7 @@ pub(crate) fn prepare(_: &mut Context<'_>) -> Result<(), RootedError> {
 /// `process.emitWarning`.
 pub(crate) fn emit_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.host_function_named(
-        crate::host::shared_vm::operation!("processEmitWarning"),
+        operation!("processEmitWarning"),
         "emitWarning",
     )
 }
@@ -75,7 +76,7 @@ pub(crate) fn emit_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// The default `warning` listener.
 pub(crate) fn on_warning(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.host_function_named(
-        crate::host::shared_vm::operation!("processOnWarning"),
+        operation!("processOnWarning"),
         "onWarning",
     )
 }
@@ -100,7 +101,7 @@ pub(crate) fn emit(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Result<Ro
         return Ok(undefined);
     }
     let dispatch = c.host_function_with_data(
-        crate::host::shared_vm::operation!("processEmitWarningEvent"),
+        operation!("processEmitWarningEvent"),
         warning,
     )?;
     super::shared_event_loop::queue_next_tick(c, dispatch, undefined, &[])?;

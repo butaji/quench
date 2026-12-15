@@ -2,12 +2,6 @@
 
 use super::*;
 
-const NATIVE_TLS_CLIENT_EXCHANGES_ENCRYPTED_BYTES_WITH_INDEPENDENT_NODE_PEER_SOURCE: &str = r#"
-const tls=require('tls'),fs=require('fs'),path=require('path');const root=process.env.QUENCH_TLS_PEER_ROOT;
-const server=tls.createServer({key:fs.readFileSync(path.join(root,'test/fixtures/keys/agent1-key.pem')),cert:fs.readFileSync(path.join(root,'test/fixtures/keys/agent1-cert.pem'))},socket=>{socket.on('error',()=>{});socket.on('data',chunk=>socket.write(chunk));socket.on('end',()=>socket.end());});
-server.on('tlsClientError',()=>{});server.listen(0,'127.0.0.1',()=>console.log(server.address().port));setTimeout(()=>process.exit(0),30000);
-"#;
-
 struct TlsPeer(std::process::Child);
 
 impl Drop for TlsPeer {
@@ -24,7 +18,7 @@ fn native_tls_client_exchanges_encrypted_bytes_with_independent_node_peer() {
         Command::new("node")
             .args([
                 "-e",
-                NATIVE_TLS_CLIENT_EXCHANGES_ENCRYPTED_BYTES_WITH_INDEPENDENT_NODE_PEER_SOURCE,
+                child_source!("native_tls_client_exchanges_encrypted_bytes_with_independent_node_peer.js"),
             ])
             .env("QUENCH_TLS_PEER_ROOT", &fixtures)
             .stdout(std::process::Stdio::piped())
@@ -53,53 +47,31 @@ fn native_tls_client_exchanges_encrypted_bytes_with_independent_node_peer() {
 
 fn tls_client_secure_source(port: u16) -> String {
     format!(
-        r#"
-const tls=require('tls'),net=require('net');const socket=tls.connect({{port:{port},host:'127.0.0.1',rejectUnauthorized:false}});let result=[];
-socket.once('secureConnect',()=>{{console.log(JSON.stringify([socket instanceof tls.TLSSocket,socket instanceof net.Socket,socket.encrypted,socket.secureConnecting,socket.authorized,socket.authorizationError,socket.getProtocol()]));socket.end(Buffer.from([0,1,2,127,128,255,10,13]));}});
-socket.on('data',chunk=>result.push(chunk));socket.on('end',()=>console.log(JSON.stringify(Array.from(Buffer.concat(result)))));
-socket.on('error',error=>{{console.log(JSON.stringify(['error',error.name,error.code,error.message]));process.exitCode=1}});
-"#
+        child_source!("tls_client_secure_source.js")
     )
 }
 
 fn tls_client_trusted_source(port: u16) -> String {
     format!(
-        r#"
-const tls=require('tls'),fs=require('fs');const ca=fs.readFileSync(process.env.QUENCH_TLS_PEER_ROOT+'/test/fixtures/keys/ca1-cert.pem');
-const socket=tls.connect({{port:{port},host:'127.0.0.1',servername:'agent1',ca}});let text='';
-socket.on('secureConnect',()=>{{const cert=socket.getPeerCertificate();console.log(JSON.stringify([socket.authorized,socket.authorizationError,cert.subject.CN,cert.issuer.CN,Buffer.isBuffer(cert.raw),cert.bits,cert.exponent]));socket.end('trusted-peer');}});
-socket.on('data',chunk=>text+=chunk);socket.on('end',()=>console.log(text));socket.on('error',e=>{{console.log(JSON.stringify([e.name,e.code,e.message]));process.exitCode=1}});
-"#
+        child_source!("tls_client_trusted_source.js")
     )
 }
 
 fn tls_client_rejected_source(port: u16) -> String {
     format!(
-        r#"
-const tls=require('tls');const socket=tls.connect({{port:{port},host:'127.0.0.1'}});
-socket.on('secureConnect',()=>{{console.log('unexpected secure');socket.end()}});socket.on('error',e=>console.log(JSON.stringify([e.name,e.code,e.message])));socket.on('close',()=>console.log('closed'));
-"#
+        child_source!("tls_client_rejected_source.js")
     )
 }
 
 fn tls_client_mismatch_source(port: u16) -> String {
     format!(
-        r#"
-const tls=require('tls'),fs=require('fs');const socket=tls.connect({{port:{port},host:'127.0.0.1',servername:'wrong.invalid',ca:fs.readFileSync(process.env.QUENCH_TLS_PEER_ROOT+'/test/fixtures/keys/ca1-cert.pem')}});
-socket.on('secureConnect',()=>{{console.log('unexpected secure');socket.end()}});socket.on('error',e=>console.log(JSON.stringify([e.name,e.code,e.message,e.reason,e.host,e.cert?.subject.CN])));socket.on('close',()=>console.log('closed'));
-"#
+        child_source!("tls_client_mismatch_source.js")
     )
 }
 
 fn tls_client_direct_source(port: u16) -> String {
     format!(
-        r#"
-const tls=require('tls'),net=require('net');const socket=new tls.TLSSocket(undefined,{{rejectUnauthorized:true,checkServerIdentity:()=>{{throw new Error('direct socket must not authorize')}}}});let result=[];
-console.log(JSON.stringify([socket.getProtocol(),socket.getPeerCertificate(),socket.isSessionReused()]));
-socket.once('secure',()=>{{console.log(JSON.stringify([socket instanceof tls.TLSSocket,socket instanceof net.Socket,socket.encrypted,socket.secureConnecting,socket.authorized,socket.authorizationError,socket.getProtocol()]));socket.end(Buffer.from([0,1,2,127,128,255,10,13]));}});
-socket.on('secureConnect',()=>{{throw new Error('direct socket must emit secure')}});socket.on('data',chunk=>result.push(chunk));socket.on('end',()=>console.log(JSON.stringify(Array.from(Buffer.concat(result)))));
-socket.on('error',error=>{{console.log(JSON.stringify(['error',error.name,error.code,error.message]));process.exitCode=1}});socket.connect({{port:{port},host:'127.0.0.1'}});socket._start();
-"#
+        child_source!("tls_client_direct_source.js")
     )
 }
 
@@ -147,19 +119,6 @@ fn assert_tls_client_case(source: &str, fixtures: &str) {
     );
 }
 
-const NATIVE_TLS_SERVER_ACCEPTS_ENCRYPTED_BYTES_FROM_INDEPENDENT_NODE_CLIENT_SOURCE: &str = r#"
-const tls=require('tls'),net=require('net'),fs=require('fs'),path=require('path');const root=process.env.QUENCH_TLS_PEER_ROOT;
-const server=tls.createServer({key:fs.readFileSync(path.join(root,'test/fixtures/keys/agent1-key.pem')),cert:fs.readFileSync(path.join(root,'test/fixtures/keys/agent1-cert.pem'))},socket=>{console.log(JSON.stringify([socket instanceof tls.TLSSocket,socket instanceof net.Socket,socket.encrypted,socket.secureConnecting,socket.getProtocol()]));socket.on('data',chunk=>socket.end(chunk));socket.on('close',()=>server.close());socket.on('error',()=>{});});
-server.listen(0,'127.0.0.1',()=>console.log(server.address().port));
-"#;
-
-const NATIVE_TLS_SERVER_ACCEPTS_ENCRYPTED_BYTES_FROM_INDEPENDENT_NODE_CLIENT_SOURCE_2: &str = r#"
-const tls=require('tls'),net=require('net'),fs=require('fs'),path=require('path');const root=process.env.QUENCH_TLS_PEER_ROOT;
-const context=tls.createSecureContext({key:fs.readFileSync(path.join(root,'test/fixtures/keys/agent1-key.pem')),cert:fs.readFileSync(path.join(root,'test/fixtures/keys/agent1-cert.pem'))});
-const server=net.createServer(raw=>{const socket=new tls.TLSSocket(raw,{isServer:true,secureContext:context});socket.on('secure',()=>{console.log(JSON.stringify([socket instanceof tls.TLSSocket,socket instanceof net.Socket,socket.encrypted,socket.secureConnecting,socket.getProtocol()]));socket.on('data',chunk=>socket.end(chunk));socket.on('close',()=>server.close());});socket.on('error',()=>{});});
-server.listen(0,'127.0.0.1',()=>console.log(server.address().port));
-"#;
-
 #[test]
 fn native_tls_server_accepts_encrypted_bytes_from_independent_node_client() {
     let fixtures = format!("{}/../../tests/node", env!("CARGO_MANIFEST_DIR"));
@@ -173,14 +132,14 @@ fn native_tls_server_accepts_encrypted_bytes_from_independent_node_client() {
 
 /// The server sources with whether the client half-closes after its first write.
 fn tls_server_cases() -> [(String, bool); 4] {
-    let direct = NATIVE_TLS_SERVER_ACCEPTS_ENCRYPTED_BYTES_FROM_INDEPENDENT_NODE_CLIENT_SOURCE_2;
+    let direct = child_source!("tls_server_cases_2.js");
     let delayed = direct
         .replace("raw=>{const socket=", "raw=>{setTimeout(()=>{console.log(JSON.stringify([raw.readableLength>0,raw.bytesRead>0,raw.readableFlowing==null]));const socket=")
         .replace("socket.on('error',()=>{});});", "socket.on('error',()=>{});},100);});");
     let abrupt = direct.replace("chunk=>socket.end(chunk)", "chunk=>socket.destroy()");
     [
         (
-            NATIVE_TLS_SERVER_ACCEPTS_ENCRYPTED_BYTES_FROM_INDEPENDENT_NODE_CLIENT_SOURCE
+            child_source!("tls_server_cases.js")
                 .to_owned(),
             true,
         ),
@@ -271,10 +230,7 @@ fn wait_for_tls_peer_exit(peer: &mut TlsPeer) -> std::process::ExitStatus {
 
 fn tls_server_client_source(port: u16, send: &str) -> String {
     format!(
-        r#"
-const tls=require('tls'),fs=require('fs');const socket=tls.connect({{port:{port},host:'127.0.0.1',servername:'agent1',ca:fs.readFileSync(process.env.QUENCH_TLS_PEER_ROOT+'/test/fixtures/keys/ca1-cert.pem')}});let chunks=[];
-socket.on('secureConnect',()=>socket.{send}(Buffer.from([0,22,23,127,254,255])));socket.on('data',chunk=>chunks.push(chunk));socket.on('end',()=>console.log(JSON.stringify([socket.authorized,Array.from(Buffer.concat(chunks))])));socket.on('error',e=>{{console.log(e.code,e.message);process.exitCode=1}});
-"#
+        child_source!("tls_server_client_source.js")
     )
 }
 
@@ -282,20 +238,6 @@ socket.on('secureConnect',()=>socket.{send}(Buffer.from([0,22,23,127,254,255])))
 fn tls_wrapped_parent_and_tls_handle_share_original_reading_view() {
     let fixtures = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tests/node/test/fixtures/keys/");
-    let source = r#"
-'use strict';
-const net=require('net'),tls=require('tls'),fs=require('fs');const output=[];
-const root=__FIXTURE_KEYS__;
-const server=tls.createServer({key:fs.readFileSync(root+'agent1-key.pem'),cert:fs.readFileSync(root+'agent1-cert.pem')}).listen(0,()=>{
- const plain=net.connect(server.address().port,()=>{
-  const secure=tls.connect({socket:plain,rejectUnauthorized:false},()=>{
-   const parent=plain._handle,handle=secure._handle,descriptor=Object.getOwnPropertyDescriptor(parent,'reading');
-   output.push([typeof descriptor.get,typeof descriptor.set,parent.reading===handle.reading]);
-   handle.reading=false;output.push(parent.reading);parent.reading=true;output.push(handle.reading);
-   secure.destroy();server.close(()=>console.log(JSON.stringify(output)));
-  });
- });
-});
-"#.replace("__FIXTURE_KEYS__", &serde_json::to_string(&format!("{}/", fixtures.display())).unwrap());
-    compare_node_stream_source(&source);
+    let source = child_source!("tls_wrapped_parent_and_tls_handle_share_original_reading_view.js").replace("__FIXTURE_KEYS__", &serde_json::to_string(&format!("{}/", fixtures.display())).unwrap());
+    compare_node_source(&source, &[], Duration::from_secs(15));
 }

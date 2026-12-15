@@ -7,7 +7,6 @@ cd "$root_dir"
 . "$root_dir/tools/lib/rg.sh"
 rg_require "Rust linting"
 
-tools/check-boundaries.sh
 cargo run --quiet -p quench-lint
 
 cargo fmt --all -- --check

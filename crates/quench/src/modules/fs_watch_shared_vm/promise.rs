@@ -1,10 +1,11 @@
 //! Promise consumers own a private FIFO; the shared event handle owns kernel work.
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{THIRD_ARGUMENT, get, is_nullish, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_MAX_QUEUE: f64 = 2048.0;
 /// The captured-value slots of a promise consumer's record: its queue, options and matcher.
@@ -86,7 +87,7 @@ pub(super) fn create(
     reject_if_aborted(context, signal)?;
     let data = watch_data(context, saved, matcher)?;
     let callback = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsPromiseWatchEvent"),
+        operation!("fsPromiseWatchEvent"),
         data,
     )?;
     let persistent = get(context, saved, "persistent")?;
@@ -127,13 +128,7 @@ fn saved_options(context: &mut NativeContext<'_>, options: RootId) -> Result<Roo
             };
         }
         {
-            let member_key = context.string_rooted(name);
-            define_data(
-                context,
-                saved,
-                &[(Key::Rooted(member_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(context, saved, name, value, Attrs::ENUMERABLE)?;
         }
     }
     Ok(saved)
@@ -219,7 +214,7 @@ fn cancel_on_abort(
     data: RootId,
 ) -> Result<(), RootedError> {
     let cancel = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsPromiseWatchCancel"),
+        operation!("fsPromiseWatchCancel"),
         data,
     )?;
     define_data(context, data, &[(Key::Name("cancel"), cancel)], Attrs::ENUMERABLE)?;
@@ -329,7 +324,7 @@ pub(crate) fn next(
 ) -> Result<RootId, RootedError> {
     let data = args.first().copied().unwrap_or_else(|| context.undefined());
     let executor = context.host_function_with_data(
-        crate::host::shared_vm::operation!("fsPromiseWatchExecutor"),
+        operation!("fsPromiseWatchExecutor"),
         data,
     )?;
     let api = api(context)?;

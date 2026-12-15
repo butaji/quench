@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Gradual Deegen-mechanism validation runner. See manifest.json for the case list
-// and the Linear project for the design record. Unlike quench-bench/micros/
-// verify.mjs (a neutral perf-regression corpus), this checks two things per case:
-//   1. Observable output matches the Node oracle exactly (same as micros/).
+// and the Linear project for the design record. Unlike the neutral perf-regression
+// corpus in quench-bench/micros/, this checks two things per case:
+//   1. Observable output matches the Node oracle exactly.
 //   2. Where the case declares an `expect.instrumentation` clause, the engine's
 //      execution_trace JSON snapshot (QUENCH_EXEC_TRACE=1) satisfies it — proving
 //      the mechanism under test actually engaged, not just that the program
@@ -321,7 +321,7 @@ const summary = {
   instrumentation_skipped: instrumentationSkipped,
   instrumentation_gaps_note: manifest.instrumentation_gaps,
   // 100 = engine matches oracle wall-time/RSS exactly; >100 = engine faster/lighter than Node; <100 = slower/heavier.
-  // This is descriptive evidence for this suite's cases, not the project's regression-gate score (that's micros/).
+  // This is descriptive evidence for this suite's cases, not the project's regression-gate score.
   speed_score_vs_oracle: speedScore,
   memory_score_vs_oracle: memoryScore,
   wall_ratio_ceiling: wallCeiling,

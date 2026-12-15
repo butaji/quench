@@ -6,7 +6,7 @@
 //! `Vm::wasm_table_op`, the operation the interpreter's arms run through `Vm::wasm_table_step`,
 //! so the two tiers share the rule (`staged::wasm_table_ops`).
 
-use super::wasm_table_walk::{TableSink, table};
+use super::wasm_op_walk::{TableSink, table};
 use super::{CallContext, Emitter, Kind, Slot, Vm, finish_callout};
 use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
 use quench_emit::codegen::ir::{self, MemFlagsData};
@@ -184,14 +184,14 @@ impl Emitter<'_, '_> {
         op.tag() | (first << REQUEST_IMM_SHIFT) | (second << REQUEST_SECOND_SHIFT)
     }
 
-    /// Lowers a table or segment step through the walk `wasm_table_walk` makes.
+    /// Lowers a table or segment step through the walk `wasm_op_walk` makes.
     pub fn table(&mut self, pc: usize, instruction: WideInstruction, op: TableOp) {
         table(self, pc, instruction, op);
     }
 }
 
 /// The u-jit's table and segment operations: each one a callout, and the result it writes, the
-/// walk `wasm_table_walk` makes.
+/// walk `wasm_op_walk` makes.
 impl TableSink for Emitter<'_, '_> {
     type Out = ();
 

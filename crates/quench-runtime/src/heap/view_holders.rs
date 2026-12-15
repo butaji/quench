@@ -12,20 +12,10 @@ thread_local! {
 /// The one owner of `space::VIEW_HOLDER`: every live view is one subject.
 const ANY_VIEW: u32 = 0;
 
-/// How many retirements of view-holding code the VM takes before it holds views no more: a
-/// program that keeps moving live bytes would otherwise recompile its loops at every move.
-const VIEW_RETIREMENT_LIMIT: u32 = 8;
-
 /// The stamp that retires the code holding a typed view at the first change of a live typed array's view: its bytes
 /// moved, its length changed, its buffer detached or shared (`live_view_changed`).
 pub fn record_typed_views() -> Stamp {
     deps::current_stamp(Dep::owner(space::VIEW_HOLDER, ANY_VIEW))
-}
-
-/// Whether code may hold its typed views under `record_typed_views`: until changes of live
-/// views have retired holding code `VIEW_RETIREMENT_LIMIT` times.
-pub fn typed_views_stable() -> bool {
-    VIEW_RETIREMENTS.with(|count| count.get() < VIEW_RETIREMENT_LIMIT)
 }
 
 /// A live typed array's view changed (bytes moved, unshared or shared, resized, detached): its

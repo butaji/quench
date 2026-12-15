@@ -2,10 +2,11 @@
 //! active one mirrored in `process.domain`; emitters, async resources and native callbacks
 //! made in a domain run inside it, and an uncaught error reaches the active domain's
 //! `'error'` listeners through the uncaught-exception capture callback.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::modules::js::{Context, arg, call_method, functions, get, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 use crate::{modules::js::node_state, modules::keys::STATE};
 
@@ -50,58 +51,22 @@ const UNCAUGHT_EXCEPTION: &str = "uncaughtException";
 
 /// `Domain.prototype`'s methods (Node assigns anonymous functions) with their operations.
 const PROTOTYPE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 8] = [
-    (
-        "_errorHandler",
-        crate::host::shared_vm::marked_operation!("domainErrorHandler"),
-    ),
-    (
-        "enter",
-        crate::host::shared_vm::marked_operation!("domainEnter"),
-    ),
-    (
-        "exit",
-        crate::host::shared_vm::marked_operation!("domainExit"),
-    ),
-    (
-        "add",
-        crate::host::shared_vm::marked_operation!("domainAdd"),
-    ),
-    (
-        "remove",
-        crate::host::shared_vm::marked_operation!("domainRemove"),
-    ),
-    (
-        "run",
-        crate::host::shared_vm::marked_operation!("domainRun"),
-    ),
-    (
-        "intercept",
-        crate::host::shared_vm::marked_operation!("domainIntercept"),
-    ),
-    (
-        "bind",
-        crate::host::shared_vm::marked_operation!("domainBind"),
-    ),
+    ("_errorHandler", marked_operation!("domainErrorHandler")),
+    ("enter", marked_operation!("domainEnter")),
+    ("exit", marked_operation!("domainExit")),
+    ("add", marked_operation!("domainAdd")),
+    ("remove", marked_operation!("domainRemove")),
+    ("run", marked_operation!("domainRun")),
+    ("intercept", marked_operation!("domainIntercept")),
+    ("bind", marked_operation!("domainBind")),
 ];
 
 /// The async hook that carries the active domain into the callbacks of resources made in it.
 const HOOK_CALLBACKS: [(&str, crate::host::shared_vm::MarkedOperation); 4] = [
-    (
-        "init",
-        crate::host::shared_vm::marked_operation!("domainHookInit"),
-    ),
-    (
-        "before",
-        crate::host::shared_vm::marked_operation!("domainHookBefore"),
-    ),
-    (
-        "after",
-        crate::host::shared_vm::marked_operation!("domainHookAfter"),
-    ),
-    (
-        "destroy",
-        crate::host::shared_vm::marked_operation!("domainHookDestroy"),
-    ),
+    ("init", marked_operation!("domainHookInit")),
+    ("before", marked_operation!("domainHookBefore")),
+    ("after", marked_operation!("domainHookAfter")),
+    ("destroy", marked_operation!("domainHookDestroy")),
 ];
 
 /// The `'-'.repeat(40)` rule between an error's stack and the `require('domain')` stack.
@@ -289,13 +254,7 @@ fn define_prototype(
     for (name, operation_name) in PROTOTYPE_METHODS {
         let function = c.host_function_named(operation_name.id(), "")?;
         {
-            let member_key = c.string_rooted(name);
-            define_data(
-                c,
-                prototype,
-                &[(Key::Rooted(member_key), function)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, prototype, name, function, Attrs::ENUMERABLE)?;
         }
     }
     Ok(())
@@ -304,7 +263,7 @@ fn define_prototype(
 /// Defines `createDomain`, `create`, and `exports.active` starting unset.
 fn define_create_helpers(c: &mut Context<'_>, exports: RootId) -> Result<(), RootedError> {
     let create = c.host_function_named(
-        crate::host::shared_vm::operation!("domainCreate"),
+        operation!("domainCreate"),
         "createDomain",
     )?;
     install_members(
@@ -330,7 +289,7 @@ fn define_domain_class(
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     let emitter_prototype = get(c, emitter, "prototype")?;
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("domainConstruct"),
+        operation!("domainConstruct"),
         "Domain",
     )?;
     define_prototype(c, class, emitter, emitter_prototype)?;
@@ -344,30 +303,14 @@ fn define_domain_class(
 /// carries domains across the resources made in them.
 fn define_state_machinery(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {
     for (name, operation_name, function_name) in [
-        (
-            STATE_CAPTURE,
-            crate::host::shared_vm::operation!("domainCapture"),
-            "",
-        ),
-        (
-            STATE_CLEAR,
-            crate::host::shared_vm::operation!("domainClear"),
-            "domainUncaughtExceptionClear",
-        ),
-        (
-            STATE_UPDATE,
-            crate::host::shared_vm::operation!("domainUpdateCapture"),
-            "updateExceptionCapture",
-        ),
+        (STATE_CAPTURE, operation!("domainCapture"), ""),
+        (STATE_CLEAR, operation!("domainClear"), "domainUncaughtExceptionClear"),
+        (STATE_UPDATE, operation!("domainUpdateCapture"), "updateExceptionCapture"),
     ] {
         let function = c.host_function_named(operation_name, function_name)?;
-        let member_key = c.string_rooted(name);
-        define_data(
-            c,
-            state,
-            &[(Key::Rooted(member_key), function)],
-            Attrs::ENUMERABLE,
-        )?;
+        {
+            define_value(c, state, name, function, Attrs::ENUMERABLE)?;
+        }
     }
     define_pairing(c, state)?;
     let hooks = c.object_rooted()?;
@@ -391,14 +334,8 @@ fn define_pairing(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError>
 fn observe_process(c: &mut Context<'_>) -> Result<(), RootedError> {
     let process = process(c)?;
     for (event, operation_name) in [
-        (
-            "newListener",
-            crate::host::shared_vm::operation!("domainProcessNewListener"),
-        ),
-        (
-            "removeListener",
-            crate::host::shared_vm::operation!("domainProcessRemoveListener"),
-        ),
+        ("newListener", operation!("domainProcessNewListener")),
+        ("removeListener", operation!("domainProcessRemoveListener")),
     ] {
         let listener = c.host_function_named(operation_name, "")?;
         let event = c.string_rooted(event);
@@ -417,7 +354,7 @@ fn route_capture_through_domains(c: &mut Context<'_>, state: RootId) -> Result<(
     let set_capture = get(c, process, "setUncaughtExceptionCaptureCallback")?;
     define_data(c, state, &[(Key::Name(STATE_SET_CAPTURE), set_capture)], Attrs::ENUMERABLE)?;
     let refuse = c.host_function_named(
-        crate::host::shared_vm::operation!("domainRefuseCapture"),
+        operation!("domainRefuseCapture"),
         "",
     )?;
     put(c, process, "setUncaughtExceptionCaptureCallback", refuse)?;
@@ -437,12 +374,12 @@ fn install_emitter_overrides(
     let init = get(c, emitter, "init")?;
     define_data(c, state, &[(Key::Name(STATE_INIT), init)], Attrs::ENUMERABLE)?;
     let init =
-        c.host_function_named(crate::host::shared_vm::operation!("domainEmitterInit"), "")?;
+        c.host_function_named(operation!("domainEmitterInit"), "")?;
     put(c, emitter, "init", init)?;
     let emit = get(c, emitter_prototype, "emit")?;
     define_data(c, state, &[(Key::Name(STATE_EMIT), emit)], Attrs::ENUMERABLE)?;
     let emit = c.host_function_named(
-        crate::host::shared_vm::operation!("domainEmitterEmit"),
+        operation!("domainEmitterEmit"),
         "emit",
     )?;
     put(c, emitter_prototype, "emit", emit)
@@ -458,7 +395,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     route_capture_through_domains(c, state)?;
     install_emitter_overrides(c, state, emitter, emitter_prototype)?;
     let trampoline = c.host_function_named(
-        crate::host::shared_vm::operation!("domainTopLevelCallback"),
+        operation!("domainTopLevelCallback"),
         "topLevelDomainCallback",
     )?;
     super::domain_trampoline::register(c, trampoline)?;

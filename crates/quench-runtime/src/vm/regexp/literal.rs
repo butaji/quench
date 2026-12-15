@@ -77,10 +77,7 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let (source, flags_text) = self.regexp_literal_source_and_flags(p, program, site_index)?;
         let (prototype, constructor) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
+            .regexp_record()
             .map(|intrinsics| (intrinsics.prototype, intrinsics.constructor))
             .expect("RegExp intrinsics are installed for the active realm");
         let owner = crate::heap::RegExpLegacyOwner::Enabled(constructor);

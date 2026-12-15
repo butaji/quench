@@ -5,6 +5,7 @@
 mod one_shot;
 
 pub(crate) use one_shot::{sign_message, sign_one_shot, verify_message, verify_one_shot};
+use crate::host::shared_vm::marked_operation;
 
 use crate::modules::crypto_node::errors::OpenSslResult;
 use super::errors::{self, CryptoError};
@@ -243,14 +244,8 @@ fn stream_class(
         c,
         prototype,
         &[
-            (
-                "_write",
-                crate::host::shared_vm::marked_operation!("cryptoSignWrite"),
-            ),
-            (
-                "update",
-                crate::host::shared_vm::marked_operation!("cryptoSignUpdate"),
-            ),
+            ("_write", marked_operation!("cryptoSignWrite")),
+            ("update", marked_operation!("cryptoSignUpdate")),
             finish,
         ],
         Members::Assigned,
@@ -266,21 +261,15 @@ pub(crate) fn build(
         c,
         writable,
         "Sign",
-        crate::host::shared_vm::marked_operation!("cryptoSignConstructor"),
-        (
-            "sign",
-            crate::host::shared_vm::marked_operation!("cryptoSignSign"),
-        ),
+        marked_operation!("cryptoSignConstructor"),
+        ("sign", marked_operation!("cryptoSignSign")),
     )?;
     let verify = stream_class(
         c,
         writable,
         "Verify",
-        crate::host::shared_vm::marked_operation!("cryptoVerifyConstructor"),
-        (
-            "verify",
-            crate::host::shared_vm::marked_operation!("cryptoVerifyVerify"),
-        ),
+        marked_operation!("cryptoVerifyConstructor"),
+        ("verify", marked_operation!("cryptoVerifyVerify")),
     )?;
     Ok(vec![(Class::Sign, sign), (Class::Verify, verify)])
 }

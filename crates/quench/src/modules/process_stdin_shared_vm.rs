@@ -2,6 +2,7 @@
 #[cfg(unix)]
 mod platform {
     use crate::host::NodeHost;
+    use crate::host::shared_vm::operation;
     use crate::modules::handle_state::RefState;
     use crate::modules::js::node_state;
     use quench_runtime::{NativeContext, RootId, RootedError, Runtime, Value};
@@ -72,12 +73,12 @@ mod platform {
         process: RootId,
     ) -> Result<(), RootedError> {
         let open = context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("processOpenStdin"),
+            operation!("processOpenStdin"),
             "openStdin",
             process,
         )?;
         set(context, process, "openStdin", open)?;
-        let getter = context.host_function(crate::host::shared_vm::operation!("processStdin"))?;
+        let getter = context.host_function(operation!("processStdin"))?;
         let global = context.global_root()?;
         let key = context.string_rooted("Object");
         let object = context.get_property_rooted(global, key)?;
@@ -118,10 +119,7 @@ mod platform {
             return Ok(stream);
         }
         let stream = stdin_stream(context)?;
-        let pump = context.host_function_with_data(
-            crate::host::shared_vm::operation!("processStdinPump"),
-            stream,
-        )?;
+        let pump = context.host_function_with_data(operation!("processStdinPump"), stream)?;
         let stream = context.retain(stream)?;
         let pump = context.retain(pump)?;
         state.borrow_mut().modules.stdin = State {
@@ -139,27 +137,20 @@ mod platform {
         let key = context.string_rooted("Readable");
         let readable = context.get_property_rooted(module, key)?;
         let options = context.object_rooted()?;
-        let read = context.host_function(crate::host::shared_vm::operation!("processStdinRead"))?;
+        let read = context.host_function(operation!("processStdinRead"))?;
         set(context, options, "read", read)?;
-        let destroy =
-            context.host_function(crate::host::shared_vm::operation!("processStdinDestroy"))?;
+        let destroy = context.host_function(operation!("processStdinDestroy"))?;
         set(context, options, "destroy", destroy)?;
         let stream = context.construct_rooted(readable, readable, &[options])?;
         let fd = context.number(f64::from(STDIN_FD));
         set(context, stream, "fd", fd)?;
         let key = context.string_rooted("pause");
         let pause = context.get_property_rooted(stream, key)?;
-        let pause = context.host_function_with_data(
-            crate::host::shared_vm::operation!("processStdinPause"),
-            pause,
-        )?;
+        let pause = context.host_function_with_data(operation!("processStdinPause"), pause)?;
         set(context, stream, "pause", pause)?;
         for (name, reference) in [("ref", true), ("unref", false)] {
             let data = context.boolean(reference);
-            let function = context.host_function_with_data(
-                crate::host::shared_vm::operation!("processStdinRef"),
-                data,
-            )?;
+            let function = context.host_function_with_data(operation!("processStdinRef"), data)?;
             set(context, stream, name, function)?;
         }
         Ok(stream)

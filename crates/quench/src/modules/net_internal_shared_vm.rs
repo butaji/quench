@@ -1,6 +1,7 @@
 //! `internal/net`: the symbols net's public classes and their consumers (tls, http) share,
 //! and the receiver adapter that presents a socket operation as a method of its socket.
 
+use crate::host::shared_vm::operation;
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 
@@ -18,9 +19,9 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0net:internal/net.js", |c| {
         let module = c.object_rooted()?;
         for (name, operation) in [
-            ("isIP", crate::host::shared_vm::operation!("netIsIP")),
-            ("isIPv4", crate::host::shared_vm::operation!("netIsIPv4")),
-            ("isIPv6", crate::host::shared_vm::operation!("netIsIPv6")),
+            ("isIP", operation!("netIsIP")),
+            ("isIPv4", operation!("netIsIPv4")),
+            ("isIPv6", operation!("netIsIPv6")),
         ] {
             let function = c.host_function_named(operation, name)?;
             c.assign_named_property_rooted(module, name, function)?;
@@ -42,11 +43,7 @@ pub(crate) fn method(
 ) -> Result<RootId, RootedError> {
     let length = c.get_named_property_rooted(operation, "length")?;
     let data = c.array_rooted(&[operation, length])?;
-    c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netReceiverCall"),
-        name,
-        data,
-    )
+    c.host_function_named_with_data(operation!("netReceiverCall"), name, data)
 }
 
 pub(crate) fn receiver_call(

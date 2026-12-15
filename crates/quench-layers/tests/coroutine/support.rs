@@ -6,9 +6,10 @@ use quench_runtime::bytecode::{
 };
 use quench_runtime::vm::operations::binary_operator;
 use quench_runtime::{
-    CoroutineResume, CoroutineStatus, ExecutionMode, Host, HostFunction, NativeContext, RootId,
+    CoroutineResume, CoroutineStatus, ExecutionMode, HostFunction, NativeContext, RootId,
     RootedError, Runtime,
 };
+use quench_runtime::test_host::TestHost;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -23,19 +24,12 @@ pub struct HostState {
     pub driver: RefCell<Option<DriverFn>>,
 }
 
-pub struct TestHost {
-    state: Rc<HostState>,
-}
-
-impl TestHost {
-    pub fn new(driver: DriverFn, pending: Option<ResidualProgram>) -> Self {
-        Self {
-            state: Rc::new(HostState {
-                pending_program: RefCell::new(pending),
-                driver: RefCell::new(Some(driver)),
-            }),
-        }
-    }
+/// The canonical test host with these natives, holding the driver and the pending program.
+pub fn coroutine_host(driver: DriverFn, pending: Option<ResidualProgram>) -> TestHost {
+    TestHost::default().with_natives(GLOBAL_HOST_FNS).with_state(Rc::new(HostState {
+        pending_program: RefCell::new(pending),
+        driver: RefCell::new(Some(driver)),
+    }))
 }
 
 pub const GLOBAL_HOST_FNS: &[HostFunction] = &[
@@ -51,23 +45,10 @@ pub const GLOBAL_HOST_FNS: &[HostFunction] = &[
     HostFunction { name: "run_driver", length: 0, global: Some("run_driver"), call: host_run_driver },
 ];
 
-impl Host for TestHost {
-    fn write_line(&mut self, _text: &str) {}
-    fn clock_millis(&mut self) -> f64 {
-        0.0
-    }
-    fn functions(&self) -> &[HostFunction] {
-        GLOBAL_HOST_FNS
-    }
-}
-
 pub fn take_pending_program(cx: &mut NativeContext<'_>) -> ResidualProgram {
-    cx.host_as::<TestHost>()
-        .state
-        .pending_program
-        .borrow_mut()
-        .take()
-        .expect("pending program")
+    let state = cx.host_as::<TestHost>().state::<HostState>();
+    let program = state.pending_program.borrow_mut().take();
+    program.expect("pending program")
 }
 
 fn host_co_create(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
@@ -130,7 +111,8 @@ fn host_call_through_host(cx: &mut NativeContext<'_>, _this: RootId, args: &[Roo
 }
 
 fn host_run_driver(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let driver = cx.host_as::<TestHost>().state.driver.borrow_mut().take().expect("driver set");
+    let state = cx.host_as::<TestHost>().state::<HostState>();
+    let driver = state.driver.borrow_mut().take().expect("driver set");
     driver(cx, args)?;
     Ok(cx.undefined())
 }
@@ -196,7 +178,7 @@ pub fn build_countdown_body(b: &mut ProgramBuilder, target_global: &str, base_re
 }
 
 pub fn run_bare_driver(program: ResidualProgram, pending: Option<ResidualProgram>, driver: DriverFn) {
-    let mut rt = Runtime::new_bare(TestHost::new(driver, pending));
+    let mut rt = Runtime::new_bare(coroutine_host(driver, pending));
     rt.set_execution_mode(ExecutionMode::Interpreted);
     rt.execute_bare(&program).expect("bare driver execution failed");
 }

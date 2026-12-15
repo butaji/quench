@@ -1,8 +1,8 @@
 //! The Wasm tier's numeric operations: the lowering and analysis of every `WasmOperation`
 //! through the staged rules (`staged::wasm::integer_binary`, `staged::wasm_float`), so traps and
 //! their order are the interpreter's. The operators themselves are the machine's
-//! (`emit_machine`). The variant walk is `wasm_numeric_walk`'s; `Emitter` is its u-jit sink.
-use super::wasm_numeric_walk::{NumericSink, numeric};
+//! (`emit_machine`). The variant walk is `wasm_op_walk`'s; `Emitter` is its u-jit sink.
+use super::wasm_op_walk::{NumericSink, numeric};
 use super::{AnalysisState, Emitter, Kind, Slot};
 use quench_emit::codegen::ir;
 use quench_runtime::WasmType;

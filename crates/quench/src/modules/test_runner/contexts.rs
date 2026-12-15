@@ -1,8 +1,10 @@
 //! The test and suite contexts (`t` and `suite`): their prototypes and members, and the
 //! methods a test body reaches through them: diagnostics, plan, subtests, hooks and `waitFor`.
-use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
 
 /// The TestContext (or SuiteContext) of a node, made on first use.
 pub(super) fn context(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
@@ -72,15 +74,14 @@ fn class_prototype(
     let undefined = c.undefined();
     let constructor = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestIllegalConstructor"),
+        operation!("nodeTestIllegalConstructor"),
         name,
         undefined,
     )?;
     let prototype = c.object_rooted()?;
     let key = c.string_rooted("constructor");
     define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
-    let key = c.string_rooted("prototype");
-    define_data(c, constructor, &[(Key::Rooted(key), prototype)], Attrs::of(&[]))?;
+    define_value(c, constructor, "prototype", prototype, Attrs::of(&[]))?;
     for (name, operation, tag) in members {
         let data = c.string_rooted(tag);
         if operation.id() == GETTER.id() {
@@ -88,8 +89,7 @@ fn class_prototype(
             accessor(c, prototype, name, getter)?;
         } else {
             let method = function(c, operation.id(), name, data)?;
-            let key = c.string_rooted(name);
-            define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::HIDDEN)?;
+            define_value(c, prototype, name, method, Attrs::HIDDEN)?;
         }
     }
     c.retain(prototype)
@@ -128,18 +128,7 @@ pub(crate) fn illegal_constructor(
 }
 
 fn receiver(c: &mut Context<'_>, this: RootId) -> Result<NodeId, RootedError> {
-    match node_of(c, this)? {
-        Some(id) => Ok(id),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(
-                c,
-                error,
-                crate::modules::codes::INVALID_THIS,
-            )?;
-            Err(c.throw(error))
-        }
-    }
+    node_of(c, this)?.ok_or_else(|| illegal_invocation_coded(c))
 }
 
 fn full_name(state: &State, id: NodeId) -> String {
@@ -203,7 +192,7 @@ fn signal(c: &mut Context<'_>, id: NodeId) -> Result<RootId, RootedError> {
     }
     let global = c.global_root()?;
     // A lazy global read by name: its initializer is linked with this read.
-    let _ = crate::host::shared_vm::operation!("eventGlobalsInitialize");
+    let _ = operation!("eventGlobalsInitialize");
     let controller = get(c, global, "AbortController")?;
     let controller = c.construct_rooted(controller, controller, &[])?;
     let signal = get(c, controller, "signal")?;

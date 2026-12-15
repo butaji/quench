@@ -1,14 +1,16 @@
 //! Shared filesystem-event lifecycle over Linux inotify and Darwin transports.
+use crate::modules::host_members::{define_data, define_value};
+use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use crate::handle_table::HandleTable;
 use crate::host::NodeHost;
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
-use crate::modules::host_members::define_data;
 use crate::modules::handle_state::RefState;
 use quench_runtime::{BuiltinBrand, HostWeakRoot, NativeContext, RootId, RootedError, Runtime, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
+use crate::host::shared_vm::operation;
 
 mod abort;
+use abort::attach_signal;
 mod events;
 mod failures;
 pub(crate) mod facade;
@@ -27,7 +29,6 @@ use kernel::{EventKind, WatchDescriptor};
 use matcher::ignore_matcher;
 use options::{clone_options, watch_encoding};
 use registration::register;
-use abort::attach_signal;
 use failures::watch_error;
 
 /// The position of `watch`'s listener argument.
@@ -122,7 +123,7 @@ fn api(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
         &[exec, regexp],
     )?;
     let api = context.retain(api)?;
-    let dispatch = context.host_function(crate::host::shared_vm::operation!("fsWatchDispatch"))?;
+    let dispatch = context.host_function(operation!("fsWatchDispatch"))?;
     let dispatch = context.retain(dispatch)?;
     let state = node_state(context);
     let mut state = state.borrow_mut();
@@ -192,12 +193,11 @@ pub(crate) fn promise_watch_function(
 ) -> Result<RootId, RootedError> {
     api(context)?;
     let watch = context.host_function_named(
-        crate::host::shared_vm::operation!("fsRecursivePromiseWatch"),
+        operation!("fsRecursivePromiseWatch"),
         "_watch",
     )?;
-    let key = context.string_rooted("length");
     let length = context.number(1.0);
-    define_data(context, watch, &[(Key::Rooted(key), length)], Attrs::CONFIGURABLE)?;
+    define_value(context, watch, "length", length, Attrs::CONFIGURABLE)?;
     Ok(watch)
 }
 
@@ -318,13 +318,7 @@ fn default_watch_options(
         {
             let value = context.boolean(default);
             {
-                let member_key = context.string_rooted(name);
-                define_data(
-                    context,
-                    options,
-                    &[(Key::Rooted(member_key), value)],
-                    Attrs::ENUMERABLE,
-                )?;
+                define_value(context, options, name, value, Attrs::ENUMERABLE)?;
             }
         }
     }
@@ -392,7 +386,6 @@ pub(super) fn raw_watch(
     )?;
     Ok(handle)
 }
-
 
 impl State {
     pub(crate) fn write_snapshot(

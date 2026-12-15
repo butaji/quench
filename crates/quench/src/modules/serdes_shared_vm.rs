@@ -5,10 +5,11 @@
 //! object keeps its handle id in a private slot; a collected object's handle is released
 //! after the collection.
 
-use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::host::NodeHost;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, arg, functions, node_state};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use crate::handle_table::HandleTable;
@@ -98,13 +99,7 @@ fn handle(c: &mut Context<'_>, receiver: RootId) -> Result<u64, RootedError> {
     } else {
         c.undefined()
     };
-    match c.rooted_value(value).and_then(Value::as_number) {
-        Some(id) => Ok(id as u64),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
-    }
+    c.rooted_value(value).and_then(Value::as_number).map(|id| id as u64).ok_or_else(|| illegal_invocation(c))
 }
 
 /// ECMAScript ToUint32.
@@ -211,8 +206,7 @@ fn class(
     let key = c.string_rooted("constructor");
     c.delete_property_rooted(prototype, key)?;
     functions(c, prototype, methods)?;
-    let key = c.string_rooted("constructor");
-    define_data(c, prototype, &[(Key::Rooted(key), class)], Attrs::HIDDEN)?;
+    define_value(c, prototype, "constructor", class, Attrs::HIDDEN)?;
     Ok(class)
 }
 
@@ -223,14 +217,14 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let serializer = class(
             c,
             "Serializer",
-            crate::host::shared_vm::operation!("serdesSerializer"),
+            operation!("serdesSerializer"),
             &SERIALIZER_METHODS,
         )?;
         c.assign_named_property_rooted(binding, "Serializer", serializer)?;
         let deserializer = class(
             c,
             "Deserializer",
-            crate::host::shared_vm::operation!("serdesDeserializer"),
+            operation!("serdesDeserializer"),
             &DESERIALIZER_METHODS,
         )?;
         c.assign_named_property_rooted(binding, "Deserializer", deserializer)?;
@@ -397,7 +391,7 @@ pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) -> Result<(
     if shared.borrow().modules.serdes.entries.is_empty() {
         return Ok(());
     }
-    let prune = runtime.host_function(crate::host::shared_vm::operation!("serdesPrune"))?;
+    let prune = runtime.host_function(operation!("serdesPrune"))?;
     let result = runtime.call_rooted(prune, prune, &[]);
     runtime.release_root(prune);
     runtime.release_root(result?);

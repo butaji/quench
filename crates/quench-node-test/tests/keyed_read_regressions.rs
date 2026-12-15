@@ -2,18 +2,12 @@
 
 mod support;
 
-use quench_stack::verdict::Verdict;
-use support::{observe_node_source, observe_source};
+use support::matches_node;
 
 /// A warmed `base[key]` over absent, inherited, symbol, getter and index-named keys, a hole the
 /// prototype fills, a string's, a typed array's and a Proxy's element, and reads after the
 /// prototype changes, print what Node prints.
 #[test]
 fn warmed_keyed_reads_keep_get_semantics() {
-    let source = include_str!("../../../tests/lanes/keyed-reads-in-place.js");
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+    matches_node(include_str!("../../../tests/lanes/keyed-reads-in-place.js"));
 }

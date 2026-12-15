@@ -1,9 +1,10 @@
 //! `MockTracker` and `MockFunctionContext`: mock functions record each call and run the
 //! current implementation; method mocks replace a property and restore its descriptor.
-use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{NodeId, accessor, function, with_state};
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::js::{Context, get, memo};
 use crate::modules::private_slots;
 use quench_runtime::{RootId, RootedError};
@@ -38,18 +39,7 @@ const CONTEXT_METHODS: [(&str, MarkedOperation); 5] = [
 ];
 
 fn slot(c: &mut Context<'_>, object: RootId, name: &str) -> Result<RootId, RootedError> {
-    match private_slots::read(c, object, name)? {
-        Some(value) => Ok(value),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(
-                c,
-                error,
-                crate::modules::codes::INVALID_THIS,
-            )?;
-            Err(c.throw(error))
-        }
-    }
+    private_slots::read(c, object, name)?.ok_or_else(|| illegal_invocation_coded(c))
 }
 
 fn prototype(
@@ -61,8 +51,7 @@ fn prototype(
     let undefined = c.undefined();
     for (name, operation) in methods {
         let method = function(c, operation.id(), name, undefined)?;
-        let key = c.string_rooted(name);
-        define_data(c, prototype, &[(Key::Rooted(key), method)], Attrs::HIDDEN)?;
+        define_value(c, prototype, name, method, Attrs::HIDDEN)?;
     }
     if let Some((name, operation)) = getter {
         let getter = function(c, operation.id(), &format!("get {name}"), undefined)?;
@@ -135,12 +124,11 @@ fn create(
     };
     let mock = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestMockCall"),
+        operation!("nodeTestMockCall"),
         &name,
         context,
     )?;
-    let key = c.string_rooted("mock");
-    define_data(c, mock, &[(Key::Rooted(key), context)], Attrs::CONFIGURABLE)?;
+    define_value(c, mock, "mock", context, Attrs::CONFIGURABLE)?;
     let push = get(c, mocks, "push")?;
     c.call_rooted(push, mocks, &[context])?;
     Ok(mock)
@@ -166,7 +154,7 @@ pub(crate) fn fn_mock(
     let undefined = c.undefined();
     let noop = function(
         c,
-        crate::host::shared_vm::operation!("nodeTestMockNoop"),
+        operation!("nodeTestMockNoop"),
         "",
         undefined,
     )?;
@@ -250,8 +238,7 @@ fn replacement_descriptor(
     define_data(c, replacement, &[(Key::Name("value"), mock)], Attrs::ENUMERABLE)?;
     for flag in ["writable", "enumerable", "configurable"] {
         let value = get(c, descriptor, flag)?;
-        let install_key = c.string_rooted(flag);
-        define_data(c, replacement, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, replacement, flag, value, Attrs::ENUMERABLE)?;
     }
     Ok(replacement)
 }
@@ -322,8 +309,7 @@ pub(crate) fn mock_call(
         ("target", undefined),
         ("this", this),
     ] {
-        let install_key = c.string_rooted(name);
-        define_data(c, call, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
+        define_value(c, call, name, value, Attrs::ENUMERABLE)?;
     }
     let push = get(c, calls, "push")?;
     c.call_rooted(push, calls, &[call])?;

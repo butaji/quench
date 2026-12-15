@@ -1,7 +1,7 @@
 //! Shared-VM bindings for the existing process state, extended as APIs migrate.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Attr, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs, Attr};
 use crate::host::node_host::PollSlot;
 use crate::modules::process_state::{self, ProcessFact, UnhandledRejectionMode};
 use crate::{host::node_host::NodeHost, modules::js::node_state};
@@ -11,6 +11,7 @@ use quench_runtime::{
 use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
+use crate::host::shared_vm::{marked_operation, operation};
 
 mod callbacks;
 pub(crate) use callbacks::*;
@@ -86,8 +87,7 @@ fn install_capture_state(context: &mut NativeContext<'_>) -> Result<(), RootedEr
         ("auxiliaryCallbacks", auxiliary),
         ("reportFlag", report_flag),
     ] {
-        let key = context.string_rooted(name);
-        define_data(context, capture_state, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, capture_state, name, value, Attrs::ENUMERABLE)?;
     }
     let capture_state = context.retain(capture_state)?;
     node_state(context).borrow_mut().process.capture_state = Some(capture_state);
@@ -99,14 +99,14 @@ fn install_exit_and_streams(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
-    let function = context.host_function(crate::host::shared_vm::operation!("uptime"))?;
+    let function = context.host_function(operation!("uptime"))?;
     install(context, process, "uptime", function)?;
     install_exit_code(context, process)?;
     super::process_fatal_exception_route::install(context, process)?;
     super::report_configuration_shared_vm::install(context, process)?;
-    let exit = context.host_function(crate::host::shared_vm::operation!("processExit"))?;
+    let exit = context.host_function(operation!("processExit"))?;
     install(context, process, "exit", exit)?;
-    let really_exit = context.host_function(crate::host::shared_vm::operation!("reallyExit"))?;
+    let really_exit = context.host_function(operation!("reallyExit"))?;
     install(context, process, "reallyExit", really_exit)?;
     let stdout = create_stream(context, STDOUT_FD)?;
     install(context, process, "stdout", stdout)?;
@@ -135,21 +135,9 @@ fn install_cwd_methods(
 ) -> Result<(), RootedError> {
     // Property, native operation and the function name Node reports.
     for (name, operation, function_name) in [
-        (
-            "nextTick",
-            crate::host::shared_vm::marked_operation!("nextTick"),
-            "nextTick",
-        ),
-        (
-            "cwd",
-            crate::host::shared_vm::marked_operation!("processCwd"),
-            "wrappedCwd",
-        ),
-        (
-            "chdir",
-            crate::host::shared_vm::marked_operation!("processChdir"),
-            "wrappedChdir",
-        ),
+        ("nextTick", marked_operation!("nextTick"), "nextTick"),
+        ("cwd", marked_operation!("processCwd"), "wrappedCwd"),
+        ("chdir", marked_operation!("processChdir"), "wrappedChdir"),
     ] {
         let function = context.host_function_named(operation.id(), function_name)?;
         install(context, process, name, function)?;
@@ -163,22 +151,10 @@ fn install_identity_queries(
     process: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "getuid",
-            crate::host::shared_vm::marked_operation!("processGetuid"),
-        ),
-        (
-            "geteuid",
-            crate::host::shared_vm::marked_operation!("processGeteuid"),
-        ),
-        (
-            "getgid",
-            crate::host::shared_vm::marked_operation!("processGetgid"),
-        ),
-        (
-            "getegid",
-            crate::host::shared_vm::marked_operation!("processGetegid"),
-        ),
+        ("getuid", marked_operation!("processGetuid")),
+        ("geteuid", marked_operation!("processGeteuid")),
+        ("getgid", marked_operation!("processGetgid")),
+        ("getegid", marked_operation!("processGetegid")),
     ] {
         let function = context.host_function_named(operation.id(), name)?;
         install(context, process, name, function)?;
@@ -192,16 +168,8 @@ fn install_umask_dlopen_and_getgroups(
     process: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation, function_name) in [
-        (
-            "umask",
-            crate::host::shared_vm::marked_operation!("processUmask"),
-            "wrappedUmask",
-        ),
-        (
-            "dlopen",
-            crate::host::shared_vm::marked_operation!("processDlopen"),
-            "dlopen",
-        ),
+        ("umask", marked_operation!("processUmask"), "wrappedUmask"),
+        ("dlopen", marked_operation!("processDlopen"), "dlopen"),
     ] {
         let function = context.host_function_named(operation.id(), function_name)?;
         install(context, process, name, function)?;
@@ -209,10 +177,9 @@ fn install_umask_dlopen_and_getgroups(
     #[cfg(unix)]
     {
         let function =
-            context.host_function(crate::host::shared_vm::operation!("processGetgroups"))?;
-        let key = context.string_rooted("name");
+            context.host_function(operation!("processGetgroups"))?;
         let name = context.string_rooted("getgroups");
-        define_data(context, function, &[(Key::Rooted(key), name)], Attrs::CONFIGURABLE)?;
+        define_value(context, function, "name", name, Attrs::CONFIGURABLE)?;
         install(context, process, "getgroups", function)?;
     }
     Ok(())
@@ -225,30 +192,12 @@ fn install_identity_changes(
     process: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "setuid",
-            crate::host::shared_vm::marked_operation!("processSetuid"),
-        ),
-        (
-            "seteuid",
-            crate::host::shared_vm::marked_operation!("processSeteuid"),
-        ),
-        (
-            "setgid",
-            crate::host::shared_vm::marked_operation!("processSetgid"),
-        ),
-        (
-            "setegid",
-            crate::host::shared_vm::marked_operation!("processSetegid"),
-        ),
-        (
-            "setgroups",
-            crate::host::shared_vm::marked_operation!("processSetgroups"),
-        ),
-        (
-            "initgroups",
-            crate::host::shared_vm::marked_operation!("processInitgroups"),
-        ),
+        ("setuid", marked_operation!("processSetuid")),
+        ("seteuid", marked_operation!("processSeteuid")),
+        ("setgid", marked_operation!("processSetgid")),
+        ("setegid", marked_operation!("processSetegid")),
+        ("setgroups", marked_operation!("processSetgroups")),
+        ("initgroups", marked_operation!("processInitgroups")),
     ] {
         let function = context.host_function(operation.id())?;
         install(context, process, name, function)?;
@@ -261,22 +210,22 @@ fn install_control_methods(
     context: &mut NativeContext<'_>,
     process: RootId,
 ) -> Result<(), RootedError> {
-    let kill = context.host_function(crate::host::shared_vm::operation!("processKillNative"))?;
+    let kill = context.host_function(operation!("processKillNative"))?;
     install(context, process, "_kill", kill)?;
     #[cfg(target_os = "linux")]
     {
         let signals =
             super::os_shared_vm::signal_constants(context, super::process_signals_state::SIGNALS)?;
         let data = context.array_rooted(&[process, signals])?;
-        let operation = crate::host::shared_vm::operation!("processKill");
+        let operation = operation!("processKill");
         let kill = context.host_function_named_with_data(operation, "kill", data)?;
         install(context, process, "kill", kill)?;
     }
 
-    let raw_debug = context.host_function(crate::host::shared_vm::operation!("processRawDebug"))?;
+    let raw_debug = context.host_function(operation!("processRawDebug"))?;
     install(context, process, "_rawDebug", raw_debug)?;
     install_binding_and_capture_methods(context, process)?;
-    let active_handles = context.host_function(crate::host::shared_vm::operation!(
+    let active_handles = context.host_function(operation!(
         "processGetActiveHandles"
     ))?;
     install(context, process, "_getActiveHandles", active_handles)?;
@@ -289,21 +238,18 @@ fn install_binding_and_capture_methods(
     process: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "binding",
-            crate::host::shared_vm::marked_operation!("processBinding"),
-        ),
+        ("binding", marked_operation!("processBinding")),
         (
             "setUncaughtExceptionCaptureCallback",
-            crate::host::shared_vm::marked_operation!("processSetUncaughtExceptionCaptureCallback"),
+            marked_operation!("processSetUncaughtExceptionCaptureCallback"),
         ),
         (
             "hasUncaughtExceptionCaptureCallback",
-            crate::host::shared_vm::marked_operation!("processHasUncaughtExceptionCaptureCallback"),
+            marked_operation!("processHasUncaughtExceptionCaptureCallback"),
         ),
         (
             "addUncaughtExceptionCaptureCallback",
-            crate::host::shared_vm::marked_operation!("processAddUncaughtExceptionCaptureCallback"),
+            marked_operation!("processAddUncaughtExceptionCaptureCallback"),
         ),
     ] {
         let function = context.host_constructor_named(operation.id(), name)?;
@@ -378,19 +324,19 @@ fn install_environment(
     // Copied from the OS environment on the first read of `process.env`: most runs never read
     // it, and every variable costs a key and a string.
     let initializer =
-        context.host_function(crate::host::shared_vm::operation!("processEnvInitialize"))?;
+        context.host_function(operation!("processEnvInitialize"))?;
     context.define_lazy_data_properties_rooted(process, &["env"], true, initializer)?;
     let load_env_file =
-        context.host_function(crate::host::shared_vm::operation!("processLoadEnvFile"))?;
+        context.host_function(operation!("processLoadEnvFile"))?;
     install(context, process, "loadEnvFile", load_env_file)?;
     install_identity(context, process)?;
     let version = format!("v{}", process_state::NODE_VERSION);
     let version = context.string_rooted(&version);
-    let key = context.string_rooted("version");
-    define_data(
+    define_value(
         context,
         process,
-        &[(Key::Rooted(key), version)],
+        "version",
+        version,
         Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
     )?;
     let global = context.global_root()?;

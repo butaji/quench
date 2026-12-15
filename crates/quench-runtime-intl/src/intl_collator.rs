@@ -1,3 +1,4 @@
+use crate::intl_namespace::OptionValue;
 use crate::intl_prelude::*;
 
 mod locale;
@@ -316,49 +317,32 @@ impl Vm {
         let locale = self
             .collator_locale_slot(this)
             .ok_or_else(|| self.type_error(p, "not an Intl object".into()))?;
-        let result = self.allocate_object(Self::empty_object(self.proto.object));
-        for (key, value) in [
-            ("locale", self.allocate_string(locale.into())),
-            (
-                "usage",
-                self.optional_collator_string_value(this, COLLATOR_USAGE_SLOT),
-            ),
-            (
-                "sensitivity",
-                self.optional_collator_string_value(this, COLLATOR_SENSITIVITY_SLOT),
-            ),
+        let optional = |slot| {
+            self.collator_string_slot(this, slot)
+                .map_or(OptionValue::Undef, OptionValue::Str)
+        };
+        let rows = [
+            ("locale", OptionValue::Str(locale)),
+            ("usage", optional(COLLATOR_USAGE_SLOT)),
+            ("sensitivity", optional(COLLATOR_SENSITIVITY_SLOT)),
             (
                 "ignorePunctuation",
-                boolean_value(self.collator_bool_slot(this, COLLATOR_IGNORE_PUNCTUATION_SLOT)),
+                OptionValue::Bool(self.collator_bool_slot(this, COLLATOR_IGNORE_PUNCTUATION_SLOT)),
             ),
-            ("collation", self.collator_collation_value(this)),
+            (
+                "collation",
+                OptionValue::Str(
+                    self.collator_string_slot(this, COLLATOR_COLLATION_SLOT)
+                        .unwrap_or_else(|| "default".into()),
+                ),
+            ),
             (
                 "numeric",
-                boolean_value(self.collator_bool_slot(this, COLLATOR_NUMERIC_SLOT)),
+                OptionValue::Bool(self.collator_bool_slot(this, COLLATOR_NUMERIC_SLOT)),
             ),
-            (
-                "caseFirst",
-                self.optional_collator_string_value(this, COLLATOR_CASE_FIRST_SLOT),
-            ),
-        ] {
-            let atom = self.intern_atom(key);
-            self.set_property(result, atom, value)?;
-        }
-        Ok(result)
-    }
-
-    fn optional_collator_string_value(&mut self, collator: Value, slot: &str) -> Value {
-        match self.collator_string_slot(collator, slot) {
-            Some(text) => self.allocate_string(text.into()),
-            None => Value::UNDEFINED,
-        }
-    }
-
-    fn collator_collation_value(&mut self, collator: Value) -> Value {
-        let collation = self
-            .collator_string_slot(collator, COLLATOR_COLLATION_SLOT)
-            .unwrap_or_else(|| "default".into());
-        self.allocate_string(collation.into())
+            ("caseFirst", optional(COLLATOR_CASE_FIRST_SLOT)),
+        ];
+        self.plain_object_from_rows(&rows)
     }
 
     fn collator_value_slot(&self, object: Value, key: &str) -> Option<Value> {

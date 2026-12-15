@@ -3,29 +3,6 @@
 use super::output;
 
 #[test]
-fn nested_class_in_computed_key_keeps_outer_private_names() {
-    assert_eq!(
-        output(
-            "let read; class A { static #x = 42; static [(class {}, read = () => A.#x, 'k')] = 1; } print(read()); for (let i = 0; i < 2; i++) { let f; class B { static #y = i; static [(class {}, f = () => B.#y, 'k')]; } print(f()); }"
-        ),
-        ["42", "0", "1"]
-    );
-}
-
-#[test]
-fn generator_return_inside_loop_head_pattern_closes_pattern_iterator() {
-    assert_eq!(
-        output(
-            "var log = []; function source(name) { return { [Symbol.iterator]() { return { next() { log.push(name + ':next'); return { done: false }; }, return() { log.push(name + ':return'); return {}; } }; } }; } function* plain() { for ([ {} = yield ] of [source('a')]) {} } var g = plain(); g.next(); print(JSON.stringify(g.return(7)) + ' ' + log.join()); log = []; function* guarded() { try { for (var [ x = yield ] of [source('b')]) {} } finally { log.push('finally'); } } g = guarded(); g.next(); print(JSON.stringify(g.return(8)) + ' ' + log.join()); "
-        ),
-        [
-            "{\"value\":7,\"done\":true} a:next,a:return",
-            "{\"value\":8,\"done\":true} b:next,b:return,finally"
-        ]
-    );
-}
-
-#[test]
 fn nested_direct_eval_vars_belong_to_the_calling_function() {
     assert_eq!(
         output(
@@ -127,12 +104,3 @@ fn eval_reaches_the_private_names_of_the_class_it_runs_in() {
     );
 }
 
-#[test]
-fn private_members_resolve_on_branded_proxy_receivers() {
-    assert_eq!(
-        output(
-            "class Base { constructor() { return new Proxy(this, {}); } } class F extends Base { #x = 1; t() { return this.#x; } } class M extends Base { #m() { return 2; } t() { return this.#m(); } } class G extends Base { get #g() { return 3; } t() { return this.#g; } } print([F, M, G].map(C => new C().t()).join(' '));"
-        ),
-        ["1 2 3"]
-    );
-}

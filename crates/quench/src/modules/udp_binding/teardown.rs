@@ -1,6 +1,7 @@
 //! Environment teardown of UDP wrappers, endpoints and in-flight requests.
 
 use super::*;
+use crate::modules::weak_entries;
 
 /// Native handle constructors retain their wrapper until native close, matching
 /// HandleWrap's persistent handle. Teardown abandons work without guest calls.
@@ -20,20 +21,14 @@ pub(crate) fn cleanup(runtime: &mut Runtime<NodeHost>) {
 /// Releases identity and send-brand weak roots; returns the async contexts they carried.
 fn release_weak_roots(
     runtime: &mut Runtime<NodeHost>,
-    identities: Vec<(HostWeakRoot, u64)>,
-    send_brands: Vec<SendBrand>,
+    mut identities: Vec<(HostWeakRoot, u64)>,
+    mut send_brands: Vec<SendBrand>,
 ) -> Vec<u64> {
     let mut contexts = Vec::new();
-    for (weak, id) in identities {
-        runtime.release_host_weak_root(weak);
-        contexts.push(id);
-    }
-    for brand in send_brands {
-        runtime.release_host_weak_root(brand.weak);
-        if let Some(id) = brand.resource.take() {
-            contexts.push(id);
-        }
-    }
+    weak_entries::drain_with(&mut identities, runtime, |_, (_, id)| contexts.push(id));
+    weak_entries::drain_with(&mut send_brands, runtime, |_, brand| {
+        contexts.extend(brand.resource.take());
+    });
     contexts
 }
 

@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData}
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::modules::keys::INSPECT_CUSTOM;
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// Build this VM's messaging classes.
 pub(crate) fn build(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -36,7 +37,7 @@ pub(super) fn install_slots(
     let environment = c.construct_rooted(map, map, &[])?;
     put(c, api, member::ENVIRONMENT, environment)?;
     let hook = c.host_function_named(
-        crate::host::shared_vm::operation!("messagingPortListenerHook"),
+        operation!("messagingPortListenerHook"),
         "kNewListener",
     )?;
     put(c, api, member::PORT_HOOK, hook)
@@ -46,14 +47,14 @@ pub(super) fn install_slots(
 pub(super) fn install_port(c: &mut Context<'_>, api: RootId) -> Result<(), RootedError> {
     let node_target = events::node_event_target(c)?;
     let port = c.host_constructor_named(
-        crate::host::shared_vm::operation!("messagingPortConstructor"),
+        operation!("messagingPortConstructor"),
         member::MESSAGE_PORT,
     )?;
     let prototype = extend(c, port, node_target)?;
     install_port_methods(c, prototype, port)?;
     put(c, api, member::MESSAGE_PORT, port)?;
     let channel = c.host_constructor_named(
-        crate::host::shared_vm::operation!("messagingChannelConstructor"),
+        operation!("messagingChannelConstructor"),
         member::MESSAGE_CHANNEL,
     )?;
     put(c, api, member::MESSAGE_CHANNEL, channel)
@@ -119,7 +120,7 @@ pub(super) fn install_message_event(
     event: RootId,
 ) -> Result<(), RootedError> {
     let message_event = c.host_constructor_named(
-        crate::host::shared_vm::operation!("messagingMessageEventConstructor"),
+        operation!("messagingMessageEventConstructor"),
         member::MESSAGE_EVENT,
     )?;
     let prototype = extend(c, message_event, event)?;
@@ -145,7 +146,7 @@ pub(super) fn install_broadcast(
     target: RootId,
 ) -> Result<(), RootedError> {
     let channel = c.host_constructor_named(
-        crate::host::shared_vm::operation!("messagingBroadcastConstructor"),
+        operation!("messagingBroadcastConstructor"),
         member::BROADCAST_CHANNEL,
     )?;
     let prototype = extend(c, channel, target)?;
@@ -188,7 +189,7 @@ pub(super) fn install_inspect_hook(
     let description = c.string_rooted(INSPECT_CUSTOM);
     let inspect_key = c.call_rooted(registry, symbol, &[description])?;
     let inspect = c.host_function_named(
-        crate::host::shared_vm::operation!("messagingBroadcastInspect"),
+        operation!("messagingBroadcastInspect"),
         &format!("[{INSPECT_CUSTOM}]"),
     )?;
     define_data(c, prototype, &[(Key::Rooted(inspect_key), inspect)], Attrs::HIDDEN)?;
@@ -199,7 +200,7 @@ pub(super) fn install_inspect_hook(
 pub(super) fn install_worker(c: &mut Context<'_>, api: RootId) -> Result<(), RootedError> {
     let emitter = crate::host::shared_vm::commonjs::events_module(c)?;
     let worker_class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("workerConstructor"),
+        operation!("workerConstructor"),
         member::WORKER,
     )?;
     let prototype = extend(c, worker_class, emitter)?;
@@ -227,7 +228,7 @@ pub(super) fn install_worker(c: &mut Context<'_>, api: RootId) -> Result<(), Roo
             prototype,
             key,
             name,
-            crate::host::shared_vm::operation!("workerNotRunning"),
+            operation!("workerNotRunning"),
             None,
             Attrs::HIDDEN,
         )?;
@@ -247,7 +248,7 @@ pub(super) fn install_worker_getters(
             prototype,
             &[Member::Accessor(Accessor {
                 key: Key::Rooted(key),
-                getter: crate::host::shared_vm::marked_operation!("workerGetter"),
+                getter: marked_operation!("workerGetter"),
                 setter: None,
                 getter_data: MethodData::Capture(0),
                 setter_data: MethodData::Plain,

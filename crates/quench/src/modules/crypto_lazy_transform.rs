@@ -1,5 +1,6 @@
 //! Node's LazyTransform defers stream state until it is observed.
 use crate::host::shared_vm::marked_operation;
+use crate::host::shared_vm::operation;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
@@ -8,10 +9,7 @@ use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
 
 pub(crate) fn constructor(c: &mut Context<'_>, transform: RootId) -> Result<RootId, RootedError> {
-    let lazy = c.host_constructor_named(
-        crate::host::shared_vm::operation!("cryptoLazyTransform"),
-        "LazyTransform",
-    )?;
+    let lazy = c.host_constructor_named(operation!("cryptoLazyTransform"), "LazyTransform")?;
     c.set_prototype_rooted(lazy, transform)?;
     let prototype = c.get_named_property_rooted(lazy, "prototype")?;
     let transform_prototype = c.get_named_property_rooted(transform, "prototype")?;

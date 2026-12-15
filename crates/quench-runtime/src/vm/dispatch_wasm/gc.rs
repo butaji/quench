@@ -27,15 +27,6 @@ pub const fn wasm_gc_allocates(op: Op) -> bool {
     }
 }
 
-/// Whether the GC value opcode `op` reads or writes a struct field or an array element.
-#[inline(always)]
-pub const fn wasm_gc_field_op(op: Op) -> bool {
-    match GcStep::of(op) {
-        Some(step) => step.field().is_some(),
-        None => false,
-    }
-}
-
 /// The operands of a bulk array step (`array.fill`, `array.copy`), decoded from the registers: the
 /// destination and source references, the element count, and the output and input indices (`input`
 /// is only read by a copy).

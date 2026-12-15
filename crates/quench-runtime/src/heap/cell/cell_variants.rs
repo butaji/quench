@@ -3,101 +3,134 @@
 use super::*;
 use quench_temporal::CalendarId;
 
-#[derive(Debug)]
-#[rustfmt::skip]
-pub enum Cell {
+/// Declares `Cell` from one row per variant: the variant as written, then its facts. The profile
+/// name, the `CellKind` the variant counts as, and its built-in class name where one is uniform.
+/// Each fact is matched exhaustively over the rows, so a new variant has to add its row.
+macro_rules! cells {
+    ($($(#[$meta:meta])* $variant:ident $fields:tt => $profile:literal, $kind:ident, $class:expr,)*) => {
+        #[derive(Debug)]
+        pub enum Cell {
+            $($(#[$meta])* $variant $fields,)*
+        }
+
+        impl Cell {
+            pub(crate) fn profile_variant_name(&self) -> &'static str {
+                match self {
+                    $(Self::$variant { .. } => $profile,)*
+                }
+            }
+
+            /// The kind each cell is counted as.
+            pub(crate) fn cell_kind(&self) -> crate::heap::CellKind {
+                match self {
+                    $(Self::$variant { .. } => crate::heap::CellKind::$kind,)*
+                }
+            }
+
+            /// The class a variant names by its kind alone; `class_name` takes the rest.
+            fn table_class_name(&self) -> Option<&'static str> {
+                match self {
+                    $(Self::$variant { .. } => $class,)*
+                }
+            }
+        }
+    };
+}
+
+cells! {
     ArrayBuffer {
         object: Box<Object>,
         bytes: super::BufferBytes,
         state: BufferState,
-    },
+    } => "array_buffer", Object, Some("ArrayBuffer"),
+    // A view names its class by the buffer kind it views, so `class_name` takes it.
     TypedArray {
         object: Box<BufferViewObject>,
         buffer: Value,
         length: ViewLength,
-    },
+    } => "typed_array", Object, None,
     DataView {
         object: Box<BufferViewObject>,
         buffer: Value,
         length: ViewLength,
-    },
+    } => "data_view", Object, Some("DataView"),
     ShadowRealm {
         object: Box<Object>,
         caller_global: Value,
         realm_global: Value,
-    },
+    } => "shadow_realm", Object, None,
     WeakMap {
         object: Box<Object>,
         entries: Box<WeakMapEntries>,
-    },
+    } => "weak_map", WeakMap, Some("WeakMap"),
     WeakSet {
         object: Box<Object>,
         entries: Box<WeakSetEntries>,
-    },
+    } => "weak_set", WeakSet, Some("WeakSet"),
     WeakRef {
         object: Box<Object>,
         target: Option<WeakHandle>,
-    },
+    } => "weak_ref", WeakRef, Some("WeakRef"),
     FinalizationRegistry {
         object: Box<Object>,
         callback: Value,
         entries: Box<FinalizationEntries>,
-    },
-    ArrayFromAsyncState(Box<ArrayFromAsyncState>),
-    AwaitState(Box<AwaitState>),
-    Coroutine(Box<crate::vm::coroutine::CoroutineState>),
+    } => "finalization_registry", WeakRef, Some("FinalizationRegistry"),
+    ArrayFromAsyncState(Box<ArrayFromAsyncState>) => "array_from_async_state", ArrayFromAsync, None,
+    AwaitState(Box<AwaitState>) => "await_state", AwaitState, None,
+    Coroutine(Box<crate::vm::coroutine::CoroutineState>) => "coroutine", Coroutine, None,
     Proxy {
         object: Box<Object>,
         kind: ProxyKind,
         target: Value,
         handler: Value,
-    },
+    } => "proxy", Object, None,
     BindingReference {
         environment: Value,
         slot: u16,
         kind: crate::bytecode::LexicalBindingKind,
-    },
+    } => "binding_reference", Environment, None,
     // Immutable raw 64-bit Wasm scalars cannot fit the tagged Value payload.
-    WasmBits64(u64),
-    WasmV128([u8; crate::wasm::V128_BYTES]),
+    WasmBits64(u64) => "wasm_bits64", WasmBits64, None,
+    WasmV128([u8; crate::wasm::V128_BYTES]) => "wasm_v128", WasmV128, None,
     /// Opaque external payload in the internal anyref hierarchy, outside eqref.
-    WasmExtern(Value),
+    WasmExtern(Value) => "wasm_extern", WasmExtern, None,
     /// The getter and setter of an accessor property whose shape keeps them in its slot
     /// (`ShapeAttributes::SLOT_ACCESSOR_PAIR`), so objects that each define their own pair, as
     /// an object literal's `get x() {}` and `set x(v) {}` do, share one shape. Only that slot
     /// holds one; no guest code sees it as a value.
-    AccessorPair { getter: Value, setter: Value },
+    AccessorPair { getter: Value, setter: Value } => "accessor_pair", Function, None,
     /// One exception identity owns its original tag and traced payload.
     WasmException {
         tag: Value,
         // Boxed so this payload keeps `Cell` narrow; the heap stores cells inline.
         #[allow(clippy::box_collection)]
         payload: Box<Vec<Value>>,
-    },
+    } => "wasm_exception", WasmException, None,
     /// A tag retains its original declaration; identity is independent of type equality.
-    WasmTag { object: Box<Object>, declarations: crate::WasmTypes, ty: u32 },
+    WasmTag { object: Box<Object>, declarations: crate::WasmTypes, ty: u32 } => "wasm_tag", WasmTag, None,
     /// The native callable's immutable host operation and structural signature.
     WasmHostFunction {
         target: WasmHostTarget,
         signature: Rc<crate::wasm::WasmHostSignature>,
-    },
+    } => "wasm_host_function", WasmHostFunction, None,
     /// Immutable references available until an element segment drops.
-    WasmElements(Vec<Value>),
+    WasmElements(Vec<Value>) => "wasm_elements", WasmElements, None,
     /// A `WebAssembly.Module` or `WebAssembly.Instance`.
-    WasmObject { object: Box<Object>, slot: WasmObjectSlot },
+    WasmObject { object: Box<Object>, slot: WasmObjectSlot } => "wasm_object", Object, None,
     /// A global, memory or table is also its `WebAssembly.Global`, `.Memory` or `.Table`
     /// object, so every export of it is the same JavaScript object. `bits` is its one native
     /// slot, which compiled code reads and writes in place: the raw payload of an i32, i64, f32
     /// or f64 (a 32-bit one zero-extended), else the bits of the reference or vector handle,
     /// the only kind the collector follows (`Storage`).
-    WasmGlobal { header: Box<WasmGlobalHeader>, bits: u64, ty: crate::WasmType, mutable: bool },
+    WasmGlobal { header: Box<WasmGlobalHeader>, bits: u64, ty: crate::WasmType, mutable: bool } => "wasm_global", WasmGlobal, None,
     /// The persistent context of a Wasm instance, which its environment holds in a slot of its
     /// own: native code reads the instance's words in place and rows name the instance by it.
-    WasmInstance(crate::vm::InstanceRecord),
+    WasmInstance(crate::vm::InstanceRecord) => "wasm_instance", WasmElements, None,
     /// One memory identity owns its bytes and original optional maximum. `buffer` is the
     /// ArrayBuffer currently viewing the bytes, or undefined until one is requested; growth
     /// detaches it.
-    WasmMemory { header: Box<WasmMemoryHeader>, bytes: std::rc::Rc<crate::wasm::memory::MemoryStorage>, buffer: Value },
+    WasmMemory { header: Box<WasmMemoryHeader>, bytes: std::rc::Rc<crate::wasm::memory::MemoryStorage>, buffer: Value } => "wasm_memory", WasmMemory, None,
     /// Typed references owned by a Wasm instance, traced like other heap edges.
     WasmTable {
         object: Box<Object>,
@@ -105,64 +138,65 @@ pub enum Cell {
         elements: Box<WasmTableElements>,
         element_type: wasmparser::RefType,
         declarations: crate::WasmTypes,
-    },
+    } => "wasm_table", WasmTable, None,
     /// Digits inline up to `bigint::INLINE_DIGITS`, within the slot (`cells_stay_compact`).
-    BigInt(crate::bigint::JsBigInt),
-    Date { milliseconds: f64, object: Box<Object> },
+    BigInt(crate::bigint::JsBigInt) => "bigint", BigInt, None,
+    Date { milliseconds: f64, object: Box<Object> } => "date", Date, Some("Date"),
     /// `meta` is shared: every evaluation of one literal site takes the site's record
     /// (`ProgramStore::regexp_literal_meta`), and `compile` replaces the receiver's copy.
     RegExp {
         object: Object,
         meta: Rc<RegExpMeta>,
-    },
-    Error(String),
+    } => "regexp", RegExp, Some("RegExp"),
+    Error(String) => "error", Error, Some("Error"),
     /// A promise: an ordinary object with its [[PromiseState]] and reactions.
-    Promise(Box<super::PromiseCell>),
+    Promise(Box<super::PromiseCell>) => "promise", Object, None,
     PromiseResolvingState {
         promise: Value,
         already_resolved: bool,
-    },
+    } => "promise_resolving_state", Object, None,
     TemporalDuration {
         object: Box<Object>,
         fields: Box<[f64; 10]>,
-    },
+    } => "temporal_duration", TemporalDuration, None,
     TemporalPlainDate {
         object: Box<Object>,
         year: i32,
         month: u32,
         day: u32,
         calendar: CalendarId,
-    },
+    } => "temporal_plain_date", TemporalPlainDate, None,
     TemporalPlainDateTime {
         object: Box<Object>,
         date_time: Box<IsoDateTimeFields>,
         calendar: CalendarId,
-    },
+    } => "temporal_plain_date_time", TemporalPlainDateTime, None,
     TemporalPlainMonthDay {
         object: Box<Object>,
         month: u32,
         day: u32,
         calendar: CalendarId,
         reference_iso_year: i32,
-    },
+    } => "temporal_plain_month_day", TemporalPlainMonthDay, None,
     TemporalPlainYearMonth {
         object: Box<Object>,
         year: i32,
         month: u32,
         calendar: CalendarId,
         reference_iso_day: u32,
-    },
+    } => "temporal_plain_year_month", TemporalPlainYearMonth, None,
     TemporalZonedDateTime {
         object: Box<Object>,
         instant: Box<ZonedInstant>,
         calendar: CalendarId,
-    },
+    } => "temporal_zoned_date_time", TemporalZonedDateTime, None,
     TemporalInstant {
         object: Box<Object>,
         epoch_nanoseconds: Box<i128>,
-    },
-    /// Exact signed 64-bit integer outside unboxed int32 range.
-    ExactInt64(i64),
+    } => "temporal_instant", TemporalInstant, None,
+    /// Exact signed 64-bit integer outside unboxed int32 range. Its profile name is the one the
+    /// old fallthrough gave it, `temporal_instant`; kept so the composition output is unchanged.
+    ExactInt64(i64) => "temporal_instant", ExactInt64, None,
 }
 
 impl Cell {
@@ -202,115 +236,10 @@ impl Cell {
     /// live outside `Cell` (`Heap::is_map` / `is_set`); callers check them, and keep their
     /// own spec-required exceptions in front of this table.
     pub(crate) fn class_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::ArrayBuffer { state, .. } if state.shared() => "SharedArrayBuffer",
-            Self::ArrayBuffer { .. } => "ArrayBuffer",
-            Self::TypedArray { object, .. } => object.native.kind().name(),
-            Self::DataView { .. } => "DataView",
-            Self::Date { .. } => "Date",
-            Self::RegExp { .. } => "RegExp",
-            Self::Error(_) => "Error",
-            _ => return self.weak_class_name(),
-        })
-    }
-
-    /// The class name of a weak collection, weak reference or finalization registry.
-    fn weak_class_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::WeakMap { .. } => "WeakMap",
-            Self::WeakSet { .. } => "WeakSet",
-            Self::WeakRef { .. } => "WeakRef",
-            Self::FinalizationRegistry { .. } => "FinalizationRegistry",
-            _ => return None,
-        })
-    }
-
-    pub(crate) fn profile_variant_name(&self) -> &'static str {
-        self.wasm_variant_name()
-            .or_else(|| self.wasm_module_variant_name())
-            .or_else(|| self.buffer_variant_name())
-            .or_else(|| self.reference_variant_name())
-            .or_else(|| self.state_variant_name())
-            .unwrap_or_else(|| self.temporal_variant_name())
-    }
-
-    /// `profile_variant_name` of a wasm instance or value cell.
-    fn wasm_variant_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::WasmObject { .. } => "wasm_object",
-            Self::WasmInstance(_) => "wasm_instance",
-            Self::WasmBits64(_) => "wasm_bits64",
-            Self::WasmV128(_) => "wasm_v128",
-            Self::WasmExtern(_) => "wasm_extern",
-            Self::WasmElements(_) => "wasm_elements",
-            _ => return None,
-        })
-    }
-
-    /// `profile_variant_name` of a wasm module-level cell.
-    fn wasm_module_variant_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::WasmException { .. } => "wasm_exception",
-            Self::WasmTag { .. } => "wasm_tag",
-            Self::WasmHostFunction { .. } => "wasm_host_function",
-            Self::WasmGlobal { .. } => "wasm_global",
-            Self::WasmMemory { .. } => "wasm_memory",
-            Self::WasmTable { .. } => "wasm_table",
-            _ => return None,
-        })
-    }
-
-    /// `profile_variant_name` of a buffer, number, date, error or promise cell.
-    fn buffer_variant_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::ArrayBuffer { .. } => "array_buffer",
-            Self::TypedArray { .. } => "typed_array",
-            Self::DataView { .. } => "data_view",
-            Self::BigInt(_) => "bigint",
-            Self::Date { .. } => "date",
-            Self::RegExp { .. } => "regexp",
-            Self::Error(_) => "error",
-            Self::Promise(_) => "promise",
-            _ => return None,
-        })
-    }
-
-    /// `profile_variant_name` of a weak, proxy, realm or binding cell.
-    fn reference_variant_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::WeakMap { .. } => "weak_map",
-            Self::WeakSet { .. } => "weak_set",
-            Self::WeakRef { .. } => "weak_ref",
-            Self::FinalizationRegistry { .. } => "finalization_registry",
-            Self::ShadowRealm { .. } => "shadow_realm",
-            Self::Proxy { .. } => "proxy",
-            Self::BindingReference { .. } => "binding_reference",
-            _ => return None,
-        })
-    }
-
-    /// `profile_variant_name` of a suspended or resolving state cell.
-    fn state_variant_name(&self) -> Option<&'static str> {
-        Some(match self {
-            Self::ArrayFromAsyncState(_) => "array_from_async_state",
-            Self::AwaitState(_) => "await_state",
-            Self::Coroutine(_) => "coroutine",
-            Self::AccessorPair { .. } => "accessor_pair",
-            Self::PromiseResolvingState { .. } => "promise_resolving_state",
-            _ => return None,
-        })
-    }
-
-    /// `profile_variant_name` of a Temporal cell.
-    pub(super) fn temporal_variant_name(&self) -> &'static str {
         match self {
-            Self::TemporalDuration { .. } => "temporal_duration",
-            Self::TemporalPlainDate { .. } => "temporal_plain_date",
-            Self::TemporalPlainDateTime { .. } => "temporal_plain_date_time",
-            Self::TemporalPlainMonthDay { .. } => "temporal_plain_month_day",
-            Self::TemporalPlainYearMonth { .. } => "temporal_plain_year_month",
-            Self::TemporalZonedDateTime { .. } => "temporal_zoned_date_time",
-            _ => "temporal_instant",
+            Self::ArrayBuffer { state, .. } if state.shared() => Some("SharedArrayBuffer"),
+            Self::TypedArray { object, .. } => Some(object.native.kind().name()),
+            _ => self.table_class_name(),
         }
     }
 }

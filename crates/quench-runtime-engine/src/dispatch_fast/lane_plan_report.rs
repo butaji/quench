@@ -105,18 +105,18 @@ impl Vm {
     )> {
         let proper_tail_calls = self.profile.proper_tail_calls;
         self.programs
-            .plan_lane_view(id, function, |code, constants, kind, typed, live, sites| {
+            .plan_lane_view(id, function, |input| {
                 derive_lane_view(
                     function,
-                    code,
-                    constants,
+                    input.code,
+                    input.constants,
                     (self.heap_reads(), self.specializations()),
-                    kind,
-                    live,
-                    sites,
-                    crate::compiled::admission::record_plan(self, kind),
+                    input.kind,
+                    input.live,
+                    input.sites,
+                    crate::compiled::admission::record_plan(self, input.kind),
                     proper_tail_calls,
-                    typed,
+                    input.typed,
                     self.programs.tiers(),
                     &|_| None,
                     &|_| {},

@@ -11,10 +11,7 @@
 
 use super::CONTEXT_MEMORY_LENGTH;
 use super::stitcher::{self, Behind};
-use super::wasm_gc_walk::gc;
-use super::wasm_memory_walk::memory;
-use super::wasm_numeric_walk::{NumericSink, numeric};
-use super::wasm_table_walk;
+use super::wasm_op_walk::{self, NumericSink, gc, memory, numeric};
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
 use quench_bjit::wasm::{self as codes, WasmCode};
@@ -55,7 +52,7 @@ const VECTOR_WORDS_PER_REGISTER: u64 = 2;
 
 /// The frame word a register is, past the header words.
 const fn slot(register: Register) -> u64 {
-    quench_bjit::call_record::REGISTER_BYTES as u64 * (WASM_HEADER_WORDS as u64 + register.raw() as u64)
+    quench_facts::call_record::REGISTER_BYTES as u64 * (WASM_HEADER_WORDS as u64 + register.raw() as u64)
 }
 
 /// The word an integer constant is at `width`: an i32 zero-extended.
@@ -208,7 +205,7 @@ impl quench_runtime::staged::wasm_step::WasmTier for Rows<'_, '_> {
         instruction: WideInstruction,
         op: quench_runtime::staged::wasm_table_ops::TableOp,
     ) -> Self::Out {
-        wasm_table_walk::table(self, pc, instruction, op)
+        wasm_op_walk::table(self, pc, instruction, op)
     }
 
     fn simd(
@@ -392,7 +389,7 @@ use self::wasm_stitch_instance::instance_op;
 #[path = "wasm_stitch_indirect.rs"]
 pub mod indirect;
 
-/// The b-jit's numeric rows: each operation's planned rows, for the walk `wasm_numeric_walk` makes.
+/// The b-jit's numeric rows: each operation's planned rows, for the walk `wasm_op_walk` makes.
 impl NumericSink for Rows<'_, '_> {
     type Out = Vec<Planned>;
 

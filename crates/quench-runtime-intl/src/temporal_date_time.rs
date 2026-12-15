@@ -1,10 +1,6 @@
 use crate::intl_prelude::*;
-use crate::temporal_date::{
-    IsoDate, LONGEST_ISO_MONTH_DAYS, checked_iso_date, iso_day_of_week, iso_day_of_year,
-    iso_days_in_month, iso_days_in_year, temporal_iso_week,
-};
+use crate::temporal_date::{IsoDate, checked_iso_date};
 use crate::temporal_date_projection::TemporalDateProjectionVm;
-use crate::temporal_plain_date_time_conversion::TIME_FIELDS;
 
 pub(crate) mod arithmetic;
 pub(crate) mod fields;
@@ -15,16 +11,11 @@ pub(crate) mod native;
 pub(crate) mod with;
 
 
-const MONTH_CODE_DIGITS: usize = 2;
-const SECOND_FIELD: usize = 2;
-const MILLISECOND_FIELD: usize = 3;
-const MICROSECOND_FIELD: usize = 4;
-const NANOSECOND_FIELD: usize = 5;
 const HOUR_LIMIT: i32 = 23;
 const MINUTE_SECOND_LIMIT: i32 = 59;
 const SUBSECOND_LIMIT: i32 = 999;
-const TIME_COMPONENT_COUNT: usize = TIME_FIELDS.len();
-const TIME_LIMIT_BY_FIELD: [i32; TIME_COMPONENT_COUNT] = [
+const TIME_COMPONENT_COUNT: usize = 6;
+pub(crate) const TIME_LIMIT_BY_FIELD: [i32; TIME_COMPONENT_COUNT] = [
     HOUR_LIMIT,
     MINUTE_SECOND_LIMIT,
     MINUTE_SECOND_LIMIT,
@@ -36,25 +27,6 @@ const DATE_TIME_TIME_ARGUMENT_START: usize = 3;
 const DATE_TIME_CALENDAR_ARGUMENT_INDEX: usize =
     DATE_TIME_TIME_ARGUMENT_START + TIME_COMPONENT_COUNT;
 const DATE_TIME_ARGUMENT_COUNT: usize = DATE_TIME_CALENDAR_ARGUMENT_INDEX + 1;
-
-pub(super) struct PlainDateTimeFromFields {
-    calendar: CalendarId,
-    day: Option<i32>,
-    month: Option<i32>,
-    month_code: Option<i32>,
-    year: Option<i32>,
-    era: Option<String>,
-    era_year: Option<i32>,
-    time: [Option<i32>; TIME_COMPONENT_COUNT],
-    pub(super) offset: Option<String>,
-    pub(super) time_zone: Option<String>,
-}
-
-impl PlainDateTimeFromFields {
-    pub(super) fn has_zoned_time(&self) -> bool {
-        self.time.iter().any(Option::is_some) || self.offset.is_some() || self.time_zone.is_some()
-    }
-}
 
 #[quench_macros::ext(TemporalDateTimeVm)]
 impl Vm {

@@ -2,6 +2,7 @@
 //! that calls it, and the listener count that follows whether the handler is a function.
 use super::registry::{add_host_listener, adjust_size};
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::keys::HANDLER;
 
 /// `defineEventHandler`'s getter: the handler `container[field]` keeps, or null.
@@ -41,7 +42,7 @@ pub(in crate::modules) fn set_event_handler(
         put(c, holder, HANDLER, value)?;
         put(c, container, field, holder)?;
         let wrapper = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("eventHandlerInvoke"),
+            operation!("eventHandlerInvoke"),
             "eventHandler",
             holder,
         )?;

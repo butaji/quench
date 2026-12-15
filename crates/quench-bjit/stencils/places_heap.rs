@@ -16,7 +16,7 @@ use crate::layout::{
     JS_STEP_TYPED_VIEW_PAGES, LOOP_ENTRY_ARRAY_COUNT_AT, STORE_WATCH_COUNTS,
 };
 use crate::places::on_place;
-use crate::places::{LEFT, Places, RIGHT, View, index_of};
+use crate::places::{Places, View, index_of};
 use crate::staged::barrier::{MarkList, counted_store_unlogged};
 use crate::staged::element_rows::ElementView;
 use crate::staged::typed_view::{TypedRecords, ViewAccess, prove_typed_view, prove_viewed};

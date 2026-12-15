@@ -3,19 +3,9 @@
 use super::*;
 use crate::heap::ProtoLink;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
-use crate::vm::holder_hints::{HolderHint, read_hint};
+use crate::vm::holder_hints::{HolderHint};
 use crate::vm::{FieldKey, Rests};
 use quench_edge::{LayoutId, ShapeId};
-
-/// Each field of the record's mode holds a one-based hint index. Empty arms
-/// remain available for insertion, and a retired arm can reuse its allocation.
-#[inline]
-fn holder_arms(mode: u64) -> impl Iterator<Item = (u32, Option<u16>)> {
-    (0..u64::BITS / u16::BITS).map(move |slot| {
-        let shift = slot * u16::BITS;
-        (shift, ((mode >> shift) as u16).checked_sub(1))
-    })
-}
 
 impl Vm {
     /// The data field of a direct object, or of its immediate prototype held in an object
@@ -30,26 +20,6 @@ impl Vm {
     ) -> Option<Value> {
         self.polymorphic_field_entries_hit::<true>(p, object, site, EMPTY_CACHE)
             .map(|(value, _)| value)
-    }
-
-    /// Resolve the receiver once for the primary hint and all alternative prototypes.
-    /// Each candidate still requires the staged layout proof and a live watch.
-    #[inline]
-    pub fn holder_hint_hit(
-        &self,
-        primary: Option<u16>,
-        mode: u64,
-        atom: Atom,
-        object: Value,
-    ) -> Option<Value> {
-        if primary.is_none() && mode == 0 {
-            return None;
-        }
-        let receiver = self.hinted_receiver(object)?;
-        let read = |index| self.holder_hint_hit_in(index, atom, receiver);
-        primary
-            .and_then(read)
-            .or_else(|| holder_arms(mode).find_map(|(_, arm)| arm.and_then(read)))
     }
 
     /// The `Rests` of a prototype-held read of `object` (`hold_holder_hint`, `bake_arm`): the holder is its prototype,
@@ -75,21 +45,6 @@ impl Vm {
         self.heap.mark_prototype(prototype);
         let shape = self.heap.object(prototype)?.exact_shape();
         Some((layout, shape))
-    }
-
-    /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
-    #[inline(always)]
-    fn holder_hint_hit_in(
-        &self,
-        index: u16,
-        atom: Atom,
-        receiver: &crate::heap::Object,
-    ) -> Option<Value> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.atom == atom)
-                .then(|| crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value))
-                .flatten()
-        })
     }
 
     /// The object part of a direct object, array, function or ordinary builtin, whose own

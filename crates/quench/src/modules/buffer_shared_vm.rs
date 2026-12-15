@@ -1,5 +1,6 @@
 //! `node:buffer` is Node's lib/buffer.js over `internalBinding('buffer')`; this module
 //! gives host code its canonical `Buffer`, `FastBuffer` and prototype.
+use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
@@ -79,8 +80,8 @@ pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
     let slot = c.null_object_rooted()?;
     let buffer = Member::Accessor(Accessor {
         key: Key::Name("Buffer"),
-        getter: crate::host::shared_vm::marked_operation!("bufferGlobalGet"),
-        setter: Some(crate::host::shared_vm::marked_operation!("bufferGlobalSet")),
+        getter: marked_operation!("bufferGlobalGet"),
+        setter: Some(marked_operation!("bufferGlobalSet")),
         getter_data: MethodData::Capture(0),
         setter_data: MethodData::Capture(0),
         naming: AccessorName::Bare,
@@ -88,7 +89,7 @@ pub(crate) fn install_global(c: &mut Context<'_>) -> Result<(), RootedError> {
     install_members(c, global, &[buffer], Attrs::CONFIGURABLE, &[slot])?;
     let node_buffer = Member::Accessor(Accessor {
         key: Key::Name("NodeBuffer"),
-        getter: crate::host::shared_vm::marked_operation!("bufferConstructor"),
+        getter: marked_operation!("bufferConstructor"),
         setter: None,
         getter_data: MethodData::Plain,
         setter_data: MethodData::Plain,

@@ -8,6 +8,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{install_members, Attrs as TableAttrs, Key as TableKey};
 use crate::modules::js::is_nullish;
 use crate::modules::node_errors_shared_vm::{ErrorClass, build_coded};
+use crate::host::shared_vm::operation;
 
 const SOCKET_METHODS: &[Member] = &[
     table_method("_write", marked_operation!("netSocketWriteChunk")),
@@ -70,7 +71,7 @@ pub(super) fn build_class(
     operations: &Operations,
 ) -> Result<RootId, RootedError> {
     let socket = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("netSocketConstruct"),
+        operation!("netSocketConstruct"),
         "Socket",
         table,
     )?;
@@ -311,7 +312,7 @@ pub(crate) fn socket_reset_and_destroy(c: &mut Context<'_>, this: RootId, _: &[R
     } else if truthy(c, this, "connecting")? {
         let table = c.host_function_data()?;
         let reset = c.host_function_named_with_data(
-            crate::host::shared_vm::operation!("netSocketReset"),
+            operation!("netSocketReset"),
             "",
             table,
         )?;

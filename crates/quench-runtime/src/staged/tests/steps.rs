@@ -5,11 +5,8 @@ use crate::staged::numeric::{BitwiseNotOperation, ToNumericOperation};
 
 #[test]
 fn step_moves_and_defines_constants_on_the_concrete_stage() {
-    let mut stage = Concrete::new();
-    let mut frame = ConcreteFrame {
-        registers: vec![0; 4],
-        heap: None,
-    };
+    let mut stage = crate::staged::tests::stage();
+    let mut frame = concrete(vec![0; 4], None);
     let moved = Value::number(41.0);
     frame.registers[1] = moved.to_bits();
     let Step::Value(word) = step(
@@ -182,11 +179,8 @@ fn truthiness_cases(heap: &mut Heap) -> [(Value, Edge); 11] {
 
 /// `Jump` takes its target whatever the register holds.
 fn assert_unconditional_jump_takes_target() {
-    let mut stage = Concrete::new();
-    let mut frame = ConcreteFrame {
-        registers: vec![0],
-        heap: None,
-    };
+    let mut stage = crate::staged::tests::stage();
+    let mut frame = concrete(vec![0], None);
     assert!(matches!(
         step(&mut stage, &mut frame, Operation::Jump),
         Step::Control(Edge::Target)
@@ -228,11 +222,8 @@ fn staged_truthiness_agrees_with_the_interpreter() {
 #[test]
 fn staged_require_object_coercible_rejects_only_null_and_undefined() {
     let coercible = |value: Value| {
-        let mut stage = Concrete::new();
-        let mut frame = ConcreteFrame {
-            registers: vec![value.to_bits()],
-            heap: None,
-        };
+        let mut stage = crate::staged::tests::stage();
+        let mut frame = concrete(vec![value.to_bits()], None);
         match step(
             &mut stage,
             &mut frame,
@@ -262,11 +253,8 @@ fn staged_require_object_coercible_rejects_only_null_and_undefined() {
 #[test]
 fn staged_to_numeric_copies_numbers_and_leaves_for_the_rest() {
     let convert = |value: Value| {
-        let mut stage = Concrete::new();
-        let mut frame = ConcreteFrame {
-            registers: vec![value.to_bits(), Value::UNDEFINED.to_bits()],
-            heap: None,
-        };
+        let mut stage = crate::staged::tests::stage();
+        let mut frame = concrete(vec![value.to_bits(), Value::UNDEFINED.to_bits()], None);
         match step(
             &mut stage,
             &mut frame,
@@ -302,11 +290,8 @@ fn staged_to_numeric_copies_numbers_and_leaves_for_the_rest() {
 
 #[test]
 fn staged_load_this_leaves_where_the_activation_holds_no_this() {
-    let mut stage = Concrete::new();
-    let mut frame = ConcreteFrame {
-        registers: vec![Value::NULL.to_bits()],
-        heap: None,
-    };
+    let mut stage = crate::staged::tests::stage();
+    let mut frame = concrete(vec![Value::NULL.to_bits()], None);
     assert!(matches!(
         step(
             &mut stage,

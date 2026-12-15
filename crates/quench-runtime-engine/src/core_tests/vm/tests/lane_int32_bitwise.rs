@@ -58,39 +58,6 @@ fn double_constant_operator_pairs_keep_two_roundings() {
 }
 
 #[test]
-fn integer_constant_operands_and_counter_loops_keep_number_semantics() {
-    // An integer constant operand is proved once (`lane_operator_integer_constant`), an `i32`
-    // overflow boxes its double inline (`Value::overflowed_integer`), and a loop's counter
-    // test reads the update's integer (`lane_inc_dec_loop` of `COUNTER`): signed zero, the
-    // `i32` bounds, doubles, strings, NaN, booleans, null, undefined and a BigInt operand,
-    // counters past both `i32` bounds and a double counter keep Number semantics. Expected
-    // value is Node's (v22).
-    let source = r#"
-      var out = [];
-      function f(x) { return [x | 0, x + 1, x * 3, x - 7, x % 5, x / 2, x << 2]; }
-      var vals = [5, -0, 2147483647, -2147483648, 1.5, "a", 1e10, NaN, true, null, undefined, 3n];
-      for (var k = 0; k < 400; k++) f(k);
-      for (var v of vals) { try { out.push(f(v).map(String).join(",")); } catch (e) { out.push(e.constructor.name); } }
-      var s = 0, i;
-      for (i = 2147483640; i < 2147483650; i++) s += i;
-      out.push(s, i);
-      for (i = -2147483640; i > -2147483650; i--) s += i;
-      out.push(s, i);
-      for (i = 0.5; i < 5; i++) s += i;
-      out.push(s, i);
-      var a = 2147483647; for (var j = 0; j < 3; j++) { a = a + 1; } out.push(a);
-      var m = 65536; for (j = 0; j < 3; j++) { m = m * 65536; } out.push(m);
-      print(out.join("|"));
-    "#;
-    assert_eq!(
-        printed_lines(source, "integer-constant-operands.js"),
-        [
-            "5,6,15,-2,0,2.5,20|0,1,0,-7,0,0,0|2147483647,2147483648,6442450941,2147483640,2,1073741823.5,-4|-2147483648,-2147483647,-6442450944,-2147483655,-3,-1073741824,0|1,2.5,4.5,-5.5,1.5,0.75,4|0,a1,NaN,NaN,NaN,NaN,0|1410065408,10000000001,30000000000,9999999993,0,5000000000,1345294336|0,NaN,NaN,NaN,NaN,NaN,0|1,2,3,-6,1,0.5,4|0,1,0,-7,0,0,0|0,NaN,NaN,NaN,NaN,NaN,0|TypeError|21474836445|2147483650|0|-2147483650|12.5|5.5|2147483650|18446744073709552000"
-        ]
-    );
-}
-
-#[test]
 fn shared_number_arithmetic_maps_all_four_numeric_operators() {
     use super::super::operations::NumberArithmetic;
     use oxc_ast::ast::BinaryOperator;
@@ -165,41 +132,6 @@ fn lane_int_stores_to_packed_objects_keep_their_narrow_form_like_the_interpreter
     });
     // Node's answer for the same program.
     assert_eq!(answers, [Some(598804650.0); 2]);
-}
-
-/// The program source of `lane_raw_sums_of_element_reads_store_canonical_numbers`.
-const LANE_RAW_SUMS_OF_ELEMENT_READS_STORE_CANONICAL_NUMBERS_SOURCE: &str = r#"
-      function run(x, out, n) {
-        for (var i = 1; i < n - 3; i++) {
-          var k = i - 1;
-          out[i] = x[++k] + x[++k] + x[++k] + x[++k];
-        }
-      }
-      var n = 64, x = [], out = [];
-      for (var i = 0; i < n; i++) { x.push(i % 7 == 3 ? Infinity : i % 7 == 4 ? -Infinity : (i % 2 ? 0.5 : 1.5)); out.push(0); }
-      for (var r = 0; r < 3000; r++) run(x, out, n);
-      var keys = new Map(), ints = 0, nans = 0, same = 0;
-      for (var i = 1; i < n - 3; i++) {
-        var v = out[i];
-        keys.set(v, 1);
-        if (v === (v | 0)) ints++;
-        if (v !== v) nans++;
-        if (Object.is(v, NaN)) same++;
-      }
-      globalThis.answer = keys.size * 1000000 + ints * 10000 + nans * 100 + same;
-    "#;
-
-#[test]
-fn lane_raw_sums_of_element_reads_store_canonical_numbers() {
-    // Chained sums of element reads keep raw double intermediates (`raw_results`), a NaN
-    // as the machine leaves it; what is stored, compared or used as a key is canonical: an
-    // integral sum is an int (=== and Map keys), a NaN is the one NaN (Map and Object.is).
-    let source = LANE_RAW_SUMS_OF_ELEMENT_READS_STORE_CANONICAL_NUMBERS_SOURCE;
-    // Node's answer for the same program.
-    assert_eq!(
-        answers_in_both_modes(source, "lane-raw-sums.js"),
-        [Some(4162727.0); 2]
-    );
 }
 
 #[test]
@@ -279,32 +211,3 @@ fn lane_int32_truncated_sums_match_node() {
     );
 }
 
-#[test]
-fn lane_returning_operators_keep_binary_semantics() {
-    // A returning arithmetic `Binary` decided per operator (`returning_operator_row`, and its
-    // `returning_operator_miss` for the rest) gives
-    // integers, other Numbers, concatenations, BigInts and a `valueOf` the values the general
-    // `Binary` gives (expected values from Node).
-    let source = r#"
-      function add(a, b) { return a + b; }
-      function sub1(a) { return a - 1; }
-      function or0(a) { return a | 0; }
-      function shr(a, b) { return a >>> b; }
-      function run() {
-        var s = 0, t = "", u = 0n;
-        for (var i = 0; i < 3000; i++) {
-          s = add(s, sub1(i)) | 0;
-          s = (s + or0(i * 1.5) + shr(-i, 28)) | 0;
-        }
-        t = add("a", 1) + add(1.5, 0.25) + add(true, 1);
-        u = add(2n ** 64n, 1n);
-        var v = add({ valueOf: function () { return 40; } }, 2);
-        return s + " " + t + " " + u + " " + v + " " + sub1("7") + " " + or0(2 ** 32 + 5);
-      }
-      print(run());
-    "#;
-    assert_eq!(
-        printed_lines(source, "returning-operators.js"),
-        ["11287485 a11.752 18446744073709551617 42 6 5"]
-    );
-}

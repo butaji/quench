@@ -38,8 +38,6 @@ pub struct Experiments {
     pub compile: CompileSchedule,
     /// Whether the JavaScript-visible clocks are virtual and deterministic.
     pub clock: Clock,
-    /// Whether `process.__irMark` exists and each compile is bracketed by a profiling mark.
-    pub ir_mark: bool,
     /// The Wasm compile selection.
     pub wasm: WasmTiering,
 }
@@ -47,10 +45,9 @@ pub struct Experiments {
 static CHOSEN: OnceLock<Experiments> = OnceLock::new();
 
 /// The command-line flags that set an experiment.
-const FLAGS: [&str; 7] = [
+const FLAGS: [&str; 6] = [
     "--compile",
     "--virtual-clock",
-    "--ir-mark",
     "--wasm-selective",
     "--wasm-root",
     "--wasm-root-only",
@@ -58,7 +55,7 @@ const FLAGS: [&str; 7] = [
 ];
 
 impl Experiments {
-    /// Applies the command-line flag `flag` (`--compile=inline`, `--ir-mark`, ...). `None` when the
+    /// Applies the command-line flag `flag` (`--compile=inline`, `--virtual-clock`, ...). `None` when the
     /// flag is not an experiment; otherwise whether its value is valid.
     pub fn apply_flag(&mut self, flag: &str) -> Option<Result<(), String>> {
         let (name, value) = flag
@@ -78,10 +75,6 @@ impl Experiments {
             }
             ("--virtual-clock", None) => {
                 self.clock = Clock::Virtual;
-                Ok(())
-            }
-            ("--ir-mark", None) => {
-                self.ir_mark = true;
                 Ok(())
             }
             _ => self

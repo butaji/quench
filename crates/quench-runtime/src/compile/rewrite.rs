@@ -164,64 +164,46 @@ fusion_recipes! {
 /// Whether `GetSetThis` fuses a nested read (`FieldLookup::Site`) with its store.
 const SINK_NESTED_READS: bool = false;
 
-pub(super) fn apply(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &mut SiteTable<'_, FieldSite>,
-    superinstructions: &mut SiteTable<'_, Superinstruction>,
-    scratch: &mut CompileScratch,
-) {
-    thread_jumps(function);
-    invert_branches_over_jumps(function);
-    while rewrite_super_window(function, superinstructions) {}
-    // Each pass hands the liveness of the code it leaves unchanged to the next.
-    let mut liveness = None;
-    run_later_passes(
-        function,
-        methods,
-        field_sites,
-        superinstructions,
-        &mut liveness,
-        scratch,
-    );
-    if let Some(facts) = liveness {
-        facts.recycle(scratch);
+/// The borrows one function's rewrite passes share, built once where a pass chain starts: the
+/// code they rewrite, the method argument tables, the field and superinstruction sites, the
+/// liveness the chain hands on (`current`), and the scratch buffers.
+pub(super) struct RewriteCx<'c, 't, M: ?Sized> {
+    pub(super) function: &'c mut BcFunction,
+    pub(super) methods: &'c M,
+    pub(super) field_sites: &'c mut SiteTable<'t, FieldSite>,
+    pub(super) superinstructions: &'c mut SiteTable<'t, Superinstruction>,
+    pub(super) current: Option<CodeFacts>,
+    pub(super) scratch: &'c mut CompileScratch,
+}
+
+impl<M: liveness::MethodArguments + ?Sized> RewriteCx<'_, '_, M> {
+    /// The registers `instruction` reads under this function's method and field tables.
+    fn uses(&self, instruction: WideInstruction) -> RegisterSet {
+        liveness::uses(
+            instruction,
+            self.methods,
+            self.field_sites.as_slice(),
+            self.superinstructions.as_slice(),
+        )
+    }
+
+    /// The registers `instruction` writes.
+    fn definitions(&self, instruction: WideInstruction) -> RegisterSet {
+        liveness::definitions(instruction, self.superinstructions.as_slice())
     }
 }
 
-/// The three passes after the window rewrite, each handing its liveness to the next.
-fn run_later_passes(
-    function: &mut BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &mut SiteTable<'_, FieldSite>,
-    superinstructions: &mut SiteTable<'_, Superinstruction>,
-    liveness: &mut Option<CodeFacts>,
-    scratch: &mut CompileScratch,
-) {
-    coalesce_distant_producer_moves(
-        function,
-        methods,
-        field_sites.as_slice(),
-        superinstructions.as_slice(),
-        liveness,
-        scratch,
-    );
-    forward_move_sources(
-        function,
-        methods,
-        field_sites.as_slice(),
-        superinstructions.as_slice(),
-        liveness,
-        scratch,
-    );
-    rewrite_once(
-        function,
-        methods,
-        field_sites,
-        superinstructions.as_slice(),
-        liveness,
-        scratch,
-    );
+pub(super) fn apply(cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>) {
+    thread_jumps(cx.function);
+    invert_branches_over_jumps(cx.function);
+    while rewrite_super_window(cx.function, cx.superinstructions) {}
+    // Each pass hands the liveness of the code it leaves unchanged to the next.
+    coalesce_distant_producer_moves(cx);
+    forward_move_sources(cx);
+    rewrite_once(cx);
+    if let Some(facts) = cx.current.take() {
+        facts.recycle(cx.scratch);
+    }
 }
 
 mod removal;

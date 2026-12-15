@@ -3,7 +3,6 @@
 use quench_edge::ShapeId;
 
 use super::*;
-#[cfg(any(test, feature = "test-support"))]
 use crate::staged::holder::concrete_own_constant_read;
 use crate::vm::cache_dependents::{HeldCache, hold_values};
 
@@ -164,10 +163,8 @@ impl Vm {
     /// What the own-constant hint `index` answers for a read of `atom` from the direct object
     /// `object`: the value the hint recorded, for the hinted object itself. A write to its values
     /// empties the hint (`hold_values`), so none is tested here. `None` for any other receiver or name.
-    #[cfg(any(test, feature = "test-support"))]
-    #[quench_macros::test_visible]
     #[inline(always)]
-    pub(super) fn own_constant_hint_hit(
+    pub fn own_constant_hint_hit(
         &self,
         index: u16,
         atom: Atom,

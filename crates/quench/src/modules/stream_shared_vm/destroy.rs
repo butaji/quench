@@ -10,6 +10,7 @@ use crate::modules::js::{
     arg, call_method, captures, closure, get, put, set_capture, Context, Outcome, THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "destroy/construct.rs"]
 mod construct;
@@ -27,12 +28,12 @@ pub(super) fn define_default_destroy_methods(
     let members = [
         plain_method(
             "_undestroy",
-            crate::host::shared_vm::marked_operation!("streamUndestroy"),
+            marked_operation!("streamUndestroy"),
             FunctionName::Exact("undestroy"),
         ),
         plain_method(
             "_destroy",
-            crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
+            marked_operation!("streamDefaultDestroy"),
             FunctionName::Empty,
         ),
     ];
@@ -131,7 +132,7 @@ pub(crate) fn destroy_with(
     }
     let after = closure(
         c,
-        crate::host::shared_vm::operation!("streamDestroyAfterConstruct"),
+        operation!("streamDestroyAfterConstruct"),
         "",
         &[error, callback],
     )?;
@@ -163,7 +164,7 @@ fn run_destroy(
     let no = c.boolean(false);
     let on_destroy = closure(
         c,
-        crate::host::shared_vm::operation!("streamOnDestroy"),
+        operation!("streamOnDestroy"),
         "onDestroy",
         &[stream, callback, no],
     )?;

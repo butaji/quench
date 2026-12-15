@@ -9,38 +9,39 @@ use crate::modules::event_target_shared_vm::{Attrs, Member, Method, MethodData, 
 use crate::modules::js::{Context, Outcome, get, memo};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// The functions `readline` exports: the line helpers, then `createInterface` (its data is
 /// the `Interface` class), then the cursor and keypress commands. All are enumerable.
 const MODULE_FUNCTIONS: [Member; 6] = [
     Member::method(
         "clearLine",
-        crate::host::shared_vm::marked_operation!("readlineClearLine"),
+        marked_operation!("readlineClearLine"),
         MethodData::Plain,
     ),
     Member::method(
         "clearScreenDown",
-        crate::host::shared_vm::marked_operation!("readlineClearScreenDown"),
+        marked_operation!("readlineClearScreenDown"),
         MethodData::Plain,
     ),
     Member::Method(Method::named(
         "createInterface",
-        crate::host::shared_vm::marked_operation!("readlineCreateInterface"),
+        marked_operation!("readlineCreateInterface"),
         MethodData::Capture(0),
     )),
     Member::method(
         "cursorTo",
-        crate::host::shared_vm::marked_operation!("readlineCursorTo"),
+        marked_operation!("readlineCursorTo"),
         MethodData::Plain,
     ),
     Member::method(
         "emitKeypressEvents",
-        crate::host::shared_vm::marked_operation!("readlineEmitKeypressEvents"),
+        marked_operation!("readlineEmitKeypressEvents"),
         MethodData::Plain,
     ),
     Member::method(
         "moveCursor",
-        crate::host::shared_vm::marked_operation!("readlineMoveCursorCommand"),
+        marked_operation!("readlineMoveCursorCommand"),
         MethodData::Plain,
     ),
 ];
@@ -50,32 +51,32 @@ const MODULE_FUNCTIONS: [Member; 6] = [
 const PROMISES_READLINE_METHODS: [Member; 6] = [
     Member::method(
         "cursorTo",
-        crate::host::shared_vm::marked_operation!("readlineReadlineCursorTo"),
+        marked_operation!("readlineReadlineCursorTo"),
         MethodData::Plain,
     ),
     Member::method(
         "moveCursor",
-        crate::host::shared_vm::marked_operation!("readlineReadlineMoveCursor"),
+        marked_operation!("readlineReadlineMoveCursor"),
         MethodData::Plain,
     ),
     Member::method(
         "clearLine",
-        crate::host::shared_vm::marked_operation!("readlineReadlineClearLine"),
+        marked_operation!("readlineReadlineClearLine"),
         MethodData::Plain,
     ),
     Member::method(
         "clearScreenDown",
-        crate::host::shared_vm::marked_operation!("readlineReadlineClearScreenDown"),
+        marked_operation!("readlineReadlineClearScreenDown"),
         MethodData::Plain,
     ),
     Member::method(
         "commit",
-        crate::host::shared_vm::marked_operation!("readlineReadlineCommit"),
+        marked_operation!("readlineReadlineCommit"),
         MethodData::Plain,
     ),
     Member::method(
         "rollback",
-        crate::host::shared_vm::marked_operation!("readlineReadlineRollback"),
+        marked_operation!("readlineReadlineRollback"),
         MethodData::Plain,
     ),
 ];
@@ -83,7 +84,7 @@ const PROMISES_READLINE_METHODS: [Member; 6] = [
 /// The `readline/promises` `Interface`'s `question`, which returns a promise. Hidden.
 const PROMISES_QUESTION: [Member; 1] = [Member::method(
     "question",
-    crate::host::shared_vm::marked_operation!("readlineQuestionPromise"),
+    marked_operation!("readlineQuestionPromise"),
     MethodData::Plain,
 )];
 
@@ -108,7 +109,7 @@ fn build_module(c: &mut Context<'_>) -> Outcome {
 /// The `Readline` class of `readline/promises`, with the cursor commands on its prototype.
 fn promises_readline_class(c: &mut Context<'_>) -> Outcome {
     let readline = c.host_constructor_named(
-        crate::host::shared_vm::operation!("readlineReadline"),
+        operation!("readlineReadline"),
         "Readline",
     )?;
     let readline_prototype = get(c, readline, "prototype")?;
@@ -126,7 +127,7 @@ fn promises_readline_class(c: &mut Context<'_>) -> Outcome {
 fn promises_interface(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let base = base_interface(c)?;
     let interface = c.host_constructor_named(
-        crate::host::shared_vm::operation!("readlinePromisesConstructor"),
+        operation!("readlinePromisesConstructor"),
         "Interface",
     )?;
     let prototype = inherit(c, interface, base)?;
@@ -149,7 +150,7 @@ fn build_promises_module(c: &mut Context<'_>) -> Outcome {
     define_data(c, module, &[(Key::Rooted(key), readline)], Attrs::ENUMERABLE)?;
     let create = [Member::Method(Method::named(
         "createInterface",
-        crate::host::shared_vm::marked_operation!("readlineCreateInterface"),
+        marked_operation!("readlineCreateInterface"),
         MethodData::Capture(0),
     ))];
     install_members(c, module, &create, Attrs::ENUMERABLE, &[interface])?;

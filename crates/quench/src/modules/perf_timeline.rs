@@ -6,6 +6,7 @@
 //! mark timings and connected observers are host state (`Timeline`), each entry retained
 //! while a buffer holds it.
 use super::event_target_shared_vm::missing_args;
+use crate::host::shared_vm::marked_operation;
 
 use super::perf_hooks::{
     api, api_member, attach_slot, class, define_inspect, define_tag, getter, illegal_constructor,
@@ -174,22 +175,22 @@ const OBSERVE_MULTIPLE: f64 = 1.0;
 const ENTRY_GETTERS: [Member; 4] = [
     getter(
         "name",
-        crate::host::shared_vm::marked_operation!("perfEntryName"),
+        marked_operation!("perfEntryName"),
         MethodData::Plain,
     ),
     getter(
         "entryType",
-        crate::host::shared_vm::marked_operation!("perfEntryType"),
+        marked_operation!("perfEntryType"),
         MethodData::Plain,
     ),
     getter(
         "startTime",
-        crate::host::shared_vm::marked_operation!("perfEntryStartTime"),
+        marked_operation!("perfEntryStartTime"),
         MethodData::Plain,
     ),
     getter(
         "duration",
-        crate::host::shared_vm::marked_operation!("perfEntryDuration"),
+        marked_operation!("perfEntryDuration"),
         MethodData::Plain,
     ),
 ];
@@ -264,17 +265,17 @@ const CACHE_VALIDATED: &str = "validated";
 const OBSERVER_METHODS: [Member; 3] = [
     method(
         "observe",
-        crate::host::shared_vm::marked_operation!("perfObserverObserve"),
+        marked_operation!("perfObserverObserve"),
         0,
     ),
     method(
         "disconnect",
-        crate::host::shared_vm::marked_operation!("perfObserverDisconnect"),
+        marked_operation!("perfObserverDisconnect"),
         0,
     ),
     method(
         "takeRecords",
-        crate::host::shared_vm::marked_operation!("perfObserverTakeRecords"),
+        marked_operation!("perfObserverTakeRecords"),
         0,
     ),
 ];
@@ -282,17 +283,17 @@ const OBSERVER_METHODS: [Member; 3] = [
 const LIST_METHODS: [Member; 3] = [
     method(
         "getEntries",
-        crate::host::shared_vm::marked_operation!("perfListGetEntries"),
+        marked_operation!("perfListGetEntries"),
         0,
     ),
     method(
         "getEntriesByType",
-        crate::host::shared_vm::marked_operation!("perfListGetEntriesByType"),
+        marked_operation!("perfListGetEntriesByType"),
         1,
     ),
     method(
         "getEntriesByName",
-        crate::host::shared_vm::marked_operation!("perfListGetEntriesByName"),
+        marked_operation!("perfListGetEntriesByName"),
         1,
     ),
 ];

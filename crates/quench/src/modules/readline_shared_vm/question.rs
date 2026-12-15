@@ -8,6 +8,7 @@ use crate::modules::js::{
 };
 use crate::modules::stream_shared_vm::{put_bool, truthy_member};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `readline.Interface.prototype.question(query[, options], cb)`.
 pub(crate) fn question(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -51,14 +52,14 @@ fn abortable_answer(
     }
     let cancel = closure(
         c,
-        crate::host::shared_vm::operation!("readlineQuestionAbort"),
+        operation!("readlineQuestionAbort"),
         "onAbort",
         &[this],
     )?;
     listen_for_abort(c, signal, cancel)?;
     let answered = closure(
         c,
-        crate::host::shared_vm::operation!("readlineQuestionAnswered"),
+        operation!("readlineQuestionAnswered"),
         "",
         &[signal, cancel, callback],
     )?;
@@ -116,13 +117,13 @@ pub(crate) fn question_promise(c: &mut Context<'_>, this: RootId, args: &[RootId
     }
     let resolve = closure(
         c,
-        crate::host::shared_vm::operation!("readlineQuestionResolve"),
+        operation!("readlineQuestionResolve"),
         "",
         &[promise],
     )?;
     let reject = closure(
         c,
-        crate::host::shared_vm::operation!("readlineQuestionReject"),
+        operation!("readlineQuestionReject"),
         "",
         &[promise],
     )?;
@@ -147,14 +148,14 @@ fn signal_answer(
 ) -> Outcome {
     let cancel = closure(
         c,
-        crate::host::shared_vm::operation!("readlineQuestionAbortReject"),
+        operation!("readlineQuestionAbortReject"),
         "onAbort",
         &[this, promise, signal],
     )?;
     listen_for_abort(c, signal, cancel)?;
     closure(
         c,
-        crate::host::shared_vm::operation!("readlineQuestionAnswered"),
+        operation!("readlineQuestionAnswered"),
         "",
         &[signal, cancel, resolve],
     )

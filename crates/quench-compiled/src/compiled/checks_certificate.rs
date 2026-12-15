@@ -1,8 +1,8 @@
 //! The hot-path checks certificate (`QUENCH_TRACE=jones`), purity's second count beside the row
 //! share: each compiled body or region reports the run-time checks its code keeps, the places a
 //! failed check leaves it. Its target is zero, every fact proved once at the edge and trusted in the
-//! core; `tools/ir-gate.sh` sums the reports over the fixtures and the V8 v7 benches as "checks
-//! total", which only shrinks.
+//! core; the reports are summed over the fixtures and the V8 v7 benches as "checks total",
+//! which only shrinks.
 
 use quench_rows::residual::{Certificate, Either, Exact, ExitClass, Exiting, Residual, ResidualExit};
 use quench_runtime::vm::engine_types::ExitTable;
@@ -26,8 +26,8 @@ pub fn leaves_certificate(exits: &ExitTable) -> Certificate {
 /// stitched body's or loop region's `rows` compiled rows, the branches a failed guard takes out of the
 /// code (`base_region::link`). `planned` are the exits the code was planned with: they classify the residual
 /// by type (`residual::Residual`), so the line's `class` and `typed` come from the type, and `exits` counts the
-/// edges actually stitched. `tools/ir-gate.sh` keeps the last report of each code's key, sums the edges as
-/// "bjit-exits total" and divides by the rows as "bjit-exits per-kilo-row"; both only shrink.
+/// edges actually stitched. The last report of each code's key is kept, the edges are summed as
+/// "bjit-exits total" and divided by the rows as "bjit-exits per-kilo-row"; both only shrink.
 ///
 /// The classified residual is returned with its code: the install path records its certificate.
 pub fn b_jit_exits(

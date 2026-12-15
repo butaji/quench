@@ -1,5 +1,5 @@
 //! Native TLS configuration, discovery, and certificate name authorization.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::{
     modules::js::node_state,
@@ -59,8 +59,7 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
     let api = facade::install(context)?;
     handle::registry(context)?;
     let net = crate::host::shared_vm::commonjs::net_module(context)?;
-    let net_key = context.string_rooted("identityNet");
-    define_data(context, api, &[(Key::Rooted(net_key), net)], Attrs::of(&[]))?;
+    define_value(context, api, "identityNet", net, Attrs::of(&[]))?;
     let binding = facade::binding(context)?;
     let constructor = crate::modules::js::get(context, binding, "SecureContext")?;
     let key = context.string_rooted("contextConstructor");
@@ -72,8 +71,7 @@ pub(crate) fn build_module(context: &mut NativeContext<'_>) -> Result<RootId, Ro
         ("Server", "serverConstructor"),
     ] {
         let class = crate::modules::js::get(context, module, name)?;
-        let key = context.string_rooted(field);
-        define_data(context, api, &[(Key::Rooted(key), class)], Attrs::of(&[]))?;
+        define_value(context, api, field, class, Attrs::of(&[]))?;
     }
     let key = context.string_rooted("module");
     context.set_property_rooted(api, key, module, api)?;

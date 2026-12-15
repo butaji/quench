@@ -1,10 +1,53 @@
 //! How the VM's identity types are written to and read from a snapshot.
 use super::*;
 use crate::bytecode::{Atom, Register};
+use crate::snapshot::snap_via_enum;
 use quench_rows::{ShapeId, SlotIndex};
 
 mod shape_records;
 pub(super) use shape_records::{SHAPE_RECORD, shape_of_record, shape_record};
+
+/// `Snap` for an id that is one raw integer: written as `$get` of it, read back through `$make`.
+macro_rules! snap_raw {
+    ($($ty:ty, $int:ident, $get:ident, $make:ident;)*) => {$(
+        impl Snap for $ty {
+            fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+                writer.$int(self.$get());
+                Ok(())
+            }
+            fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+                Ok(Self::$make(reader.$int()?))
+            }
+        }
+    )*};
+}
+
+/// `Snap` for a wrapper whose only field is itself `Snap`: it snaps as that field.
+macro_rules! snap_newtype {
+    ($($ty:ty;)*) => {$(
+        impl Snap for $ty {
+            fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
+                self.0.snap(writer)
+            }
+            fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
+                Ok(Self(Snap::unsnap(reader)?))
+            }
+        }
+    )*};
+}
+
+snap_raw! {
+    ShapeId, u32, raw, from_raw;
+    SlotIndex, u32, word, from_word;
+    ProgramId, u32, raw, from_raw;
+    Atom, u32, raw, from_raw;
+    Register, u16, raw, from_raw;
+}
+
+snap_newtype! {
+    WellKnownSymbols;
+    IntlRealmIntrinsics;
+}
 
 impl Snap for Native {
     fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -13,65 +56,6 @@ impl Snap for Native {
     }
     fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         Self::read_snapshot(reader)
-    }
-}
-
-impl Snap for WellKnownSymbols {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        self.0.snap(writer)
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self(Snap::unsnap(reader)?))
-    }
-}
-
-impl Snap for ShapeId {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.u32(self.raw());
-        Ok(())
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self::from_raw(reader.u32()?))
-    }
-}
-
-impl Snap for SlotIndex {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.u32(self.word());
-        Ok(())
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self::from_word(reader.u32()?))
-    }
-}
-
-impl Snap for ProgramId {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.u32(self.raw());
-        Ok(())
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self::from_raw(reader.u32()?))
-    }
-}
-
-impl Snap for Atom {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.u32(self.raw());
-        Ok(())
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self::from_raw(reader.u32()?))
-    }
-}
-
-impl Snap for Register {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        writer.u16(self.raw());
-        Ok(())
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self::from_raw(reader.u16()?))
     }
 }
 
@@ -180,15 +164,6 @@ crate::snapshot::snap_struct!(RuntimeAtoms {
     copy_within,
     proxy_traps,
 });
-impl Snap for IntlRealmIntrinsics {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        self.0.snap(writer)
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        Ok(Self(Snap::unsnap(reader)?))
-    }
-}
-
 crate::snapshot::snap_struct!(RealmIntrinsics {
     arguments_objects,
     iterator_prototypes,
@@ -204,13 +179,5 @@ crate::snapshot::snapshot_enum!(dictionary_trigger: DictionaryTrigger {
     PropertyCount, DeletionPattern, PrototypeUse, ModuleNamespace,
 });
 
-impl Snap for DictionaryTrigger {
-    fn snap(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        dictionary_trigger::write(writer, *self);
-        Ok(())
-    }
-    fn unsnap(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        dictionary_trigger::read(reader)
-    }
-}
+snap_via_enum! { DictionaryTrigger => dictionary_trigger; }
 

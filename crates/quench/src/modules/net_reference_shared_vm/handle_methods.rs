@@ -1,8 +1,9 @@
 //! Native methods that net endpoint handles expose to JavaScript.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::define_value;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attrs};
 use quench_runtime::HostFunctionId;
+use crate::host::shared_vm::operation;
 
 /// Defines a native method named `name` on `handle`, routed to `operation` with `data`.
 pub(super) fn define_method(
@@ -13,9 +14,8 @@ pub(super) fn define_method(
     operation: HostFunctionId,
 ) -> Result<(), RootedError> {
     let method = context.host_function_with_data(operation, data)?;
-    let key = context.string_rooted("name");
     let name_root = context.string_rooted(name);
-    define_data(context, method, &[(Key::Rooted(key), name_root)], Attrs::CONFIGURABLE)?;
+    define_value(context, method, "name", name_root, Attrs::CONFIGURABLE)?;
     set(context, handle, name, method)
 }
 
@@ -34,7 +34,7 @@ pub(super) fn install_has_ref(
         handle,
         data,
         "hasRef",
-        crate::host::shared_vm::operation!("netListenerHasRef"),
+        operation!("netListenerHasRef"),
     )
 }
 
@@ -57,30 +57,12 @@ fn install_tcp_option_methods(
     data: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "setNoDelay",
-            crate::host::shared_vm::operation!("netHandleSetNoDelay"),
-        ),
-        (
-            "setKeepAlive",
-            crate::host::shared_vm::operation!("netHandleSetKeepAlive"),
-        ),
-        (
-            "setTypeOfService",
-            crate::host::shared_vm::operation!("netHandleSetTypeOfService"),
-        ),
-        (
-            "getTypeOfService",
-            crate::host::shared_vm::operation!("netHandleGetTypeOfService"),
-        ),
-        (
-            "getsockname",
-            crate::host::shared_vm::operation!("netHandleGetSockName"),
-        ),
-        (
-            "getpeername",
-            crate::host::shared_vm::operation!("netHandleGetPeerName"),
-        ),
+        ("setNoDelay", operation!("netHandleSetNoDelay")),
+        ("setKeepAlive", operation!("netHandleSetKeepAlive")),
+        ("setTypeOfService", operation!("netHandleSetTypeOfService")),
+        ("getTypeOfService", operation!("netHandleGetTypeOfService")),
+        ("getsockname", operation!("netHandleGetSockName")),
+        ("getpeername", operation!("netHandleGetPeerName")),
     ] {
         define_method(context, handle, data, name, operation)?;
     }
@@ -93,18 +75,9 @@ fn install_stream_methods(
     data: RootId,
 ) -> Result<(), RootedError> {
     for (name, operation) in [
-        (
-            "readStart",
-            crate::host::shared_vm::operation!("netHandleReadStart"),
-        ),
-        (
-            "readStop",
-            crate::host::shared_vm::operation!("netHandleReadStop"),
-        ),
-        (
-            "hasPendingRead",
-            crate::host::shared_vm::operation!("netHandleHasPendingRead"),
-        ),
+        ("readStart", operation!("netHandleReadStart")),
+        ("readStop", operation!("netHandleReadStop")),
+        ("hasPendingRead", operation!("netHandleHasPendingRead")),
     ] {
         define_method(context, handle, data, name, operation)?;
     }
@@ -113,6 +86,6 @@ fn install_stream_methods(
         handle,
         data,
         "close",
-        crate::host::shared_vm::operation!("netHandleClose"),
+        operation!("netHandleClose"),
     )
 }

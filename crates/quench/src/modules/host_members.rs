@@ -180,7 +180,8 @@ pub(crate) fn method(
 }
 
 /// Defines each `(key, value)` entry on `holder` as a data member with `attrs`, in order. This is
-/// the one entry for data properties: a single property is a one-entry slice.
+/// the one entry for data properties: a single property is a one-entry slice, and a string-named
+/// one is `define_value`.
 pub(super) fn define_data(
     c: &mut Context<'_>,
     holder: RootId,
@@ -194,4 +195,30 @@ pub(super) fn define_data(
         .collect();
     let values: Vec<RootId> = entries.iter().map(|&(_, value)| value).collect();
     install_members(c, holder, &members, attrs, &values)
+}
+
+/// Defines `value` as the own data member `name` of `holder` with `attrs`.
+pub(super) fn define_value(
+    c: &mut Context<'_>,
+    holder: RootId,
+    name: &str,
+    value: RootId,
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    let key = c.string_rooted(name);
+    define_data(c, holder, &[(Key::Rooted(key), value)], attrs)
+}
+
+/// Defines each `(name, number)` row on `holder` as a number data member with `attrs`, in order.
+pub(super) fn define_table<N: Copy + Into<f64>>(
+    c: &mut Context<'_>,
+    holder: RootId,
+    rows: &[(&str, N)],
+    attrs: Attrs,
+) -> Result<(), RootedError> {
+    for &(name, value) in rows {
+        let value = c.number(value.into());
+        define_value(c, holder, name, value, attrs)?;
+    }
+    Ok(())
 }

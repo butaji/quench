@@ -1,9 +1,10 @@
 //! The primordials table and the inspect decorations: `inspect.custom`, `defaultOptions`,
 //! colors and styles.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
+use crate::host::shared_vm::operation;
 
 /// The original values the formatter reads and the inspect tables, before the module.
 pub(crate) fn build_primordials(c: &mut Context<'_>) -> Result<RootId, RootedError> {
@@ -26,13 +27,7 @@ fn define_primordial_globals(c: &mut Context<'_>, primordials: RootId) -> Result
             for segment in path {
                 value = get(c, value, segment)?;
             }
-            let install_key = c.string_rooted(name);
-            define_data(
-                c,
-                primordials,
-                &[(Key::Rooted(install_key), value)],
-                Attrs::ENUMERABLE,
-            )?;
+            define_value(c, primordials, name, value, Attrs::ENUMERABLE)?;
         }
         Ok(())
     })
@@ -48,13 +43,7 @@ fn define_symbols(c: &mut Context<'_>, primordials: RootId) -> Result<(), Rooted
     ] {
         let key = c.string_rooted(key);
         let symbol = c.call_rooted(symbol_for, undefined, &[key])?;
-        let install_key = c.string_rooted(name);
-        define_data(
-            c,
-            primordials,
-            &[(Key::Rooted(install_key), symbol)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(c, primordials, name, symbol, Attrs::ENUMERABLE)?;
     }
     let arguments = c.symbol_rooted(Some("customPromisifyArgs"));
     define_data(c, primordials, &[(Key::Name("promisifyArgs"), arguments)], Attrs::ENUMERABLE)
@@ -68,13 +57,7 @@ fn define_default_options(c: &mut Context<'_>, primordials: RootId) -> Result<()
             DefaultOption::Boolean(value) => c.boolean(value),
             DefaultOption::Number(value) => c.number(value),
         };
-        let key = c.string_rooted(name);
-        define_data(
-            c,
-            defaults,
-            &[(Key::Rooted(key), value)],
-            Attrs::of(&[Attr::Writable, Attr::Enumerable]),
-        )?;
+        define_value(c, defaults, name, value, Attrs::of(&[Attr::Writable, Attr::Enumerable]))?;
     }
     c.prevent_extensions_rooted(defaults)?;
     define_data(c, primordials, &[(Key::Name("defaultOptions"), defaults)], Attrs::ENUMERABLE)
@@ -87,8 +70,7 @@ fn define_colors(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedE
         let open = c.number(f64::from(open));
         let close = c.number(f64::from(close));
         let pair = c.array_rooted(&[open, close])?;
-        let install_key = c.string_rooted(name);
-        define_data(c, colors, &[(Key::Rooted(install_key), pair)], Attrs::ENUMERABLE)?;
+        define_value(c, colors, name, pair, Attrs::ENUMERABLE)?;
     }
     for &(alias, target) in inspect::COLOR_ALIASES {
         define_color_alias(c, colors, alias, target)?;
@@ -106,13 +88,13 @@ fn define_color_alias(
     let target = c.string_rooted(target);
     let getter = function_with(
         c,
-        crate::host::shared_vm::operation!("utilColorAliasGet"),
+        operation!("utilColorAliasGet"),
         "get",
         target,
     )?;
     let setter = function_with(
         c,
-        crate::host::shared_vm::operation!("utilColorAliasSet"),
+        operation!("utilColorAliasSet"),
         "set",
         target,
     )?;
@@ -136,8 +118,7 @@ fn define_styles(c: &mut Context<'_>, primordials: RootId) -> Result<(), RootedE
     let styles = c.null_object_rooted()?;
     for &(name, color) in inspect::STYLES {
         let color = c.string_rooted(color);
-        let install_key = c.string_rooted(name);
-        define_data(c, styles, &[(Key::Rooted(install_key), color)], Attrs::ENUMERABLE)?;
+        define_value(c, styles, name, color, Attrs::ENUMERABLE)?;
     }
     define_data(c, primordials, &[(Key::Name("styles"), styles)], Attrs::ENUMERABLE)
 }
@@ -150,7 +131,7 @@ fn define_inspect_state(c: &mut Context<'_>, primordials: RootId) -> Result<(), 
     define_data(c, primordials, &[(Key::Name("debugImpls"), debug)], Attrs::ENUMERABLE)?;
     let inspect_function = function(
         c,
-        crate::host::shared_vm::operation!("utilInspect"),
+        operation!("utilInspect"),
         "inspect",
     )?;
     define_data(c, primordials, &[(Key::Name("inspect"), inspect_function)], Attrs::ENUMERABLE)
@@ -168,13 +149,7 @@ pub(super) fn decorate_inspect(
     define_defaults_accessor(c, inspect_function)?;
     for name in ["colors", "styles"] {
         let table = get(c, primordials, name)?;
-        let install_key = c.string_rooted(name);
-        define_data(
-            c,
-            inspect_function,
-            &[(Key::Rooted(install_key), table)],
-            Attrs::ENUMERABLE,
-        )?;
+        define_value(c, inspect_function, name, table, Attrs::ENUMERABLE)?;
     }
     Ok(inspect_function)
 }
@@ -187,12 +162,12 @@ fn define_defaults_accessor(
 ) -> Result<(), RootedError> {
     let getter = function(
         c,
-        crate::host::shared_vm::operation!("utilInspectDefaultsGet"),
+        operation!("utilInspectDefaultsGet"),
         "get",
     )?;
     let setter = function(
         c,
-        crate::host::shared_vm::operation!("utilInspectDefaultsSet"),
+        operation!("utilInspectDefaultsSet"),
         "set",
     )?;
     let key = c.string_rooted("defaultOptions");

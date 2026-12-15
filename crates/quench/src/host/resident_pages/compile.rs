@@ -2,10 +2,8 @@
 //! compilation's sequence, kept programs, and native compilations.
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::pacing::{end_adopted_hold, release_due};
+use super::pacing::release_due;
 use super::pacing::{release_once_per_interval, CompileRelease};
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::segments::{release_segments, ReleasedSegment};
 use super::*;
 
 /// The host's action at a compilation's phase boundaries (`set_compile_phase_boundary`). Code
@@ -33,13 +31,7 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
         }
         quench_runtime::CompilePhase::CodeGeneration => at_code_generation(),
         quench_runtime::CompilePhase::Encoding => release_read_only_code_and_data(),
-        quench_runtime::CompilePhase::NativeCodeBegin =>
-        {
-            #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-            if end_adopted_hold() {
-                release_segments(ReleasedSegment::ExecutableData);
-            }
-        }
+        quench_runtime::CompilePhase::NativeCodeBegin => {}
         quench_runtime::CompilePhase::NativeCodeDone => {
             #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
             release_read_only_pages_at_boundary();
@@ -50,9 +42,6 @@ pub fn at_compile_phase(phase: quench_runtime::CompilePhase) {
 /// Code generation's boundary: the entry's code generation releases whatever the pace says, and
 /// the other compilations' release at the interval.
 fn at_code_generation() {
-    // A compile from source ends a mapped runtime's hold (`end_adopted_hold`).
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    end_adopted_hold();
     #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
     if EntryCompile::CodeGeneration.advance() {
         return release_read_only_code_and_data();

@@ -1,9 +1,10 @@
 //! Process events and warnings: emitting process events, the warning policy and rejection warnings.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attr, Attrs};
 use crate::modules::js::node_state;
+use crate::host::shared_vm::operation;
 
 fn call_process_event(
     runtime: &mut quench_runtime::Runtime<NodeHost>,
@@ -190,7 +191,7 @@ pub(crate) fn initialize_warning_policy(
     };
     apply_warning_flag_defaults(context, process, &options)?;
     // `process.emitWarning` is made on its first read.
-    let initializer = context.host_function(crate::host::shared_vm::operation!(
+    let initializer = context.host_function(operation!(
         "processEmitWarningInitialize",
     ))?;
     context.define_lazy_data_properties_rooted(process, &["emitWarning"], true, initializer)?;
@@ -222,12 +223,12 @@ fn apply_warning_flag_defaults(
         ("throwDeprecation", options.enabled("--throw-deprecation")),
     ] {
         if value {
-            let key = context.string_rooted(name);
             let yes = context.boolean(true);
-            define_data(
+            define_value(
                 context,
                 process,
-                &[(Key::Rooted(key), yes)],
+                name,
+                yes,
                 Attrs::of(&[Attr::Enumerable, Attr::Configurable]),
             )?;
         }
@@ -244,7 +245,7 @@ fn install_warning_listener(
 ) -> Result<(), RootedError> {
     use crate::modules::js::get;
     let events = get(context, process, "_events")?;
-    let initializer = context.host_function(crate::host::shared_vm::operation!(
+    let initializer = context.host_function(operation!(
         "processWarningListenerInitialize"
     ))?;
     context.define_lazy_data_properties_rooted(events, &[WARNING_EVENT], true, initializer)?;
@@ -337,8 +338,7 @@ pub(crate) fn initialize_emit_warning(
         .module
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let emit_warning = crate::modules::process_warning_shared_vm::emit_warning(context)?;
-    let key = context.string_rooted("emitWarning");
-    define_data(context, process, &[(Key::Rooted(key), emit_warning)], Attrs::ENUMERABLE)?;
+    define_value(context, process, "emitWarning", emit_warning, Attrs::ENUMERABLE)?;
     Ok(context.undefined())
 }
 
@@ -360,7 +360,6 @@ pub(crate) fn initialize_warning_listener(
         .ok_or_else(|| RootedError::host("process is not initialized"))?;
     let listener = crate::modules::process_warning_shared_vm::on_warning(context)?;
     let events = get(context, process, "_events")?;
-    let key = context.string_rooted(WARNING_EVENT);
-    define_data(context, events, &[(Key::Rooted(key), listener)], Attrs::ENUMERABLE)?;
+    define_value(context, events, WARNING_EVENT, listener, Attrs::ENUMERABLE)?;
     Ok(context.undefined())
 }

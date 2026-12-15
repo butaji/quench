@@ -7,7 +7,7 @@ const SHIFT_FIRST: u32 = 30;
 const SHIFT_SECOND: u32 = 27;
 const SHIFT_LAST: u32 = 31;
 
-/// The seeded stream the corpus and `quench-fuzz` both draw from.
+/// The seeded stream the corpus draws from.
 pub struct Rng(u64);
 
 /// One SplitMix64 finalizer round over `state`.
@@ -37,11 +37,6 @@ impl Rng {
     /// A number in `0..bound`; `bound` is positive.
     pub fn below(&mut self, bound: usize) -> usize {
         self.range(0, bound as u64 - 1) as usize
-    }
-
-    /// Whether an event of odds one in `n` happens; `n` is positive.
-    pub fn one_in(&mut self, n: usize) -> bool {
-        self.below(n) == 0
     }
 
     pub fn pick<'a, T>(&mut self, items: &'a [T]) -> &'a T {

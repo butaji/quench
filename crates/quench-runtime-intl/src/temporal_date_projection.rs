@@ -1,7 +1,5 @@
 use crate::intl_prelude::*;
-use crate::temporal_date::{
-    ISO_MONTH_CODE_DIGITS, checked_iso_date, iso_days_in_month, iso_days_in_year,
-};
+use crate::temporal_date::{ISO_MONTH_CODE_DIGITS, checked_iso_date, iso_days_in_month};
 
 use crate::temporal_date_parse::DEFAULT_REFERENCE_ISO_YEAR;
 
@@ -267,22 +265,6 @@ impl Vm {
                 )
             )
         {
-            return Err(self.type_error(p, "Invalid fields".into()));
-        }
-        Ok(())
-    }
-
-    fn validate_temporal_with_fields(
-        &mut self,
-        p: &ResidualProgram,
-        changes: Value,
-    ) -> Result<(), JsError> {
-        self.reject_non_plain_with_bag(p, changes)?;
-        let calendar_atom = self.intern_atom("calendar");
-        let calendar = self.get_property(p, changes, calendar_atom)?;
-        let time_zone_atom = self.intern_atom("timeZone");
-        let time_zone = self.get_property(p, changes, time_zone_atom)?;
-        if !calendar.is_undefined() || !time_zone.is_undefined() {
             return Err(self.type_error(p, "Invalid fields".into()));
         }
         Ok(())

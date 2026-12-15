@@ -1,9 +1,10 @@
 //! Wildcard TCP binds for net.Server listen, the connection key they record, and listen errors.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::define_value;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::{Attrs};
 use crate::modules::node_errors_shared_vm::{plain_text_coded, ErrorClass};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use crate::host::shared_vm::operation;
 
 /// Node's `family` numbers in a `_connectionKey`.
 const IPV4_KEY_FAMILY: u8 = 4;
@@ -94,7 +95,7 @@ pub(super) fn queue_tcp_listen_error(
     let error = listen_error_object(context, &error, address, port)?;
     publish_listen_event(context, "error", server, None, Some(error))?;
     publish_listen_event(context, "end", server, None, None)?;
-    let callback = context.host_function(crate::host::shared_vm::operation!("netListenError"))?;
+    let callback = context.host_function(operation!("netListenError"))?;
     let receiver = context.undefined();
     crate::modules::shared_event_loop::queue_next_tick(
         context,
@@ -139,17 +140,14 @@ fn define_error_fields(
     port: u16,
 ) -> Result<(), RootedError> {
     for (name, text) in [("syscall", "listen"), ("address", address)] {
-        let key = context.string_rooted(name);
         let value = context.string_rooted(text);
-        define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, object, name, value, Attrs::ENUMERABLE)?;
     }
     if let Some(errno) = errno {
-        let key = context.string_rooted("errno");
         let value = context.number(errno);
-        define_data(context, object, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, object, "errno", value, Attrs::ENUMERABLE)?;
     }
-    let key = context.string_rooted("port");
     let port = context.number(f64::from(port));
-    define_data(context, object, &[(Key::Rooted(key), port)], Attrs::ENUMERABLE)?;
+    define_value(context, object, "port", port, Attrs::ENUMERABLE)?;
     Ok(())
 }

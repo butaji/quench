@@ -1,16 +1,17 @@
 //! The `Script` class of `node:vm` over the binding's `ContextifyScript`: its constructor and
 //! the `runInThisContext`, `runInContext` and `runInNewContext` methods.
-use crate::modules::host_members::define_data;
 use super::args::{
     is_undefined, kind, option, option_or, options_object, validate_buffer_source,
     validate_import_callback,
 };
 use super::context::new_context;
+use crate::modules::host_members::define_value;
 use crate::modules::contextify_shared_vm as contextify;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::event_target_shared_vm::Attrs;
 use crate::modules::js::{arg, get, methods, Context};
 use crate::modules::util_shared_vm::{validate_boolean, validate_int32, validate_string};
 use quench_runtime::{RootId, RootedError, ValueType};
+use crate::host::shared_vm::operation;
 
 const DEFAULT_FILENAME: &str = "evalmachine.<anonymous>";
 /// `ContextifyScript.prototype.runInContext`'s timeout when none is given.
@@ -21,29 +22,19 @@ pub(super) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let base = contextify::script_class(c)?;
         let base_prototype = get(c, base, "prototype")?;
         let class =
-            c.host_constructor_named(crate::host::shared_vm::operation!("vmScript"), "Script")?;
+            c.host_constructor_named(operation!("vmScript"), "Script")?;
         c.set_prototype_rooted(class, base)?;
         let prototype = get(c, class, "prototype")?;
         c.set_prototype_rooted(prototype, base_prototype)?;
         // A class's prototype binding is fixed.
-        let key = c.string_rooted("prototype");
-        define_data(c, class, &[(Key::Rooted(key), prototype)], Attrs::of(&[]))?;
+        define_value(c, class, "prototype", prototype, Attrs::of(&[]))?;
         methods(
             c,
             prototype,
             &[
-                (
-                    "runInThisContext",
-                    crate::host::shared_vm::operation!("vmScriptRunInThisContext"),
-                ),
-                (
-                    "runInContext",
-                    crate::host::shared_vm::operation!("vmScriptRunInContext"),
-                ),
-                (
-                    "runInNewContext",
-                    crate::host::shared_vm::operation!("vmScriptRunInNewContext"),
-                ),
+                ("runInThisContext", operation!("vmScriptRunInThisContext")),
+                ("runInContext", operation!("vmScriptRunInContext")),
+                ("runInNewContext", operation!("vmScriptRunInNewContext")),
             ],
         )?;
         Ok(class)

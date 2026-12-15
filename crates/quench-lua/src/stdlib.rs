@@ -18,7 +18,7 @@ use quench_runtime::{Host, HostFunction, HostIntrinsic, NativeContext, RootId, R
 use registry::LUA_HOST_FUNCTIONS;
 pub(crate) use registry::CO_WRAP_CALL_ID;
 pub use registry::{
-    ERROR_ID, LOAD_ID, METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID, function_intrinsic, global_function,
+    ERROR_ID, LOAD_ID, METAMETHOD_NAMES, PRINT_ID, TONUMBER_ID,
 };
 use std::time::Instant;
 

@@ -21,8 +21,7 @@ pub use fill::{pad_into_row, repeat_into_row};
 #[path = "strings/char_units.rs"]
 mod char_units;
 pub use char_units::{
-    string_char_at, string_char_at_within, string_char_code_at, string_char_code_at_within,
-    string_unit_at, string_unit_at_within,
+    string_char_at, string_char_code_at,
 };
 
 #[cfg(not(stencil_build))]

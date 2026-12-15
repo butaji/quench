@@ -148,12 +148,8 @@ impl Vm {
         }
         let image = self.holds_ahead_image(program, code);
         self.programs
-            .view_in_lane(program, function, |code, constants, kind, typed, live, sites| {
-                crate::ahead_runner::view_in_lane(
-                    self, function, code, constants, kind, typed, live, sites, image,
-                    &|pc| self.site_placed(program, function, pc),
-                    &|columns| self.queue_placements(program, function, columns),
-                )
+            .view_in_lane(program, function, |input| {
+                crate::ahead_runner::view_in_lane(self, program, function, image, input)
             })
     }
 }

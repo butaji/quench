@@ -73,7 +73,7 @@ fn package_scope_reads_nearest_type_and_stops_at_node_modules() {
             },
             Duration::from_secs(10),
         );
-        for result in &observations {
+        assert_node_pair_matches(&observations, |result| {
             assert_eq!(
                 result.exit_code,
                 Some(0),
@@ -82,47 +82,11 @@ fn package_scope_reads_nearest_type_and_stops_at_node_modules() {
             );
             assert_eq!(result.stdout, expected.as_bytes(), "{name}");
             assert!(result.stderr.is_empty(), "{name}");
-        }
+        });
     }
 }
-
-#[test]
-fn module_node_search_paths_share_resolution_and_preserve_public_hooks() {
-    compare_node_stream_source(
-        r#"
-const Module=require('module'),path=require('path'),assert=require('assert');
-for(const input of ['/','/node_modules','/a/node_modules/b/node_modules/c','/a/foo_node_modules','/a/../b/./c','','.','..'])console.log(JSON.stringify([input,Module._nodeModulePaths(input)]));
-console.log(JSON.stringify([Module._nodeModulePaths.name,Module._nodeModulePaths.length,Object.getOwnPropertyDescriptor(Module._nodeModulePaths,'name')]));
-console.log(JSON.stringify(Reflect.ownKeys(Module._nodeModulePaths).map(String)));
-console.log(JSON.stringify(new Module._nodeModulePaths('/construct/node_modules/child')));
-for(const value of [undefined,null,1,{},Symbol('x')])try{Module._nodeModulePaths(value)}catch(e){console.log(JSON.stringify([e.name,e.code,e.message]));}
-const original=path.resolve,marker={};path.resolve=function(...args){assert.strictEqual(this,path);console.log('resolve-hook',args.length);return '/hook/node_modules/child';};console.log(JSON.stringify(Module._nodeModulePaths(marker)));path.resolve=()=>{throw marker};assert.throws(()=>Module._nodeModulePaths('/absolute'),e=>e===marker);path.resolve=original;
-"#,
-    );
-}
-
-#[test]
-fn module_create_require_url_shapes_errors_and_directory_base_match_node() {
-    compare_node_stream_source(
-        r#"
-const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert');
-const {createRequire}=require('module'),{pathToFileURL}=require('url');
-console.log(JSON.stringify([Reflect.ownKeys(createRequire).map(String),Object.getOwnPropertyDescriptor(createRequire,'prototype').writable]));
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-create-require-'));
-fs.mkdirSync(path.join(dir,'新建文件夹'));fs.writeFileSync(path.join(dir,'新建文件夹','dependency.cjs'),'module.exports=42');
-const file=path.join(dir,'新建文件夹','あ.js'),url=pathToFileURL(file),directory=path.dirname(file)+path.sep;
-for(const value of [file,url,url.href,pathToFileURL(directory),directory]){const req=createRequire(value);assert.strictEqual(req('./dependency.cjs'),42);assert.strictEqual(req.resolve('./dependency.cjs'),path.join(directory,'dependency.cjs'));}
-for(const value of [undefined,null,1,{},'../','https://example.org/x','file://remote/x','file:///a%2Fb','😀'.repeat(100)]){
- try{createRequire(value);assert.fail('accepted invalid value')}catch(e){console.log(JSON.stringify([e.name,e.code,e.message,Object.keys(e),Object.getOwnPropertyDescriptor(e,'message'),e.constructor.name,Reflect.ownKeys(Object.getPrototypeOf(e)).map(String)]));}
-}
-const log=[],candidate={get href(){log.push('href');return 'file:///irrelevant'},get protocol(){log.push('protocol');return 'file:'},get auth(){log.push('auth')},get path(){log.push('path')},toString(){log.push('toString');return pathToFileURL(directory).href}};
-assert.strictEqual(createRequire(candidate)('./dependency.cjs'),42);console.log(JSON.stringify(log));
-const marker={};const originalURL=global.URL;global.URL=function(){throw marker};assert.strictEqual(createRequire(url)('./dependency.cjs'),42);global.URL=originalURL;assert.strictEqual((new createRequire(url))('./dependency.cjs'),42);assert.throws(()=>createRequire({get href(){throw marker}}),e=>e===marker);
-const coercion={href:'x',protocol:'file:',toString(){throw marker}};assert.throws(()=>createRequire(coercion),e=>e.code==='ERR_INVALID_ARG_VALUE'&&e!==marker);
-console.log('url-and-directory');fs.rmSync(dir,{recursive:true,force:true});
-"#,
-    );
-}
+regression!(module_node_search_paths_share_resolution_and_preserve_public_hooks);
+regression!(module_create_require_url_shapes_errors_and_directory_base_match_node);
 
 #[test]
 fn extensionless_entries_use_the_package_module_scope() {
@@ -155,22 +119,7 @@ fn extensionless_entries_use_the_package_module_scope() {
         assert!(result.stderr.is_empty());
     }
 }
-
-#[test]
-fn module_resolve_filename_uses_the_parent_base_without_loading() {
-    compare_node_stream_source(
-        r#"
-const fs=require('fs'),path=require('path'),os=require('os'),assert=require('assert'),Module=require('module');
-const dir=fs.mkdtempSync(path.join(os.tmpdir(),'quench-parent-resolve-'));
-fs.writeFileSync(path.join(dir,'dependency.cjs'),'throw Error("must not execute")');
-const parent={id:path.join(dir,'noop.js'),filename:path.join(dir,'noop.js'),paths:Module._nodeModulePaths(dir)};
-assert.strictEqual(Module._resolveFilename('./dependency.cjs',parent),path.join(dir,'dependency.cjs'));
-assert.strictEqual(Module._resolveFilename('fs',parent),'fs');
-assert.throws(()=>Module._resolveFilename('./missing.cjs',parent),{code:'MODULE_NOT_FOUND'});
-console.log('parent-resolution');fs.rmSync(dir,{recursive:true,force:true});
-"#,
-    );
-}
+regression!(module_resolve_filename_uses_the_parent_base_without_loading);
 
 #[test]
 fn node_entry_resolution_matches_extensionless_files_and_package_directories() {
@@ -229,10 +178,10 @@ fn node_modules_bounds_package_scope_without_hiding_local_package_types() {
             },
             Duration::from_secs(10),
         );
-        for result in &observations {
+        assert_node_pair_matches(&observations, |result| {
             assert_eq!(result.exit_code, Some(0), "{:?}", result.stderr);
             assert_eq!(result.stdout, expected.as_bytes());
-        }
+        });
         if manifest.exists() {
             std::fs::remove_file(manifest).unwrap();
         }

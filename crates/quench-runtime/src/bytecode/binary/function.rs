@@ -25,8 +25,7 @@ fn write_eval_binding(out: &mut BinaryWriter, binding: &EvalBinding) {
 /// count, then each field's atom and its primitive's tag, with the number's bits or the string's
 /// atom after the tags that carry one.
 fn write_constant_fields(out: &mut BinaryWriter, fields: &[crate::bytecode::ConstantField]) {
-    out.u32(fields.len() as u32);
-    for field in fields {
+    out.list(fields, |out, field| {
         out.atom(field.atom);
         use crate::bytecode::FieldConstant;
         let tag = match field.value {
@@ -43,15 +42,12 @@ fn write_constant_fields(out: &mut BinaryWriter, fields: &[crate::bytecode::Cons
             FieldConstant::String(atom) => out.atom(atom),
             _ => {}
         }
-    }
+    });
 }
 
 /// A list of atoms: their count, then each atom under the encoding's id.
 fn write_atoms(out: &mut BinaryWriter, atoms: &[Atom]) {
-    out.u32(atoms.len() as u32);
-    for atom in atoms {
-        out.atom(*atom);
-    }
+    out.list(atoms, |out, atom| out.atom(*atom));
 }
 
 /// A function's record, which `read_function` decodes, with the projection of its plain local
@@ -103,10 +99,7 @@ fn write_function_names(out: &mut BinaryWriter, function: &Function) {
 fn write_function_signature(out: &mut BinaryWriter, function: &Function) {
     out.u32(function.parameter_end_pc);
     write_atoms(out, &function.parameter_atoms);
-    out.u32(function.declared_parameters().len() as u32);
-    for declared in function.declared_parameters() {
-        out.u16(*declared);
-    }
+    out.u16s(function.declared_parameters());
     out.u8(u8::from(function.rest));
     out.u8(u8::from(function.kind.is_async()));
     out.u8(u8::from(function.kind.is_generator()));
@@ -133,11 +126,10 @@ fn write_function_frame(out: &mut BinaryWriter, function: &Function) {
     out.u16(function.arguments_slot.unwrap_or(u16::MAX));
     out.u16(function.locals);
     write_atoms(out, &function.local_atoms);
-    out.u32(function.local_registers.len() as u32);
-    for local_register in &function.local_registers {
+    out.list(&function.local_registers, |out, local_register| {
         out.u16(local_register.local);
         out.register(local_register.register);
-    }
+    });
     write_atoms(out, &function.environment_atoms);
     // A packed record's bindings stay beside it, shared with its scope (`PackedUnlowered`).
     let name_bindings = if out.packed {
@@ -145,10 +137,7 @@ fn write_function_frame(out: &mut BinaryWriter, function: &Function) {
     } else {
         function.name_bindings.resolved()
     };
-    out.u32(name_bindings.len() as u32);
-    for binding in &name_bindings {
-        write_eval_binding(out, binding);
-    }
+    out.list(&name_bindings, write_eval_binding);
     function.environment_clones.write(out);
     match &function.selective_capture_slots {
         Some(slots) => {
@@ -170,14 +159,10 @@ fn write_function_scope(out: &mut BinaryWriter, function: &Function) {
     write_atoms(out, function.global_function_atoms());
     write_atoms(out, function.global_annex_b_var_atoms());
     write_atoms(out, function.global_immutable_atoms());
-    out.u32(function.binding_sites.len() as u32);
-    for site in &function.binding_sites {
+    out.list(&function.binding_sites, |out, site| {
         out.u32(site.resume_pc);
-        out.u32(site.bindings.len() as u32);
-        for binding in &site.bindings {
-            write_eval_binding(out, binding);
-        }
-    }
+        out.list(&site.bindings, write_eval_binding);
+    });
 }
 
 /// A function's registers, dispatch class and register roots, and its undefined and parameter
@@ -196,30 +181,9 @@ fn write_function_registers(out: &mut BinaryWriter, function: &Function) {
 /// A function's registers, its code and wide code, its handlers and its source positions.
 fn write_function_code(out: &mut BinaryWriter, function: &Function) {
     write_function_registers(out, function);
-    out.u32(function.code.len() as u32);
-    for instruction in &function.code {
-        out.instruction(
-            instruction.op(),
-            instruction.a(),
-            instruction.b(),
-            instruction.c(),
-            instruction.imm(),
-        );
-    }
-    out.u32(function.wide.len() as u32);
-    for instruction in &function.wide {
-        out.instruction(
-            instruction.op(),
-            instruction.a(),
-            instruction.b(),
-            instruction.c(),
-            instruction.imm(),
-        );
-    }
-    out.u32(function.handlers.len() as u32);
-    for handler in &function.handlers {
-        write_handler(out, handler);
-    }
+    out.list(&function.code, |out, i| out.instruction(i.op(), i.a(), i.b(), i.c(), i.imm()));
+    out.list(&function.wide, |out, i| out.instruction(i.op(), i.a(), i.b(), i.c(), i.imm()));
+    out.list(&function.handlers, write_handler);
     out.source_positions(&function.source_positions);
 }
 

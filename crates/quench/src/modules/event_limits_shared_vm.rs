@@ -387,18 +387,17 @@ fn emit_leak_warning(
     let event_text = context.to_string(event_text)?;
     let limit_text = context.to_string(limit)?;
     let count_text = context.to_string(count)?;
-    let warning = context.error_rooted(&format!(
-        "Possible EventEmitter memory leak detected. {count_text} {event_text} listeners added to {target_text}. MaxListeners is {limit_text}. Use emitter.setMaxListeners() to increase limit"))?;
-    let name = context.string_rooted("MaxListenersExceededWarning");
-    set(context, warning, "name", name)?;
-    set(context, warning, "emitter", target)?;
-    set(context, warning, "type", event)?;
-    set(context, warning, "count", count)?;
-    let global = context.global_root()?;
-    let process = get(context, global, "process")?;
-    let emit_warning = get(context, process, "emitWarning")?;
-    context.call_rooted(emit_warning, process, &[warning])?;
-    Ok(())
+    let message = format!(
+        "Possible EventEmitter memory leak detected. {count_text} {event_text} listeners added to {target_text}. MaxListeners is {limit_text}. Use emitter.setMaxListeners() to increase limit"
+    );
+    let fields = [("emitter", target), ("type", event), ("count", count)];
+    let warning = crate::modules::warnings::make(
+        context,
+        "MaxListenersExceededWarning",
+        &message,
+        &fields,
+    )?;
+    crate::modules::warnings::emit(context, warning)
 }
 
 /// `EventEmitter.prototype.getMaxListeners()`.

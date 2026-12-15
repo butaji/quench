@@ -1,6 +1,7 @@
 //! `send` and `sendto`: argument shapes, the destination lookup and handing the datagram to the handle.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// `send(msg[, offset, length], port[, address][, callback])`.
 pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -15,7 +16,7 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     if phase::<BindState>(c, state)? != BindState::Bound {
         let pending = closure(
             c,
-            crate::host::shared_vm::operation!("dgramQueuedSend"),
+            operation!("dgramQueuedSend"),
             &[this, list, port, address, callback],
         )?;
         enqueue(c, this, pending)?;
@@ -23,7 +24,7 @@ pub(crate) fn send(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcom
     }
     let resolved = closure(
         c,
-        crate::host::shared_vm::operation!("dgramAfterSendLookup"),
+        operation!("dgramAfterSendLookup"),
         &[this, list, address, port, callback],
     )?;
     if connected {
@@ -218,7 +219,7 @@ fn report_lookup_error(
     }
     let report = closure(
         c,
-        crate::host::shared_vm::operation!("dgramEmitError"),
+        operation!("dgramEmitError"),
         &[socket, error],
     )?;
     next_tick(c, report, &[])
@@ -242,7 +243,7 @@ fn send_request(
     if let Some(callback) = callback {
         put(c, request, "callback", callback)?;
         let complete = c.host_function_named(
-            crate::host::shared_vm::operation!("dgramAfterSend"),
+            operation!("dgramAfterSend"),
             "afterSend",
         )?;
         put(c, request, "oncomplete", complete)?;

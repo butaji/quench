@@ -1,7 +1,6 @@
 //! The embedding API's snapshots: building one, at rest or held, and restoring and resuming from it.
 
 use super::*;
-use crate::vm::engine_calls::EngineVm;
 
 impl<H: Host> Runtime<H> {
     /// Installs the realm and the host for `program` without running it, then writes the VM
@@ -98,24 +97,6 @@ impl<H: Host> Runtime<H> {
     /// its sources deliver.
     pub fn resume_restored(&mut self) -> Result<(), JsError> {
         self.vm.resume_restored()
-    }
-
-    /// `restore_snapshot` of a run saved at rest that `program`'s native image continues; the
-    /// run goes on from `resume_restored`.
-    #[cfg(feature = "native-execution")]
-    pub fn restore_native_at_rest(
-        &mut self,
-        snapshot: crate::KeptBytes,
-        program: &crate::NativeJsProgram,
-        read_host: impl FnOnce(
-            &mut H,
-            &mut crate::snapshot::Reader<'_>,
-        ) -> crate::snapshot::SnapshotResult<()>,
-    ) -> Result<(), JsError> {
-        self.vm
-            .restore_native_snapshot(snapshot, program, |host, reader| {
-                read_host(crate::host::host_as::<H>(host), reader)
-            })
     }
 
     /// `execute_deferred_jobs` for a restored runtime (`restore_snapshot`).

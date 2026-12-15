@@ -8,6 +8,7 @@ use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, Data
 use crate::modules::js::{arg, call_method, first_args, get, Context, Outcome};
 use crate::modules::stream_shared_vm::inherit;
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// The private fields the legacy interface exposes as `_`-prefixed accessors.
 const LEGACY_FIELDS: [Slot; 8] = [
@@ -51,14 +52,14 @@ pub(crate) fn create_interface(c: &mut Context<'_>, _: RootId, args: &[RootId]) 
 pub(super) fn legacy_interface(c: &mut Context<'_>, base: RootId) -> Outcome {
     let data = c.array_rooted(&[])?;
     let class = c.host_constructor_named_with_data(
-        crate::host::shared_vm::operation!("readlineLegacyConstructor"),
+        operation!("readlineLegacyConstructor"),
         "Interface",
         data,
     )?;
     let prototype = inherit(c, class, base)?;
     let question_method = [Member::method(
         "question",
-        crate::host::shared_vm::marked_operation!("readlineQuestion"),
+        marked_operation!("readlineQuestion"),
         MethodData::Plain,
     )];
     install_members(c, prototype, &question_method, Attrs::ENUMERABLE, &[])?;
@@ -66,7 +67,7 @@ pub(super) fn legacy_interface(c: &mut Context<'_>, base: RootId) -> Outcome {
     let custom = promisify_custom(c)?;
     let promised = [plain_method_keyed(
         Key::Rooted(custom),
-        crate::host::shared_vm::marked_operation!("readlineQuestionPromise"),
+        marked_operation!("readlineQuestionPromise"),
         FunctionName::Exact("question"),
     )];
     install_members(c, question, &promised, Attrs::ENUMERABLE, &[])?;
@@ -95,7 +96,7 @@ fn alias_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedE
     for which in mirrored_methods() {
         members.push(Member::Accessor(Accessor {
             key: Key::Rooted(slot(c, which)?),
-            getter: crate::host::shared_vm::marked_operation!("readlineAliasGet"),
+            getter: marked_operation!("readlineAliasGet"),
             setter: None,
             getter_data: MethodData::Text(which.description()),
             setter_data: MethodData::Text(which.description()),
@@ -118,8 +119,8 @@ fn field_accessors(c: &mut Context<'_>, prototype: RootId) -> Result<(), RootedE
         .map(|(index, which)| {
             Member::Accessor(Accessor {
                 key: Key::Name(which.description()),
-                getter: crate::host::shared_vm::marked_operation!("readlineFieldGet"),
-                setter: Some(crate::host::shared_vm::marked_operation!("readlineFieldSet")),
+                getter: marked_operation!("readlineFieldGet"),
+                setter: Some(marked_operation!("readlineFieldSet")),
                 getter_data: MethodData::Capture(index),
                 setter_data: MethodData::Capture(index),
                 naming: AccessorName::Bare,

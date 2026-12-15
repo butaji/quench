@@ -3,6 +3,7 @@
 use super::super::report;
 use super::driver::drive;
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// Node's `stopTest`: a body still running after the test's `timeout` is cancelled.
 pub(super) fn start_timeout(c: &mut Context<'_>, id: NodeId) -> Result<(), RootedError> {
@@ -10,12 +11,7 @@ pub(super) fn start_timeout(c: &mut Context<'_>, id: NodeId) -> Result<(), Roote
         return Ok(());
     };
     let data = c.number(id as f64);
-    let expire = function(
-        c,
-        crate::host::shared_vm::operation!("nodeTestTimeout"),
-        "",
-        data,
-    )?;
+    let expire = function(c, operation!("nodeTestTimeout"), "", data)?;
     let global = c.global_root()?;
     let set_timeout = get(c, global, "setTimeout")?;
     let delay = c.number(timeout);

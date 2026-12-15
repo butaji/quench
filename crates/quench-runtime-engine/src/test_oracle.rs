@@ -6,7 +6,7 @@ use quench_runtime::test_host::TestHost;
 use quench_runtime::vm::Vm;
 use quench_runtime::vm::tier_events::{Event, TierEvents};
 use quench_runtime::vm::tier_policy::TierRows;
-use quench_runtime::{Engine, ExecutionMode, DepthCap, Value};
+use quench_runtime::{DepthCap, Engine, ExecutionMode, ResidualProgram, Value};
 use std::{cell::RefCell, rc::Rc};
 
 /// The tier a run is held to.
@@ -155,4 +155,123 @@ pub(crate) fn assert_outcomes_agree_after(
 /// `assert_tier_agrees_after` of `source` alone.
 pub(crate) fn assert_tier_agrees(source: &str, tier: Tier, expect: Expect) -> Run {
     assert_tier_agrees_after(&[], source, tier, expect)
+}
+
+/// How a program is compiled and run, for `assert_output` and `printed_runs`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Form {
+    /// `Engine::specialize`, interpreted.
+    Specialized,
+    /// `Engine::specialize_unspecialized`, interpreted.
+    Unspecialized,
+    /// `Engine::specialize`, under the compiled execution mode.
+    Compiled,
+    /// `Engine::specialize`, under the compiled execution mode with lane bodies enabled.
+    CompiledLanes,
+    /// `Engine::specialize`, with the JIT off.
+    NoJit,
+    /// Both compile forms, each written to a binary, read back, and run from the decoded copy.
+    BinaryRoundTrip,
+}
+
+/// Both compile forms, each interpreted.
+pub(crate) const BOTH_FORMS: &[Form] = &[Form::Specialized, Form::Unspecialized];
+
+/// Writes `program` to a temp file named after `name`, reads it back, and removes the file.
+pub(crate) fn binary_round_trip(program: &ResidualProgram, name: &str) -> ResidualProgram {
+    let path = std::env::temp_dir().join(format!("quench-{name}-{}", std::process::id()));
+    program.write_binary(&path).unwrap();
+    let decoded = ResidualProgram::read_binary(&path).unwrap();
+    std::fs::remove_file(path).unwrap();
+    decoded
+}
+
+/// What `program` prints in a fresh VM under `mode` (the default when `None`), with lane bodies
+/// enabled when `lane_methods`.
+fn printed_by(
+    program: &ResidualProgram,
+    mode: Option<ExecutionMode>,
+    lane_methods: bool,
+) -> Vec<String> {
+    let output = Rc::new(RefCell::new(Vec::new()));
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()).with_test262());
+    if let Some(mode) = mode {
+        vm.set_execution_mode(mode);
+    }
+    if lane_methods {
+        vm.programs.enable_js_lane_methods();
+    }
+    vm.execute(program).unwrap();
+    output.borrow().clone()
+}
+
+impl Form {
+    /// The form a fixture's `// forms:` name stands for: the variant's name.
+    pub(crate) fn named(name: &str) -> Option<Self> {
+        [
+            Self::Specialized,
+            Self::Unspecialized,
+            Self::Compiled,
+            Self::CompiledLanes,
+            Self::NoJit,
+            Self::BinaryRoundTrip,
+        ]
+        .into_iter()
+        .find(|form| format!("{form:?}") == name)
+    }
+
+    /// What each run of `source` in this form prints: one run, or two for a binary round trip.
+    fn printed(self, source: &str, file: &str) -> Vec<Vec<String>> {
+        let specialized = || Engine::specialize(source, file).unwrap();
+        match self {
+            Self::Specialized => vec![printed_by(&specialized(), None, false)],
+            Self::Unspecialized => {
+                let program = Engine::specialize_unspecialized(source, file).unwrap();
+                vec![printed_by(&program, None, false)]
+            }
+            Self::Compiled => vec![printed_by(
+                &specialized(),
+                Some(ExecutionMode::Compiled),
+                false,
+            )],
+            Self::CompiledLanes => vec![printed_by(
+                &specialized(),
+                Some(ExecutionMode::Compiled),
+                true,
+            )],
+            Self::NoJit => {
+                let program = specialized();
+                vec![quench_runtime::jit_mode::with_mode(
+                    DepthCap::NO_JIT,
+                    || printed_by(&program, None, false),
+                )]
+            }
+            Self::BinaryRoundTrip => [
+                Engine::specialize as fn(&str, &str) -> _,
+                Engine::specialize_unspecialized,
+            ]
+            .map(|compile| {
+                let program = compile(source, file).unwrap();
+                printed_by(&binary_round_trip(&program, file), None, false)
+            })
+            .to_vec(),
+        }
+    }
+}
+
+/// What each run of `source` in `forms` prints, in order.
+pub(crate) fn printed_runs(source: &str, file: &str, forms: &[Form]) -> Vec<Vec<String>> {
+    forms
+        .iter()
+        .flat_map(|form| form.printed(source, file))
+        .collect()
+}
+
+/// Runs `source` in each of `forms`: every run must print `expected`.
+pub(crate) fn assert_output(source: &str, file: &str, expected: &[&str], forms: &[Form]) {
+    for form in forms {
+        for lines in form.printed(source, file) {
+            assert_eq!(lines, expected, "{form:?}");
+        }
+    }
 }

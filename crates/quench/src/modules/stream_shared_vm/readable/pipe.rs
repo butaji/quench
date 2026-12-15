@@ -2,40 +2,17 @@
 //! source and destination, its drain handling, and its cleanup.
 
 use super::*;
+use crate::host::shared_vm::{marked_operation, operation};
 
 const PIPE_LISTENERS: &[(&str, crate::host::shared_vm::MarkedOperation)] = &[
-    (
-        "onunpipe",
-        crate::host::shared_vm::marked_operation!("streamPipeOnUnpipe"),
-    ),
-    (
-        "onend",
-        crate::host::shared_vm::marked_operation!("streamPipeOnEnd"),
-    ),
-    (
-        "cleanup",
-        crate::host::shared_vm::marked_operation!("streamPipeCleanup"),
-    ),
-    (
-        "ondata",
-        crate::host::shared_vm::marked_operation!("streamPipeOnData"),
-    ),
-    (
-        "onerror",
-        crate::host::shared_vm::marked_operation!("streamPipeOnError"),
-    ),
-    (
-        "onclose",
-        crate::host::shared_vm::marked_operation!("streamPipeOnClose"),
-    ),
-    (
-        "onfinish",
-        crate::host::shared_vm::marked_operation!("streamPipeOnFinish"),
-    ),
-    (
-        "unpipe",
-        crate::host::shared_vm::marked_operation!("streamPipeUnpipe"),
-    ),
+    ("onunpipe", marked_operation!("streamPipeOnUnpipe")),
+    ("onend", marked_operation!("streamPipeOnEnd")),
+    ("cleanup", marked_operation!("streamPipeCleanup")),
+    ("ondata", marked_operation!("streamPipeOnData")),
+    ("onerror", marked_operation!("streamPipeOnError")),
+    ("onclose", marked_operation!("streamPipeOnClose")),
+    ("onfinish", marked_operation!("streamPipeOnFinish")),
+    ("unpipe", marked_operation!("streamPipeUnpipe")),
 ];
 
 pub(crate) fn pipe(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -248,7 +225,7 @@ fn pipe_pause(c: &mut Context<'_>, record: RootId) -> Result<(), RootedError> {
     if !c.truthy_rooted(drain)? {
         let drain = closure(
             c,
-            crate::host::shared_vm::operation!("streamPipeOnDrain"),
+            operation!("streamPipeOnDrain"),
             "pipeOnDrainFunctionResult",
             &[src, dest],
         )?;

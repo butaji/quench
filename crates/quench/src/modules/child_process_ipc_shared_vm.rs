@@ -1,18 +1,19 @@
 //! Node IPC serialization (`json` and `advanced`) and duplex channel lifecycle. The channel's
 //! state and I/O, outbound sends, inbound polling, message delivery and handle transfer are
 //! child modules.
+use crate::modules::host_members::define_value;
 use crate::host::SharedNodeState;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, MethodData, install_members,
 };
-use crate::modules::host_members::define_data;
 use crate::modules::js::{get, node_state, set};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_coded};
 use channel::Phase;
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
+use crate::host::shared_vm::operation;
 #[cfg(unix)]
 use std::os::fd::OwnedFd;
 
@@ -261,13 +262,7 @@ fn install_control(
         let refed = context.boolean(refed);
         let data = context.array_rooted(&[owner, target, refed])?;
         let function = context.host_function_named_with_data(operation.id(), name, data)?;
-        let key = context.string_rooted(name);
-        define_data(
-            context,
-            control,
-            &[(Key::Rooted(key), function)],
-            Attrs::HIDDEN,
-        )?;
+        define_value(context, control, name, function, Attrs::HIDDEN)?;
     }
     define_fd_getter(context, control, data)?;
     Ok(control)
@@ -320,7 +315,7 @@ pub(crate) fn activate_process(context: &mut NativeContext<'_>) -> Result<(), Ro
         let add = context.boolean(add);
         let data = context.array_rooted(&[control, add])?;
         let callback = context.host_function_named_with_data(
-            crate::host::shared_vm::operation!("processIpcListenerReference"),
+            operation!("processIpcListenerReference"),
             name,
             data,
         )?;

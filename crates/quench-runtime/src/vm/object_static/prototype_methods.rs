@@ -90,7 +90,7 @@ impl Vm {
             return Ok(self.heap.alloc_string(text.into()));
         }
         if let Some((
-            crate::BuiltinBrand::NumberObject | crate::BuiltinBrand::BigIntObject,
+            crate::BoxedBrand::Number | crate::BoxedBrand::BigInt,
             value,
         )) = self.boxed_primitive_data(this)
         {
@@ -113,12 +113,12 @@ impl Vm {
         let proxy_array =
             matches!(self.heap.get(value), Some(Cell::Proxy { .. })) && self.is_array(p, value)?;
         let boxed_brand = self.boxed_primitive_data(value).and_then(|(brand, _)| {
-            use crate::BuiltinBrand as B;
+            use crate::BoxedBrand as B;
             match brand {
-                B::StringObject => Some("String"),
-                B::BooleanObject => Some("Boolean"),
-                B::NumberObject => Some("Number"),
-                _ => None,
+                B::String => Some("String"),
+                B::Boolean => Some("Boolean"),
+                B::Number => Some("Number"),
+                B::BigInt | B::Symbol => None,
             }
         });
         let brand = self.object_prototype_brand(value, proxy_array, boxed_brand);

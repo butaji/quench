@@ -1,5 +1,7 @@
 //! The `os` export table: each function `node:os` exports, as a host-fact read or an operation.
 
+use crate::host::shared_vm::marked_operation;
+
 /// One `os` export that reads a fact, dispatched by `fact`.
 #[derive(Clone, Copy)]
 pub(super) enum Fact {
@@ -102,7 +104,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
         (
             "getPriority",
             O {
-                operation: crate::host::shared_vm::marked_operation!("osGetPriority"),
+                operation: marked_operation!("osGetPriority"),
                 length: 1,
             },
         ),
@@ -157,7 +159,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
         (
             "setPriority",
             O {
-                operation: crate::host::shared_vm::marked_operation!("osSetPriority"),
+                operation: marked_operation!("osSetPriority"),
                 length: 2,
             },
         ),
@@ -188,7 +190,7 @@ pub(super) const EXPORTS: &[(&str, Export)] = {
         (
             "userInfo",
             O {
-                operation: crate::host::shared_vm::marked_operation!("osUserInfo"),
+                operation: marked_operation!("osUserInfo"),
                 length: 1,
             },
         ),

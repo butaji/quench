@@ -3,6 +3,7 @@
 use super::flow::Frame;
 use super::*;
 use crate::host::NodeHost;
+use crate::host::shared_vm::operation;
 use crate::modules::shared_event_loop::SharedCallback;
 use std::cell::RefCell;
 
@@ -83,7 +84,7 @@ fn settle_closed_handles(
     for (handle, sent) in handles {
         if sent {
             let close = runtime
-                .host_function(crate::host::shared_vm::operation!("ipcCloseHandle"))
+                .host_function(operation!("ipcCloseHandle"))
                 .map_err(|error| runtime.format_error(program, &error.error))?;
             let receiver = runtime.root(Value::UNDEFINED);
             state
@@ -113,7 +114,7 @@ fn queue_callbacks(
         let receiver = runtime.root(Value::UNDEFINED);
         let failed = runtime.root(if failed { Value::TRUE } else { Value::FALSE });
         let complete = runtime
-            .host_function(crate::host::shared_vm::operation!("ipcComplete"))
+            .host_function(operation!("ipcComplete"))
             .map_err(|error| runtime.format_error(program, &error.error))?;
         state
             .borrow_mut()
@@ -140,7 +141,7 @@ fn deliver_frame(
 ) -> Result<(), String> {
     let carries_handle = carries_handle(serialization, &mut frame);
     let decode = runtime
-        .host_function(crate::host::shared_vm::operation!("ipcDecode"))
+        .host_function(operation!("ipcDecode"))
         .map_err(|error| runtime.format_error(program, &error.error))?;
     let receiver = runtime.root(Value::UNDEFINED);
     let target = runtime.root(
@@ -208,7 +209,7 @@ fn queue_event(
     event: &str,
 ) -> Result<(), String> {
     let emit = runtime
-        .host_function(crate::host::shared_vm::operation!("ipcEmit"))
+        .host_function(operation!("ipcEmit"))
         .map_err(|error| runtime.format_error(program, &error.error))?;
     let receiver = runtime.root(Value::UNDEFINED);
     let target = runtime.root(

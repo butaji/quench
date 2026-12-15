@@ -8,10 +8,11 @@ use super::readable::field::{
 use super::readable::{dequeue, enqueue_with_size, peek, queue_length, reset_queue};
 use super::{
     Brand, ClassMember, Context, Dictionary, Done, Outcome, WebError, algorithm, arg, attach,
-    callback, custom_inspect, deferred, dictionary, fail, flag, get, install_symbol_getter,
-    instance, intrinsic, is_pending, is_undefined, key, list, literal, mark_handled, num, optional,
-    put, put_flag, put_num, record, rejected, rejected_with, released_error, resolved_undefined,
-    run_algorithm, settle_undefined, size_algorithm, slots, state_of, this_state, throw, upon,
+    callback, clear, custom_inspect, deferred, dictionary, expose_closed_promise, fail, flag, get,
+    install_symbol_getter, instance, is_pending, is_undefined, key, list, literal,
+    mark_handled, num, optional, present, put, put_flag, put_num, record, rejected, rejected_with,
+    released_error, resolved_undefined, run_algorithm, set_error_function, settle_undefined,
+    size_algorithm, slots, state_of, this_state, throw, upon,
 };
 use crate::modules::host_members::{captured, current, function, members};
 use crate::modules::webstreams_shared_vm::{member_class, publish_class};
@@ -90,16 +91,6 @@ pub(crate) fn state(c: &mut Context<'_>, stream: RootId) -> Result<State, Rooted
 
 fn set_state(c: &mut Context<'_>, stream: RootId, state: State) -> Done {
     put_num(c, stream, STATE, state as usize as f64)
-}
-
-fn present(c: &mut Context<'_>, object: RootId, name: &str) -> Result<bool, RootedError> {
-    let value = get(c, object, name)?;
-    Ok(!is_undefined(c, value))
-}
-
-fn clear(c: &mut Context<'_>, object: RootId, name: &str) -> Done {
-    let undefined = c.undefined();
-    put(c, object, name, undefined)
 }
 
 const STREAM_MEMBERS: [ClassMember<Member>; 4] = [

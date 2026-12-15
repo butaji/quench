@@ -4,7 +4,7 @@ use super::errors::{self, StreamError};
 use super::readable::{adopt_options, needs_new, shape_events, READABLE_EVENTS};
 use super::state::{self, change};
 use super::writable::{WRITABLE_EVENTS, WRITABLE_OPTIONS};
-use super::{get_slot, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Slot};
+use super::{get_slot, inherit, intrinsic, next_tick, number, on, put_bool, put_slot, Class, Slot};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{install_members, plain_method, Attrs, FunctionName, Key as MemberKey, Member};
 use crate::modules::js::{
@@ -12,6 +12,7 @@ use crate::modules::js::{
     THIRD_ARGUMENT,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `new Duplex(options)`.
 pub(crate) fn constructor(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
@@ -110,11 +111,8 @@ const SHARED_WRITABLE_ACCESSORS: &[&str] = &[
 
 pub(crate) fn build_duplex(c: &mut Context<'_>, readable: RootId, writable: RootId) -> Outcome {
     let constructor =
-        c.host_constructor_named(crate::host::shared_vm::operation!("streamDuplex"), "Duplex")?;
-    let prototype = get(c, constructor, "prototype")?;
-    let readable_prototype = get(c, readable, "prototype")?;
-    c.set_prototype_rooted(prototype, readable_prototype)?;
-    c.set_prototype_rooted(constructor, readable)?;
+        c.host_constructor_named(operation!("streamDuplex"), "Duplex")?;
+    let prototype = inherit(c, constructor, readable)?;
     let writable_prototype = get(c, writable, "prototype")?;
     for key in c.enumerable_own_keys_rooted(writable_prototype, false, false)? {
         let current = c.get_property_rooted(prototype, key)?;
@@ -195,7 +193,7 @@ fn initialize_transform(
         )?;
     }
     let prefinish = c.host_function_named(
-        crate::host::shared_vm::operation!("streamTransformPrefinish"),
+        operation!("streamTransformPrefinish"),
         "prefinish",
     )?;
     on(c, this, "prefinish", prefinish)
@@ -222,7 +220,7 @@ pub(crate) fn transform_final(c: &mut Context<'_>, this: RootId, args: &[RootId]
     if c.is_callable_rooted(flush)? && !c.truthy_rooted(destroyed)? {
         let done = closure(
             c,
-            crate::host::shared_vm::operation!("streamTransformFlushed"),
+            operation!("streamTransformFlushed"),
             "",
             &[this, callback],
         )?;
@@ -285,7 +283,7 @@ pub(crate) fn transform_write(c: &mut Context<'_>, this: RootId, args: &[RootId]
     let length = get(c, readable, "length")?;
     let done = closure(
         c,
-        crate::host::shared_vm::operation!("streamTransformDone"),
+        operation!("streamTransformDone"),
         "",
         &[this, callback, length],
     )?;
@@ -337,32 +335,29 @@ pub(crate) fn transform_read(c: &mut Context<'_>, this: RootId, _: &[RootId]) ->
 
 pub(crate) fn build_transform(c: &mut Context<'_>, duplex: RootId) -> Outcome {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("streamTransform"),
+        operation!("streamTransform"),
         "Transform",
     )?;
-    let prototype = get(c, constructor, "prototype")?;
-    let duplex_prototype = get(c, duplex, "prototype")?;
-    c.set_prototype_rooted(prototype, duplex_prototype)?;
-    c.set_prototype_rooted(constructor, duplex)?;
+    let prototype = inherit(c, constructor, duplex)?;
     let members = [
         plain_method(
             "_final",
-            crate::host::shared_vm::marked_operation!("streamTransformFinal"),
+            marked_operation!("streamTransformFinal"),
             FunctionName::Exact("final"),
         ),
         plain_method(
             "_transform",
-            crate::host::shared_vm::marked_operation!("streamTransformDefault"),
+            marked_operation!("streamTransformDefault"),
             FunctionName::Empty,
         ),
         plain_method(
             "_write",
-            crate::host::shared_vm::marked_operation!("streamTransformWrite"),
+            marked_operation!("streamTransformWrite"),
             FunctionName::Empty,
         ),
         plain_method(
             "_read",
-            crate::host::shared_vm::marked_operation!("streamTransformRead"),
+            marked_operation!("streamTransformRead"),
             FunctionName::Empty,
         ),
     ];
@@ -391,16 +386,13 @@ pub(crate) fn pass_through_transform(c: &mut Context<'_>, _: RootId, args: &[Roo
 
 pub(crate) fn build_pass_through(c: &mut Context<'_>, transform: RootId) -> Outcome {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("streamPassThrough"),
+        operation!("streamPassThrough"),
         "PassThrough",
     )?;
-    let prototype = get(c, constructor, "prototype")?;
-    let transform_prototype = get(c, transform, "prototype")?;
-    c.set_prototype_rooted(prototype, transform_prototype)?;
-    c.set_prototype_rooted(constructor, transform)?;
+    let prototype = inherit(c, constructor, transform)?;
     let members = [plain_method(
         "_transform",
-        crate::host::shared_vm::marked_operation!("streamPassThroughTransform"),
+        marked_operation!("streamPassThroughTransform"),
         FunctionName::Empty,
     )];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])?;
@@ -455,13 +447,10 @@ pub(crate) fn side_final(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> 
 
 pub(crate) fn build_duplex_side(c: &mut Context<'_>, duplex: RootId) -> Outcome {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("streamDuplexSide"),
+        operation!("streamDuplexSide"),
         "DuplexSide",
     )?;
-    let prototype = get(c, constructor, "prototype")?;
-    let duplex_prototype = get(c, duplex, "prototype")?;
-    c.set_prototype_rooted(prototype, duplex_prototype)?;
-    c.set_prototype_rooted(constructor, duplex)?;
+    let prototype = inherit(c, constructor, duplex)?;
     methods(
         c,
         prototype,

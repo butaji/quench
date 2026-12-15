@@ -3,6 +3,7 @@
 use super::super::{
     Pending, assign, function, next_tick, number_option, process, send, text, with_state,
 };
+use crate::host::shared_vm::operation;
 use crate::modules::js::{Context, call_method, get, set};
 use crate::modules::node_errors_shared_vm::{ErrorClass, plain_text_coded};
 use crate::modules::private_slots;
@@ -48,12 +49,7 @@ pub(crate) fn listen(
         message: c.retain(message)?,
     };
     send_query(c, message, Some(pending))?;
-    let announce = function(
-        c,
-        crate::host::shared_vm::operation!("clusterChildServerListening"),
-        "",
-        message,
-    )?;
+    let announce = function(c, operation!("clusterChildServerListening"), "", message)?;
     let event = c.string_rooted("listening");
     call_method(c, server, "once", &[event, announce])?;
     Ok(server)
@@ -173,12 +169,7 @@ fn fake_server_handle(c: &mut Context<'_>, server: RootId) -> Result<RootId, Roo
     let fake = c.object_rooted()?;
     let undefined = c.undefined();
     for name in FAKE_HANDLE_METHODS {
-        let method = function(
-            c,
-            crate::host::shared_vm::operation!("clusterFakeHandleNoop"),
-            name,
-            undefined,
-        )?;
+        let method = function(c, operation!("clusterFakeHandleNoop"), name, undefined)?;
         set(c, fake, name, method)?;
     }
     let owner = crate::modules::net_reference_shared_vm::owner_symbol(c)?;

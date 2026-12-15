@@ -4,6 +4,7 @@
 use super::super::errors::StreamError;
 use super::super::{emit_key, get_slot, next_tick};
 use super::*;
+use crate::host::shared_vm::operation;
 use crate::modules::js::is_nullish;
 
 /// `construct(stream, cb)`: run `_construct` on the next tick, holding both halves
@@ -43,16 +44,11 @@ pub(crate) fn construct_tick(c: &mut Context<'_>, _: RootId, args: &[RootId]) ->
     let no = c.boolean(false);
     let on_construct = closure(
         c,
-        crate::host::shared_vm::operation!("streamOnConstruct"),
+        operation!("streamOnConstruct"),
         "onConstruct",
         &[stream, no],
     )?;
-    let done = closure(
-        c,
-        crate::host::shared_vm::operation!("streamConstructDone"),
-        "",
-        &[on_construct],
-    )?;
+    let done = closure(c, operation!("streamConstructDone"), "", &[on_construct])?;
     let result = call_method(c, stream, "_construct", &[done]);
     if let Err(thrown) = attempt(result)? {
         next_tick(c, on_construct, &[thrown])?;
@@ -120,11 +116,6 @@ pub(crate) fn construct_if_defined(c: &mut Context<'_>, stream: RootId) -> Resul
     if is_nullish(c, method) {
         return Ok(());
     }
-    let callback = closure(
-        c,
-        crate::host::shared_vm::operation!("streamOnConstructed"),
-        "",
-        &[stream],
-    )?;
+    let callback = closure(c, operation!("streamOnConstructed"), "", &[stream])?;
     construct(c, stream, callback)
 }

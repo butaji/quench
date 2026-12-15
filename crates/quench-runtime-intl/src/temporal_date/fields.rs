@@ -2,6 +2,16 @@ use super::*;
 use crate::option_read::read_option;
 use quench_temporal::Overflow;
 
+/// The fields a PlainDate property bag reads, in the order the spec reads them.
+const DATE_BAG_FIELDS: BagSpec = &[
+    (BagField::Day, BagConversion::Integer),
+    (BagField::Era, BagConversion::Text),
+    (BagField::EraYear, BagConversion::Integer),
+    (BagField::Month, BagConversion::Integer),
+    (BagField::MonthCode, BagConversion::MonthCode),
+    (BagField::Year, BagConversion::Integer),
+];
+
 #[quench_macros::ext(TemporalDateFieldsVm)]
 impl Vm {
     pub(super) fn plain_date_from_bag(
@@ -10,52 +20,29 @@ impl Vm {
         value: Value,
         options: Value,
     ) -> Result<(IsoDate, CalendarId), JsError> {
-        let calendar = self.read_bag_calendar(p, value)?;
-        let day = read_option(self, p, value, "day")?;
-        let day = self.plain_date_optional_integer(p, day)?;
-        let (era, era_year) = self.read_calendar_era_fields(p, value, calendar)?;
-        let month = read_option(self, p, value, "month")?;
-        let month = self.plain_date_optional_integer(p, month)?;
-        let month_code_value = read_option(self, p, value, "monthCode")?;
-        let month_code = self.plain_date_time_month_code_from_value(p, month_code_value)?;
-        let year = read_option(self, p, value, "year")?;
-        let year = self.plain_date_optional_integer(p, year)?;
+        let calendar_value = read_option(self, p, value, "calendar")?;
+        let calendar = self.temporal_calendar_property(p, calendar_value)?;
+        let fields = self.read_fields(p, value, calendar, DATE_BAG_FIELDS)?;
         let overflow = self.plain_date_overflow(p, options)?;
-        let Some(day) = day else {
+        let Some(day) = fields.int(BagField::Day) else {
             return Err(self.type_error(p, "Missing PlainDate field".into()));
         };
-        let year = self.resolve_calendar_year(p, calendar, year, era.as_deref(), era_year)?;
-        let month_code = month_code
+        let year = self.resolve_calendar_year(
+            p,
+            calendar,
+            fields.int(BagField::Year),
+            fields.text(BagField::Era),
+            fields.int(BagField::EraYear),
+        )?;
+        let month_code = fields
+            .code(BagField::MonthCode)
             .map(|month| self.calendarized_month_code(p, month, calendar, year, overflow))
             .transpose()?;
         let month = self
-            .agreed_month(p, month, month_code)?
+            .agreed_month(p, fields.int(BagField::Month), month_code)?
             .ok_or_else(|| self.type_error(p, "Missing PlainDate field".into()))?;
         let date = self.plain_date_from_calendar_fields(p, year, month, day, calendar, overflow)?;
         Ok((date, calendar))
-    }
-
-    /// Reads the `calendar` property of a date bag as a supported calendar identifier.
-    fn read_bag_calendar(
-        &mut self,
-        p: &ResidualProgram,
-        bag: Value,
-    ) -> Result<CalendarId, JsError> {
-        let calendar = read_option(self, p, bag, "calendar")?;
-        match self.heap_reads().get(calendar) {
-            None if calendar.is_undefined() => Ok(CalendarId::Iso8601),
-            _ if let Some(value) = self.heap_reads().string(calendar) => {
-                let value = value.host_string();
-                temporal_date_parse::calendar_identifier_from_string(value)
-                    .ok_or_else(|| self.range_error(p, "Invalid calendar".into()))
-            }
-            Some(Cell::TemporalPlainDate { calendar, .. })
-            | Some(Cell::TemporalPlainDateTime { calendar, .. })
-            | Some(Cell::TemporalPlainMonthDay { calendar, .. })
-            | Some(Cell::TemporalPlainYearMonth { calendar, .. })
-            | Some(Cell::TemporalZonedDateTime { calendar, .. }) => Ok(*calendar),
-            _ => Err(self.type_error(p, "Invalid calendar".into())),
-        }
     }
 
     pub(super) fn plain_date_month_code(
@@ -111,26 +98,6 @@ impl Vm {
     ) -> Result<i32, JsError> {
         let code = canonical_month_code(code);
         self.parse_plain_date_month_code(p, &code, calendar, year, overflow)
-    }
-
-    pub(crate) fn read_calendar_era_fields(
-        &mut self,
-        p: &ResidualProgram,
-        bag: Value,
-        calendar: CalendarId,
-    ) -> Result<(Option<String>, Option<i32>), JsError> {
-        if !quench_intl::calendar_uses_eras(calendar) {
-            return Ok((None, None));
-        }
-        let era_value = read_option(self, p, bag, "era")?;
-        let era = if era_value.is_undefined() {
-            None
-        } else {
-            Some(self.to_string(p, era_value)?)
-        };
-        let era_year_value = read_option(self, p, bag, "eraYear")?;
-        let era_year = self.plain_date_optional_integer(p, era_year_value)?;
-        Ok((era, era_year))
     }
 
     pub(crate) fn resolve_calendar_year(

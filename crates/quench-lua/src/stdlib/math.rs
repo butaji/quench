@@ -2,7 +2,7 @@
 
 use super::helpers::{
     ARG_2, LuaNum, alloc_lua_bytes, bad_arg, check_arg, float_as_exact_i64,
-    opt_float_arg, opt_lua_num,
+    is_nil, opt_float_arg, opt_lua_num,
 };
 use quench_runtime::staged::host_rows::{ExactUnary, Extremum};
 use quench_runtime::staged::math::{
@@ -86,7 +86,7 @@ pub(crate) fn host_math_sqrt(cx: &mut NativeContext<'_>, _this: RootId, args: &[
 
 pub(crate) fn host_math_atan(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let y = req_float(cx, args, "atan", 1)?;
-    if args.len() >= ARG_2 && !matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null)) {
+    if args.len() >= ARG_2 && !is_nil(cx, args[1]) {
         let x = req_float(cx, args, "atan", ARG_2)?;
         return Ok(cx.float64(y.atan2(x)));
     }
@@ -95,7 +95,7 @@ pub(crate) fn host_math_atan(cx: &mut NativeContext<'_>, _this: RootId, args: &[
 
 pub(crate) fn host_math_log(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
     let x = req_float(cx, args, "log", 1)?;
-    if args.len() >= ARG_2 && !matches!(cx.value_type_rooted(args[1]), None | Some(ValueType::Undefined | ValueType::Null)) {
+    if args.len() >= ARG_2 && !is_nil(cx, args[1]) {
         let base = req_float(cx, args, "log", ARG_2)?;
         return Ok(cx.float64(x.ln() / base.ln()));
     }

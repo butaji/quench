@@ -2,6 +2,7 @@
 //! upgrade, its frames, the close handshake and the `open`, `message`, `error` and `close`
 //! events.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation_coded;
 use crate::modules::host_members::{captured, current, members};
 use crate::modules::js::{arg, call_method, get, is_nullish, is_undefined, put, Context, Outcome};
 use crate::modules::keys::SLOT;
@@ -101,18 +102,7 @@ fn dom_exception(c: &mut Context<'_>, message: &str, name: &str) -> RootedError 
 }
 
 fn slots(c: &mut Context<'_>, this: RootId) -> Outcome {
-    match crate::modules::private_slots::read(c, this, SLOT)? {
-        Some(state) => Ok(state),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            crate::modules::node_errors_shared_vm::decorate_type_error(
-                c,
-                error,
-                crate::modules::codes::INVALID_THIS,
-            )?;
-            Err(c.throw(error))
-        }
-    }
+    crate::modules::private_slots::read(c, this, SLOT)?.ok_or_else(|| illegal_invocation_coded(c))
 }
 
 fn object_of(c: &mut Context<'_>, state: RootId) -> Outcome {

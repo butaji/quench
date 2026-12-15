@@ -43,13 +43,7 @@ impl Vm {
     /// `regexp_exec_is_builtin` records is subscribed to that fuse, so the proof is made here at fill, not
     /// read per use. `false` where the realm has no RegExp intrinsics or the fuse does not hold.
     pub(super) fn prove_realm_exec_fuse(&mut self) -> bool {
-        let Some(prototype) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
-            .map(|intrinsics| intrinsics.prototype)
-        else {
+        let Some(prototype) = self.regexp_record().map(|intrinsics| intrinsics.prototype) else {
             return false;
         };
         self.fuse_intact_at(IntactFuse::RegExpExec, prototype)
@@ -127,10 +121,7 @@ impl Vm {
             exec,
         };
         let held = |start| {
-            self.realm
-                .intrinsics
-                .regexp_intrinsics
-                .get(&self.realm.globals)
+            self.regexp_record()
                 .is_some_and(|realm| realm.legacy_pending_holds(meta, bytes, regex, start))
         };
         steady_ascii_find(search, captures, held)
@@ -142,16 +133,10 @@ impl Vm {
     /// in a data slot, `RegExpExecProof`), and the exec fuse holds for that prototype, so the
     /// slot still holds the intrinsic. A `false` is no answer: the full proof decides.
     #[inline(always)]
-    fn steady_exec_holds(&self, proto: Value, shape: ShapeId) -> bool {
-        let Some(intrinsics) = self
-            .realm
-            .intrinsics
-            .regexp_intrinsics
-            .get(&self.realm.globals)
-        else {
-            return false;
-        };
-        proto == intrinsics.prototype && intrinsics.exec_proof.find(shape).is_some()
+    pub(super) fn steady_exec_holds(&self, proto: Value, shape: ShapeId) -> bool {
+        self.regexp_record().is_some_and(|intrinsics| {
+            proto == intrinsics.prototype && intrinsics.exec_proof.find(shape).is_some()
+        })
     }
 
     /// The `lastIndex` of a steady search of the RegExp `object` of `shape` and `flags`: its own

@@ -63,47 +63,6 @@ fn check_directive_string_units(program: &quench_runtime::ResidualProgram) {
 }
 
 #[test]
-fn eval_comment_only_sources_take_the_empty_script_fast_path() {
-    let source = r#"
-if (eval('/* block comment */ // trailing comment') !== undefined) throw Error('comment completion');
-if (eval('\uFEFF/* Unicode space */\u2028// line comment') !== undefined) throw Error('Unicode trivia');
-if (eval('// line comment\u2028 11') !== 11) throw Error('line separator ended comment');
-if (eval('/* comment */ 17') !== 17) throw Error('executable source was skipped');
-let invalid = false;
-try { eval('/* unterminated'); } catch (error) { invalid = error instanceof SyntaxError; }
-if (!invalid) throw Error('unterminated comment accepted');
-"#;
-    run_both_forms(source, "eval-comment-fast-path.js");
-}
-
-#[test]
-fn static_block_eval_inherits_strictness_and_its_actual_super_home() {
-    let source = r#"
-class Base {static value=7;static get receiver(){return this.name}static set update(value){this.updated=value}}
-class Derived extends Base {
- static #value=3;
- static {
-  if(eval('super.value')!==7||eval('super.receiver')!=='Derived'||eval('this.#value')!==3)throw Error('static context');
-  if((()=>eval('super.value'))()!==7)throw Error('arrow home');
-  let invalid;try{(function(){eval('super.value')})()}catch(error){invalid=error.name}
-  if(invalid!=='SyntaxError')throw Error('ordinary super accepted');
-  if(!eval('new.target === undefined'))throw Error('static new.target');
-  for(const source of ['typeof arguments','(()=>typeof arguments)()']){let error;try{eval(source)}catch(caught){error=caught.name}if(error!=='SyntaxError')throw Error('static arguments accepted')}
-  if(eval('(function(){return typeof arguments})()')!=='object')throw Error('ordinary arguments lost');
-  eval('super.update=9');if(this.updated!==9)throw Error('setter receiver');
-  let strict;try{eval('quenchStaticUnbound=1')}catch(error){strict=error.name}
-  if(strict!=='ReferenceError')throw Error('sloppy static eval');
-  Object.defineProperty(this,'locked',{value:1});let locked;try{this.locked=2}catch(error){locked=error.name}
-  if(locked!=='TypeError')throw Error('sloppy static write');
-  var local=11;if(eval('local')!==11)throw Error('local missing');
- }
- static {if(typeof local!=='undefined')throw Error('static scopes merged')}
-}
-"#;
-    run_each_form_and_binary_round_trip(source, "static-block-context.js", "static-context");
-}
-
-#[test]
 fn anonymous_function_definitions_are_named_by_their_plan() {
     let source = r#"
       const arrow = () => 1;

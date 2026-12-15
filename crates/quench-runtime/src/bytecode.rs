@@ -43,6 +43,8 @@ pub use ids::{Atom, Register};
 mod slot_records;
 pub(crate) use slot_records::{DeferredRecord, ReceiverPath};
 pub(crate) mod append_vec;
+mod constant_pool;
+pub(crate) use constant_pool::{ConstantKey, ConstantPool, constant_key_hash};
 mod atoms;
 mod control_flow;
 mod fold;
@@ -402,7 +404,7 @@ mod site_records;
 pub use site_records::*;
 
 mod source_text;
-pub use source_text::*;
+pub(crate) use source_text::*;
 
 mod source_layout;
 pub use source_layout::*;
@@ -415,7 +417,7 @@ pub use residual_program::*;
 
 mod code_buffer;
 mod conditions;
-pub(crate) use code_buffer::locals_to_environment;
+pub(crate) use code_buffer::{locals_to_environment, pack_row, patch_at};
 pub use code_buffer::{CallResult, CodeBuffer, Operations, Pc, Window};
 pub use conditions::{ConditionCompiler, ConditionExits, Test};
 mod program_builder;

@@ -12,31 +12,62 @@ fn jwk_use(algorithm: Algorithm) -> &'static str {
     }
 }
 
-/// The JWK `alg` an imported key must declare when it declares one; `None` when any is
-/// accepted.
-fn expected_jwk_alg(algorithm: &KeyAlgorithm) -> Option<Vec<String>> {
-    Some(match algorithm.algorithm {
-        Algorithm::Ecdsa => vec![match algorithm.curve {
-            Some("P-384") => "ES384".to_owned(),
-            Some("P-521") => "ES512".to_owned(),
-            _ => "ES256".to_owned(),
-        }],
-        Algorithm::Ed25519 | Algorithm::Ed448 => {
-            vec![algorithm.algorithm.name().to_owned(), "EdDSA".to_owned()]
-        }
+/// How an algorithm's JWK `alg` is spelled; the one place every algorithm is classified.
+enum JwkName {
+    /// `A<bits><mode>`
+    Aes(&'static str),
+    /// `HS<digest>`
+    Hmac,
+    /// `RS<digest>`
+    RsassaPkcs1,
+    /// `PS<digest>`
+    RsaPss,
+    /// `RSA-OAEP`, or `RSA-OAEP-<digest>`
+    RsaOaep,
+    /// The algorithm's own name.
+    Named,
+    /// `ES<curve>`
+    Ecdsa,
+    /// Named by no JWK `alg`.
+    Unnamed,
+}
+
+fn jwk_name(algorithm: Algorithm) -> JwkName {
+    match algorithm {
+        Algorithm::AesCtr => JwkName::Aes("CTR"),
+        Algorithm::AesCbc => JwkName::Aes("CBC"),
+        Algorithm::AesGcm => JwkName::Aes("GCM"),
+        Algorithm::AesKw => JwkName::Aes("KW"),
+        Algorithm::Hmac => JwkName::Hmac,
+        Algorithm::RsassaPkcs1 => JwkName::RsassaPkcs1,
+        Algorithm::RsaPss => JwkName::RsaPss,
+        Algorithm::RsaOaep => JwkName::RsaOaep,
+        Algorithm::Ecdsa => JwkName::Ecdsa,
+        Algorithm::Ed25519 | Algorithm::Ed448 => JwkName::Named,
         Algorithm::Ecdh
         | Algorithm::X25519
         | Algorithm::X448
         | Algorithm::Pbkdf2
-        | Algorithm::Hkdf => return None,
-        Algorithm::RsassaPkcs1
-        | Algorithm::RsaPss
-        | Algorithm::RsaOaep
-        | Algorithm::AesCtr
-        | Algorithm::AesCbc
-        | Algorithm::AesGcm
-        | Algorithm::AesKw
-        | Algorithm::Hmac => vec![jwk_alg(algorithm)?],
+        | Algorithm::Hkdf => JwkName::Unnamed,
+    }
+}
+
+/// The JWK `alg` an imported key must declare when it declares one; `None` when any is
+/// accepted.
+fn expected_jwk_alg(algorithm: &KeyAlgorithm) -> Option<Vec<String>> {
+    Some(match jwk_name(algorithm.algorithm) {
+        JwkName::Ecdsa => vec![match algorithm.curve {
+            Some("P-384") => "ES384".to_owned(),
+            Some("P-521") => "ES512".to_owned(),
+            _ => "ES256".to_owned(),
+        }],
+        JwkName::Named => vec![algorithm.algorithm.name().to_owned(), "EdDSA".to_owned()],
+        JwkName::Unnamed => return None,
+        JwkName::Aes(_)
+        | JwkName::Hmac
+        | JwkName::RsassaPkcs1
+        | JwkName::RsaPss
+        | JwkName::RsaOaep => vec![jwk_alg(algorithm)?],
     })
 }
 
@@ -131,49 +162,15 @@ fn check_jwk_alg(
 /// The JWK `alg` a key's algorithm implies.
 pub(super) fn jwk_alg(algorithm: &KeyAlgorithm) -> Option<String> {
     let suffix = algorithm.hash.map(Hash::jwk_suffix).unwrap_or_default();
-    if algorithm.algorithm.is_aes() {
-        let bits = algorithm.length.unwrap_or_default();
-        return Some(format!("A{bits}{}", aes_jwk_mode(algorithm.algorithm)));
-    }
-    Some(match algorithm.algorithm {
-        Algorithm::Hmac => format!("HS{suffix}"),
-        Algorithm::RsassaPkcs1 => format!("RS{suffix}"),
-        Algorithm::RsaPss => format!("PS{suffix}"),
-        Algorithm::RsaOaep => rsa_oaep_jwk_alg(algorithm.hash, suffix),
-        Algorithm::Ed25519 | Algorithm::Ed448 => algorithm.algorithm.name().to_owned(),
-        Algorithm::Ecdsa
-        | Algorithm::Ecdh
-        | Algorithm::AesCtr
-        | Algorithm::AesCbc
-        | Algorithm::AesGcm
-        | Algorithm::AesKw
-        | Algorithm::X25519
-        | Algorithm::X448
-        | Algorithm::Pbkdf2
-        | Algorithm::Hkdf => return None,
+    Some(match jwk_name(algorithm.algorithm) {
+        JwkName::Aes(mode) => format!("A{}{mode}", algorithm.length.unwrap_or_default()),
+        JwkName::Hmac => format!("HS{suffix}"),
+        JwkName::RsassaPkcs1 => format!("RS{suffix}"),
+        JwkName::RsaPss => format!("PS{suffix}"),
+        JwkName::RsaOaep => rsa_oaep_jwk_alg(algorithm.hash, suffix),
+        JwkName::Named => algorithm.algorithm.name().to_owned(),
+        JwkName::Ecdsa | JwkName::Unnamed => return None,
     })
-}
-
-/// The mode an AES algorithm's JWK `alg` names: `GCM`, `CBC`, `CTR`, or `KW` for AES-KW.
-fn aes_jwk_mode(kind: Algorithm) -> &'static str {
-    match kind {
-        Algorithm::AesGcm => "GCM",
-        Algorithm::AesCbc => "CBC",
-        Algorithm::AesCtr => "CTR",
-        Algorithm::RsassaPkcs1
-        | Algorithm::RsaPss
-        | Algorithm::RsaOaep
-        | Algorithm::Ecdsa
-        | Algorithm::Ecdh
-        | Algorithm::AesKw
-        | Algorithm::Hmac
-        | Algorithm::Ed25519
-        | Algorithm::Ed448
-        | Algorithm::X25519
-        | Algorithm::X448
-        | Algorithm::Pbkdf2
-        | Algorithm::Hkdf => "KW",
-    }
 }
 
 /// RSA-OAEP's JWK `alg`: SHA-1 has its own name, the other digests are suffixed.

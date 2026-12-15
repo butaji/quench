@@ -5,6 +5,7 @@ use crate::modules::event_target_shared_vm::{
 };
 use crate::modules::js::{get, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::marked_operation;
 
 #[path = "process_metrics_shared_vm/cpu_usage.rs"]
 mod cpu_usage;
@@ -13,13 +14,7 @@ pub(crate) use cpu_usage::*;
 mod execve_validation;
 pub(crate) use execve_validation::*;
 
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        c,
-        "\0binding:process_methods",
-        create_binding,
-    )
-}
+crate::modules::js::memo_binding!(Context, "\0binding:process_methods", create_binding);
 fn create_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
@@ -49,12 +44,12 @@ const HRTIME_MEMBERS: [Member; 3] = [
     Member::Data(Key::Name("hrtimeBuffer"), DataValue::Capture(0)),
     Member::Method(Method::named(
         "hrtime",
-        crate::host::shared_vm::marked_operation!("processMetricsHrtime"),
+        marked_operation!("processMetricsHrtime"),
         MethodData::Capture(0),
     )),
     Member::Method(Method::named(
         "hrtimeBigInt",
-        crate::host::shared_vm::marked_operation!("processMetricsHrtimeBigInt"),
+        marked_operation!("processMetricsHrtimeBigInt"),
         MethodData::Capture(0),
     )),
 ];
@@ -63,27 +58,27 @@ const HRTIME_MEMBERS: [Member; 3] = [
 const METRIC_FUNCTIONS: [Member; 5] = [
     Member::Method(Method::named(
         "cpuUsage",
-        crate::host::shared_vm::marked_operation!("processMetricsCpu"),
+        marked_operation!("processMetricsCpu"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "threadCpuUsage",
-        crate::host::shared_vm::marked_operation!("processMetricsThreadCpu"),
+        marked_operation!("processMetricsThreadCpu"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "resourceUsage",
-        crate::host::shared_vm::marked_operation!("processMetricsResources"),
+        marked_operation!("processMetricsResources"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "rss",
-        crate::host::shared_vm::marked_operation!("processMetricsRss"),
+        marked_operation!("processMetricsRss"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "memoryUsage",
-        crate::host::shared_vm::marked_operation!("processMetricsMemoryUsage"),
+        marked_operation!("processMetricsMemoryUsage"),
         MethodData::Plain,
     )),
 ];
@@ -92,7 +87,7 @@ const METRIC_FUNCTIONS: [Member; 5] = [
 #[cfg(unix)]
 const EXECVE_FUNCTION: [Member; 1] = [Member::Method(Method::named(
     "execve",
-    crate::host::shared_vm::marked_operation!("processExecve"),
+    marked_operation!("processExecve"),
     MethodData::Plain,
 ))];
 
@@ -100,17 +95,17 @@ const EXECVE_FUNCTION: [Member; 1] = [Member::Method(Method::named(
 const PROCESS_OBJECT_FUNCTIONS: [Member; 3] = [
     Member::Method(Method::named(
         "patchProcessObject",
-        crate::host::shared_vm::marked_operation!("processMetricsPatchProcessObject"),
+        marked_operation!("processMetricsPatchProcessObject"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "cwd",
-        crate::host::shared_vm::marked_operation!("processCwd"),
+        marked_operation!("processCwd"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "umask",
-        crate::host::shared_vm::marked_operation!("processRawUmask"),
+        marked_operation!("processRawUmask"),
         MethodData::Plain,
     )),
 ];
@@ -420,7 +415,7 @@ pub(crate) fn define_methods(c: &mut Context<'_>, process: RootId) -> Result<(),
 /// The `rss` function on `memoryUsage`.
 const RSS: [Member; 1] = [Member::Method(Method::named(
     "rss",
-    crate::host::shared_vm::marked_operation!("processMetricsRss"),
+    marked_operation!("processMetricsRss"),
     MethodData::Plain,
 ))];
 
@@ -428,27 +423,27 @@ const RSS: [Member; 1] = [Member::Method(Method::named(
 const WRAPPED_METHODS: [Member; 5] = [
     Member::Method(Method::named(
         "cpuUsage",
-        crate::host::shared_vm::marked_operation!("processCpuUsage"),
+        marked_operation!("processCpuUsage"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "threadCpuUsage",
-        crate::host::shared_vm::marked_operation!("processThreadCpuUsage"),
+        marked_operation!("processThreadCpuUsage"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "memoryUsage",
-        crate::host::shared_vm::marked_operation!("processMemoryUsage"),
+        marked_operation!("processMemoryUsage"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "resourceUsage",
-        crate::host::shared_vm::marked_operation!("processResourceUsage"),
+        marked_operation!("processResourceUsage"),
         MethodData::Plain,
     )),
     Member::Method(Method::named(
         "execve",
-        crate::host::shared_vm::marked_operation!("processExecvePublic"),
+        marked_operation!("processExecvePublic"),
         MethodData::Plain,
     )),
 ];

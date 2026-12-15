@@ -4,18 +4,16 @@ use std::{
     collections::BTreeMap,
     env, fs,
     path::{Path, PathBuf},
-    process::Command,
     time::Duration,
 };
 
 use quench_runtime::ExecutionMode;
-use quench_test262::ratchet::{relative_test_path as report_path, RATCHET_ENGINE};
-use quench_test262::reporting::{case_outcome, normalize_failure};
+use quench_test262::ratchet::{RATCHET_ENGINE, RatchetResult, relative_test_path as report_path};
+use quench_test262::reporting::{case_outcome, git_head, normalize_failure, source_provenance, write_json};
 use quench_test262::waivers::{Adjudication, Waivers};
 use quench_test262::{execution_mode_name, worker_jobs, ResolvedStage, StageReport, TestMetadata};
 
 use super::cases::aot_serial_source_bytes;
-use super::RatchetResult;
 
 const DEFAULT_REPORT: &str = "target/test262-report.json";
 const DEFAULT_AOT_REPORT: &str = "target/test262-report-aot.json";
@@ -267,14 +265,7 @@ fn provenance(
     let binary =
         env::current_exe().map_err(|error| format!("runner executable lookup failed: {error}"))?;
     let (source_revision, source_dirty) = source_provenance();
-    let test262_revision = Command::new("git")
-        .arg("-C")
-        .arg(root)
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
+    let test262_revision = git_head(Some(root));
     Ok(serde_json::json!({
         "test262_revision": test262_revision,
         "source_revision": source_revision,
@@ -300,37 +291,4 @@ fn stage_for(path: &Path, stages: &[ResolvedStage]) -> String {
         .iter()
         .find(|stage| stage.owns_file(path, stages))
         .map_or_else(|| "unassigned".into(), |stage| stage.id.to_string())
-}
-
-pub(super) fn source_provenance() -> (String, bool) {
-    let revision = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .filter(|output| output.status.success())
-        .map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned())
-        .unwrap_or_else(|| "unknown".into());
-    let dirty = Command::new("git")
-        .args(["status", "--porcelain", "--untracked-files=no"])
-        .output()
-        .ok()
-        .is_none_or(|output| !output.status.success() || !output.stdout.is_empty());
-    (revision, dirty)
-}
-
-pub(super) fn write_json(path: PathBuf, value: &serde_json::Value) -> Result<(), String> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|error| format!("create {}: {error}", parent.display()))?;
-    }
-    let temporary = path.with_extension("tmp");
-    fs::write(&temporary, format!("{value}\n"))
-        .map_err(|error| format!("write {}: {error}", temporary.display()))?;
-    fs::rename(&temporary, &path).map_err(|error| {
-        format!(
-            "replace Test262 report {} with {}: {error}",
-            path.display(),
-            temporary.display()
-        )
-    })
 }

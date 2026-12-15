@@ -52,7 +52,7 @@ fn execute_chunk(
     let host = stdlib::LuaHost::new(source_name, script_args);
     let mut runtime = EntryRuntime::new(Runtime::new_bare(host), mode, memory_policy(mode), teardown);
     runtime
-        .execute_bare(&program)
+        .execute_bare(program)
         .map_err(|err| format!("{err}"))
 }
 

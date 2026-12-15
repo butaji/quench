@@ -4,6 +4,7 @@ use crate::modules::util_shared_vm::{validate_object, validate_optional_boolean}
 use crate::modules::js::{Context, arg, call_method, get, is_undefined, node_state, put};
 use crate::modules::node_errors_shared_vm::{ErrorClass, throw_coded};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const NOT_BUILDING_SNAPSHOT: &str =
     "Operation cannot be invoked when not building startup snapshot";
@@ -54,7 +55,7 @@ pub(crate) fn get_heap_snapshot(
     let stream = crate::host::shared_vm::commonjs::stream_module(c)?;
     let readable = get(c, stream, "Readable")?;
     let stream_options = c.object_rooted()?;
-    let read = c.host_function_named(crate::host::shared_vm::operation!("streamNop"), "read")?;
+    let read = c.host_function_named(operation!("streamNop"), "read")?;
     put(c, stream_options, "read", read)?;
     let snapshot = c.construct_rooted(readable, readable, &[stream_options])?;
     let chunk = crate::modules::buffer_shared_vm::from_bytes(c, EMPTY_HEAP_SNAPSHOT.as_bytes())?;

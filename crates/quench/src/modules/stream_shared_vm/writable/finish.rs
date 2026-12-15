@@ -2,6 +2,7 @@
 //! `prefinish` and `_final`, and `finish`, which emits `finish` and may destroy the stream.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The error `end`'s own chunk write failed with, when a chunk was given.
 pub(super) fn write_final_chunk(
@@ -139,12 +140,7 @@ fn prefinish(c: &mut Context<'_>, stream: RootId, state: RootId) -> Result<(), R
         change(c, state, FINAL_CALLED | SYNC, 0)?;
         let pending = number(c, state, "pendingcb")?;
         put_number(c, state, "pendingcb", pending + 1.0)?;
-        let callback = closure(
-            c,
-            crate::host::shared_vm::operation!("streamOnFinal"),
-            "",
-            &[stream, state],
-        )?;
+        let callback = closure(c, operation!("streamOnFinal"), "", &[stream, state])?;
         let result = c.call_rooted(final_method, stream, &[callback]);
         if let Err(thrown) = attempt(result)? {
             on_finish(c, stream, state, thrown)?;

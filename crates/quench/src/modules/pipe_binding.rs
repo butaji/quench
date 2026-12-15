@@ -1,7 +1,7 @@
 //! Genuine PipeWrap over the single owned Unix IPC transport: the endpoint table and its
 //! binding. The operations live in `pipe_binding/`: handles, writes, lifecycle, reads and the
 //! event-loop progress.
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use super::{
     ipc_pipe::Pipe,
@@ -14,6 +14,7 @@ use crate::handle_table::HandleTable;
 use quench_runtime::dense_map::FlatMap;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::{os::unix::net::UnixListener, path::PathBuf};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "pipe_binding/event_loop.rs"]
 mod event_loop;
@@ -53,10 +54,6 @@ struct WriteRequest {
     root: RootId,
     lease: super::stream_binding::RequestLease,
 }
-fn err(c: &mut Context<'_>, message: &str) -> Result<RootedError, RootedError> {
-    let e = c.type_error_rooted(message)?;
-    Ok(c.throw(e))
-}
 fn identity(c: &mut Context<'_>, r: RootId) -> Result<Option<u64>, RootedError> {
     let ids = node_state(c).borrow().native.pipe.identities.clone();
     crate::modules::js::weak_id(c, ids, r)
@@ -77,21 +74,14 @@ pub(crate) fn resource_view(c: &mut Context<'_>, r: RootId) -> Result<View, Root
         .map_or(View::Detached, |e| View::Active(e.resource)))
 }
 
-/// The negated errno of a failed operation, `EIO` when the error carries none.
-fn error_status(error: &std::io::Error) -> i32 {
-    -error.raw_os_error().unwrap_or(libc::EIO)
-}
-
-/// `PipeWrap`'s binding, built once per runtime.
-pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(c, "\0binding:pipe_wrap", build_binding)
-}
+// `PipeWrap`'s binding, built once per runtime.
+crate::modules::js::memo_binding!(Context, "\0binding:pipe_wrap", build_binding);
 
 fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     super::stream_binding::binding(c)?;
     let b = c.object_rooted()?;
     let ctor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("nativePipeConstruct"),
+        operation!("nativePipeConstruct"),
         "Pipe",
     )?;
     crate::modules::js::memo(c, "\0native:PipeConstructor", |_| {
@@ -109,59 +99,23 @@ fn build_binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 /// `Pipe.prototype`'s methods, in Node's order.
 const PIPE_METHODS: [(&str, crate::host::shared_vm::MarkedOperation); 10] = [
-    (
-        "open",
-        crate::host::shared_vm::marked_operation!("nativePipeOpen"),
-    ),
-    (
-        "bind",
-        crate::host::shared_vm::marked_operation!("nativePipeBind"),
-    ),
-    (
-        "readStart",
-        crate::host::shared_vm::marked_operation!("nativePipeReadStart"),
-    ),
-    (
-        "readStop",
-        crate::host::shared_vm::marked_operation!("nativePipeReadStop"),
-    ),
-    (
-        "writeUtf8String",
-        crate::host::shared_vm::marked_operation!("nativePipeWriteUtf8"),
-    ),
-    (
-        "writeBuffer",
-        crate::host::shared_vm::marked_operation!("nativePipeWriteBuffer"),
-    ),
-    (
-        "close",
-        crate::host::shared_vm::marked_operation!("nativePipeClose"),
-    ),
-    (
-        "ref",
-        crate::host::shared_vm::marked_operation!("nativePipeRef"),
-    ),
-    (
-        "unref",
-        crate::host::shared_vm::marked_operation!("nativePipeUnref"),
-    ),
-    (
-        "hasRef",
-        crate::host::shared_vm::marked_operation!("nativePipeHasRef"),
-    ),
+    ("open", marked_operation!("nativePipeOpen")),
+    ("bind", marked_operation!("nativePipeBind")),
+    ("readStart", marked_operation!("nativePipeReadStart")),
+    ("readStop", marked_operation!("nativePipeReadStop")),
+    ("writeUtf8String", marked_operation!("nativePipeWriteUtf8")),
+    ("writeBuffer", marked_operation!("nativePipeWriteBuffer")),
+    ("close", marked_operation!("nativePipeClose")),
+    ("ref", marked_operation!("nativePipeRef")),
+    ("unref", marked_operation!("nativePipeUnref")),
+    ("hasRef", marked_operation!("nativePipeHasRef")),
 ];
 
 /// The `fd` and `writeQueueSize` getters: enumerable and configurable on the prototype.
 fn define_handle_getters(c: &mut Context<'_>, p: RootId) -> Result<(), RootedError> {
     for (name, op) in [
-        (
-            "fd",
-            crate::host::shared_vm::marked_operation!("nativePipeFd"),
-        ),
-        (
-            "writeQueueSize",
-            crate::host::shared_vm::marked_operation!("nativePipeQueue"),
-        ),
+        ("fd", marked_operation!("nativePipeFd")),
+        ("writeQueueSize", marked_operation!("nativePipeQueue")),
     ] {
         let f = c.host_function(op.id())?;
         accessor(c, p, Key::Name(name), f, None, ENUMERABLE_CONFIGURABLE)?;
@@ -174,11 +128,7 @@ const PIPE_TYPES: [(&str, f64); 3] = [("SOCKET", 0.0), ("SERVER", 1.0), ("IPC", 
 
 fn define_pipe_constants(c: &mut Context<'_>, b: RootId) -> Result<(), RootedError> {
     let constants = c.object_rooted()?;
-    for (name, value) in PIPE_TYPES {
-        let value = c.number(value);
-        let install_key = c.string_rooted(name);
-        define_data(c, constants, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
-    }
+    define_table(c, constants, &PIPE_TYPES, Attrs::ENUMERABLE)?;
     define_data(c, b, &[(Key::Name("constants"), constants)], Attrs::ENUMERABLE)?;
     Ok(())
 }

@@ -98,53 +98,20 @@ impl Vm {
         call: PlainDateTimeFieldNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        match call {
-            PlainDateTimeFieldNative::TemporalPlainDateTimeCalendarIdGetter => {
-                self.temporal_plain_date_time_calendar_id_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeYearGetter => {
-                self.temporal_plain_date_time_year_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthGetter => {
-                self.temporal_plain_date_time_month_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthCodeGetter => {
-                self.temporal_plain_date_time_month_code_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeDayGetter => {
-                self.temporal_plain_date_time_day_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeEraGetter => {
-                self.temporal_plain_date_time_era_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeEraYearGetter => {
-                self.temporal_plain_date_time_era_year_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfWeekGetter => {
-                self.temporal_plain_date_time_day_of_week_getter(p, this)
-            }
-            _ => self.temporal_plain_date_time_field_route_getters_2(p, call, this),
-        }
-    }
-
-    fn temporal_plain_date_time_field_route_getters_2(
-        &mut self,
-        p: &ResidualProgram,
-        call: PlainDateTimeFieldNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        match call {
-            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfYearGetter => {
-                self.temporal_plain_date_time_day_of_year_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeWeekOfYearGetter => {
-                self.temporal_plain_date_time_week_of_year_getter(p, this)
-            }
-            PlainDateTimeFieldNative::TemporalPlainDateTimeYearOfWeekGetter => {
-                self.temporal_plain_date_time_year_of_week_getter(p, this)
-            }
-            _ => unreachable!("the route families before this one route their natives"),
-        }
+        let getter = match call {
+            PlainDateTimeFieldNative::TemporalPlainDateTimeCalendarIdGetter => CalendarGetter::CalendarId,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeYearGetter => CalendarGetter::Year,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthGetter => CalendarGetter::Month,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeMonthCodeGetter => CalendarGetter::MonthCode,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeDayGetter => CalendarGetter::Day,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeEraGetter => CalendarGetter::Era,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeEraYearGetter => CalendarGetter::EraYear,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfWeekGetter => CalendarGetter::DayOfWeek,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeDayOfYearGetter => CalendarGetter::DayOfYear,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeWeekOfYearGetter => CalendarGetter::WeekOfYear,
+            PlainDateTimeFieldNative::TemporalPlainDateTimeYearOfWeekGetter => CalendarGetter::YearOfWeek,
+        };
+        self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
     }
 
     fn temporal_plain_date_time_more_route(
@@ -168,52 +135,32 @@ impl Vm {
         call: PlainDateTimeMoreNative,
         this: Value,
     ) -> Result<Value, JsError> {
-        match call {
-            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInWeekGetter => {
-                self.temporal_plain_date_time_days_in_week_getter(p, this)
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInMonthGetter => {
-                self.temporal_plain_date_time_days_in_month_getter(p, this)
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInYearGetter => {
-                self.temporal_plain_date_time_days_in_year_getter(p, this)
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeMonthsInYearGetter => {
-                self.temporal_plain_date_time_months_in_year_getter(p, this)
-            }
-            PlainDateTimeMoreNative::TemporalPlainDateTimeInLeapYearGetter => {
-                self.temporal_plain_date_time_in_leap_year_getter(p, this)
-            }
+        let getter = match call {
+            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInWeekGetter => CalendarGetter::DaysInWeek,
+            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInMonthGetter => CalendarGetter::DaysInMonth,
+            PlainDateTimeMoreNative::TemporalPlainDateTimeDaysInYearGetter => CalendarGetter::DaysInYear,
+            PlainDateTimeMoreNative::TemporalPlainDateTimeMonthsInYearGetter => CalendarGetter::MonthsInYear,
+            PlainDateTimeMoreNative::TemporalPlainDateTimeInLeapYearGetter => CalendarGetter::InLeapYear,
             PlainDateTimeMoreNative::TemporalPlainDateTimeHourGetter => {
-                self.temporal_plain_date_time_hour_getter(p, this)
+                return self.temporal_plain_date_time_clock_getter(p, this, 0);
             }
             PlainDateTimeMoreNative::TemporalPlainDateTimeMinuteGetter => {
-                self.temporal_plain_date_time_minute_getter(p, this)
+                return self.temporal_plain_date_time_clock_getter(p, this, 1);
             }
             PlainDateTimeMoreNative::TemporalPlainDateTimeSecondGetter => {
-                self.temporal_plain_date_time_second_getter(p, this)
+                return self.temporal_plain_date_time_clock_getter(p, this, 2);
             }
-            _ => self.temporal_plain_date_time_more_route_getters_2(p, call, this),
-        }
-    }
-
-    fn temporal_plain_date_time_more_route_getters_2(
-        &mut self,
-        p: &ResidualProgram,
-        call: PlainDateTimeMoreNative,
-        this: Value,
-    ) -> Result<Value, JsError> {
-        match call {
             PlainDateTimeMoreNative::TemporalPlainDateTimeMillisecondGetter => {
-                self.temporal_plain_date_time_millisecond_getter(p, this)
+                return self.temporal_plain_date_time_clock_getter(p, this, 3);
             }
             PlainDateTimeMoreNative::TemporalPlainDateTimeMicrosecondGetter => {
-                self.temporal_plain_date_time_microsecond_getter(p, this)
+                return self.temporal_plain_date_time_clock_getter(p, this, 4);
             }
             PlainDateTimeMoreNative::TemporalPlainDateTimeNanosecondGetter => {
-                self.temporal_plain_date_time_nanosecond_getter(p, this)
+                return self.temporal_plain_date_time_clock_getter(p, this, 5);
             }
             _ => unreachable!("the route families before this one route their natives"),
-        }
+        };
+        self.calendar_getter(p, this, getter, Self::temporal_plain_date_time_view)
     }
 }

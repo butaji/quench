@@ -82,7 +82,6 @@ pub(in crate::vm) fn rebuild_owned_dictionary(
     old_accessors: &[ShapeAccessors],
     old_shape: ShapeId,
     shapes: &mut Vec<Shape>,
-    ids: &mut ShapeMint,
     accessors: &mut Vec<ShapeAccessors>,
     parent: ShapeId,
 ) -> Option<ShapeId> {
@@ -95,9 +94,8 @@ pub(in crate::vm) fn rebuild_owned_dictionary(
         facts_with(shapes[parent.index()].facts, &slots),
         Box::new(ShapeLookupIndex::from_slots(&slots)),
     );
-    let id = ids.mint();
-    shapes.push(owned_dictionary_shape(parent, facts, slots.len(), index));
-    Some(id)
+    let child = owned_dictionary_shape(parent, facts, slots.len(), index);
+    Some(Shape::push(shapes, child))
 }
 
 /// Every owned dictionary's slots, for a snapshot.
@@ -300,15 +298,13 @@ impl Vm {
             .fold(ROOT_SHAPE, |parent, transition| {
                 self.append_cached_shape_transition(parent, transition)
             });
-        let packed_shape = self.shape_ids.mint();
         let child = owned_dictionary_shape(
             parent,
             self.shapes[shape.index()].facts,
             values.len(),
             index,
         );
-        debug_assert_eq!(packed_shape.index(), self.shapes.len());
-        self.shapes.push(child);
+        let packed_shape = Shape::push(&mut self.shapes, child);
         self.heap.register_property_shape(
             packed_shape,
             values.len(),

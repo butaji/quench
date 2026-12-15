@@ -5,13 +5,13 @@ Interpreter and default modes require both Lua 5.4 and LuaJIT (respectively -jof
 Every run must match the expected output. Quench must meet the speed, peak RSS and startup
 targets against each rival. AOT retains the native AWFY comparison and the original Lua suite targets.
 """
-import argparse, glob, os, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, glob, os, shutil, statistics, subprocess, sys, tempfile
 from collections import namedtuple
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
 from board import CLEAN_ENV, launcher, run
-from tiers import TIERS
+from tiers import modes
 LUA_DIR = os.path.join(ROOT, "quench-bench", "lua")
 AWFY_DIR = os.path.join(LUA_DIR, "awfy")
 AWFY_CPP_DIR = os.path.join(ROOT, "quench-bench", "c-analogues", "awfy")
@@ -25,11 +25,7 @@ AWFY_CPP = {
 }
 QUENCH, LUA, JIT_OFF, CPP = "quench", "lua5.4", "luajit -joff", "C++ -O2"
 JIT, DEFAULT = "luajit (JIT)", "quench default"
-# A --quench-mode: its table label, the flags it runs with, and whether it runs a compiled image of the script.
-QuenchMode = namedtuple("QuenchMode", "label flags aot")
-QUENCH_MODES = {"no-jit": QuenchMode("quench no-jit", TIERS["no-jit"], False),
-                "aot": QuenchMode("quench aot", [], True),
-                "default": QuenchMode(DEFAULT, TIERS["default"], False)}
+QUENCH_MODES = {"no-jit": "quench no-jit", "aot": "quench aot", "default": DEFAULT}
 SCORE_TARGET = 1.5
 LUA_RSS_TARGET, LUA_STARTUP_TARGET = 0.5, 1.0
 AWFY_RSS_TARGET, AWFY_STARTUP_TARGET = 0.05, 0.75
@@ -97,17 +93,16 @@ def expected_for(suite, script, iterations):
 
 def compile_aot(quench, script, image):
     """Compiles `script` into `image` with `quench`, cold, once. None, or the row's FAIL cell naming the refusal."""
-    proc = subprocess.run([quench, "compile", script, "-o", image], capture_output=True, env=cold_env())
-    if proc.returncode == 0:
+    done = run([quench, "compile", script, "-o", image], env=cold_env())
+    if done.status == 0:
         return None
-    lines = proc.stderr.decode(errors="replace").strip().splitlines()
+    lines = done.err.strip().splitlines()
     return f"FAIL (refused: {(lines[-1] if lines else '')[:REASON_CHARS]})"
 
 
 def quench_engine(a, tail, script, expected):
-    mode = QUENCH_MODES[a.quench_mode]
-    if not mode.aot:
-        return Engine(script, lambda p: [a.quench, *mode.flags, p] + tail, True, exact(expected))
+    if a.quench_mode != "aot":
+        return Engine(script, lambda p: [a.quench, *a.flags, p] + tail, True, exact(expected))
     image = os.path.join(WORK, os.path.basename(script) + ".aot")
     return Engine(image, lambda p: [p] + tail, True, exact(expected), compile_aot(a.quench, script, image))
 
@@ -166,24 +161,20 @@ def measure(engine, runs, startup=False):
     walls, sizes = [], []
     for _ in range(runs):
         argv, env = invocation(engine)
-        began = time.perf_counter()
-        out, status, peak = run(argv, env)
-        wall = time.perf_counter() - began
-        if reason := engine.check(out, status):
+        done = run(argv, env=env, merge=True, peak=True)
+        if reason := engine.check(done.out, done.status):
             return failed(reason)
-        if peak <= 0:
+        if done.peak <= 0:
             return failed("FAIL (peak RSS unavailable)")
         # The RSS launcher and tracer take longer than a small script. Time a
         # separate fresh process directly for startup and validate both runs.
         if startup:
             argv, env = invocation(engine)
-            began = time.perf_counter()
-            proc = subprocess.run(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-            wall = time.perf_counter() - began
-            if reason := engine.check(proc.stdout.decode(errors="replace"), proc.returncode):
+            done = run(argv, env=env, merge=True)
+            if reason := engine.check(done.out, done.status):
                 return failed(reason)
-        walls.append(wall)
-        sizes.append(peak / KIB_PER_MB)
+        walls.append(done.seconds)
+        sizes.append(done.peak / KIB_PER_MB)
     return {"ok": True, "ms": statistics.median(walls) * MS_PER_S, "mb": statistics.median(sizes), "fail": None}
 
 
@@ -314,6 +305,8 @@ def main():
         ap.error("--runs and --iterations must be positive")
     suite = comparison(a)
     a.quench = os.path.abspath(a.quench)
+    if a.quench_mode != "aot":
+        a.flags = dict(modes(a.quench))[a.quench_mode].split()
     WORK = os.path.abspath(a.work or tempfile.mkdtemp(prefix="lua-board-"))
     os.makedirs(WORK, exist_ok=True)
     available = sorted(os.path.splitext(os.path.basename(p))[0] for p in glob.glob(os.path.join(suite.dir, "*.lua")))
@@ -326,7 +319,7 @@ def main():
     hello = build_hello(WORK) if CPP in suite.columns else None
     commit = subprocess.run(["git", "-C", ROOT, "rev-parse", "--short", "HEAD"], capture_output=True, text=True).stdout.strip()
     uname = os.uname()
-    header = (f"Quench `{a.quench}` (commit {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode].label}, "
+    header = (f"Quench `{a.quench}` (commit {commit or 'unknown'}); suite {a.suite}, {QUENCH_MODES[a.quench_mode]}, "
               f"{a.runs} runs per cell; machine {uname.sysname} {uname.release} {uname.machine}, nproc {os.cpu_count()}")
     print(header, flush=True)
     rows, extra_rows, speeds, passes = run_benches(a, suite, names, cpp)
@@ -342,7 +335,7 @@ def main():
 def board_table(a, suite, rows, extra_rows, startup_line, speeds, passes, startup_ok):
     total = len(rows)
     geo = f"{statistics.geometric_mean(speeds):.2f}x" if len(speeds) == total and speeds else "-"
-    table = table_head(suite, QUENCH_MODES[a.quench_mode].label) + rows
+    table = table_head(suite, QUENCH_MODES[a.quench_mode]) + rows
     table += [startup_line, "", f"**{verdict(startup_ok and passes == total)}** {passes}/{total} speed and RSS checks pass, startup {verdict(startup_ok)}, geomean score ratio {geo}"]
     if a.extra:
         table += ["", "Informational (--extra):", "| bench | luajit (JIT) ms | quench default ms |", "|---|---:|---:|"] + extra_rows

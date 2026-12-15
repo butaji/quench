@@ -7,11 +7,12 @@ use crate::dispatch_fast::lane_roots::{LaneRoot, LaneStart};
 use crate::engine_prelude::*;
 #[cfg(not(feature = "lane"))]
 use crate::ext_traits::*;
-use quench_runtime::Value;
-use quench_runtime::bytecode::{FieldSite, Function, ProgramKind};
-use quench_runtime::compile::liveness::RegisterMasks;
 #[cfg(not(feature = "lane"))]
+use quench_runtime::Value;
+#[cfg(not(feature = "lane"))]
+use quench_runtime::bytecode::Function;
 use quench_runtime::vm::ProgramId;
+use quench_runtime::vm::program_store::LaneViewInput;
 #[cfg(not(feature = "lane"))]
 use quench_runtime::vm::dispatch_frame::{ExecutingProgram, PendingGeneralCall};
 use quench_runtime::vm::engine_types::LaneView;
@@ -21,37 +22,30 @@ use quench_runtime::vm::engine_types::{
     SpecializedRegion,
 };
 
-/// `function`'s view of `code`, derived with this VM's facts (`Vm::entry_lane_view`,
+/// `function`'s view of `input.code`, derived with this VM's facts (`Vm::entry_lane_view`,
 /// `Vm::view_any_in_lane` and `frame_state_in_lane`).
 #[cfg(feature = "lane")]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a, 'p>(
+pub(crate) fn view_in_lane(
     vm: &Vm,
+    program: ProgramId,
     function: u32,
-    code: &Function,
-    constants: &[Value],
-    kind: ProgramKind,
-    typed: bool,
-    live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
-    sites: &[FieldSite],
     image: bool,
-    placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
-    publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
+    input: LaneViewInput<'_, '_>,
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
         function,
-        code,
-        constants,
+        input.code,
+        input.constants,
         (vm.heap_reads(), vm.specializations()),
-        kind,
-        live,
-        sites,
-        crate::compiled::admission::record_plan(vm, kind),
+        input.kind,
+        input.live,
+        input.sites,
+        crate::compiled::admission::record_plan(vm, input.kind),
         vm.profile.proper_tail_calls,
-        typed,
+        input.typed,
         vm.programs.tiers(),
-        placed,
-        publish,
+        &|pc| vm.site_placed(program, function, pc),
+        &|columns| vm.queue_placements(program, function, columns),
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution.interprets() {
@@ -64,21 +58,14 @@ pub(crate) fn view_in_lane<'a, 'p>(
 /// instruction, where its image body runs (`run_ahead_frame`); every other record steps in the
 /// general loop.
 #[cfg(not(feature = "lane"))]
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn view_in_lane<'a, 'p>(
+pub(crate) fn view_in_lane(
     vm: &Vm,
+    _program: ProgramId,
     function: u32,
-    code: &Function,
-    constants: &[Value],
-    _kind: ProgramKind,
-    _typed: bool,
-    _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
-    _sites: &[FieldSite],
     _image: bool,
-    _placed: &dyn Fn(u32) -> Option<&'p quench_runtime::staged::lifetime::Placed>,
-    _publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
+    input: LaneViewInput<'_, '_>,
 ) -> LaneView {
-    ahead_lane_view(function, code, constants, vm.programs.tiers())
+    ahead_lane_view(function, input.code, input.constants, vm.programs.tiers())
 }
 
 /// The lane view of an execution-only build: its records are entered only at the first, where

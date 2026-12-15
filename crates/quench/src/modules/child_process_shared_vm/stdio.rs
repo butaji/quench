@@ -1,6 +1,7 @@
 //! Stdio streams of a child: the guest's close of a stream, the resume of the streams no guest
 //! consumes, and the host reads that feed each pipe.
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The host reader's chunk size, for pipes read off the loop.
 #[cfg(not(unix))]
@@ -76,9 +77,7 @@ pub(crate) fn queue_stdio_flush(
     _: RootId,
     args: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let callback = context.host_function(crate::host::shared_vm::operation!(
-        "childProcessFlushStdioRun",
-    ))?;
+    let callback = context.host_function(operation!("childProcessFlushStdioRun",))?;
     let receiver = context.undefined();
     crate::modules::shared_event_loop::queue_next_tick(context, callback, receiver, args)?;
     Ok(context.undefined())

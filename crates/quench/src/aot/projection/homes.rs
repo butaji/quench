@@ -3,7 +3,7 @@
 //! a Number here and a string there keeps both), read with the solve's slot before the step (so the rows fold every
 //! guard the facts decide, and the slot's class picks the home), written in the home of the value's class.
 use quench_layers::engine::closed::{Homes, Rep, fit_of};
-use quench_layers::engine::closed_code::frontend::{Builder, Variable};
+use quench_layers::engine::closed_code::{Builder, Variable};
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::ResidualProgram;
 use quench_runtime::bytecode::{Operand, OperandKind, Register};

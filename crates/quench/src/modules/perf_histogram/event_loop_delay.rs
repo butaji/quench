@@ -1,6 +1,7 @@
 //! `monitorEventLoopDelay` and the `ELDHistogram` it returns (`lib/internal/perf/
 //! event_loop_delay.js`): a histogram that samples the delay between timer ticks while enabled.
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// The event loop delay histogram's bounds (`ELDHistogram`'s `Histogram::Options { 1000 }`)
 /// and default sampling resolution in milliseconds.
@@ -59,8 +60,7 @@ pub(crate) fn eld_enable(c: &mut Context<'_>, receiver: RootId, _: &[RootId]) ->
     }
     let yes = c.boolean(true);
     put(c, record, "enabled", yes)?;
-    let tick =
-        c.host_function_with_data(crate::host::shared_vm::operation!("perfEldTick"), record)?;
+    let tick = c.host_function_with_data(operation!("perfEldTick"), record)?;
     let resolution = get(c, record, "resolution")?;
     let timer =
         crate::modules::timers_shared_vm::schedule_timer(c, &[tick, resolution], true, false)?;

@@ -149,15 +149,13 @@ pub use wasm::{
 };
 
 pub use bytecode::{
-    KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram, set_record_built,
-    set_record_read,
+    KeptBytes, ModuleRequest, ModuleRequestPhase, ResidualProgram,
 };
 pub use snapshot::MappedImage;
 /// Lets this binary compile source after load (`compile::source_routes`).
 pub use compile::source_routes::enable as enable_dynamic_source;
 pub use compile::{CheckedParameters, ParameterSite};
 pub use compile::{CompilePhase, Diagnostic, Engine, set_compile_phase_boundary};
-pub use heap::layouts::fixed_table_range as fixed_layout_table_range;
 pub use heap::{HeapMemoryComposition, MemoryPolicy, RootId, double_word};
 pub use host::{
     CallbackSurface, CapabilityId, Host, HostContext, HostExecutionContext, HostGlobal,
@@ -186,7 +184,7 @@ const _: fn() = || {
 #[doc(hidden)]
 pub mod api;
 pub use api::{
-    ArrayPrimordial, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
+    ArrayPrimordial, BoxedBrand, BufferStorage, BuiltinBrand, BuiltinData, CollectionContext,
     CollectionPreview, CompiledScript, CoroutineResume, CoroutineStatus, DescriptorFields,
     DeserializerDelegate, Detach, ErrorSourcePosition, ExecutionRequest, HostCallback,
     HostClosure, HostFunction, HostFunctionDescriptor, HostFunctionId, HostWeakRoot, IntactBuiltin,
@@ -199,6 +197,8 @@ pub use api::{
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub mod test_host;
+#[cfg(test)]
+mod fixture_tests;
 
 pub mod owned_clone;
 

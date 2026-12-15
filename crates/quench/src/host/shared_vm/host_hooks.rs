@@ -66,11 +66,6 @@ impl quench_runtime::Host for NodeHost {
         );
     }
 
-    /// Kept bytes are tracked read-only mappings (a native image's embedded programs).
-    fn kept_bytes_read(bytes: &[u8]) {
-        crate::host::resident_pages::release_tracked_bytes(bytes);
-    }
-
     #[cfg(feature = "native-execution")]
     fn kept_native_program(
         &mut self,

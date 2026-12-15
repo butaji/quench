@@ -6,6 +6,7 @@ use super::message::generated_message;
 use super::{Invocation, DEFAULT_DIFF};
 use crate::modules::js::{arg, get, is_nullish, is_undefined, memo, put, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const ERROR_CLASS_KEY: &str = "\0builtin:assert/AssertionError";
 const ERROR_CODE: &str = crate::modules::codes::ASSERTION.as_str();
@@ -39,7 +40,7 @@ pub(super) fn error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn build_error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("assertAssertionError"),
+        operation!("assertAssertionError"),
         ERROR_NAME,
     )?;
     let global = c.global_root()?;
@@ -49,7 +50,7 @@ fn build_error_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let error_prototype = get(c, error, "prototype")?;
     c.set_prototype_rooted(prototype, error_prototype)?;
     let to_string = c.host_function_named(
-        crate::host::shared_vm::operation!("assertErrorToString"),
+        operation!("assertErrorToString"),
         "toString",
     )?;
     let to_string_member = Member::Data(Key::Name("toString"), DataValue::Capture(0));

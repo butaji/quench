@@ -6,6 +6,7 @@
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use quench_runtime::{NativeContext, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// The global console (`facade`).
 const CONSOLE: &str = "\0node/console/global";
@@ -126,9 +127,9 @@ fn build_facade(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> 
     // Bound to the console, as the SDK binds every method of its global console, and to the
     // writer's index. Called directly: compiling a helper would fault the compiler back in
     // after the entry's compilation released it.
-    let write = context.host_function(crate::host::shared_vm::operation!("consoleWrite"))?;
+    let write = context.host_function(operation!("consoleWrite"))?;
     bind_writers(context, console, write)?;
-    let initializer = context.host_function(crate::host::shared_vm::operation!("consoleLoad"))?;
+    let initializer = context.host_function(operation!("consoleLoad"))?;
     context.define_lazy_holder_keys_rooted(console, &CONSOLE_KEYS[WRITERS.len()..], initializer)?;
     let global = context.global_root()?;
     let symbol = lookup_property(context, global, "Symbol")?;

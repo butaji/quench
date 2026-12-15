@@ -48,20 +48,6 @@ pub(super) const fn host_intrinsic(index: usize) -> Option<HostIntrinsic> {
     }
 }
 
-/// The host function the realm binds as global `global`, by its index in `LUA_HOST_FUNCTIONS`.
-pub fn global_function(global: &str) -> Option<HostFunctionId> {
-    LUA_HOST_FUNCTIONS
-        .iter()
-        .position(|function| function.global == Some(global))
-        .map(|index| HostFunctionId(index as u32))
-}
-
-/// The runtime intrinsic of host function `function`: the row the VM runs for its call
-/// (`Host::host_function_intrinsic`), which a projection specializes.
-pub fn function_intrinsic(function: HostFunctionId) -> Option<HostIntrinsic> {
-    host_intrinsic(function.0 as usize)
-}
-
 /// Resolve static references to the dispatch table while compiling the host.
 const fn operation(name: &str) -> HostFunctionId {
     quench_runtime::host_functions!(@id LUA_HOST_FUNCTIONS, name)
@@ -150,7 +136,7 @@ fn library_table(
 ) -> Result<RootId, RootedError> {
     let key = cx.string_rooted(name);
     let cached = cx.raw_get(cache, key);
-    if !super::package::is_nil(cx, cached) {
+    if !super::helpers::is_nil(cx, cached) {
         return Ok(cached);
     }
     let Some((members, initialize)) = library_entry(name) else {

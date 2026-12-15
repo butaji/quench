@@ -9,13 +9,14 @@
 //! lives exactly as long as the sandbox.
 use crate::host::NodeHost;
 use crate::modules::event_target_shared_vm::{Attrs, Key};
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::js::{
     Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, functions, get, is_null,
     node_state,
 };
 use crate::handle_table::HandleTable;
 use quench_runtime::{CompiledScript, DescriptorFields, HostWeakRoot, RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// A live `ContextifyScript`: its object, compiled code and source hash.
 struct Script {
@@ -23,6 +24,7 @@ struct Script {
     compiled: CompiledScript,
     source_hash: u64,
 }
+crate::modules::weak_entries::identified_by_field!(Script);
 
 /// Each live script by the id its private slot holds.
 #[derive(Default)]
@@ -124,18 +126,9 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
             c,
             binding,
             &[
-                (
-                    "compileFunction",
-                    crate::host::shared_vm::operation!("contextifyCompileFunction"),
-                ),
-                (
-                    "makeContext",
-                    crate::host::shared_vm::operation!("contextifyMakeContext"),
-                ),
-                (
-                    "isContext",
-                    crate::host::shared_vm::operation!("contextifyIsContext"),
-                ),
+                ("compileFunction", operation!("contextifyCompileFunction")),
+                ("makeContext", operation!("contextifyMakeContext")),
+                ("isContext", operation!("contextifyIsContext")),
             ],
         )?;
         Ok(binding)
@@ -145,7 +138,7 @@ pub(crate) fn binding(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// Defines `ContextifyScript` on the binding, with its prototype's methods.
 fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), RootedError> {
     let constructor = c.host_constructor_named(
-        crate::host::shared_vm::operation!("contextifyScript"),
+        operation!("contextifyScript"),
         "ContextifyScript",
     )?;
     let prototype = get(c, constructor, "prototype")?;
@@ -153,22 +146,15 @@ fn define_script_class(c: &mut Context<'_>, binding: RootId) -> Result<(), Roote
         c,
         prototype,
         &[
-            (
-                "createCachedData",
-                crate::host::shared_vm::operation!("contextifyCreateCachedData"),
-            ),
-            (
-                "runInContext",
-                crate::host::shared_vm::operation!("contextifyRunInContext"),
-            ),
+            ("createCachedData", operation!("contextifyCreateCachedData")),
+            ("runInContext", operation!("contextifyRunInContext")),
         ],
     )?;
     // V8's prototype template lists `constructor` after the methods.
     let key = c.string_rooted("constructor");
     c.delete_property_rooted(prototype, key)?;
     define_data(c, prototype, &[(Key::Rooted(key), constructor)], Attrs::HIDDEN)?;
-    let key = c.string_rooted("ContextifyScript");
-    define_data(c, binding, &[(Key::Rooted(key), constructor)], Attrs::ENUMERABLE)?;
+    define_value(c, binding, "ContextifyScript", constructor, Attrs::ENUMERABLE)?;
     Ok(())
 }
 
@@ -180,21 +166,10 @@ pub(crate) fn script_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 pub(crate) fn prune(runtime: &mut quench_runtime::Runtime<NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead: Vec<u64> = shared
-        .borrow()
-        .modules
-        .vm_scripts
-        .scripts
-        .iter()
-        .filter(|(_, script)| !runtime.host_weak_root_is_live(script.identity))
-        .map(|(id, _)| id)
-        .collect();
-    for id in dead {
-        let removed = shared.borrow_mut().modules.vm_scripts.scripts.remove(id);
-        if let Some(script) = removed {
-            runtime.release_host_weak_root(script.identity);
-        }
-    }
+    crate::modules::weak_entries::prune_handles(
+        &mut shared.borrow_mut().modules.vm_scripts.scripts,
+        runtime,
+    );
 }
 
 impl State {

@@ -114,8 +114,14 @@ impl BinaryWriter {
     pub(crate) fn string(&mut self, value: &str) { self.u32(value.len() as u32); self.bytes.extend_from_slice(value.as_bytes()); }
     #[inline]
     pub(crate) fn strings(&mut self, values: &AtomTable) { self.u32(values.len() as u32); for value in values.iter() { self.string(value); } }
+    /// A counted list, each item written by `write`: the mirror of `BinaryReader::list`.
     #[inline]
-    pub(crate) fn u16s(&mut self, values: &[u16]) { self.u32(values.len() as u32); for value in values { self.u16(*value); } }
+    pub(crate) fn list<T>(&mut self, items: &[T], mut write: impl FnMut(&mut Self, &T)) {
+        self.u32(items.len() as u32);
+        for item in items { write(self, item); }
+    }
+    #[inline]
+    pub(crate) fn u16s(&mut self, values: &[u16]) { self.list(values, |out, value| out.u16(*value)); }
     #[inline]
     pub(crate) fn option_u32(&mut self, value: Option<u32>) { self.u32(value.unwrap_or(u32::MAX)); }
 }

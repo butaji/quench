@@ -1,10 +1,9 @@
 use super::{BOOTSTRAP_BASE_SEED, BOOTSTRAP_INTERVAL_LEVEL};
 use crate::artifacts::SHA256_HEX_LEN;
+use crate::stats::median;
 
 /// Hex digits of a git commit id (SHA-1).
 const GIT_REVISION_HEX_LEN: usize = 40;
-/// Elements that an even-length median averages.
-const MIDDLE_PAIR: usize = 2;
 /// Tails outside a two-sided interval.
 const TAILS: f64 = 2.0;
 /// FNV-1a offset basis and prime, which seed the per-comparison bootstrap.
@@ -26,17 +25,6 @@ pub(super) fn is_sha256(value: &str) -> bool {
 
 pub(super) fn is_source_revision(value: &str) -> bool {
     value.len() == GIT_REVISION_HEX_LEN && is_hex(value)
-}
-
-pub(super) fn median(values: &[f64]) -> f64 {
-    let mut sorted = values.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    let middle = sorted.len() / MIDDLE_PAIR;
-    if sorted.len().is_multiple_of(MIDDLE_PAIR) {
-        (sorted[middle - 1] + sorted[middle]) / MIDDLE_PAIR as f64
-    } else {
-        sorted[middle]
-    }
 }
 
 pub(super) fn median_log_ratio(quench: &[f64], reference: &[f64]) -> f64 {

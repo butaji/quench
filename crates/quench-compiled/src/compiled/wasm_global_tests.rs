@@ -8,7 +8,6 @@ use quench_runtime::staged::machine::{
     MachineAccess as _, MachineFlow as _, MachineScalar as _, MachineStage,
 };
 use quench_runtime::vm::specializer::Specializer as _;
-use crate::compiled::object_slots::NativeFieldLoad;
 
 use wasmparser::Operator;
 

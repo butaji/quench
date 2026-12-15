@@ -1,14 +1,9 @@
 use crate::compiled_unit_tests::compiled_base_region_fixtures::*;
-use crate::compiled::base_region::function::ClassProto;
 use crate::compiled::declared_checks::{
-        ARRAY, BASE_TESTED, EntryCheck, OBJECT_PLAIN, STRING, entry_checks,
+        ARRAY, EntryCheck, OBJECT_PLAIN,
     };
-use crate::compiled::region_facts::parameter_register;
 use quench_runtime::ValueType;
-use quench_runtime::bytecode::{Function, Operand};
-use quench_runtime::staged::value::language_typeof_index;
-use quench_runtime::typed_ir::Type;
-use quench_runtime::typed_ir::Rep;
+use quench_runtime::bytecode::{Function};
 
 use crate::compiled::base_region::declared::*;
 

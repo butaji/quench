@@ -187,13 +187,9 @@ fn assert_memory_bytes_visible_to_importer(
     let stored = vm
         .decode_wasm_value(Value::integer(23), quench_runtime::WasmType::I32)
         .unwrap();
-    quench_runtime::staged::wasm_memory_bytes::write_memory(
-        &mut vm.wasm_memory_mut(memory).unwrap(),
-        quench_runtime::wasm::memory::MemoryStore::I32Store,
-        7,
-        stored,
-    )
-    .unwrap();
+    quench_runtime::wasm::memory::MemoryStore::I32Store
+        .write(&mut vm.wasm_memory_mut(memory).unwrap(), 7, stored)
+        .unwrap();
     assert_eq!(
         vm.wasm_memory_bytes(vm.wasm_memory(second, 0).unwrap())
             .unwrap()[7],

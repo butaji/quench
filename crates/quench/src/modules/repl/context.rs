@@ -7,6 +7,7 @@ use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{install_members, Attrs, Key, Member};
 use crate::modules::js::{call_method, get, set, Context};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 const UNDERSCORE_DISABLED: &str = "Expression assignment to _ now disabled.\n";
 const UNDERSCORE_ERROR_DISABLED: &str = "Expression assignment to _error now disabled.\n";
@@ -133,13 +134,13 @@ fn builtin_accessors(c: &mut Context<'_>, context: RootId) -> Result<(), RootedE
         let data = c.array_rooted(&[context, key])?;
         let getter = function(
             c,
-            crate::host::shared_vm::operation!("replBuiltinGet"),
+            operation!("replBuiltinGet"),
             "get",
             data,
         )?;
         let setter = function(
             c,
-            crate::host::shared_vm::operation!("replBuiltinSet"),
+            operation!("replBuiltinSet"),
             "set",
             data,
         )?;

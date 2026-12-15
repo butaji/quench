@@ -20,7 +20,6 @@ use crate::staged::wasm_machine::ConcreteMemory;
 use crate::staged::wasm_memory::{
     Memory, fill as memory_fill_rule, pages as memory_pages_rule, scalar_address,
 };
-use crate::staged::wasm_memory_bytes::write_memory;
 use crate::staged::wasm_operation::{Operand, WasmOperation};
 use crate::staged::wasm_simd::{Simd, WasmSimd as _};
 use crate::staged::wasm_simd_concrete::ConcreteSimd;
@@ -30,7 +29,7 @@ use crate::wasm::integer::{I64BinaryOperator as Binary, I64UnaryOperator as Unar
 
 mod gc;
 mod numeric;
-pub use gc::{wasm_gc_allocates, wasm_gc_field_op, wasm_gc_reads_instance};
+pub use gc::{wasm_gc_allocates, wasm_gc_reads_instance};
 
 impl Vm {
     /// One Wasm instruction, dispatched on its catalog step (`Step::of`).
@@ -189,7 +188,9 @@ impl Vm {
             crate::wasm::memory::MemoryStore::from_tag(i.imm()).expect("validated memory store");
         let value = self.decode_wasm_value(self.read(f, i.register_a()), operator.value_type())?;
         let mut bytes = self.wasm_memory_mut(memory)?;
-        write_memory(&mut bytes, operator, address, value).map_err(JsError::wasm_trap_error)
+        operator
+            .write(&mut bytes, address, value)
+            .map_err(JsError::wasm_trap_error)
     }
 
     /// The control steps (`Flow`): a select, a branch table, a trap and a return. A jump is

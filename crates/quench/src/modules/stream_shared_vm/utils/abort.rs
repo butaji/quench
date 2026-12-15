@@ -2,6 +2,7 @@
 
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn registered_symbol(c: &mut Context<'_>, key: &str) -> Outcome {
     let global = c.global_root()?;
@@ -58,7 +59,7 @@ fn add_abort_signal_unchecked(c: &mut Context<'_>, signal: RootId, stream: RootI
     let node = c.boolean(node);
     let on_abort = closure(
         c,
-        crate::host::shared_vm::operation!("streamOnSignalAbort"),
+        operation!("streamOnSignalAbort"),
         "",
         &[stream, signal, node],
     )?;

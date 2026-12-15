@@ -2,6 +2,7 @@
 //! `SecureContext` facades, `TLSSocket` and `Server` over the native session operations,
 //! and the module functions.
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
 use crate::modules::host_members::{accessors, constructor, current, function, members};
 use crate::modules::js::{
     Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, call_method, get, is_nullish, node_state,
@@ -141,10 +142,7 @@ fn context_member(c: &mut Context<'_>, this: RootId, args: &[RootId], surface: C
     let at = |index: usize| args.get(index).copied().unwrap_or(undefined);
     match surface {
         ContextMember::NativeSecureContext => super::contexts::register(c, undefined, &[this]),
-        ContextMember::NativeExternal => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
+        ContextMember::NativeExternal => Err(illegal_invocation(c)),
         ContextMember::SecureContext => {
             let class = get_api(c, "SecureContext")?;
             let existing = c.is_object_rooted(this)? && c.instance_of_rooted(this, class)?;

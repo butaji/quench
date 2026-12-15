@@ -1,7 +1,7 @@
 //! Shared-VM utilities and native builtin-brand predicates.
 
-use crate::modules::host_members::define_data;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::{Attrs};
 use crate::modules::js::{get, node_state};
 use quench_runtime::{NativeContext, RootId, RootedError, ValueType};
 
@@ -78,9 +78,8 @@ pub(crate) fn parse_env(
     };
     let result = context.null_object_rooted()?;
     for (name, value) in crate::modules::util_env::parse_env_file(&text) {
-        let key = context.string_rooted(&name);
         let value = context.string_rooted(&value);
-        define_data(context, result, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+        define_value(context, result, &name, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }
@@ -401,8 +400,7 @@ pub(crate) fn call_sites(
             ("columnNumber", column),
             ("column", column),
         ] {
-            let key = context.string_rooted(name);
-            define_data(context, site, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+            define_value(context, site, name, value, Attrs::ENUMERABLE)?;
         }
         sites.push(site);
     }

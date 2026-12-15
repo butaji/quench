@@ -42,11 +42,7 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        Ok(if self.ordinary_has_instance(p, this, value)? {
-            Value::TRUE
-        } else {
-            Value::FALSE
-        })
+        Ok(Value::boolean(self.ordinary_has_instance(p, this, value)?))
     }
 
     /// `Function.prototype.apply`: calls `this` with `args[0]` and the list `args[1]` makes.
@@ -152,13 +148,9 @@ impl Vm {
             Native::CallSiteConstructor => Some(self.call_site_constructor(p)),
             Native::ErrorToString => Some(self.error_to_string(p, this)),
             Native::ErrorCaptureStackTrace => Some(self.error_capture_stack_trace(p, args)),
-            Native::ErrorIsError => Some(Ok(
-                if self.error_is_error(args.first().copied().unwrap_or(Value::UNDEFINED)) {
-                    Value::TRUE
-                } else {
-                    Value::FALSE
-                },
-            )),
+            Native::ErrorIsError => Some(Ok(Value::boolean(
+                self.error_is_error(args.first().copied().unwrap_or(Value::UNDEFINED)),
+            ))),
             Native::ErrorStackGetter => Some(self.error_stack_getter(p, this)),
             Native::ErrorStackSetter => Some(self.error_stack_setter(p, this, args)),
             _ => None,

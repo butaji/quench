@@ -1,6 +1,6 @@
 //! Building the `URL` and `URLSearchParams` classes and their prototypes once, at startup.
 use super::*;
-use crate::host::shared_vm::{MarkedOperation, marked_operation};
+use crate::host::shared_vm::{MarkedOperation, marked_operation, operation};
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, WellKnown, install_members, plain_method_keyed};
 
 /// The `URLSearchParams.prototype` methods, in Node's order, with the arguments each
@@ -85,7 +85,7 @@ fn build_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> {
 
 fn build_url_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let url =
-        c.host_constructor_named(crate::host::shared_vm::operation!("urlConstruct"), "URL")?;
+        c.host_constructor_named(operation!("urlConstruct"), "URL")?;
     constructor_length(c, url, 1.0)?;
     let prototype = get(c, url, "prototype")?;
     install_url_prototype(c, prototype)?;
@@ -129,7 +129,7 @@ fn install_url_functions(c: &mut Context<'_>, url: RootId) -> Result<(), RootedE
 
 fn build_params_class(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let params = c.host_constructor_named(
-        crate::host::shared_vm::operation!("urlParamsConstruct"),
+        operation!("urlParamsConstruct"),
         "URLSearchParams",
     )?;
     constructor_length(c, params, 0.0)?;

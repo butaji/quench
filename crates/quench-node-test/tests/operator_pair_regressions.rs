@@ -3,18 +3,14 @@
 
 mod support;
 
-use quench_stack::verdict::Verdict;
-use support::{observe_node_source, observe_source};
+use support::matches_node;
 
 /// Warmed `+`, `-` and `<` over strings, BigInts, objects whose conversions run guest code,
 /// nullish and Boolean operands and symbols that throw print what Node prints, conversions in
 /// the same order.
 #[test]
 fn warmed_operator_pairs_keep_operator_semantics() {
-    let source = include_str!("../../../tests/lanes/operator-non-number-pairs.js");
-    let node = observe_node_source(source);
-    assert!(node.status.success(), "Node oracle failed: {node:?}");
-    let quench = observe_source(source);
-    assert_eq!(quench.outcome(), Verdict::Pass, "{:?}", quench.worker);
-    assert_eq!(quench.stdout, node.stdout, "Node and Quench output differ");
+    matches_node(include_str!(
+        "../../../tests/lanes/operator-non-number-pairs.js"
+    ));
 }

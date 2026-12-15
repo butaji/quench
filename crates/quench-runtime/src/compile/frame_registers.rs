@@ -477,20 +477,10 @@ fn retarget_handler_slots(
 /// reusing `packed`'s entry when it was wide.
 fn encode(instruction: WideInstruction, packed: Instr, wide: &mut Vec<WideInstruction>) -> Instr {
     if packed.is_wide() {
-        *crate::bytecode::wide_entry_mut(wide, packed) = instruction;
+        wide[packed.wide_index()] = instruction;
         return packed;
     }
-    Instr::try_new(
-        instruction.op(),
-        instruction.a(),
-        instruction.b(),
-        instruction.c(),
-        instruction.imm(),
-    )
-    .unwrap_or_else(|| {
-        wide.push(instruction);
-        Instr::wide(wide.len() - 1).expect("wide table index fits the packed domain")
-    })
+    crate::bytecode::pack_row(wide, instruction).expect("wide table index fits the packed domain")
 }
 
 mod instructions;

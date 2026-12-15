@@ -182,20 +182,22 @@ pub(crate) fn settle_deferred_rewrite(
     let (fields, supers) = (&program.field_sites, &program.superinstructions);
     match rewrite_plan(program, id, Rewrite::Deferred, function.code.len()) {
         RewritePlan::Skip => {}
-        RewritePlan::Replay(start) => rewrite::apply(
+        RewritePlan::Replay(start) => rewrite::apply(&mut rewrite::RewriteCx {
             function,
-            program,
-            &mut SiteTable::replay(fields, start.field_sites as usize),
-            &mut SiteTable::replay(supers, start.superinstructions as usize),
-            &mut CompileScratch::default(),
-        ),
-        RewritePlan::Append => rewrite::apply(
+            methods: program,
+            field_sites: &mut SiteTable::replay(fields, start.field_sites as usize),
+            superinstructions: &mut SiteTable::replay(supers, start.superinstructions as usize),
+            current: None,
+            scratch: &mut CompileScratch::default(),
+        }),
+        RewritePlan::Append => rewrite::apply(&mut rewrite::RewriteCx {
             function,
-            program,
-            &mut SiteTable::grow(fields),
-            &mut SiteTable::grow(supers),
-            &mut CompileScratch::default(),
-        ),
+            methods: program,
+            field_sites: &mut SiteTable::grow(fields),
+            superinstructions: &mut SiteTable::grow(supers),
+            current: None,
+            scratch: &mut CompileScratch::default(),
+        }),
     }
     // The rewrites leave their `Nop`s in place; this settles the record without lowering it.
     rewrite::remove_nops(function, &mut None, &mut CompileScratch::default());

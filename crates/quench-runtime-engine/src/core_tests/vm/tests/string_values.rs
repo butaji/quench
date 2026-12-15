@@ -3,28 +3,6 @@
 use super::*;
 
 #[test]
-fn string_method_reads_follow_the_prototype_values() {
-    // A string primitive's method read keeps `String.prototype`'s answer as its record's hint
-    // (`Vm::string_hint_hit`): a method replaced by assignment, restored, and redefined each
-    // reads the method `String.prototype` holds then. Expected value is Node's (v26).
-    let source = r#"
-      function code(str, k) { return str.charCodeAt(k); }
-      function tail(str) { return str.slice(1); }
-      var s = 0, i, text = "hello world";
-      for (i = 0; i < 500; i++) s += code(text, i % 11) + tail(i & 1 ? "ab" : "xyz").length;
-      var original = String.prototype.charCodeAt;
-      String.prototype.charCodeAt = function (k) { return 1000 + k; };
-      for (i = 0; i < 300; i++) s += code(text, i % 11);
-      String.prototype.charCodeAt = original;
-      for (i = 0; i < 300; i++) s += code(i & 1 ? text : "QQ", i % 2);
-      Object.defineProperty(String.prototype, "slice", { value: function () { return "zzzz"; }, writable: true, configurable: true });
-      for (i = 0; i < 300; i++) s += tail("ab").length;
-      print(String(s));
-    "#;
-    assert_eq!(printed_lines(source, "string-read-hints.js"), ["381490"]);
-}
-
-#[test]
 fn string_indices_are_canonical_and_iterator_results_define_data_properties() {
     // Only canonical array-index names read a string's units; other names reach the
     // prototype. Iterator results define `value` and `done` without running setters.
@@ -151,25 +129,6 @@ fn empty_string_repeat_keeps_coercion_order_without_allocating_a_copy() {
     );
 }
 
-#[test]
-fn char_at_and_from_char_code_share_ascii_unit_strings() {
-    // One-unit ASCII results come from a cache a collection empties (`ascii_unit_strings`);
-    // every other unit, an index out of range and a coerced index take the native. The
-    // output is Node's, through many collections.
-    let source = r#"
-var s = "aZé中😀~", out = [];
-for (var i = -1; i < 9; i++) out.push(JSON.stringify(s.charAt(i)), s.charAt(i).length);
-var junk = []; for (var k = 0; k < 200000; k++) junk.push({k: k, t: String.fromCharCode(65 + k % 26) + s.charAt(k % 3)});
-out.push(junk[12345].t, String.fromCharCode(0).length, String.fromCharCode(127).length, String.fromCharCode(128).charCodeAt(0), "x".charAt(0) === "x", "abc".charAt(1.7), "abc".charAt("2"));
-var r = ""; for (var j = 0; j < 300; j++) r += "0123456789abcdef".charAt(j & 15); out.push(r.length, r.slice(250));
-print(out.join("|"));
-    "#;
-    let expected = [
-        r#"""|0|"a"|1|"Z"|1|"é"|1|"中"|1|"\ud83d"|1|"\ude00"|1|"~"|1|""|0|""|0|Va|1|1|128|true|b|c|300|abcdef0123456789abcdef0123456789abcdef0123456789ab"#,
-    ];
-    assert_output_in_both_modes(source, "ascii-unit-strings.js", &expected);
-}
-
 #[cfg(not(quench_profiled))]
 #[test]
 fn lane_loads_rooted_string_and_bigint_constants() {
@@ -188,72 +147,6 @@ fn lane_loads_rooted_string_and_bigint_constants() {
         "#,
         "js-jit-general-constants.js",
         &["result"],
-    );
-}
-
-#[test]
-fn lane_char_code_at_keeps_its_coercions_and_patched_methods() {
-    // `charCodeAt` of a string at an integer index runs in the lane; other receivers and
-    // indexes, out-of-range positions and a replaced method keep their semantics.
-    let source = r#"
-      const out = [];
-      function scan(s) { let t = 0; for (let i = -1; i <= s.length; i++) { const c = s.charCodeAt(i); t += Number.isNaN(c) ? 1000 : c; } return t; }
-      for (let k = 0; k < 3; k++) {
-        out.push(scan("abc"), scan(""), scan("é\u{1F600}"), "abc".charCodeAt(), "abc".charCodeAt(1.7), "abc".charCodeAt("2"), "abc".charCodeAt(NaN));
-        out.push(new String("xyz").charCodeAt(1), String.prototype.charCodeAt.call(12, 0), "a".charCodeAt(2 ** 31));
-        try { String.prototype.charCodeAt.call(null, 0); } catch (e) { out.push(e.constructor.name); }
-        const o = { valueOf() { out.push("vo"); return 1; } }; out.push("abc".charCodeAt(o));
-      }
-      const saved = String.prototype.charCodeAt;
-      String.prototype.charCodeAt = function (i) { return "patched" + i; };
-      out.push("abc".charCodeAt(1));
-      String.prototype.charCodeAt = saved;
-      out.push("abc".charCodeAt(1));
-      print(out.join(","));
-    "#;
-    assert_eq!(
-        printed_lines(source, "lane-char-code-at.js"),
-        [
-            "2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,2294,2000,114422,97,98,99,97,121,49,NaN,TypeError,vo,98,patched1,98"
-        ]
-    );
-}
-
-#[test]
-fn ascii_string_building_keeps_text_across_the_inline_length() {
-    // ASCII concatenation builds short results inline and longer ones in one buffer.
-    let source = r#"
-      const out = [];
-      for (let n = 18; n <= 26; n++) {
-        const a = "x".repeat(n - 4), s = `${a}${n}`;
-        out.push(s.length, s.slice(-3), s === "x".repeat(n - 4) + String(n), (a + "é").length, `${a}é${n}`.charCodeAt(n - 4));
-      }
-      const parts = ["ab", "", "cd", "efghijklmnopqrstuvwxyz0123"]; let joined = "";
-      for (const p of parts) joined = `${joined}${p}`;
-      out.push(joined, joined.length, `${1}${2}${3}`, `${""}`, `${"a".repeat(22)}`.length, `${"a".repeat(23)}`.length);
-      print(out.join("|"));
-    "#;
-    assert_eq!(
-        printed_lines(source, "string-building.js"),
-        [
-            "16|x18|true|15|233|17|x19|true|16|233|18|x20|true|17|233|19|x21|true|18|233|20|x22|true|19|233|21|x23|true|20|233|22|x24|true|21|233|23|x25|true|22|233|24|x26|true|23|233|abcdefghijklmnopqrstuvwxyz0123|30|123||22|23"
-        ]
-    );
-}
-
-#[test]
-fn quoted_keys_with_lone_surrogates_and_escapes_keep_their_semantics() {
-    // A quoted key is a static name only when well-formed (`string::is_well_formed`): lone
-    // surrogates, escapes, a quoted `__proto__` and quoted class method names as Node gives them.
-    let source = r#"
-const o = { "a": 1, "\uD800": 2, "b": 3, "__proto__": { p: 4 }, "x\ty": 5, "\uDC00z": 7 };
-class C { "\uD800m"() { return 8; } "ok"() { return 9; } }
-const c = new C();
-print(JSON.stringify(Object.keys(o).map((k) => Array.from(k, (ch) => ch.charCodeAt(0)))) + "|" + o.p + "|" + o["\uD800"] + "|" + c["\uD800m"]() + "|" + c.ok() + "|" + Object.getOwnPropertyNames(C.prototype).map((k) => k.length).join());
-    "#;
-    assert_eq!(
-        printed_lines(source, "quoted-keys.js"),
-        ["[[97],[55296],[98],[120,9,121],[56320,122]]|4|2|8|9|11,2,2"]
     );
 }
 

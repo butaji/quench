@@ -6,6 +6,7 @@ use crate::bytecode::Register;
 use crate::staged::wasm_emit;
 use crate::staged::wasm_memory_vector;
 use std::ops::Range;
+use super::numeric::select_tag;
 
 /// The registers a store reserves with its value and its address, until both are read.
 const OPERAND_DEPTH_WITH_VALUE: u16 = 2;
@@ -117,7 +118,7 @@ memory_load_list!(define_memory_loads);
 macro_rules! loads {
     (scalar { $($scalar:ident, $swidth:ty;)+ } vector { $($name:ident;)+ }) => {
         impl MemoryLoad {
-            #[inline(always)] pub const fn from_tag(tag: u32) -> Option<Self> { if (tag as usize) < Self::ALL.len() { Some(Self::ALL[tag as usize]) } else { None } }
+            #[inline(always)] pub const fn from_tag(tag: u32) -> Option<Self> { select_tag(Self::ALL, tag) }
             pub(super) fn from_wasm(op: &wasmparser::Operator<'_>) -> Option<(Self, wasmparser::MemArg)> {
                 match op { $(wasmparser::Operator::$scalar { memarg } => Some((Self::$scalar, *memarg)),)+ $(wasmparser::Operator::$name { memarg } => Some((Self::$name, *memarg)),)+ _ => None }
             }
@@ -164,7 +165,7 @@ macro_rules! stores {
         pub enum MemoryStore { $($scalar,)+ $($name,)+ }
         impl MemoryStore {
             const ALL: &'static [Self] = &[$(Self::$scalar,)+ $(Self::$name,)+];
-            #[inline(always)] pub const fn from_tag(tag: u32) -> Option<Self> { if (tag as usize) < Self::ALL.len() { Some(Self::ALL[tag as usize]) } else { None } }
+            #[inline(always)] pub const fn from_tag(tag: u32) -> Option<Self> { select_tag(Self::ALL, tag) }
             pub(super) fn from_wasm(op: &wasmparser::Operator<'_>) -> Option<(Self, wasmparser::MemArg)> {
                 match op { $(wasmparser::Operator::$scalar { memarg } => Some((Self::$scalar, *memarg)),)+ $(wasmparser::Operator::$name { memarg } => Some((Self::$name, *memarg)),)+ _ => None }
             }
@@ -253,11 +254,8 @@ pub(super) fn direct_access_memory(
     memories: &[WasmMemory],
     operator: &wasmparser::Operator<'_>,
 ) -> Option<usize> {
-    let index = MemoryLoad::from_wasm(operator)
-        .map(|(_, memarg)| memarg)
-        .or_else(|| MemoryStore::from_wasm(operator).map(|(_, memarg)| memarg))
-        .or_else(|| simd_lane_access(operator).map(|(_, _, memarg, _, _)| memarg))
-        .map(|memarg| memarg.memory)
+    let index = access_operator(operator)
+        .map(|(_, _, memarg, _)| memarg.memory)
         .or(match operator {
             wasmparser::Operator::MemorySize { mem }
             | wasmparser::Operator::MemoryGrow { mem }

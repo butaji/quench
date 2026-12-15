@@ -1,8 +1,9 @@
 //! Timer and immediate handle objects: references, the shared `Timeout` and `Immediate` prototypes and cancellation.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::handle_state::RefState;
+use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, Runtime};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -24,6 +25,7 @@ struct HandleEntry {
     identity: HostWeakRoot,
     refed: Option<RefState>,
 }
+weak_entries::identified_by_field!(HandleEntry);
 
 /// The reference state of every Timeout and Immediate handle, keyed by kind and scheduler id.
 /// An entry lives as long as its handle object, so a fired or cleared handle keeps its last
@@ -97,9 +99,8 @@ pub(super) fn bind_handle(
     refed: bool,
 ) -> Result<(), RootedError> {
     let identity = context.host_weak_root(handle)?;
-    let key = context.string_rooted(id_key(kind));
     let value = context.string_rooted(&id.to_string());
-    define_data(context, handle, &[(Key::Rooted(key), value)], Attrs::ENUMERABLE)?;
+    define_value(context, handle, id_key(kind), value, Attrs::ENUMERABLE)?;
     node_state(context).borrow_mut().timer_handles.insert(
         kind,
         id,
@@ -121,20 +122,7 @@ pub(crate) fn settle_guest_immediate(shared: &RefCell<crate::host::SharedNodeSta
 /// Releases the entries of handle objects the collector freed.
 pub(crate) fn prune(runtime: &mut Runtime<crate::host::NodeHost>) {
     let shared = runtime.host_mut().shared_state();
-    let dead: Vec<(HandleKind, u64)> = shared
-        .borrow()
-        .timer_handles
-        .entries
-        .iter()
-        .filter(|(_, entry)| !runtime.host_weak_root_is_live(entry.identity))
-        .map(|(key, _)| *key)
-        .collect();
-    for key in dead {
-        let removed = shared.borrow_mut().timer_handles.entries.remove(&key);
-        if let Some(entry) = removed {
-            runtime.release_host_weak_root(entry.identity);
-        }
-    }
+    weak_entries::prune_map(&mut shared.borrow_mut().timer_handles.entries, runtime);
 }
 
 pub(crate) fn timer_ref(

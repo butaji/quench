@@ -3,7 +3,7 @@
 use crate::modules::js::{arg, call_method, captures, get, is_nullish, put, Context, Outcome};
 use crate::modules::node_errors_shared_vm::codes::Code;
 use crate::modules::stream_shared_vm::put_number;
-use crate::modules::zlib_constants::{self as constants, Mode};
+use crate::modules::zlib_constants::{self as constants, Mode, ZlibMode};
 use quench_runtime::{BuiltinBrand, RootId, RootedError};
 
 use super::base::initialize_base;
@@ -20,7 +20,7 @@ pub(super) fn mode_of(value: f64) -> Option<Mode> {
     PUBLIC_CLASSES
         .iter()
         .map(|(_, mode)| *mode)
-        .find(|mode| *mode as i32 as f64 == value)
+        .find(|mode| mode.number() as f64 == value)
 }
 
 /// `new Deflate(options)` and its siblings: the class closes over `[mode, class]`.
@@ -29,7 +29,7 @@ pub(crate) fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> O
     let mode = c.to_number(mode)?;
     let mode = mode_of(mode).ok_or_else(|| RootedError::host("zlib class without a mode"))?;
     let options = arg(c, args, 0);
-    if mode == Mode::DeflateRaw && c.truthy_rooted(options)? {
+    if mode == Mode::Zlib(ZlibMode::DeflateRaw) && c.truthy_rooted(options)? {
         let bits = get(c, options, "windowBits")?;
         if c.rooted_value(bits).and_then(|value| value.as_number())
             == Some(constants::Z_MIN_WINDOWBITS)
@@ -58,7 +58,7 @@ pub(crate) fn construct_abstract(c: &mut Context<'_>, _: RootId, _: &[RootId]) -
 pub(super) fn binding_handle(c: &mut Context<'_>, class: &str, mode: Mode) -> Outcome {
     let binding = crate::modules::zlib_native_shared_vm::binding(c)?;
     let constructor = get(c, binding, class)?;
-    let mode = c.number(mode as i32 as f64);
+    let mode = c.number(mode.number() as f64);
     c.construct_rooted(constructor, constructor, &[mode])
 }
 

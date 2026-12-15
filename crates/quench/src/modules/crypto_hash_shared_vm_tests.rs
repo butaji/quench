@@ -1,4 +1,5 @@
 use super::*;
+use crate::host::shared_vm::operation;
 use quench_runtime::{Engine, ResidualProgram, Value as JsValue};
 
 const ALGORITHMS: [&str; 4] = ["sha256", "sha512", "sha1", "md5"];
@@ -40,7 +41,7 @@ fn binding() -> Binding {
     runtime.execute(&program).unwrap();
     let undefined = runtime.root(JsValue::UNDEFINED);
     let initialize = runtime
-        .host_function(crate::host::shared_vm::operation!("cryptoHashBinding"))
+        .host_function(operation!("cryptoHashBinding"))
         .unwrap();
     let binding = runtime.call_rooted(initialize, undefined, &[]).unwrap();
     let hash = runtime.get_named_property_rooted(binding, "Hash").unwrap();

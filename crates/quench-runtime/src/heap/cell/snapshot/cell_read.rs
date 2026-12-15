@@ -14,33 +14,34 @@ fn read_boxed_object(reader: &mut Reader<'_>) -> SnapshotResult<Box<Object>> {
 impl Cell {
     pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
         match reader.u8()? {
-            t @ (tag::ARRAY_BUFFER | tag::TYPED_ARRAY | tag::DATA_VIEW) => {
-                read_buffer_cell(t, reader)
-            }
-            t @ (tag::WEAK_MAP | tag::WEAK_SET | tag::WEAK_REF | tag::FINALIZATION_REGISTRY) => {
-                read_weak_cell(t, reader)
-            }
-            t @ (tag::SHADOW_REALM | tag::PROXY | tag::BINDING_REFERENCE) => {
-                read_reference_cell(t, reader)
-            }
-            t @ (tag::JS_TAG
-            | tag::BIGINT
-            | tag::DATE
-            | tag::REGEXP
-            | tag::ERROR
-            | tag::PROMISE_RESOLVING_STATE
-            | tag::ACCESSOR_PAIR
-            | tag::EXACT_INT64) => read_value_cell(t, reader),
+            tag::ARRAY_BUFFER => read_array_buffer(reader),
+            tag::TYPED_ARRAY => read_typed_array(reader),
+            tag::DATA_VIEW => read_data_view(reader),
+            tag::WEAK_MAP => read_weak_map(reader),
+            tag::WEAK_SET => read_weak_set(reader),
+            tag::WEAK_REF => read_weak_ref(reader),
+            tag::FINALIZATION_REGISTRY => read_finalization_registry(reader),
+            tag::SHADOW_REALM => read_shadow_realm(reader),
+            tag::PROXY => read_proxy(reader),
+            tag::BINDING_REFERENCE => read_binding_reference(reader),
+            tag::JS_TAG => Ok(crate::vm::js_tag_cell(read_boxed_object(reader)?)),
+            tag::BIGINT => Ok(Cell::bigint(num_bigint::BigInt::from_signed_bytes_le(
+                reader.bytes()?,
+            ))),
+            tag::EXACT_INT64 => Ok(Cell::ExactInt64(reader.u64()? as i64)),
+            tag::DATE => read_date(reader),
+            tag::REGEXP => read_regexp(reader),
+            tag::ERROR => Ok(Cell::Error(reader.string()?)),
+            tag::PROMISE_RESOLVING_STATE => Ok(Cell::PromiseResolvingState {
+                promise: reader.value()?,
+                already_resolved: reader.bool()?,
+            }),
+            tag::ACCESSOR_PAIR => Ok(Cell::AccessorPair {
+                getter: reader.value()?,
+                setter: reader.value()?,
+            }),
             _ => Err(SnapshotError("invalid snapshot cell".into())),
         }
-    }
-}
-
-fn read_buffer_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
-    match t {
-        tag::ARRAY_BUFFER => read_array_buffer(reader),
-        tag::TYPED_ARRAY => read_typed_array(reader),
-        _ => read_data_view(reader),
     }
 }
 
@@ -97,26 +98,27 @@ fn read_data_view(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     })
 }
 
-fn read_weak_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
-    match t {
-        tag::WEAK_MAP => {
-            let object = read_boxed_object(reader)?;
-            let ordered = read_list(reader, |reader| Ok((reader.value()?, reader.value()?)))?;
-            Ok(Cell::WeakMap {
-                object,
-                entries: Box::new(WeakMapEntries::from_entries(ordered)),
-            })
-        }
-        tag::WEAK_SET => Ok(Cell::WeakSet {
-            object: read_boxed_object(reader)?,
-            entries: Box::new(WeakSetEntries::from_entries(reader.values()?)),
-        }),
-        tag::WEAK_REF => Ok(Cell::WeakRef {
-            object: read_boxed_object(reader)?,
-            target: reader.option_value()?.map(|value| WeakHandle { value }),
-        }),
-        _ => read_finalization_registry(reader),
-    }
+fn read_weak_map(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    let object = read_boxed_object(reader)?;
+    let ordered = read_list(reader, |reader| Ok((reader.value()?, reader.value()?)))?;
+    Ok(Cell::WeakMap {
+        object,
+        entries: Box::new(WeakMapEntries::from_entries(ordered)),
+    })
+}
+
+fn read_weak_set(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    Ok(Cell::WeakSet {
+        object: read_boxed_object(reader)?,
+        entries: Box::new(WeakSetEntries::from_entries(reader.values()?)),
+    })
+}
+
+fn read_weak_ref(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    Ok(Cell::WeakRef {
+        object: read_boxed_object(reader)?,
+        target: reader.option_value()?.map(|value| WeakHandle { value }),
+    })
 }
 
 fn read_finalization_registry(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
@@ -138,46 +140,35 @@ fn read_finalization_registry(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
     })
 }
 
-fn read_reference_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
-    match t {
-        tag::SHADOW_REALM => Ok(Cell::ShadowRealm {
-            object: read_boxed_object(reader)?,
-            caller_global: reader.value()?,
-            realm_global: reader.value()?,
-        }),
-        tag::PROXY => Ok(Cell::Proxy {
-            object: read_boxed_object(reader)?,
-            kind: proxy_kind::read(reader)?,
-            target: reader.value()?,
-            handler: reader.value()?,
-        }),
-        _ => Ok(Cell::BindingReference {
-            environment: reader.value()?,
-            slot: reader.u16()?,
-            kind: lexical_binding_kind::read(reader)?,
-        }),
-    }
+fn read_shadow_realm(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    Ok(Cell::ShadowRealm {
+        object: read_boxed_object(reader)?,
+        caller_global: reader.value()?,
+        realm_global: reader.value()?,
+    })
 }
 
-fn read_value_cell(t: u8, reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
-    Ok(match t {
-        tag::JS_TAG => crate::vm::js_tag_cell(read_boxed_object(reader)?),
-        tag::BIGINT => Cell::bigint(num_bigint::BigInt::from_signed_bytes_le(reader.bytes()?)),
-        tag::EXACT_INT64 => Cell::ExactInt64(reader.u64()? as i64),
-        tag::DATE => Cell::Date {
-            milliseconds: reader.f64()?,
-            object: read_boxed_object(reader)?,
-        },
-        tag::REGEXP => read_regexp(reader)?,
-        tag::ERROR => Cell::Error(reader.string()?),
-        tag::PROMISE_RESOLVING_STATE => Cell::PromiseResolvingState {
-            promise: reader.value()?,
-            already_resolved: reader.bool()?,
-        },
-        _ => Cell::AccessorPair {
-            getter: reader.value()?,
-            setter: reader.value()?,
-        },
+fn read_proxy(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    Ok(Cell::Proxy {
+        object: read_boxed_object(reader)?,
+        kind: proxy_kind::read(reader)?,
+        target: reader.value()?,
+        handler: reader.value()?,
+    })
+}
+
+fn read_binding_reference(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    Ok(Cell::BindingReference {
+        environment: reader.value()?,
+        slot: reader.u16()?,
+        kind: lexical_binding_kind::read(reader)?,
+    })
+}
+
+fn read_date(reader: &mut Reader<'_>) -> SnapshotResult<Cell> {
+    Ok(Cell::Date {
+        milliseconds: reader.f64()?,
+        object: read_boxed_object(reader)?,
     })
 }
 

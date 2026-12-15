@@ -95,62 +95,6 @@ setting! {
     }
 }
 
-/// Profiling boundary around each compile (`--ir-mark`): it does nothing, and callgrind
-/// started with `--dump-before=quench_compile_mark` (with `--separate-threads=yes` for the code
-/// generator's thread) writes the counts since the previous mark. A compile's begin and end both
-/// call it, so the dump between a pair is that compile's cost; each call prints its tag first
-/// (`QUENCH_COMPILE_MARK`, in dump order per thread), naming the tier, the unit's kind and site.
-#[unsafe(no_mangle)]
-#[inline(never)]
-pub extern "C" fn quench_compile_mark() {
-    std::hint::black_box(());
-}
-
-/// One compile bracketed by `quench_compile_mark` (`--ir-mark`): begins where it is made,
-/// ends where it drops. Without the setting it holds nothing and marks nothing.
-#[must_use = "the mark ends where it drops"]
-pub struct CompileMark(Option<(&'static str, &'static str, u32, u32, usize)>);
-
-impl CompileMark {
-    /// Begins the mark of a `tier` (`b-jit`, `u-jit`) compile of a `kind` (`region`, `body`,
-    /// `plan`) unit of `function` at `pc` (a loop header, or 0 for a whole body), `bytecodes` long
-    /// (asked only under the setting), so a compile's cost fits against its size.
-    pub fn begin(
-        tier: &'static str,
-        kind: &'static str,
-        function: u32,
-        pc: u32,
-        bytecodes: impl FnOnce() -> usize,
-    ) -> Self {
-        if !crate::experiments::get().ir_mark {
-            return Self(None);
-        }
-        let tag = (tier, kind, function, pc, bytecodes());
-        print_compile_mark("begin", tag);
-        quench_compile_mark();
-        Self(Some(tag))
-    }
-}
-
-impl Drop for CompileMark {
-    fn drop(&mut self) {
-        if let Some(tag) = self.0 {
-            quench_compile_mark();
-            print_compile_mark("end", tag);
-        }
-    }
-}
-
-fn print_compile_mark(
-    edge: &str,
-    (tier, kind, function, pc, bytecodes): (&str, &str, u32, u32, usize),
-) {
-    eprintln!(
-        "QUENCH_COMPILE_MARK {{\"edge\":\"{edge}\",\"tier\":\"{tier}\",\"kind\":\"{kind}\",\"function\":{function},\"pc\":{pc},\"bytecodes\":{bytecodes},\"thread\":\"{:?}\"}}",
-        std::thread::current().id()
-    );
-}
-
 /// Whether a compile records its diagnostics, as a value rather than a flag: `Off` makes every
 /// report and timing a no-op, so a compile that receives it never branches on a bool.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

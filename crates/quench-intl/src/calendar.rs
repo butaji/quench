@@ -199,15 +199,6 @@ fn iso_day_of_year(year: i32, month: u32, day: u32) -> Option<u32> {
     .ok()
 }
 
-pub fn calendar_date_to_iso(
-    year: i32,
-    month: u32,
-    day: u32,
-    calendar: CalendarId,
-) -> Option<(i32, u32, u32)> {
-    calendar_date_to_iso_with_overflow(year, month, day, calendar, Overflow::Reject)
-}
-
 pub fn calendar_year_month_reference_date(
     year: i32,
     month: u32,

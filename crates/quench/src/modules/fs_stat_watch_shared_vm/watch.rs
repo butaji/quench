@@ -3,6 +3,7 @@ use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
 use super::*;
 use crate::modules::fs_watch_shared_vm::LISTENER_ARGUMENT;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn watch(
     context: &mut NativeContext<'_>,
@@ -168,7 +169,7 @@ pub(crate) fn stop(
             .take();
         if let Some(active) = active {
             let callback =
-                context.host_function(crate::host::shared_vm::operation!("fsStatWatchStopNT"))?;
+                context.host_function(operation!("fsStatWatchStopNT"))?;
             let undefined = context.undefined();
             crate::modules::shared_event_loop::queue_next_tick(
                 context,

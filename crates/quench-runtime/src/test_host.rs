@@ -10,9 +10,10 @@
 
 use std::any::Any;
 use std::cell::{Ref, RefCell};
+use std::path::Path;
 use std::rc::Rc;
 
-use crate::host::{Host, HostGlobal, ModuleLoadError, ModuleSource};
+use crate::host::{Host, HostGlobal, HostProfile, ModuleLoadError, ModuleSource};
 use crate::{CapabilityId, HostFunction, NativeContext, RootedError};
 
 /// A test host's install step (`Host::initialize`).
@@ -38,6 +39,7 @@ const TEST262_GLOBALS: &[HostGlobal] = &[
 #[derive(Clone)]
 pub struct TestHost {
     lines: Rc<RefCell<Vec<String>>>,
+    profile: HostProfile,
     globals: &'static [HostGlobal],
     functions: &'static [HostFunction],
     install: Option<Install>,
@@ -57,6 +59,7 @@ impl Default for TestHost {
     fn default() -> Self {
         Self {
             lines: Rc::default(),
+            profile: HostProfile::standard(),
             globals: &[],
             functions: &[],
             install: None,
@@ -105,6 +108,14 @@ impl TestHost {
     pub fn without_globals(self) -> Self {
         Self {
             globals: &[],
+            ..self
+        }
+    }
+
+    /// Run no lane bodies: the host exercises none (`HostProfile::without_lane`).
+    pub fn without_lane(self) -> Self {
+        Self {
+            profile: HostProfile::without_lane(),
             ..self
         }
     }
@@ -170,6 +181,9 @@ impl TestHost {
 }
 
 impl Host for TestHost {
+    fn profile(&self) -> HostProfile {
+        self.profile
+    }
     fn validate_wasm(&mut self, bytes: &[u8], mode: crate::ExecutionMode) -> bool {
         self.wasm_validation
             .is_some_and(|validate| validate(self, bytes, mode))
@@ -241,9 +255,101 @@ pub fn on_worker_stack<R: Send>(run: impl FnOnce() -> R + Send) -> R {
 
 /// The lines `source` prints, run to completion under a host that writes them.
 pub fn printed(source: &str, file: &str) -> Vec<String> {
+    printed_program(&crate::Engine::specialize(source, file).unwrap())
+}
+
+/// The lines `program` prints, run to completion in a fresh VM under a host that writes them.
+pub fn printed_program(program: &crate::ResidualProgram) -> Vec<String> {
     let lines = Rc::new(RefCell::new(Vec::new()));
     let mut vm = crate::vm::Vm::new(TestHost::writing_to(lines.clone()));
-    let program = crate::Engine::specialize(source, file).unwrap();
-    vm.execute(&program).unwrap();
+    vm.execute(program).unwrap();
     lines.take()
+}
+
+/// A fixture of an output corpus: a `.js`, `.ts` or `.mts` file, its source (prelude first), the
+/// lines it must print, and every `// key: value` line of its text.
+pub struct Fixture {
+    pub name: String,
+    pub source: String,
+    pub expected: Vec<String>,
+    pub headers: Vec<(String, String)>,
+}
+
+impl Fixture {
+    /// The names of its `// forms: a, b` line, if it has one.
+    pub fn forms(&self) -> Option<Vec<&str>> {
+        let (_, names) = self.headers.iter().find(|(key, _)| key == "forms")?;
+        Some(names.split(", ").collect())
+    }
+}
+
+/// The fixtures in `dir`, sorted by name. A `.ts` file is a TypeScript script and a `.mts` file a
+/// TypeScript module. A `// prelude: <name>` line prepends `dir/preludes/<name>.js`, and a
+/// `// repeat: N value` line expects N copies of `value`.
+pub fn fixtures(dir: &Path) -> Vec<Fixture> {
+    let mut paths: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_file() && is_fixture_extension(path))
+        .collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .map(|path| {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let (body, expected) = split_expectations(&text);
+            let headers: Vec<(String, String)> = text
+                .lines()
+                .filter_map(|line| line.strip_prefix("// ")?.split_once(": "))
+                .map(|(key, value)| (key.to_owned(), value.to_owned()))
+                .collect();
+            let source = match headers.iter().find(|(key, _)| key == "prelude") {
+                Some((_, prelude)) => {
+                    let file = dir.join("preludes").join(format!("{prelude}.js"));
+                    std::fs::read_to_string(file).unwrap() + &body
+                }
+                None => body,
+            };
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            Fixture {
+                name,
+                source,
+                expected,
+                headers,
+            }
+        })
+        .collect()
+}
+
+fn is_fixture_extension(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("js" | "ts" | "mts")
+    )
+}
+
+/// Splits a fixture's text into its source and the lines its trailing `// expect:` lines name.
+fn split_expectations(text: &str) -> (String, Vec<String>) {
+    const PREFIX: &str = "// expect:";
+    const REPEAT: &str = "// repeat: ";
+    let body = text.strip_suffix('\n').unwrap_or(text);
+    let lines: Vec<&str> = body.split('\n').collect();
+    let start = lines
+        .iter()
+        .rposition(|line| !line.starts_with(PREFIX) && !line.starts_with(REPEAT))
+        .map_or(0, |i| i + 1);
+    let mut expected = Vec::new();
+    for &line in &lines[start..] {
+        if let Some(repeat) = line.strip_prefix(REPEAT) {
+            let (count, value) = repeat.split_once(' ').unwrap();
+            expected.extend(std::iter::repeat_n(
+                value.to_owned(),
+                count.parse().unwrap(),
+            ));
+        } else {
+            let value = &line[PREFIX.len()..];
+            expected.push(value.strip_prefix(' ').unwrap_or(value).to_owned());
+        }
+    }
+    (lines[..start].join("\n"), expected)
 }

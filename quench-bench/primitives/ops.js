@@ -123,7 +123,7 @@ ops.k_str_build = function (n) { let a = 0, s = ""; for (let i = 0; i < n; i++) 
 ops.date_now = function (n) { let a = 0; for (let i = 0; i < n; i++) { a = (a + (Date.now() & 1)) | 0; } return a > -1 ? 1 : 0; };
 ops.arr_includes = function (n) { const arr = []; for (let j = 0; j < 64; j++) arr.push(j * 2); let a = 0; for (let i = 0; i < n; i++) { if (arr.includes(i & 127)) a++; } return a; };
 ops.arr_indexof = function (n) { const arr = []; for (let j = 0; j < 64; j++) arr.push(j * 2); let a = 0; for (let i = 0; i < n; i++) { a = (a + arr.indexOf(i & 127)) | 0; } return a; };
-// The twenty C-parity kernels (TOD-1807, scoreboard in crates/quench-tier-corpus/ir_budget.txt):
+// The twenty C-parity kernels (TOD-1807):
 // each isolates one mechanism, with a C twin in ops.c of the same work per iteration. Inner
 // loops run over 16 elements unless noted, so an iteration is a fixed amount of work.
 function kvFib(n) { return n < 2 ? n : (kvFib(n - 1) + kvFib(n - 2)) | 0; }
@@ -234,7 +234,7 @@ ops.str_slice = function (n) { let a = 0; const s = S; for (let i = 0; i < n; i+
 ops.arr_isarray = function (n) { const arr = [1, 2, 3]; let a = 0; for (let i = 0; i < n; i++) { if (Array.isArray(arr)) a++; } return a; };
 ops.arr_slice = function (n) { const arr = [1, 2, 3, 4]; let a = 0; for (let i = 0; i < n; i++) { a += arr.slice(0, 2).length; } return a; };
 // Builtin bodies against their C twins (TOD-1839, rule: C-shaped code runs as C). Each budget in
-// ir_budget.txt is the twin's count plus a call-dispatch allowance, not 3x C: the builtin body
+// The budget is the twin's count plus a call-dispatch allowance, not 3x C: the builtin body
 // itself must cost what C costs, and the interpreter adds only the call's dispatch.
 ops.bi_dv_get_f64 = function (n) { const dv = new DataView(new ArrayBuffer(64)); for (let j = 0; j < 8; j++) dv.setFloat64(j * 8, j + 0.5, true); let s = 0; for (let i = 0; i < n; i++) { s += dv.getFloat64((i & 7) * 8, true); } return s; };
 ops.bi_dv_set_f64 = function (n) { const dv = new DataView(new ArrayBuffer(64)); for (let i = 0; i < n; i++) { dv.setFloat64((i & 7) * 8, i, true); } return dv.getFloat64(0, true); };
@@ -271,7 +271,7 @@ ops.bi_f64_indexof = function (n) { const f64 = new Float64Array(16); for (let j
 ops.bi_regexp_test = function (n) { const re = /ab+c/; let a = 0; for (let i = 0; i < n; i++) { a = (a + re.test("xxabbbc")) | 0; } return a; };
 ops.bi_regexp_exec = function (n) { const re = /ab+c/; let a = 0; for (let i = 0; i < n; i++) { a = (a + re.exec("xxabbbc").index) | 0; } return a; };
 ops.bi_obj_keys2 = function (n) { const o = { a: 1, b: 2 }; let a = 0; for (let i = 0; i < n; i++) { a = (a + Object.keys(o).length) | 0; } return a; };
-// C-shaped constructs (inventory 2026-11-21): each has a C twin in ops.c; budget = C (ir_budget.txt).
+// C-shaped constructs (inventory 2026-11-21): each has a C twin in ops.c; budget = C.
 ops.c_while = function (n) { let s = 0, i = 0; while (i < n) { s = (s + i) | 0; i++; } return s; };
 ops.c_do_while = function (n) { let s = 0, i = 0; if (n > 0) { do { s = (s + i) | 0; i++; } while (i < n); } return s; };
 ops.c_for_down = function (n) { let s = 0; for (let i = n - 1; i >= 0; i--) { s = (s + i) | 0; } return s; };

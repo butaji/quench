@@ -1,5 +1,5 @@
 //! Jones residual inspection: a compiled residual keeps no run-time check, every fact proven at its edge and
-//! trusted inside. Each program runs the way `tools/ir-gate.sh` `jones()` runs it, under `--u-jit` and in the
+//! trusted inside. Each program runs under `--u-jit` and in the
 //! default mode, with `QUENCH_TRACE=jones`: every compiled body or region reports its exit edges
 //! (`QUENCH_BJIT_EXITS function= kind= head= exits= rows= class= typed=`, `checks_certificate::b_jit_exits`). The
 //! `class` is the residual's type (`residual::Exact` or `Exiting`) and `typed` its exit census, derived from that type;
@@ -13,7 +13,7 @@ use std::process::Command;
 /// The V8 v7 suite directory, relative to the repository root.
 const V8_DIR: &str = "quench-bench/js-engine-benchmark/v8-v7";
 
-/// The flags of the two modes ir-gate runs each program under: the u-jit, then the default mode (no flag).
+/// The flags of the two modes each program runs under: the u-jit, then the default mode (no flag).
 const MODES: [&str; 2] = ["--u-jit", ""];
 
 /// A program the census reads.
@@ -21,7 +21,7 @@ const MODES: [&str; 2] = ["--u-jit", ""];
 enum Program {
     /// A file run as it is, its path relative to the repository root.
     File(&'static str),
-    /// A V8 v7 bench, built as ir-gate builds it.
+    /// A V8 v7 bench.
     V8(&'static str),
 }
 
@@ -36,7 +36,7 @@ macro_rules! residual_suite {
     };
 }
 
-// The primitive fixtures and richards as ir-gate's FIXTURES lists them, then the eight V8 v7 benches.
+// The primitive fixtures and richards, then the eight V8 v7 benches.
 residual_suite! {
     richards => Program::File("quench-bench/richards-ir.js"),
     p3_mono_call => Program::File("quench-bench/primitives/p3_mono_call.js"),
@@ -71,7 +71,7 @@ fn program_path(name: &str, program: Program) -> PathBuf {
     }
 }
 
-/// The bench's program as ir-gate builds it: `base.js`, the bench, then the footer that runs each benchmark
+/// The bench's program: `base.js`, the bench, then the footer that runs each benchmark
 /// of the suite 100 times.
 fn build_v8(name: &str, bench: &str) -> PathBuf {
     let suite = repo_root().join(V8_DIR);
@@ -85,7 +85,7 @@ fn build_v8(name: &str, bench: &str) -> PathBuf {
     path
 }
 
-/// The distinct census lines one run prints, stdout and stderr together, as ir-gate's awk reads them.
+/// The distinct census lines one run prints, stdout and stderr together.
 /// Each run gets a fresh `XDG_CACHE_HOME`, and ASLR is off through `setarch -R`.
 fn census_lines(name: &str, flag: &str, program: &Path) -> BTreeMap<String, String> {
     let mode = if flag.is_empty() { "default" } else { flag };

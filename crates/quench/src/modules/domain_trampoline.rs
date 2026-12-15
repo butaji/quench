@@ -2,6 +2,7 @@
 //! callbacks with the legacy AsyncWrap async_id zero run through the callback `node:domain`
 //! registers, once it is loaded. None scheduler carriers are never classified as legacy
 //! AsyncWrap callbacks.
+use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{Attrs, Key, Member, MethodData, install_members};
 use crate::modules::js::Context;
 use quench_runtime::{RootId, RootedError};
@@ -77,12 +78,12 @@ pub(crate) fn internal_hooks(c: &mut Context<'_>) -> Result<RootId, RootedError>
         let hooks = [
             Member::method(
                 "getOrSetAsyncId",
-                crate::host::shared_vm::marked_operation!("asyncGetOrSetAsyncId"),
+                marked_operation!("asyncGetOrSetAsyncId"),
                 MethodData::Capture(0),
             ),
             Member::method(
                 "useDomainTrampoline",
-                crate::host::shared_vm::marked_operation!("asyncUseDomainTrampoline"),
+                marked_operation!("asyncUseDomainTrampoline"),
                 MethodData::Plain,
             ),
         ];

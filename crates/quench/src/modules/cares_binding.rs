@@ -7,6 +7,7 @@ use crate::modules::js::{Context, FIFTH_ARGUMENT, FOURTH_ARGUMENT, THIRD_ARGUMEN
 use quench_runtime::{RootId, RootedError, Value};
 use std::cell::RefCell;
 use std::sync::mpsc;
+use crate::host::shared_vm::operation;
 #[path = "dns_backend.rs"]
 mod backend;
 #[path = "dns_service_backend.rs"]
@@ -71,13 +72,13 @@ const CONSTANTS: [Member; 9] = [
 
 pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let object = c.object_rooted()?;
-    let factory = c.host_function(crate::host::shared_vm::operation!("dnsAddressArray"))?;
+    let factory = c.host_function(operation!("dnsAddressArray"))?;
     let factory = c.retain(factory)?;
     node_state(c).borrow_mut().modules.dns.array_factory = Some(factory);
-    let request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
-    let getaddrinfo = c.host_function(crate::host::shared_vm::operation!("dnsGetAddrInfo"))?;
-    let name_request = c.host_constructor(crate::host::shared_vm::operation!("dnsRequestConstruct"))?;
-    let getnameinfo = c.host_function(crate::host::shared_vm::operation!("dnsGetNameInfo"))?;
+    let request = c.host_constructor(operation!("dnsRequestConstruct"))?;
+    let getaddrinfo = c.host_function(operation!("dnsGetAddrInfo"))?;
+    let name_request = c.host_constructor(operation!("dnsRequestConstruct"))?;
+    let getnameinfo = c.host_function(operation!("dnsGetNameInfo"))?;
     let lookups = [
         Member::Data(Key::Name("GetAddrInfoReqWrap"), DataValue::Capture(CAPTURE_REQUEST)),
         Member::Data(Key::Name("getaddrinfo"), DataValue::Capture(CAPTURE_GETADDRINFO)),

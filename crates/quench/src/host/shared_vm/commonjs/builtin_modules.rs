@@ -1,6 +1,7 @@
 //! Accessors of the builtin modules' builders, and the native namespaces that are not public modules.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn perf_hooks_module(context: &mut Context<'_>) -> Result<RootId, RootedError> {
     builtin!(context, "perf_hooks")
@@ -160,7 +161,7 @@ pub(super) fn task_queues_module(context: &mut Context<'_>) -> Result<RootId, Ro
     set(context, state, "enqueue", raw_enqueue)?;
     set(context, state, "require", require)?;
     let queue = context.host_function_named_with_data(
-        crate::host::shared_vm::operation!("taskQueueMicrotask"),
+        operation!("taskQueueMicrotask"),
         "queueMicrotask",
         state,
     )?;

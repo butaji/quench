@@ -96,7 +96,7 @@ impl FunctionCompiler<'_, '_> {
             self.emit_abrupt_paths(context, Span::default(), |this| this.emit_disposal());
         }
         let end_target = self.code.len() as u32;
-        self.patch_to(normal_exit, end_target);
+        self.patch_instruction(normal_exit, end_target);
         self.push_disposal_handler(
             (start, end),
             exceptional_target,

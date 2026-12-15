@@ -10,7 +10,7 @@ pub(crate) use plain::{
     plain_coded, plain_text_coded, throw_out_of_range, throw_plain_coded, throw_plain_text_coded,
 };
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_table, define_value};
 use crate::host::shared_vm::marked_operation;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attrs, Key, Member, Method, MethodData, install_members,
@@ -152,21 +152,27 @@ fn coded_error_prototype(
     record_prototype(context, key, prototype)
 }
 
-/// Validators use a distinct subclass while inheriting the code and brand.
-pub(super) fn hide_type_error(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    code: Code,
-) -> Result<(), RootedError> {
-    hide_error(context, error, code, ErrorClass::TypeError)
+/// `(context, error, code)` entry points, one per error class: each applies its helper with the
+/// class fixed. Validators use a distinct subclass while inheriting the code and brand.
+macro_rules! class_entry_points {
+    ($($vis:vis $name:ident => $apply:ident($class:ident);)*) => {
+        $(
+            $vis fn $name(
+                context: &mut NativeContext<'_>,
+                error: RootId,
+                code: Code,
+            ) -> Result<(), RootedError> {
+                $apply(context, error, code, ErrorClass::$class)
+            }
+        )*
+    };
 }
-
-pub(super) fn hide_range_error(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    code: Code,
-) -> Result<(), RootedError> {
-    hide_error(context, error, code, ErrorClass::RangeError)
+class_entry_points! {
+    pub(super) hide_type_error => hide_error(TypeError);
+    pub(super) hide_range_error => hide_error(RangeError);
+    pub(crate) decorate_error => decorate_coded_error(Error);
+    pub(crate) decorate_type_error => decorate_coded_error(TypeError);
+    pub(super) decorate_range_error => decorate_coded_error(RangeError);
 }
 
 fn hide_error(
@@ -196,34 +202,6 @@ pub(super) fn decorate_argument_type(
     error: RootId,
 ) -> Result<(), RootedError> {
     decorate_type_error(context, error, crate::modules::codes::INVALID_ARG_TYPE)
-}
-
-pub(crate) fn decorate_error(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    code: Code,
-) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::Error)
-}
-
-pub(crate) fn decorate_type_error(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    code: Code,
-) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::TypeError)
-}
-
-/// Defines `value` as the own property `name` of `holder` with `attrs`.
-fn define_named(
-    context: &mut NativeContext<'_>,
-    holder: RootId,
-    name: &str,
-    value: RootId,
-    attrs: Attrs,
-) -> Result<(), RootedError> {
-    let key = context.string_rooted(name);
-    define_data(context, holder, &[(Key::Rooted(key), value)], attrs)
 }
 
 /// The `Code` whose text is `text`, for a code that arrives as a string.
@@ -272,12 +250,14 @@ pub(crate) fn throw_coded_type_error(
     throw_coded(context, ErrorClass::TypeError, code, message)
 }
 
-pub(super) fn decorate_range_error(
-    context: &mut NativeContext<'_>,
-    error: RootId,
-    code: Code,
-) -> Result<(), RootedError> {
-    decorate_coded_error(context, error, code, ErrorClass::RangeError)
+/// The thrown plain `TypeError` of a receiver that fails its brand check.
+pub(crate) fn illegal_invocation(context: &mut NativeContext<'_>) -> RootedError {
+    crate::modules::js::type_error(context, "Illegal invocation")
+}
+
+/// The thrown `TypeError [ERR_INVALID_THIS]` of a receiver that fails its brand check.
+pub(crate) fn illegal_invocation_coded(context: &mut NativeContext<'_>) -> RootedError {
+    throw_coded_type_error(context, codes::INVALID_THIS, "Illegal invocation")
 }
 
 fn decorate_coded_error(
@@ -293,7 +273,7 @@ fn decorate_coded_error(
     let message = context.get_property_rooted(error, message_key)?;
     context.delete_property_rooted(error, message_key)?;
     let code = context.string_rooted(code.as_str());
-    define_named(context, error, "code", code, Attrs::ENUMERABLE)?;
+    define_value(context, error, "code", code, Attrs::ENUMERABLE)?;
     define_data(
         context,
         error,
@@ -354,18 +334,12 @@ pub(crate) fn source_positions(
         ("lineNumber", line),
         ("startColumn", column),
     ] {
-        define_named(context, result, name, value, Attrs::ENUMERABLE)?;
+        define_value(context, result, name, value, Attrs::ENUMERABLE)?;
     }
     Ok(result)
 }
 
-pub(crate) fn binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
-    crate::modules::js::memo(
-        context,
-        "\0binding:errors",
-        build_binding,
-    )
-}
+crate::modules::js::memo_binding!(NativeContext, "\0binding:errors", build_binding);
 
 fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError> {
     use crate::host::shared_vm::operation as op;
@@ -379,13 +353,15 @@ fn build_binding(context: &mut NativeContext<'_>) -> Result<RootId, RootedError>
         ),
     ] {
         let function = context.host_function_named(operation, name)?;
-        define_named(context, binding, name, function, Attrs::ENUMERABLE)?;
+        define_value(context, binding, name, function, Attrs::ENUMERABLE)?;
     }
     let codes = context.object_rooted()?;
-    for &(name, code) in super::node_protocol_constants::EXIT_CODES {
-        let value = context.number(f64::from(code));
-        define_named(context, codes, name, value, Attrs::of(&[Attr::Enumerable]))?;
-    }
+    define_table(
+        context,
+        codes,
+        super::node_protocol_constants::EXIT_CODES,
+        Attrs::of(&[Attr::Enumerable]),
+    )?;
     define_data(
         context,
         binding,

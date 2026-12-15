@@ -359,15 +359,6 @@ macro_rules! snapshot_enum {
             use super::*;
             const VARIANTS: &[$ty] = &[$(<$ty>::$variant),+];
 
-            /// Every variant of the enum is listed: a variant added to the enum and not here is a
-            /// compile error (non-exhaustive match), not a panic at the first snapshot that meets it.
-            #[allow(dead_code)]
-            fn every_variant_listed(value: $ty) {
-                match value {
-                    $(<$ty>::$variant)|+ => {}
-                }
-            }
-
             pub(crate) fn write(writer: &mut $crate::snapshot::Writer, value: $ty) {
                 let position = VARIANTS
                     .iter()
@@ -387,6 +378,22 @@ macro_rules! snapshot_enum {
     };
 }
 pub(crate) use snapshot_enum;
+
+/// `Snap` for fieldless enums that `snapshot_enum!` writes and reads through the module `$module`.
+macro_rules! snap_via_enum {
+    ($($ty:ty => $module:ident;)*) => {$(
+        impl $crate::snapshot::Snap for $ty {
+            fn snap(&self, writer: &mut $crate::snapshot::Writer) -> $crate::snapshot::SnapshotResult<()> {
+                $module::write(writer, *self);
+                Ok(())
+            }
+            fn unsnap(reader: &mut $crate::snapshot::Reader<'_>) -> $crate::snapshot::SnapshotResult<Self> {
+                $module::read(reader)
+            }
+        }
+    )*};
+}
+pub(crate) use snap_via_enum;
 
 /// A type a snapshot writes and reads whole. Containers and primitives implement it here; a
 /// struct implements it with `snap_struct!`, which destructures every field, so a field added

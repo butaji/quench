@@ -43,19 +43,16 @@ use crate::codes::{
 use crate::places::{DEST, LEFT, Places, deliver, deliver_number, finish_chained, number_word, operand_object, site_object};
 use crate::places_property::{Callout, planned_frame, planned_read};
 use crate::stage::StencilStage;
-use crate::staged::ic::{self, IcOp};
-use crate::staged::ic_flat::own_field_flat;
-use crate::staged::object::{Form, direct_object_record, object_record_at};
+use crate::staged::ic::{IcOp};
+use crate::staged::object::{Form};
 use crate::staged::stencil_rows::{
     step_field_set_of, step_known_get_flat_of, step_known_get_of,
     step_known_store_of, step_receiver_proof_of,
 };
 
-use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_admitted};
-use crate::staged::value::direct_object_id;
 use crate::staged::{Stage, Step};
 use crate::typed_ir::Rep;
-use crate::words::{HOLE_A, Out, S, hole, hole64, is_int_bits, payload, word_at};
+use crate::words::{HOLE_A, Out, S, is_int_bits, payload};
 
 /// The first hole of an entry's own operands: the two before it are the row's frame operands.
 const ENTRY_HOLES: u8 = 2;

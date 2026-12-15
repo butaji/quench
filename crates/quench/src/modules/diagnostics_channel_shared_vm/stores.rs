@@ -1,6 +1,7 @@
 //! Bound stores: `runStores` enters each store in turn, the last bound outermost.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 /// A `runStores` call: the channel, its message and the call it wraps, and the stores bound
 /// when it began (`[store, transform, ...]`).
@@ -80,11 +81,7 @@ fn run_stores_from(c: &mut Context<'_>, run: RootId, remaining: usize) -> Outcom
     };
     let remaining = c.number(entered as f64);
     let step = c.record_rooted(false, &STORE_STEP, &[run, remaining])?;
-    let next = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("diagnosticsRunStoresNext"),
-        "",
-        step,
-    )?;
+    let next = c.host_function_named_with_data(operation!("diagnosticsRunStoresNext"), "", step)?;
     call_method(c, store, "run", &[context, next])
 }
 

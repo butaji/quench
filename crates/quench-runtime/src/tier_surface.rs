@@ -6,7 +6,7 @@
 /// against the records themselves (`staged::layout_offset_checks`).
 pub use crate::heap::{
     DOUBLE_LEN, ENCODED_LEN, IN_PLACE_SLOTS_WORDS, NATIVE_ARRAY_LAYOUT,
-    NATIVE_COLLECTION_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
+    NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT,
     NATIVE_OBJECT_LAYOUT, NATIVE_RECORD_CURSOR_LAYOUT, NATIVE_TYPED_ARRAY_LAYOUT,
     OTHERS_UNKNOWN, SMALL_STRING_ID_BASE, SMALL_STRING_ID_MASK, TYPED_ARRAYS,
     armed_proofs_address, buffer_relocations_address, index_free_chain_link,
@@ -40,7 +40,7 @@ pub use crate::heap::{
     InheritedFieldAnswer, InheritedFieldCache, LaneProofScope, PropertyStoreLayout,
     global_value_fact, note_global_write, retire_array_storage_proofs,
     record_global_layout, record_global_value, record_prototype_values, record_this_trust,
-    record_typed_views, retire_this_holders, typed_views_stable,
+    record_typed_views, retire_this_holders,
 };
 
 /// Subscribes `code` to `stamps`, which the `record_*` functions above took (`code_dependencies::subscribe_stamps`).

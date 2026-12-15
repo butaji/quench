@@ -3,6 +3,7 @@
 
 use super::is_number;
 use super::operations::open;
+use crate::host::shared_vm::operation;
 use crate::modules::js::{Context, Outcome, arg, call_method, captures, closure, get, put};
 use crate::modules::stream_shared_vm::{emit, once};
 use quench_runtime::{RootId, RootedError};
@@ -25,29 +26,14 @@ fn construct(c: &mut Context<'_>, this: RootId, args: &[RootId], writing: bool) 
     let open_method = get(c, this, "open")?;
     let prototype_open = default_open(c, writing)?;
     if !c.strict_equal_rooted(open_method, prototype_open)? {
-        let opened = closure(
-            c,
-            crate::host::shared_vm::operation!("fsStreamCustomOpened"),
-            "",
-            &[callback],
-        )?;
-        let failed = closure(
-            c,
-            crate::host::shared_vm::operation!("fsStreamCustomFailed"),
-            "",
-            &[callback],
-        )?;
+        let opened = closure(c, operation!("fsStreamCustomOpened"), "", &[callback])?;
+        let failed = closure(c, operation!("fsStreamCustomFailed"), "", &[callback])?;
         once(c, this, "open", opened)?;
         once(c, this, "error", failed)?;
         call_method(c, this, "open", &[])?;
         return Ok(c.undefined());
     }
-    let opened = closure(
-        c,
-        crate::host::shared_vm::operation!("fsStreamOpened"),
-        "",
-        &[this, callback],
-    )?;
+    let opened = closure(c, operation!("fsStreamOpened"), "", &[this, callback])?;
     open(c, this, opened)?;
     Ok(c.undefined())
 }

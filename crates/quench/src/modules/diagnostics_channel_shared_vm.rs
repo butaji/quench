@@ -22,7 +22,6 @@ mod tracing;
 use super::event_target_shared_vm::queue_uncaught;
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_nullish, is_undefined, put};
 use crate::{
-    host::shared_vm::marked_operation,
     modules::js::node_state,
 };
 use quench_runtime::{RootId, RootedError, ValueType};

@@ -309,7 +309,7 @@ impl FunctionCompiler<'_, '_> {
             (return_target, return_slot),
         );
         self.close_iterator_then_rethrow(iterator, error_atom);
-        self.patch_to(normal_exit, self.code.len() as u32);
+        self.patch_instruction(normal_exit, self.code.len() as u32);
         self.binding_iterator_close(iterator);
         self.emit(
             Op::IteratorCleanupPop,
@@ -356,8 +356,8 @@ impl FunctionCompiler<'_, '_> {
             Register::from_raw(0),
             0,
         );
-        self.patch_to(close_exit, rethrow_target);
-        self.patch_to(close_normal, rethrow_target);
+        self.patch_instruction(close_exit, rethrow_target);
+        self.patch_instruction(close_normal, rethrow_target);
     }
 
     pub(super) fn emit_copy_data_properties(

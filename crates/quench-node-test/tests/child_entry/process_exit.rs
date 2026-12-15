@@ -7,18 +7,17 @@ fn fatal_source_excerpts_use_compiler_snapshots_and_commonjs_origins() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("rewritten.cjs");
     let source = "require('fs').writeFileSync(__filename,'rewritten after compilation');\nthrow new Error('source snapshot');\n";
-    let observations = compare_node_command(
+    let observations = observe_node_pair(
         |command| {
             std::fs::write(&path, source).unwrap();
             command.arg(&path);
         },
         Duration::from_secs(5),
     );
-    for observation in &observations {
-        assert!(!observation.timed_out);
+    assert_node_pair_matches(&observations, |observation| {
         assert_eq!(observation.exit_code, Some(1));
         assert!(observation.stdout.is_empty());
-    }
+    });
     let diagnostics =
         observations.map(|observation| String::from_utf8(observation.stderr).unwrap());
     assert_eq!(
@@ -39,17 +38,6 @@ fn fatal_source_excerpts_use_compiler_snapshots_and_commonjs_origins() {
     assert_eq!(positions[0], positions[1]);
 }
 
-fn assert_observations_agree(
-    observations: &[quench_node_test::case_process::CaseObservation; 2],
-    value: &str,
-) {
-    assert_eq!(
-        observations[0].exit_code, observations[1].exit_code,
-        "{value}"
-    );
-    assert_eq!(observations[0].stdout, observations[1].stdout, "{value}");
-}
-
 #[test]
 fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
     for value in [
@@ -66,43 +54,29 @@ fn really_exit_coerces_int32_and_skips_guest_exit_handlers() {
         let source = format!(
             "process.on('exit',()=>console.log('must-not-emit'));console.log('before');process.reallyExit({value});console.log('must-not-return');"
         );
-        let observations = compare_node_command(
+        let observations = observe_node_pair(
             |command| {
                 command.args(["-e", &source]);
             },
             Duration::from_secs(15),
         );
-        for observation in &observations {
-            assert!(!observation.timed_out);
+        assert_node_pair_matches(&observations, |observation| {
             assert!(observation.signal.is_none());
             assert!(
                 observation.stderr.is_empty(),
                 "{}",
                 String::from_utf8_lossy(&observation.stderr)
             );
-        }
-        assert_observations_agree(&observations, value);
+        });
+        assert_eq!(
+            observations[0].exit_code, observations[1].exit_code,
+            "{value}"
+        );
+        assert_eq!(observations[0].stdout, observations[1].stdout, "{value}");
     }
 }
-
-#[test]
-fn before_exit_restarts_referenced_work_and_precedes_exit() {
-    const SOURCE: &str = r#"
-const result=[];let visits=0;process.on('beforeExit',code=>{result.push(['beforeExit',code]);if(visits++===0)setImmediate(()=>result.push(['immediate']));});process.on('exit',code=>{result.push(['exit',code]);console.log(JSON.stringify(result))});
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
-
-#[test]
-fn before_exit_routes_original_exceptions_before_restarting_work() {
-    const SOURCE: &str = r#"
-const marker={get stack(){throw 'handled stack read'}},result=[];let calls=0;
-process.on('beforeExit',()=>{result.push('before');if(calls++===0)throw marker});
-process.on('uncaughtException',error=>{result.push(error===marker);setImmediate(()=>result.push('immediate'))});
-process.on('exit',()=>console.log(JSON.stringify(result)));
-"#;
-    compare_node_source_within(SOURCE, &[], Duration::from_secs(5));
-}
+regression!(before_exit_restarts_referenced_work_and_precedes_exit);
+regression!(before_exit_routes_original_exceptions_before_restarting_work);
 
 #[test]
 fn fatal_before_exit_errors_retain_diagnostics_and_final_exit_status() {
@@ -130,17 +104,6 @@ fn fatal_before_exit_errors_retain_diagnostics_and_final_exit_status() {
         }
     }
 }
-
-const FATAL_PROMISE_REJECTIONS_PRESERVE_ORIGINAL_STACK_AND_INTRINSIC_WRAPPER_SOURCE: &str = r#"
-const OriginalError=Error,assert=require('assert');
-globalThis.Error=function(){throw 'constructor-poison'};
-process.on('uncaughtException',(error,origin)=>{
- assert(error instanceof OriginalError);
- assert.strictEqual(origin,'unhandledRejection');
- console.log(JSON.stringify([error.name,error.code,error.message,Object.keys(error)]));
-});
-Promise.reject('primitive-rejection-marker');
-"#;
 
 fn assert_fatal_rejection(executable: &str, mode: &str, primitive: bool) {
     let source = if primitive {
@@ -192,47 +155,14 @@ fn fatal_promise_rejections_preserve_original_stack_and_intrinsic_wrapper() {
                 "--unhandled-rejections=throw",
                 "--no-warnings",
                 "-e",
-                FATAL_PROMISE_REJECTIONS_PRESERVE_ORIGINAL_STACK_AND_INTRINSIC_WRAPPER_SOURCE,
+                child_source!("fatal_promise_rejections_preserve_original_stack_and_intrinsic_wrapper.js"),
             ]);
         },
         Duration::from_secs(10),
     );
 }
-
-#[test]
-fn async_process_exit_preserves_requested_status_and_stops_rejection_dispatch() {
-    compare_node_stream_source(
-        r#"
-'use strict';
-const {spawnSync}=require('node:child_process');
-const output=[];
-for(const operation of ['exit','reallyExit'])for(const code of [0,7]) {
- const source=`process.on('exit',code=>console.log('exit',code));process.on('unhandledRejection',()=>console.log('unexpected rejection'));Promise.resolve().then(async()=>{process.nextTick(()=>console.log('unexpected tick'));process.${operation}(${code});});`;
- const result=spawnSync(process.execPath,['-e',source],{encoding:'utf8'});
- output.push([operation,code,result.status,result.signal,result.stdout,result.stderr]);
-}
-console.log(JSON.stringify(output));
-"#,
-    );
-}
-
-#[test]
-fn text_decoder_unicode_labels_bom_fatal_errors_and_recovery_match_node() {
-    compare_node_stream_source(
-        r#"
-const out=[];
-for(const label of ['utf8','utf-16','utf-16be','ascii'])for(const fatal of [false,true])for(const ignoreBOM of [false,true]){
- const decoder=new TextDecoder(label,{fatal,ignoreBOM});
- for(const bytes of [[],[65],[239,187,191,65],[255,254,65,0],[254,255,0,65],[0,216],[0,216,65],[195,40]]){
-  try{out.push([label,fatal,ignoreBOM,decoder.encoding,decoder.decode(new Uint8Array(bytes))])}
-  catch(e){out.push([label,fatal,ignoreBOM,e.name,e.code,e.message])}
- }
-}
-for(const label of ['bogus','replacement','iso-2022-cn','\u00a0utf-8\u00a0'])try{new TextDecoder(label)}catch(e){out.push([label,e.name,e.code,e.message])}
-console.log(JSON.stringify(out));
-"#,
-    );
-}
+regression!(async_process_exit_preserves_requested_status_and_stops_rejection_dispatch);
+regression!(text_decoder_unicode_labels_bom_fatal_errors_and_recovery_match_node);
 
 #[test]
 fn fatal_source_excerpts_follow_javascript_line_terminators_and_original_file_lines() {
@@ -240,17 +170,16 @@ fn fatal_source_excerpts_follow_javascript_line_terminators_and_original_file_li
     let path = directory.path().join("source-lines.cjs");
     for separator in ["\n", "\r\n", "\r", "\u{2028}", "\u{2029}"] {
         std::fs::write(&path, format!("void 0;{separator}  missing();")).unwrap();
-        let observations = compare_node_command(
+        let observations = observe_node_pair(
             |command| {
                 command.arg(&path);
             },
             Duration::from_secs(15),
         );
-        for observation in &observations {
-            assert!(!observation.timed_out);
+        assert_node_pair_matches(&observations, |observation| {
             assert_eq!(observation.exit_code, Some(1));
             assert!(observation.stdout.is_empty());
-        }
+        });
         let excerpts = observations.each_ref().map(|observation| {
             String::from_utf8_lossy(&observation.stderr)
                 .lines()
@@ -263,21 +192,9 @@ fn fatal_source_excerpts_follow_javascript_line_terminators_and_original_file_li
     }
 }
 
-#[test]
-fn process_fatal_handler_exits_preserve_sdk_status_event_suppression_and_explicit_requests() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-process-fatal-handler-exit.js"),
-        &[],
-    );
-}
+node_test! { process_fatal_handler_exits_preserve_sdk_status_event_suppression_and_explicit_requests, "test-process-fatal-handler-exit.js" }
 
-#[test]
-fn native_exit_listener_accepts_owned_dns_and_crypto_work_without_callbacks() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-exit-work-normal.js"),
-        &["--no-warnings"],
-    );
-}
+node_test! { native_exit_listener_accepts_owned_dns_and_crypto_work_without_callbacks, "test-native-exit-work-normal.js", &["--no-warnings"] }
 
 #[test]
 fn native_exit_listener_throw_still_abandons_owned_work_without_callbacks() {

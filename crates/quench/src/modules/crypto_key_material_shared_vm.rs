@@ -4,7 +4,8 @@
 use super::crypto_asymmetric::OwnedKey;
 use super::crypto_secret_material::Material;
 use crate::host::NodeHost;
-use crate::modules::js::{Context, node_state, remove_dead};
+use crate::modules::js::{Context, node_state};
+use crate::modules::weak_entries;
 use quench_runtime::{HostWeakRoot, RootId, RootedError, Runtime};
 use std::sync::Arc;
 #[derive(Clone)]
@@ -17,6 +18,7 @@ struct Handle {
     identity: HostWeakRoot,
     value: Value,
 }
+weak_entries::identified_by_field!(Handle);
 #[derive(Default)]
 pub(crate) struct State {
     handles: Vec<Handle>,
@@ -100,31 +102,17 @@ fn register(c: &mut Context<'_>, handle: RootId, value: Value) -> Result<(), Roo
 }
 pub(crate) fn prune_context(c: &mut Context<'_>) {
     let shared = node_state(c);
-    let dead = remove_dead(
-        &mut shared.borrow_mut().modules.crypto_key_material.handles,
-        |handle| c.host_weak_root_is_live(handle.identity),
-    );
-    for handle in dead {
-        c.release_host_weak_root(handle.identity);
-    }
+    weak_entries::prune(&mut shared.borrow_mut().modules.crypto_key_material.handles, c);
 }
 impl crate::host::Teardown for State {
     fn teardown(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        for handle in std::mem::take(&mut shared.borrow_mut().modules.crypto_key_material.handles) {
-            runtime.release_host_weak_root(handle.identity);
-        }
+        weak_entries::drain(&mut shared.borrow_mut().modules.crypto_key_material.handles, runtime);
     }
 
     fn prune(runtime: &mut Runtime<NodeHost>) {
         let shared = runtime.host_mut().shared_state();
-        let dead = remove_dead(
-            &mut shared.borrow_mut().modules.crypto_key_material.handles,
-            |handle| runtime.host_weak_root_is_live(handle.identity),
-        );
-        for handle in dead {
-            runtime.release_host_weak_root(handle.identity);
-        }
+        weak_entries::prune(&mut shared.borrow_mut().modules.crypto_key_material.handles, runtime);
     }
 }
 

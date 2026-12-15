@@ -41,14 +41,19 @@ impl LiteralRun {
 }
 
 impl Regex {
+    /// The finder of the literal run this pattern is (`LiteralRun`), where it is one.
+    pub(crate) fn literal_run_finder(&self) -> Option<&LiteralFinder> {
+        let complete = self.complete();
+        complete.literal_run.finder(&complete.required_literal)
+    }
+
     /// A searcher of `subject`'s match ranges, as `find_range_in_subject` finds them, with
     /// the backend chosen once for every search of a loop over the subject's matches.
     pub fn range_searcher<'a>(&'a self, subject: &'a Subject) -> RangeSearcher<'a> {
-        let complete = self.complete();
         let backend = match subject.ascii() {
             Some(bytes) => RangeBackend::Ascii {
                 bytes,
-                literal: complete.literal_run.finder(&complete.required_literal),
+                literal: self.literal_run_finder(),
             },
             None => RangeBackend::General,
         };

@@ -20,8 +20,7 @@ use quench_tier_corpus::{DEFAULT_ITERATIONS, Options, Sink, generate, program_se
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::{Command, Stdio},
-    sync::mpsc,
+    process::Command,
     time::Duration,
 };
 
@@ -37,7 +36,6 @@ pub(crate) const TRACE_ENV: &str = "QUENCH_TRACE";
 pub(crate) const TRACE_VALUE: &str = "js-jit";
 /// The marker of the trace line that reports tier events on stderr.
 pub(crate) const TIER_EVENTS_MARKER: &str = "QUENCH_TIER_EVENTS ";
-const SIGKILL: i32 = 9;
 
 /// Mode labels and the flag each adds to the command line; the reference comes first.
 const MODES: &[(&str, Option<&str>)] = &[
@@ -203,22 +201,8 @@ fn event_engaged(json: &str) -> Option<bool> {
 
 /// Runs `command` to completion or kills it at the timeout (reported as no exit code).
 fn run_command(mut command: Command, timeout: Duration) -> Outcome {
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let child = command
-        .spawn()
+    let output = quench_harness::process::run_bounded(&mut command, timeout)
         .unwrap_or_else(|error| fail(&format!("cannot run {:?}: {error}", command.get_program())));
-    let pid = child.id() as i32;
-    let (sender, receiver) = mpsc::channel();
-    std::thread::spawn(move || sender.send(child.wait_with_output()));
-    let output = receiver.recv_timeout(timeout).unwrap_or_else(|_| {
-        // SAFETY: `pid` names the child this function spawned and has not yet reaped.
-        unsafe { libc::kill(pid, SIGKILL) };
-        receiver.recv().expect("reaper thread")
-    });
-    let output = output.unwrap_or_else(|error| fail(&format!("wait failed: {error}")));
     captured(output.status.code(), &output.stdout, &output.stderr)
 }
 
@@ -442,19 +426,8 @@ fn fixture_result(config: &Config, path: &Path) -> ProgramResult {
 
 /// The JS and Lua files of `dir`, sorted by name.
 fn fixture_files(dir: &Path) -> Vec<PathBuf> {
-    let entries =
-        fs::read_dir(dir).unwrap_or_else(|error| fail(&format!("{}: {error}", dir.display())));
-    let mut files: Vec<PathBuf> = entries
-        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        .filter(|path| {
-            matches!(
-                path.extension().and_then(|ext| ext.to_str()),
-                Some("js" | "lua")
-            )
-        })
-        .collect();
-    files.sort();
-    files
+    quench_harness::walk::files(dir, &["js", "lua"], None, false)
+        .unwrap_or_else(|error| fail(&format!("{}: {error}", dir.display())))
 }
 
 /// Runs one program's source through every leg and prints its status line after `label`. A

@@ -7,7 +7,7 @@ use super::super::base_region::callees::Callees;
 use super::super::lane_facts::bind_callees;
 use super::super::*;
 use crate::compiled::lane_interface::LaneRecoverySpace;
-use quench_bjit::call_record::CallRecord;
+use quench_facts::call_record::CallRecord;
 use quench_runtime::bytecode::{ResidualProgram, WideInstruction};
 use quench_runtime::code_dependencies::Invalidation;
 use quench_runtime::vm::pinned::Pinned;

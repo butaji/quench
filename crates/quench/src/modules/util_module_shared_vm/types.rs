@@ -1,16 +1,17 @@
 //! `util.types`: the native brand predicates and the crypto key-class checks.
 
-use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{Attrs, Key};
+use crate::host::shared_vm::operation;
+use crate::modules::host_members::define_value;
+use crate::modules::event_target_shared_vm::Attrs;
 
 /// `util.types`, in Node's key order.
 pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
     ("isArgumentsObject", BuiltinBrand::ArgumentsObject),
     ("isArrayBuffer", BuiltinBrand::ArrayBuffer),
     ("isAsyncFunction", BuiltinBrand::AsyncFunction),
-    ("isBigIntObject", BuiltinBrand::BigIntObject),
-    ("isBooleanObject", BuiltinBrand::BooleanObject),
+    ("isBigIntObject", BuiltinBrand::Boxed(BoxedBrand::BigInt)),
+    ("isBooleanObject", BuiltinBrand::Boxed(BoxedBrand::Boolean)),
     ("isDataView", BuiltinBrand::DataView),
     ("isDate", BuiltinBrand::Date),
     ("isExternal", BuiltinBrand::External),
@@ -23,15 +24,15 @@ pub(crate) const TYPES: &[(&str, BuiltinBrand)] = &[
         BuiltinBrand::ModuleNamespaceObject,
     ),
     ("isNativeError", BuiltinBrand::NativeError),
-    ("isNumberObject", BuiltinBrand::NumberObject),
+    ("isNumberObject", BuiltinBrand::Boxed(BoxedBrand::Number)),
     ("isPromise", BuiltinBrand::Promise),
     ("isProxy", BuiltinBrand::Proxy),
     ("isRegExp", BuiltinBrand::RegExp),
     ("isSet", BuiltinBrand::Set),
     ("isSetIterator", BuiltinBrand::SetIterator),
     ("isSharedArrayBuffer", BuiltinBrand::SharedArrayBuffer),
-    ("isStringObject", BuiltinBrand::StringObject),
-    ("isSymbolObject", BuiltinBrand::SymbolObject),
+    ("isStringObject", BuiltinBrand::Boxed(BoxedBrand::String)),
+    ("isSymbolObject", BuiltinBrand::Boxed(BoxedBrand::Symbol)),
     ("isWeakMap", BuiltinBrand::WeakMap),
     ("isWeakSet", BuiltinBrand::WeakSet),
     ("isAnyArrayBuffer", BuiltinBrand::AnyArrayBuffer),
@@ -62,23 +63,21 @@ pub(crate) fn types_object(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         let data = c.number(index as f64);
         let predicate = function_with(
             c,
-            crate::host::shared_vm::operation!("utilTypeCheck"),
+            operation!("utilTypeCheck"),
             name,
             data,
         )?;
-        let install_key = c.string_rooted(name);
-        define_data(c, types, &[(Key::Rooted(install_key), predicate)], Attrs::ENUMERABLE)?;
+        define_value(c, types, name, predicate, Attrs::ENUMERABLE)?;
     }
     for &(name, class) in KEY_TYPES {
         let data = c.string_rooted(class);
         let predicate = function_with(
             c,
-            crate::host::shared_vm::operation!("utilKeyTypeCheck"),
+            operation!("utilKeyTypeCheck"),
             name,
             data,
         )?;
-        let install_key = c.string_rooted(name);
-        define_data(c, types, &[(Key::Rooted(install_key), predicate)], Attrs::ENUMERABLE)?;
+        define_value(c, types, name, predicate, Attrs::ENUMERABLE)?;
     }
     Ok(types)
 }

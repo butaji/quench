@@ -10,8 +10,7 @@
 
 use core::marker::PhantomData;
 
-use crate::fact::{DirectObject, Int32, Number, Word};
-use crate::id::ShapeId;
+use crate::fact::{Int32, Number, Word};
 use crate::proof::Proven;
 use crate::site::SiteFact;
 use crate::types::{Rep, Type};
@@ -132,12 +131,6 @@ pub fn number_of_type<W>(ty: Type, word: W) -> Option<Held<Number, W>> {
 #[inline]
 pub fn number_of_representation<W>(representation: Rep, word: W) -> Option<Held<Number, W>> {
     (representation == Rep::Float64).then(|| Held::new(word))
-}
-
-/// The direct object `record` the analysis proved of one exact shape (`Type::object_shape`): that shape, and the fact.
-#[inline]
-pub fn object_of_type<W>(ty: Type, record: W) -> Option<(ShapeId, Held<DirectObject, W>)> {
-    ty.object_shape().map(|shape| (shape, Held::new(record)))
 }
 
 #[cfg(test)]

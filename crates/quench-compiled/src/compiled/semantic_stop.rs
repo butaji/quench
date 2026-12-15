@@ -7,7 +7,7 @@
 //! `unsettle` is the inverse, for a caller that reads a run as a `JsNativeStep`.
 
 use super::*;
-use quench_bjit::call_record::TERMINATED_STATUS;
+use quench_facts::call_record::TERMINATED_STATUS;
 
 /// The (status, word) the entry returns for `step`, the payload's activation's, recording what the
 /// status's reader takes from the payload and the VM.

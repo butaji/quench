@@ -279,24 +279,11 @@ pub(crate) fn with_experiment_notes(options: &Options, proof: String) -> String 
     proof
 }
 
-pub(crate) fn prepare_quench_pair(options: &Options) -> Vec<EngineSpec> {
-    quench_pair_specs(options).into_iter().map(|engine| prove_mode(options, engine)).collect()
-}
-
 fn prove_mode(options: &Options, mut engine: EngineSpec) -> EngineSpec {
     if options.jit_mode == JitMode::NoJit {
         interpreter_probe::prove(&mut engine);
     }
     engine
-}
-
-/// Both commands are determined before either probe executes.
-pub(super) fn quench_pair_specs(options: &Options) -> [EngineSpec; 2] {
-    let peer = options.quench_peer.as_ref().expect("pair mode has a peer");
-    [
-        quench_at(options, "quench_baseline", &options.quench),
-        quench_at(options, "quench_candidate", peer),
-    ]
 }
 
 pub(crate) fn spec(

@@ -27,10 +27,8 @@ use quench_rows::specialization::{Observed, SiteFact, Specialization};
 use quench_runtime::code_dependencies::retire_site_feedback;
 use quench_runtime::vm::specializations::Specializations;
 
-#[path = "operand_feedback/kinds.rs"]
-mod kinds;
-pub(crate) use kinds::OperandClass;
-pub use kinds::OperandKindsOps1;
+pub(crate) use crate::compiled::lane_types::OperandClass;
+pub use crate::compiled::lane_methods::OperandKindsOps1;
 pub(crate) use quench_runtime::vm::engine_types::OperandKinds;
 
 /// Whether an instruction's record has a feedback byte: the arithmetic and comparison

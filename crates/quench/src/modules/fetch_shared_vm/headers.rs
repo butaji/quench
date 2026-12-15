@@ -155,10 +155,7 @@ pub(crate) fn guard_of(c: &mut Context<'_>, state: RootId) -> Result<Guard, Root
 }
 
 pub(crate) fn slots(c: &mut Context<'_>, object: RootId) -> Outcome {
-    match private_slot::read(c, object, Slot::Headers)? {
-        Some(state) => Ok(state),
-        None => Err(super::illegal_invocation(c)),
-    }
+    private_slot::read(c, object, Slot::Headers)?.ok_or_else(|| super::illegal_invocation_coded(c))
 }
 
 fn invalidate(c: &mut Context<'_>, state: RootId) -> Result<(), RootedError> {

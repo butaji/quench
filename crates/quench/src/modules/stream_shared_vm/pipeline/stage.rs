@@ -2,6 +2,7 @@
 //! error listener a Node stream carries, and the settlement of a function stage's promise.
 
 use quench_runtime::RootId;
+use crate::host::shared_vm::operation;
 
 use crate::modules::js::{
     arg, call_method, captures, closure, get, is_nullish, put, Context, Outcome,
@@ -23,21 +24,21 @@ pub(super) fn destroyer(
     put_bool(c, stage, "finished", false)?;
     let closed = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineStageClosed"),
+        operation!("streamPipelineStageClosed"),
         "",
         &[stage],
     )?;
     on(c, stream, "close", closed)?;
     let settled = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineStageSettled"),
+        operation!("streamPipelineStageSettled"),
         "",
         &[stage],
     )?;
     let cleanup = eos::eos_with(c, stream, Some(reading), Some(writing), settled)?;
     let destroy = closure(
         c,
-        crate::host::shared_vm::operation!("streamPipelineStageDestroy"),
+        operation!("streamPipelineStageDestroy"),
         "destroy",
         &[stage],
     )?;

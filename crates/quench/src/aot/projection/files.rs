@@ -2,8 +2,8 @@
 //! entry last) lowered to its own program, realm, path and linking inputs. A file alone in its image has no linking
 //! inputs, as a single-file image never had (`LinkedFile::default`).
 use super::Realm;
+use super::super::closed_world::FileSpec;
 use super::refusal::Rule;
-use super::FileSpec;
 use quench_runtime::ResidualProgram;
 use quench_runtime::staged::abstract_modules::LinkedFile;
 

@@ -1,5 +1,6 @@
 //! Closing a net.Server: the one-shot `close` observer, listener shutdown and the close callbacks.
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn close(
     context: &mut Context<'_>,
@@ -35,7 +36,7 @@ fn close_observer(
         callback
     } else {
         context.host_constructor_named_with_data(
-            crate::host::shared_vm::operation!("netServerCloseCallback"),
+            operation!("netServerCloseCallback"),
             "close",
             callback,
         )?
@@ -61,8 +62,7 @@ fn unregister_listener(context: &mut Context<'_>, server: RootId) -> Result<bool
 }
 
 fn queue_close_pending(context: &mut Context<'_>, server: RootId) -> Result<(), RootedError> {
-    let callback =
-        context.host_function(crate::host::shared_vm::operation!("netServerClosePending"))?;
+    let callback = context.host_function(operation!("netServerClosePending"))?;
     let undefined = context.undefined();
     crate::modules::shared_event_loop::queue_next_tick(context, callback, undefined, &[server])
 }

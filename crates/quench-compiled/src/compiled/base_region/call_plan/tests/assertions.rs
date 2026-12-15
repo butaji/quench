@@ -59,7 +59,7 @@ pub(super) fn assert_helper_row(chain: &CallChain, helper_at: usize) {
 
 pub(super) fn statuses_match_the_protocol() {
     use crate::compiled as compiled;
-    use quench_bjit::call_record::LANE_BODY_NOT_ENTERED;
+    use quench_facts::call_record::LANE_BODY_NOT_ENTERED;
     assert_eq!(
         [
             compiled::LANE_CALL_COMPLETED,

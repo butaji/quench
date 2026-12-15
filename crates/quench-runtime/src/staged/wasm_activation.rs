@@ -411,20 +411,6 @@ pub fn step_export_call_of<S: WasmExportCall>(stage: &mut S) -> Option<S::Resume
     Some(stage.export_frame(export))
 }
 
-/// The return with its encoded `value` of an export's frame a JavaScript call pushed: the frame
-/// retires, and the call's register takes the value's JavaScript form, or, for a call that
-/// completes its caller, the caller returns it.
-#[inline(always)]
-pub fn step_export_frame_return_of<S: WasmExportCall>(stage: &mut S, value: S::Value) -> S::Resume {
-    let pending = stage.retire_frame();
-    let value = stage.export_value(&pending, value);
-    if S::caller_returns(&pending) {
-        stage.complete_caller(pending, value)
-    } else {
-        stage.resume_caller(pending, value)
-    }
-}
-
 /// The JavaScript number an import passes for a Wasm scalar argument of type `ty` whose word is
 /// `word`: an i32 or f32 as its number, an f64 as its bits (ToJSValue, which allocates nothing for
 /// these types). The lane reads the word from the register, which may be a Value's payload.

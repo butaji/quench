@@ -5,7 +5,19 @@ pub mod engine_types;
 pub mod rewrite;
 pub mod specializations;
 pub mod fact_edge;
-pub mod native_code;
+/// The plain data of the native code backend: the CPU baselines of AOT images, the code
+/// generator's thread, relocatable machine code and the site table's layout. Nothing here names
+/// Cranelift; the code generator itself lives in `quench-compiled` (`jit_backend`), which reads
+/// and builds these types.
+pub mod native_code {
+    pub mod isa;
+    pub mod relocatable_code;
+    pub use quench_layout::site_layout;
+    pub mod worker;
+
+    pub use isa::{IsaBaseline, NativeTarget};
+    pub use worker::{OffThread, run_in_background};
+}
 mod host_intrinsic;
 mod host_intrinsic_values;
 pub mod lazy_table;
@@ -46,7 +58,6 @@ pub mod specializer;
 #[cfg(unix)]
 pub use engine_types::NativeFaultHandler;
 pub use native_code::{IsaBaseline, NativeTarget};
-pub mod shape_stability;
 pub mod shape_transitions;
 pub mod snapshot;
 pub mod startup_intrinsics;
@@ -71,7 +82,6 @@ pub mod wasm_indirect;
 pub mod wasm_table;
 pub mod wasm_table_op;
 use crate::Value;
-use quench_edge::ShapeMint;
 use crate::bytecode::{
     Atom, AtomTable, Constant, DispatchClass, FieldBase, Instr, LEXICAL_THIS_BINDING,
     NEW_TARGET_BINDING, Op, Operand, Register, ResidualProgram, WideInstruction,
@@ -424,8 +434,6 @@ pub struct Vm {
     /// Module resolutions, module functions and the WebAssembly JS API state.
     module: ModuleState,
     shapes: Vec<Shape>,
-    /// Mints the shape table's ids: each entry's index in `shapes`, in creation order.
-    shape_ids: ShapeMint,
     /// Facts derived from shapes, which shape compaction and field-cache invalidation reset.
     shape: ShapeLayouts,
     /// Private names' homes and the classes that own them.

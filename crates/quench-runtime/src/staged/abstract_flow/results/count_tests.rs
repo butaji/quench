@@ -1,4 +1,4 @@
-use super::{Count, Extra, TextId};
+use super::{Extra, TextId};
 
 #[test]
 fn result_facts_join_independently_of_worklist_order() {

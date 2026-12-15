@@ -27,7 +27,6 @@ pub extern "C" fn fault_only_touched_pages() {
     quench_runtime::host::set_default_collection_boundary(
         super::resident_pages::release_when_due::<false>,
     );
-    quench_runtime::set_record_read(super::resident_pages::release_read_record);
 }
 
 /// The start of `main`: the CLI's signal dispositions and the allocator's

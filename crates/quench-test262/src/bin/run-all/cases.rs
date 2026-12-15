@@ -1,10 +1,9 @@
 //! Case execution: each test file runs in its own process, scheduled over worker threads.
 
-use quench_test262::bounded_run::{Bounded, run_bounded};
 use std::{
     env, fs,
     path::{Path, PathBuf},
-    process::{Child, Command, ExitCode, Stdio},
+    process::{Command, ExitCode},
     sync::{
         RwLock,
         atomic::{AtomicUsize, Ordering},
@@ -14,8 +13,8 @@ use std::{
 
 use quench_runtime::ExecutionMode;
 use quench_test262::{
-    PoolFailure, Verdict, case_runner, execution_mode_flag, parallel_map, take_dynamic_source,
-    take_execution_mode, test262_root, worker_jobs,
+    PoolFailure, Verdict, case_runner, execution_mode_flag, parallel_map, run_test_process,
+    take_run_mode, test262_root, worker_jobs,
 };
 
 use super::fail;
@@ -153,11 +152,10 @@ fn outcome_exit(outcome: Verdict) -> ExitCode {
 
 pub(super) fn run_case_entry() -> ExitCode {
     let mut args = env::args_os().skip(2).collect::<Vec<_>>();
-    let dynamic_source = take_dynamic_source(&mut args);
-    let mode = take_execution_mode(&mut args);
-    if dynamic_source && mode != ExecutionMode::NativeOnly {
-        return fail("--dynamic-source requires --aot".into());
-    }
+    let (mode, dynamic_source) = match take_run_mode(&mut args) {
+        Ok(run) => run,
+        Err(error) => return fail(error),
+    };
     let Some(path) = args.into_iter().next().map(PathBuf::from) else {
         return fail("--case requires a test path".into());
     };
@@ -166,7 +164,6 @@ pub(super) fn run_case_entry() -> ExitCode {
         Ok(parts) => parts,
         Err(error) => return fail(error),
     };
-    // The bare failure is the case outcome, as run-stages' worker reports it.
     match runner.run_file_variants_with_cache(&path, &mut harness) {
         Ok(outcomes) => {
             if let Err(error) =
@@ -183,26 +180,6 @@ pub(super) fn run_case_entry() -> ExitCode {
     }
 }
 
-/// Spawn one case process, its stderr piped for the outcome.
-fn spawn_case_process(
-    executable: &Path,
-    root: &Path,
-    path: &Path,
-    mode: ExecutionMode,
-    dynamic_source: bool,
-) -> Result<Child, String> {
-    Command::new(executable)
-        .arg("--case")
-        .args(execution_mode_flag(mode))
-        .args(dynamic_source.then_some(quench_test262::DYNAMIC_SOURCE_FLAG))
-        .arg(path)
-        .env("TEST262_DIR", root)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| format!("Test262 case process spawn failed: {error}"))
-}
-
 pub(super) fn run_case_process(
     executable: &Path,
     root: &Path,
@@ -211,11 +188,14 @@ pub(super) fn run_case_process(
     mode: ExecutionMode,
     dynamic_source: bool,
 ) -> Result<(), String> {
-    let child = spawn_case_process(executable, root, path, mode, dynamic_source)?;
-    match run_bounded(child, timeout)? {
-        Bounded::Passed => Ok(()),
-        Bounded::Failed(report) => Err(report),
-        Bounded::TimedOut => Err(format!("timed_out after {}ms", timeout.as_millis())),
-    }
+    run_test_process(
+        Command::new(executable)
+            .arg("--case")
+            .args(execution_mode_flag(mode))
+            .args(dynamic_source.then_some(quench_test262::DYNAMIC_SOURCE_FLAG))
+            .arg(path)
+            .env("TEST262_DIR", root),
+        timeout,
+    )
 }
 

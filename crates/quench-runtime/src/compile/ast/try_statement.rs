@@ -83,7 +83,7 @@ impl FunctionCompiler<'_, '_> {
         let (normal_exit, exceptional_target) = self.emit_finally_copies(finalizer, error_atom);
         let (return_target, return_slot) = self.finally_exits(&context, finalizer, return_atom);
         let end_target = self.code.len() as u32;
-        self.patch_to(normal_exit, end_target);
+        self.patch_instruction(normal_exit, end_target);
         let error_slot = self.local_slot(error_atom);
         let with_depth = self.with_depth;
         self.push_handlers_excluding(start, end, &close_exclusions, |start, end| {
@@ -122,10 +122,10 @@ impl FunctionCompiler<'_, '_> {
         let (normal_exit, exceptional_target) = self.emit_finally_copies(finalizer, error_atom);
         let (return_target, return_slot) = self.finally_exits(&context, finalizer, return_atom);
         self.link_body_returns(body_handlers, (return_target, return_slot));
-        self.patch_to(body.exit, finalizer_target);
-        self.patch_to(catch.exit, finalizer_target);
+        self.patch_instruction(body.exit, finalizer_target);
+        self.patch_instruction(catch.exit, finalizer_target);
         let end_target = self.code.len() as u32;
-        self.patch_to(normal_exit, end_target);
+        self.patch_instruction(normal_exit, end_target);
         self.push_catch_finally_handlers(
             &catch,
             exceptional_target,
@@ -369,7 +369,7 @@ impl FunctionCompiler<'_, '_> {
             0,
         );
         let end = self.code.len() as u32;
-        self.patch_to(skip, end);
+        self.patch_instruction(skip, end);
         self.iterations.close_ranges.push((start, end));
         (start, end)
     }

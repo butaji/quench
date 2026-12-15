@@ -22,10 +22,7 @@
 //! Every projection implements `Requicken` (`requicken_trait.rs`): the interpreter chooses its `Record` and body
 //! and rewrites; a compiled tier (Emit, the stencil stage) never rewrites and returns `None` through its miss edge.
 
-#[cfg(not(stencil_build))]
-pub mod predicates;
 pub mod call_outcome;
 pub mod requicken_trait;
 #[cfg(not(stencil_build))]
 pub mod requicken;
-pub mod sibling;

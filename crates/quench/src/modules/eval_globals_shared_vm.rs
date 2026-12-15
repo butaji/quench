@@ -6,6 +6,7 @@ use crate::modules::event_target_shared_vm::{
 use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, get, node_state};
 use quench_runtime::{RootId, RootedError, Value};
+use crate::host::shared_vm::operation;
 
 pub(crate) fn install(c: &mut Context<'_>) -> Result<(), RootedError> {
     let global = c.global_root()?;
@@ -109,7 +110,7 @@ pub(crate) fn load(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Result<RootI
     let require = get(c, module, "require")?;
     let value = c.call_rooted(require, module, &[key])?;
     let getter = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("nodeEvalBuiltinCachedGet"),
+        operation!("nodeEvalBuiltinCachedGet"),
         "get",
         value,
     )?;
@@ -209,13 +210,13 @@ pub(crate) fn print(c: &mut Context<'_>, source: &str, name: &str) -> Result<(),
     let log = c.with_startup_intrinsics(|c| {
         let global = c.global_root()?;
         // A lazy global read by name: its initializer is linked with this read.
-        let _ = crate::host::shared_vm::operation!("consoleGlobalInitialize");
+        let _ = operation!("consoleGlobalInitialize");
         let console = get(c, global, "console")?;
         get(c, console, "log")
     })?;
     let data = c.array_rooted(&[log, result])?;
     let listener = c.host_function_with_data(
-        crate::host::shared_vm::operation!("nodePrintEvalResult"),
+        operation!("nodePrintEvalResult"),
         data,
     )?;
     let process = node_state(c)

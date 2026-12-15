@@ -48,8 +48,8 @@ impl FunctionCompiler<'_, '_> {
             }
         });
         let continuation = self.code.len() as u32;
-        self.patch_to(skip_cleanup, continuation);
-        self.patch_to(close_ok, close_error);
+        self.patch_instruction(skip_cleanup, continuation);
+        self.patch_instruction(close_ok, close_error);
     }
 
     /// The close ranges that lie inside the loop body `start..end`, which its handlers skip.

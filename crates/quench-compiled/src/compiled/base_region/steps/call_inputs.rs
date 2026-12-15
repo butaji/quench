@@ -71,7 +71,7 @@ pub(super) fn name_image_records(
     shape: CallShape,
     helpers: LaneHelpers,
     parts: &mut [CallPart],
-    record: &[Pinned<quench_bjit::call_record::CallRecord>],
+    record: &[Pinned<quench_facts::call_record::CallRecord>],
 ) {
     if helpers != LaneHelpers::Ahead {
         return;

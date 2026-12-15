@@ -1,6 +1,7 @@
 //! `connect` and `disconnect`: the peer resolved, connected and announced.
 
 use super::*;
+use crate::host::shared_vm::operation;
 
 pub(crate) fn connect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Outcome {
     let [port, mut address, mut callback] = args_of(c, args);
@@ -28,7 +29,7 @@ pub(crate) fn connect(c: &mut Context<'_>, this: RootId, args: &[RootId]) -> Out
     bind_implicitly(c, this, state)?;
     let pending = closure(
         c,
-        crate::host::shared_vm::operation!("dgramConnectNow"),
+        operation!("dgramConnectNow"),
         &[this, port, address, callback],
     )?;
     if phase::<BindState>(c, state)? != BindState::Bound {
@@ -51,7 +52,7 @@ pub(crate) fn connect_now(c: &mut Context<'_>, _: RootId, _: &[RootId]) -> Outco
     let handle = handle(c, state)?;
     let resolved = closure(
         c,
-        crate::host::shared_vm::operation!("dgramAfterConnectLookup"),
+        operation!("dgramAfterConnectLookup"),
         &[socket, port, address, callback],
     )?;
     call_method(c, handle, "lookup", &[address, resolved])?;
@@ -79,7 +80,7 @@ pub(crate) fn after_connect_lookup(c: &mut Context<'_>, _: RootId, args: &[RootI
         set_phase(c, state, ConnectState::Disconnected)?;
         let report = closure(
             c,
-            crate::host::shared_vm::operation!("dgramConnectFailed"),
+            operation!("dgramConnectFailed"),
             &[socket, callback, error],
         )?;
         next_tick(c, report, &[])?;
@@ -87,11 +88,7 @@ pub(crate) fn after_connect_lookup(c: &mut Context<'_>, _: RootId, args: &[RootI
     }
     set_phase(c, state, ConnectState::Connected)?;
     let event = c.string_rooted("connect");
-    let announce = closure(
-        c,
-        crate::host::shared_vm::operation!("dgramEmitEvent"),
-        &[socket, event],
-    )?;
+    let announce = closure(c, operation!("dgramEmitEvent"), &[socket, event])?;
     next_tick(c, announce, &[])?;
     Ok(c.undefined())
 }

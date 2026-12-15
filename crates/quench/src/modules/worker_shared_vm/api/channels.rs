@@ -1,7 +1,8 @@
 //! `MessagePort` and `MessageChannel` operations: the port id slot, transfer lists, posting,
 //! receipt, and reference and listener state.
 
-use crate::modules::host_members::define_data;
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::{define_data, define_value};
 use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::handle_state::RefState;
 use super::broadcast_channel::*;
@@ -22,13 +23,7 @@ pub(super) fn port_id(c: &mut Context<'_>, value: RootId) -> Result<Option<u64>,
 }
 
 pub(super) fn receiver_port(c: &mut Context<'_>, receiver: RootId) -> Result<u64, RootedError> {
-    match port_id(c, receiver)? {
-        Some(id) => Ok(id),
-        None => {
-            let error = c.type_error_rooted("Illegal invocation")?;
-            Err(c.throw(error))
-        }
-    }
+    port_id(c, receiver)?.ok_or_else(|| illegal_invocation(c))
 }
 
 /// A new MessagePort object for port `id`.
@@ -238,8 +233,7 @@ pub(crate) fn channel_constructor(
     crate::modules::util_shared_vm::require_new(c, member::MESSAGE_CHANNEL, None)?;
     let (first, second) = super::super::channel(c)?;
     for (name, port) in [("port1", first), ("port2", second)] {
-        let key = c.string_rooted(name);
-        define_data(c, receiver, &[(Key::Rooted(key), port)], Attrs::ENUMERABLE)?;
+        define_value(c, receiver, name, port, Attrs::ENUMERABLE)?;
     }
     Ok(receiver)
 }

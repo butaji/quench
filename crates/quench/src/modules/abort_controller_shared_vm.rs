@@ -10,6 +10,7 @@ use super::event_target_shared_vm::{
 };
 use crate::modules::js::{Context, arg, get, is_undefined, put};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::{marked_operation, operation};
 
 #[path = "abort_controller_shared_vm/composite.rs"]
 mod composite;
@@ -38,27 +39,27 @@ const TIMED_OUT: (&str, &str) = ("The operation was aborted due to timeout", "Ti
 
 const SIGNAL_PROTOTYPE_ENUMERABLE_HEAD: [Member; 1] = [Member::accessor(
     "aborted",
-    crate::host::shared_vm::marked_operation!("abortSignalAborted"),
+    marked_operation!("abortSignalAborted"),
     None,
     0.0,
 )];
 const SIGNAL_PROTOTYPE_HIDDEN: [Member; 2] = [
     Member::accessor(
         "reason",
-        crate::host::shared_vm::marked_operation!("abortSignalReason"),
+        marked_operation!("abortSignalReason"),
         None,
         0.0,
     ),
     Member::method(
         "throwIfAborted",
-        crate::host::shared_vm::marked_operation!("abortSignalThrowIfAborted"),
+        marked_operation!("abortSignalThrowIfAborted"),
         MethodData::Index(0.0),
     ),
 ];
 const SIGNAL_PROTOTYPE_ENUMERABLE_TAIL: [Member; 1] = [Member::accessor(
     "onabort",
-    crate::host::shared_vm::marked_operation!("abortSignalGetOnabort"),
-    Some(crate::host::shared_vm::marked_operation!(
+    marked_operation!("abortSignalGetOnabort"),
+    Some(marked_operation!(
         "abortSignalSetOnabort"
     )),
     0.0,
@@ -66,30 +67,30 @@ const SIGNAL_PROTOTYPE_ENUMERABLE_TAIL: [Member; 1] = [Member::accessor(
 const SIGNAL_STATICS: [Member; 3] = [
     Member::method(
         "abort",
-        crate::host::shared_vm::marked_operation!("abortSignalStaticAbort"),
+        marked_operation!("abortSignalStaticAbort"),
         MethodData::Index(0.0),
     ),
     Member::method(
         "timeout",
-        crate::host::shared_vm::marked_operation!("abortSignalStaticTimeout"),
+        marked_operation!("abortSignalStaticTimeout"),
         MethodData::Index(0.0),
     ),
     Member::method(
         "any",
-        crate::host::shared_vm::marked_operation!("abortSignalStaticAny"),
+        marked_operation!("abortSignalStaticAny"),
         MethodData::Index(0.0),
     ),
 ];
 const CONTROLLER_MEMBERS: [Member; 2] = [
     Member::accessor(
         "signal",
-        crate::host::shared_vm::marked_operation!("abortControllerSignal"),
+        marked_operation!("abortControllerSignal"),
         None,
         0.0,
     ),
     Member::method(
         "abort",
-        crate::host::shared_vm::marked_operation!("abortControllerAbort"),
+        marked_operation!("abortControllerAbort"),
         MethodData::Index(0.0),
     ),
 ];
@@ -99,7 +100,7 @@ pub(crate) fn install(c: &mut Context<'_>, data: RootId) -> Result<(), RootedErr
     install_signal_class(c, data)?;
     install_controller_class(c, data)?;
     let abort = c.host_function_named(
-        crate::host::shared_vm::operation!("abortSignalAbort"),
+        operation!("abortSignalAbort"),
         "abortSignal",
     )?;
     put(c, data, "abortSignal", abort)?;
@@ -110,7 +111,7 @@ fn install_signal_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
     let target = get(c, data, "eventTargetCtor")?;
     let target_prototype = get(c, target, "prototype")?;
     let signal = c.host_constructor_named(
-        crate::host::shared_vm::operation!("abortSignalConstructor"),
+        operation!("abortSignalConstructor"),
         "AbortSignal",
     )?;
     c.set_prototype_rooted(signal, target)?;
@@ -124,7 +125,7 @@ fn install_signal_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
         c,
         prototype,
         "AbortSignal",
-        Some(crate::host::shared_vm::marked_operation!(
+        Some(marked_operation!(
             "abortSignalInspect"
         )),
     )?;
@@ -134,7 +135,7 @@ fn install_signal_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedE
 
 fn install_controller_class(c: &mut Context<'_>, data: RootId) -> Result<(), RootedError> {
     let controller = c.host_constructor_named(
-        crate::host::shared_vm::operation!("abortControllerConstructor"),
+        operation!("abortControllerConstructor"),
         "AbortController",
     )?;
     let prototype = get(c, controller, "prototype")?;
@@ -143,7 +144,7 @@ fn install_controller_class(c: &mut Context<'_>, data: RootId) -> Result<(), Roo
         c,
         prototype,
         "AbortController",
-        Some(crate::host::shared_vm::marked_operation!(
+        Some(marked_operation!(
             "abortControllerInspect"
         )),
     )?;
@@ -361,7 +362,7 @@ pub(crate) fn static_timeout(
     super::util_shared_vm::validate_integer(c, delay, "delay", 0.0, maximum)?;
     let signal = create_signal(c, None, false)?;
     let fire = c.host_function_with_data(
-        crate::host::shared_vm::operation!("abortSignalTimeoutFire"),
+        operation!("abortSignalTimeoutFire"),
         signal,
     )?;
     super::timers_shared_vm::schedule_timer(c, &[fire, delay], false, false)?;

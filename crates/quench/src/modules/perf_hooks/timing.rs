@@ -2,6 +2,7 @@
 //! milestones and `toJSON()`/inspection, and `eventLoopUtilization`.
 use super::*;
 use crate::modules::event_target_shared_vm::{DataValue, Member, install_members};
+use crate::host::shared_vm::{marked_operation, operation};
 
 /// `process.hrtime()` in milliseconds, as `eventLoopUtilization` reads it.
 fn hrtime_ms(c: &mut Context<'_>) -> f64 {
@@ -72,17 +73,13 @@ pub(super) fn node_timing(c: &mut Context<'_>) -> Outcome {
 /// `PerformanceNodeTiming.prototype`: its `inspect` and `toJSON`, under the entry prototype.
 fn node_timing_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let class = c.host_constructor_named(
-        crate::host::shared_vm::operation!("perfNodeTimingConstructor"),
+        operation!("perfNodeTimingConstructor"),
         "PerformanceNodeTiming",
     )?;
     let prototype = get(c, class, "prototype")?;
     let entry_prototype = api_member(c, api::ENTRY_PROTOTYPE)?;
     c.set_prototype_rooted(prototype, entry_prototype)?;
-    define_inspect(
-        c,
-        prototype,
-        crate::host::shared_vm::marked_operation!("perfNodeTimingInspect"),
-    )?;
+    define_inspect(c, prototype, marked_operation!("perfNodeTimingInspect"))?;
     install_members(c, prototype, &PROTOTYPE_MEMBERS, Attrs::HIDDEN, &[])?;
     Ok(prototype)
 }
@@ -90,7 +87,7 @@ fn node_timing_prototype(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 /// `PerformanceNodeTiming.prototype`'s methods.
 const PROTOTYPE_MEMBERS: [Member; 1] = [method(
     "toJSON",
-    crate::host::shared_vm::marked_operation!("perfNodeTimingToJson"),
+    marked_operation!("perfNodeTimingToJson"),
     0,
 )];
 
@@ -108,47 +105,47 @@ const FIELD_ATTRS: Attrs = Attrs::of(&[Attr::Enumerable, Attr::Configurable]);
 const GETTER_MEMBERS: [Member; 9] = [
     getter(
         "duration",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingNow"),
+        marked_operation!("perfNodeTimingNow"),
         MethodData::Plain,
     ),
     getter(
         "nodeStart",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        marked_operation!("perfNodeTimingMilestone"),
         MethodData::Text("nodeStart"),
     ),
     getter(
         "v8Start",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        marked_operation!("perfNodeTimingMilestone"),
         MethodData::Text("v8Start"),
     ),
     getter(
         "environment",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        marked_operation!("perfNodeTimingMilestone"),
         MethodData::Text("environment"),
     ),
     getter(
         "loopStart",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        marked_operation!("perfNodeTimingMilestone"),
         MethodData::Text("loopStart"),
     ),
     getter(
         "loopExit",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        marked_operation!("perfNodeTimingMilestone"),
         MethodData::Text("loopExit"),
     ),
     getter(
         "bootstrapComplete",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingMilestone"),
+        marked_operation!("perfNodeTimingMilestone"),
         MethodData::Text("bootstrapComplete"),
     ),
     getter(
         "idleTime",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingIdleTime"),
+        marked_operation!("perfNodeTimingIdleTime"),
         MethodData::Plain,
     ),
     getter(
         "uvMetricsInfo",
-        crate::host::shared_vm::marked_operation!("perfNodeTimingUvMetrics"),
+        marked_operation!("perfNodeTimingUvMetrics"),
         MethodData::Plain,
     ),
 ];

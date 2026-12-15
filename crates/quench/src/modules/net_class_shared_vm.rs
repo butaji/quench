@@ -11,6 +11,7 @@ use crate::modules::js::{
     Context, FOURTH_ARGUMENT, Outcome, THIRD_ARGUMENT, arg, call_method, get, is_undefined, set,
 };
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 #[path = "net_class_shared_vm/connect.rs"]
 mod connect;
@@ -251,17 +252,17 @@ pub(crate) fn build(
 /// The `connect`, `createServer` and `normalizeArgs` factories, in that order.
 fn factories(c: &mut Context<'_>, table: RootId) -> Result<(RootId, RootId, RootId), RootedError> {
     let connect = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netConnectFactory"),
+        operation!("netConnectFactory"),
         "connect",
         table,
     )?;
     let create_server = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netCreateServer"),
+        operation!("netCreateServer"),
         "createServer",
         table,
     )?;
     let normalize = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("netNormalizeArgs"),
+        operation!("netNormalizeArgs"),
         "normalizeArgs",
         table,
     )?;

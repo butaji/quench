@@ -4,8 +4,10 @@ use super::{
     TypedArrayKind, Vm, activation::Continuation, activation::Resumption, regexp::RegExpIntrinsics,
 };
 use crate::ext_traits::*;
-use crate::test_oracle::{Expect, Tier, assert_outcomes_agree_after, assert_tier_agrees};
-use quench_runtime::test_host::TestHost;
+use crate::test_oracle::{
+    Expect, Form, Tier, assert_outcomes_agree_after, assert_tier_agrees, printed_runs,
+};
+use quench_runtime::test_host::{TestHost, printed, printed_program};
 use quench_runtime::vm::tier_events::Event;
 use quench_runtime::{Engine, Value};
 use std::cell::RefCell;
@@ -61,7 +63,6 @@ mod lane_loop_records;
 mod lane_number_relations;
 mod lane_private_and_classes;
 mod lane_static_and_length_reads;
-mod lane_typed_views;
 mod lexical_binding_scopes;
 mod loop_iteration_bindings;
 mod method_site_caches;
@@ -159,16 +160,6 @@ fn run_in_both_modes<T>(source: &str, file: &str, read: impl Fn(&mut Vm) -> T) -
     })
 }
 
-/// The number each of the interpreted and the compiled runs of `source` (lane bodies on)
-/// leaves in `globalThis.answer`.
-fn answers_in_both_modes(source: &str, file: &str) -> [Option<f64>; 2] {
-    run_in_both_modes(source, file, |vm| {
-        let global = vm.realm.globals;
-        let atom = vm.intern_atom("answer");
-        vm.own_property(global, atom).and_then(Value::as_number)
-    })
-}
-
 #[cfg(not(quench_profiled))]
 /// Runs `source` interpreted, then compiled under every memory policy: each compiled run must
 /// print what the interpreted run printed, and the interpreted run must print `expected`, when
@@ -187,10 +178,7 @@ fn assert_compiled_matches_interpreted(
         assert_eq!(interpreted_output.borrow().as_slice(), expected);
     }
     for policy in quench_runtime::MemoryPolicy::ALL {
-        let compiled_output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(compiled_output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+        let (mut compiled, compiled_output) = compiled_vm(policy, false);
         compiled.execute(&program).unwrap();
         assert_eq!(
             compiled_output.borrow().as_slice(),
@@ -201,33 +189,20 @@ fn assert_compiled_matches_interpreted(
     interpreted_output.take()
 }
 
-/// Runs `source` interpreted and compiled, each printing into its own buffer: each run must
-/// print `expected`.
-fn assert_output_in_both_modes(source: &str, file: &str, expected: &[&str]) {
-    let program = Engine::specialize(source, file).unwrap();
-    for mode in [None, Some(quench_runtime::ExecutionMode::Compiled)] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        if let Some(mode) = mode {
-            vm.set_execution_mode(mode);
-        }
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), expected, "{mode:?}");
-    }
-}
-
-/// The lines `source` prints when it runs in a fresh VM under the default mode.
-fn printed_lines(source: &str, file: &str) -> Vec<String> {
-    printed_program(&Engine::specialize(source, file).unwrap())
-}
-
-/// The lines `program` prints when it runs in a fresh VM under the default mode.
-fn printed_program(program: &quench_runtime::ResidualProgram) -> Vec<String> {
+/// A VM that runs compiled under `policy`, printing into the returned buffer, with JIT
+/// diagnostics on when `diagnostics`.
+fn compiled_vm(
+    policy: quench_runtime::MemoryPolicy,
+    diagnostics: bool,
+) -> (Vm, Rc<RefCell<Vec<String>>>) {
     let output = Rc::new(RefCell::new(Vec::new()));
-    Vm::new(TestHost::writing_to(output.clone()))
-        .execute(program)
-        .unwrap();
-    output.take()
+    let mut vm = Vm::new(TestHost::writing_to(output.clone()));
+    vm.set_memory_policy(policy);
+    vm.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
+    if diagnostics {
+        vm.programs.enable_js_jit_diagnostics();
+    }
+    (vm, output)
 }
 
 /// What `program` prints run in `mode` under `policy` with JIT diagnostics on, and its VM.
@@ -243,49 +218,6 @@ fn printed_run(
     vm.programs.enable_js_jit_diagnostics();
     vm.execute(program).unwrap();
     (output.take(), vm)
-}
-
-/// Runs `source` once specialized and once unspecialized, each printing into its own buffer:
-/// each run must print `expected`.
-fn assert_printed_in_both_forms(source: &str, file: &str, expected: &[&str]) {
-    for compile in [
-        Engine::specialize as fn(&str, &str) -> _,
-        Engine::specialize_unspecialized,
-    ] {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut vm = Vm::new(TestHost::writing_to(output.clone()));
-        let program = compile(source, file).unwrap();
-        vm.execute(&program).unwrap();
-        assert_eq!(output.borrow().as_slice(), expected, "{file}");
-    }
-}
-
-/// Runs `source` in a fresh VM, once as a compiled program and once as a specialized one.
-fn run_both_forms(source: &str, file: &str) {
-    for program in [
-        Engine::compile(quench_runtime::ExecutionRequest::script(source, file)).unwrap(),
-        Engine::specialize(source, file).unwrap(),
-    ] {
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-    }
-}
-
-/// Runs `source` once specialized and once unspecialized, and each program again after a binary
-/// round trip through a temporary file named with `tag`.
-fn run_each_form_and_binary_round_trip(source: &str, file: &str, tag: &str) {
-    for compile in [Engine::specialize, Engine::specialize_unspecialized] {
-        let program = compile(source, file).unwrap();
-        Vm::new(TestHost::default()).execute(&program).unwrap();
-        let path = std::env::temp_dir().join(format!(
-            "quench-{tag}-{}-{}",
-            std::process::id(),
-            program.specialized
-        ));
-        program.write_binary(&path).unwrap();
-        let decoded = quench_runtime::ResidualProgram::read_binary(&path).unwrap();
-        Vm::new(TestHost::default()).execute(&decoded).unwrap();
-        std::fs::remove_file(path).unwrap();
-    }
 }
 
 /// After a collection, the weak handles of the released inputs are dead.
@@ -429,11 +361,7 @@ fn compiled_loop_diagnostics(
         .into_iter()
         .filter(|policy| crate::compiled::loop_tier_compiles(*policy))
     {
-        let output = Rc::new(RefCell::new(Vec::new()));
-        let mut compiled = Vm::new(TestHost::writing_to(output.clone()));
-        compiled.set_memory_policy(policy);
-        compiled.set_execution_mode(quench_runtime::ExecutionMode::Compiled);
-        compiled.programs.enable_js_jit_diagnostics();
+        let (mut compiled, output) = compiled_vm(policy, true);
         compiled.execute(&program).unwrap();
         assert_eq!(output.borrow().as_slice(), expected, "{policy:?}");
         let views = compiled

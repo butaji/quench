@@ -13,10 +13,11 @@ mod system;
 mod transport;
 mod wire;
 
+use crate::modules::node_errors_shared_vm::illegal_invocation;
+use crate::modules::host_members::define_data;
+use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
 use crate::handle_table::HandleTable;
 use crate::host::NodeHost;
-use crate::modules::event_target_shared_vm::{Attr, Attrs, Key};
-use crate::modules::host_members::define_data;
 use crate::modules::js::{Context, FOURTH_ARGUMENT, THIRD_ARGUMENT, arg, node_state};
 use answers::{Answer, Item, QUERIES, QueryKind, Reply, Status};
 use quench_runtime::{RootId, RootedError, Value};
@@ -24,6 +25,7 @@ use requests::{Completion, Completions, Pending, push};
 use std::net::IpAddr;
 use system::Source;
 use transport::Config;
+use crate::host::shared_vm::operation;
 
 pub(crate) use deliver::drain;
 pub(crate) use install::install_channel;
@@ -87,7 +89,7 @@ pub(crate) fn poll(
     crate::modules::process_shared_vm::deliver_each(
         runtime,
         program,
-        crate::host::shared_vm::operation!("caresDrain"),
+        operation!("caresDrain"),
     )
 }
 
@@ -111,7 +113,7 @@ fn channel_slot(c: &mut Context<'_>) -> Result<RootId, RootedError> {
 
 fn channel_registry(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     crate::modules::js::memo(c, "\0dns:channel-registry", |c| {
-        let release = c.host_function(crate::host::shared_vm::operation!("caresChannelRelease"))?;
+        let release = c.host_function(operation!("caresChannelRelease"))?;
         let global = c.global_root()?;
         let key = c.string_rooted("FinalizationRegistry");
         let registry = c.get_property_rooted(global, key)?;
@@ -170,8 +172,7 @@ fn on_channel(
     operation: fn(&mut Context<'_>, RootId, &[RootId]) -> Result<RootId, RootedError>,
 ) -> Result<RootId, RootedError> {
     let Some(id) = channel_of(c, this)? else {
-        let error = c.type_error_rooted("Illegal invocation")?;
-        return Err(c.throw(error));
+                return Err(illegal_invocation(c));
     };
     let mut arguments = vec![id];
     arguments.extend_from_slice(prefix);

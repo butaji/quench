@@ -1,6 +1,6 @@
 //! Class installation: members, accessors, symbol-keyed methods and the class constructors.
 
-use crate::modules::host_members::define_data;
+use crate::modules::host_members::{define_data, define_value};
 use super::*;
 use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 
@@ -21,13 +21,7 @@ pub(crate) fn install<M: Members>(
         match *member {
             ClassMember::Method(name, member, length) => {
                 let function = method_function(c, member, name, length)?;
-                let key = c.string_rooted(name);
-                define_data(
-                    c,
-                    holder,
-                    &[(Key::Rooted(key), function)],
-                    Attrs::ENUMERABLE,
-                )?;
+                define_value(c, holder, name, function, Attrs::ENUMERABLE)?;
             }
             ClassMember::Getter(name, member) => {
                 let getter = method_function(c, member, &format!("get {name}"), 0)?;

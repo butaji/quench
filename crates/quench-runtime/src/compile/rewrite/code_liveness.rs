@@ -13,7 +13,7 @@ pub(super) struct CodeLiveness {
 /// unchanged hands on its liveness; one that rewrites instructions in place, or only drops
 /// `Nop`s, hands on the transfer masks, which depend on each instruction alone and are
 /// updated for the instructions it changed, so the next pass derives only the live sets.
-pub(super) enum CodeFacts {
+pub(in crate::compile) enum CodeFacts {
     Live(CodeLiveness),
     Transfers(Vec<(RegisterSet, RegisterSet)>),
 }
@@ -29,31 +29,26 @@ impl CodeFacts {
 }
 
 impl CodeLiveness {
-    /// The liveness `current` hands on or completes, otherwise derived from the code, with its
-    /// transfer and successor tables taken from `scratch`.
+    /// The liveness `cx.current` hands on or completes, otherwise derived from the code, with its
+    /// transfer and successor tables taken from `cx.scratch`.
     pub(super) fn of(
-        current: &mut Option<CodeFacts>,
-        function: &BcFunction,
-        methods: &(impl liveness::MethodArguments + ?Sized),
-        field_sites: &[FieldSite],
-        superinstructions: &[Superinstruction],
-        scratch: &mut CompileScratch,
+        cx: &mut RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     ) -> Option<Self> {
-        let transfers = match current.take() {
+        let transfers = match cx.current.take() {
             Some(CodeFacts::Live(analysis)) => return Some(analysis),
             Some(CodeFacts::Transfers(transfers)) => {
                 debug_assert!(
-                    liveness::transfers(function, methods, field_sites, superinstructions)
+                    liveness::transfers(cx.function, cx.methods, cx.field_sites.as_slice(), cx.superinstructions.as_slice())
                         .is_some_and(|derived| derived == transfers),
                     "handed-on transfer masks match the code"
                 );
                 transfers
             }
-            None => fresh_transfers(function, methods, field_sites, superinstructions, scratch)?,
+            None => fresh_transfers(cx)?,
         };
-        let mut successors = std::mem::take(&mut scratch.successors);
-        successors.refill(function);
-        let live = liveness::analyze_wide_with(function, &transfers, &successors, scratch);
+        let mut successors = std::mem::take(&mut cx.scratch.successors);
+        successors.refill(cx.function);
+        let live = liveness::analyze_wide_with(cx.function, &transfers, &successors, cx.scratch);
         Some(Self {
             transfers,
             live,
@@ -76,42 +71,22 @@ impl CodeLiveness {
     pub(super) fn coalesce(
         &mut self,
         span: &CoalescedSpan,
-        function: &BcFunction,
-        methods: &(impl liveness::MethodArguments + ?Sized),
-        field_sites: &[FieldSite],
-        superinstructions: &[Superinstruction],
+        cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     ) {
         for live in &mut self.live[span.producer + 1..=span.target] {
             *live = (*live & !span.source) | span.destination_out;
         }
-        update_transfers(
-            &mut self.transfers,
-            &[span.producer, span.target],
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-        );
+        update_transfers(&mut self.transfers, &[span.producer, span.target], cx);
     }
 
     /// The facts to hand on after the instructions at `changed` were rewritten in place.
     pub(super) fn rewritten(
         self,
         changed: &[usize],
-        function: &BcFunction,
-        methods: &(impl liveness::MethodArguments + ?Sized),
-        field_sites: &[FieldSite],
-        superinstructions: &[Superinstruction],
+        cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
     ) -> CodeFacts {
         let mut transfers = self.transfers;
-        update_transfers(
-            &mut transfers,
-            changed,
-            function,
-            methods,
-            field_sites,
-            superinstructions,
-        );
+        update_transfers(&mut transfers, changed, cx);
         CodeFacts::Transfers(transfers)
     }
 }
@@ -120,14 +95,16 @@ impl CodeLiveness {
 pub(super) fn update_transfers(
     transfers: &mut [(RegisterSet, RegisterSet)],
     changed: &[usize],
-    function: &BcFunction,
-    methods: &(impl liveness::MethodArguments + ?Sized),
-    field_sites: &[FieldSite],
-    superinstructions: &[Superinstruction],
+    cx: &RewriteCx<'_, '_, impl liveness::MethodArguments + ?Sized>,
 ) {
     for &pc in changed {
-        let instruction = function.widened(function.code[pc]);
-        transfers[pc] = liveness::transfer(instruction, methods, field_sites, superinstructions);
+        let instruction = cx.function.widened(cx.function.code[pc]);
+        transfers[pc] = liveness::transfer(
+            instruction,
+            cx.methods,
+            cx.field_sites.as_slice(),
+            cx.superinstructions.as_slice(),
+        );
     }
 }
 

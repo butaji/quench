@@ -123,28 +123,10 @@ impl AsRef<[u8]> for KeptPrefix {
     }
 }
 
-/// What the host does with a deferred record's bytes once they are decoded, set once by the
-/// embedding: the decoded function lives on the heap, so the bytes are read again only if the
-/// record is released and decoded anew, and a mapped compile-cache entry need not keep them
-/// resident (Air: 94 of a 123-page entry resident at its peak, its records decoded).
-pub(super) static RECORD_READ: std::sync::OnceLock<fn(&[u8])> = std::sync::OnceLock::new();
-
-/// Sets `RECORD_READ`; the first call wins.
-#[inline]
-pub fn set_record_read(action: fn(&[u8])) {
-    let _ = RECORD_READ.set(action);
-}
-
 /// What the host does each time a function's record is built on its first use (lowered, decoded
 /// or compiled again), set once by the embedding: new code joining a run is the work its
 /// code-page policy follows (a work clock that runs without collections).
 pub(super) static RECORD_BUILT: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
-
-/// Sets `RECORD_BUILT`; the first call wins.
-#[inline]
-pub fn set_record_built(action: fn()) {
-    let _ = RECORD_BUILT.set(action);
-}
 
 /// A compile-cache entry split into its encoding and the source text
 /// `binary::append_kept_source` kept after it, when it keeps `source_len` bytes of text whose

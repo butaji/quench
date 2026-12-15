@@ -50,7 +50,7 @@ pub(crate) use node_target::{
     node_event_target_method,
 };
 pub(crate) use registration::{add_event_listener, remove_event_listener, signal_remove};
-pub(super) use registry::{emit_warning, listeners};
+pub(super) use registry::listeners;
 pub(crate) use target::{event_target_constructor, event_target_inspect};
 pub(super) use target::{initialize_target, is_event_target};
 

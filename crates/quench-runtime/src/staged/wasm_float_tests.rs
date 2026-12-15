@@ -12,6 +12,7 @@ use crate::wasm::float::{
     F32BinaryOperator, F32UnaryOperator, F64BinaryOperator as Binary, F64UnaryOperator as Unary,
 };
 use crate::{WasmTrap, WasmType, WasmValue};
+use std::fmt::{Debug, LowerHex};
 
 const SIGNALING_NAN_PAYLOAD: u32 = 1;
 
@@ -97,52 +98,51 @@ fn every_conversion() -> impl Iterator<Item = Conversion> {
     (0..).map_while(Conversion::from_tag)
 }
 
-#[test]
-fn the_f64_rules_of_the_stage_are_the_declared_rules() {
-    for operator in every_binary() {
-        for (left, right) in pairs(&f64_operands()) {
-            let (a, b) = (f64::from_bits(left), f64::from_bits(right));
-            assert_eq!(
-                operator.evaluate(a, b),
-                operator.apply(a, b),
-                "{operator:?} {left:#x} {right:#x}"
-            );
+/// The staged rules of one float width agree with their declarations (`apply`) on every operand.
+fn check_declared_rules<B: Copy + Debug, U: Copy + Debug, W: Copy + LowerHex, F: Copy>(
+    operands: Vec<W>,
+    to_float: fn(W) -> F,
+    binaries: impl Iterator<Item = B>,
+    unaries: impl Iterator<Item = U>,
+    binary: impl Fn(B, F, F) -> (WasmValue, WasmValue),
+    unary: impl Fn(U, F) -> (WasmValue, WasmValue),
+) {
+    for operator in binaries {
+        for (left, right) in pairs(&operands) {
+            let (evaluated, declared) = binary(operator, to_float(left), to_float(right));
+            assert_eq!(evaluated, declared, "{operator:?} {left:#x} {right:#x}");
         }
     }
-    for operator in every_unary() {
-        for value in f64_operands() {
-            let a = f64::from_bits(value);
-            assert_eq!(
-                operator.evaluate(a),
-                operator.apply(a),
-                "{operator:?} {value:#x}"
-            );
+    for operator in unaries {
+        for value in operands.iter().copied() {
+            let (evaluated, declared) = unary(operator, to_float(value));
+            assert_eq!(evaluated, declared, "{operator:?} {value:#x}");
         }
     }
 }
 
 #[test]
+fn the_f64_rules_of_the_stage_are_the_declared_rules() {
+    check_declared_rules(
+        f64_operands(),
+        f64::from_bits,
+        every_binary(),
+        every_unary(),
+        |operator, a, b| (operator.evaluate(a, b), operator.apply(a, b)),
+        |operator, a| (operator.evaluate(a), operator.apply(a)),
+    );
+}
+
+#[test]
 fn the_f32_rules_of_the_stage_are_the_declared_rules() {
-    for operator in (0..).map_while(F32BinaryOperator::from_tag) {
-        for (left, right) in pairs(&f32_operands()) {
-            let (a, b) = (f32::from_bits(left), f32::from_bits(right));
-            assert_eq!(
-                operator.evaluate(a, b),
-                operator.apply(a, b),
-                "{operator:?} {left:#x} {right:#x}"
-            );
-        }
-    }
-    for operator in (0..).map_while(F32UnaryOperator::from_tag) {
-        for value in f32_operands() {
-            let a = f32::from_bits(value);
-            assert_eq!(
-                operator.evaluate(a),
-                operator.apply(a),
-                "{operator:?} {value:#x}"
-            );
-        }
-    }
+    check_declared_rules(
+        f32_operands(),
+        f32::from_bits,
+        (0..).map_while(F32BinaryOperator::from_tag),
+        (0..).map_while(F32UnaryOperator::from_tag),
+        |operator, a, b| (operator.evaluate(a, b), operator.apply(a, b)),
+        |operator, a| (operator.evaluate(a), operator.apply(a)),
+    );
 }
 
 #[test]

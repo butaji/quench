@@ -7,6 +7,7 @@ use super::{text, units_of};
 use crate::modules::js::{arg, captures, get_slot, is_undefined, put, put_slot, Context, Outcome};
 use crate::modules::stream_shared_vm::{emit, listener_count, on, put_bool, remove_listener};
 use quench_runtime::{RootId, RootedError};
+use crate::host::shared_vm::operation;
 
 /// `emitKeypressEvents(stream[, interface])`.
 pub(crate) fn emit_keypress_events(c: &mut Context<'_>, _: RootId, args: &[RootId]) -> Outcome {
@@ -36,12 +37,12 @@ pub(super) fn install_keypress_decoder(
     let undefined = c.undefined();
     let environment = c.array_rooted(&[stream, interface, undefined, undefined])?;
     let data = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("readlineKeypressData"),
+        operation!("readlineKeypressData"),
         "onData",
         environment,
     )?;
     let new_listener = c.host_function_named_with_data(
-        crate::host::shared_vm::operation!("readlineKeypressNewListener"),
+        operation!("readlineKeypressNewListener"),
         "onNewListener",
         environment,
     )?;

@@ -1,19 +1,9 @@
 use crate::compiled_ext_traits::*;
-use quench_emit::codegen::ir::{self, types};
-use quench_emit::{Builder, FunctionBuilderContext, Variable};
+use quench_emit::{FunctionBuilderContext};
 use std::rc::Rc;
-use crate::compiled::CodeMemory;
-use crate::compiled::admission::CompiledUnit;
 
 use crate::compiled_ext_traits::*;
 use quench_emit::codegen::ir::MemFlagsData;
-use quench_emit::codegen::isa::TargetIsa;
-use quench_regexp::backtrack::native::{
-    NativeBuild, NativeCode, NativeCompiler, NativeFn, NativePlan,
-};
-use quench_runtime::staged::regexp::{PARAMETERS, emit_search};
-use quench_emit::jit_backend::{builder::build, target_isa};
-use quench_runtime::vm::native_code::OffThread;
 use std::task::Poll;
 
 use crate::ext_traits::*;

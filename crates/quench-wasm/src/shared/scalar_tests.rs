@@ -1,13 +1,6 @@
 use super::*;
+use super::tests::lower;
 use quench_runtime::{Runtime, SystemHost, WasmValue};
-
-fn lower(wat: &str) -> WasmFunction {
-    crate::Engine::new()
-        .compile_wat(wat)
-        .unwrap()
-        .lower_shared("f")
-        .unwrap()
-}
 
 #[test]
 fn scalar_arguments_locals_and_calls_keep_exact_bits() {

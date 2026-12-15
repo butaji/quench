@@ -91,7 +91,7 @@ pub struct Planned {
     /// Set for a row that leaves the function or completes it: it jumps to its leave row.
     pub stop: Option<Stop>,
     /// The call record the row reads (`CallRecord`), which the code must not outlive.
-    pub owned: Vec<Pinned<quench_bjit::call_record::CallRecord>>,
+    pub owned: Vec<Pinned<quench_facts::call_record::CallRecord>>,
     /// Reached only through a fast row's miss (`steps::behind`): laid out after the hot rows.
     pub cold: bool,
     /// The holes that name a symbol the loader resolves, each with its symbol (`CallPart::symbols`).

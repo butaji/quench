@@ -1,7 +1,6 @@
 //! dispatch_fast: body entry.
 #![allow(unused_imports)]
 use super::*;
-use quench_runtime::staged::Arenas;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::body_entry as entry_row;
 use quench_runtime::staged::call_leaf::{CONTEXT_LEAF, LeafContext, LeafEntry};
