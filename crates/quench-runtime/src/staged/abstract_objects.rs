@@ -291,6 +291,7 @@ impl Abstract {
 
     /// A key is present only if every possible receiver covers its entire range.
     /// Receivers can have different origins even when their lengths agree.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     pub(super) fn within_elements(&mut self, base: Slot, key: Slot) -> bool {
         let Some(range) = key.integer_range() else {
             return false;

@@ -243,21 +243,25 @@ pub(super) fn specialize_script_calls(
 ) {
     let general = script_call_row(ANY_ARGC, false, false).kind();
     for (pc, record) in records.iter_mut().enumerate().filter(|(_, record)| record.kind() == general) {
-        // A call's mode holds the operand word of its sole returning consumer.
-        // The argument-array use is static even when the callee and arity vary.
-        if !record.returns_from_frame()
-            && let Some(&next) = decoded.get(pc + 1)
-            && next.returns_from_frame()
-            && quench_runtime::staged::GatheredCall::applied_from(next, decoded[pc].result_register())
-                .is_some_and(|site| site.returns)
-        {
-            record.mode = next.words().0;
-        }
+        adopt_returning_consumer_mode(record, decoded, pc);
         let plain = undefined.is_some_and(|register| register == quench_runtime::bytecode::Register::from_raw(record.c));
         let returns = admits_returns && record.returns_from_frame();
         let argc = ImmediateLayout::argument_count(record.imm());
         const _: () = assert!(FIXED_ARGUMENT_COPIES == COPY_COUNT_ASSERTED);
         rewrite::draft(record, script_call_row(argc, plain, returns), Why::INSTALL.rule());
+    }
+}
+
+/// A call's mode holds the operand word of its sole returning consumer.
+/// The argument-array use is static even when the callee and arity vary.
+fn adopt_returning_consumer_mode(record: &mut RecordDraft, decoded: &[WideInstruction], pc: usize) {
+    if !record.returns_from_frame()
+        && let Some(&next) = decoded.get(pc + 1)
+        && next.returns_from_frame()
+        && quench_runtime::staged::GatheredCall::applied_from(next, decoded[pc].result_register())
+            .is_some_and(|site| site.returns)
+    {
+        record.mode = next.words().0;
     }
 }
 

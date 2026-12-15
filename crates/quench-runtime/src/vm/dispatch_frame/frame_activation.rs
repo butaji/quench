@@ -48,8 +48,7 @@ impl Vm {
         args: &[Value],
         context: CallOrigin,
     ) -> Result<FrameHandle<Live>, JsError> {
-        self.promote_tier0_if_due(self.active.program, p, id);
-        self.count_activation(p, id);
+        self.begin_activation(p, id);
         let function = &p.function(id as usize);
         if id != super::super::ROOT_FUNCTION_ID && function.plain_activation(p) {
             self.activate_plain_frame(p, id, function, parent, this, args, context)
@@ -261,6 +260,7 @@ impl Vm {
         args: &[Value],
         context: CallOrigin,
     ) -> Result<(), JsError> {
+        self.begin_activation(p, id);
         let function = &p.function(id as usize);
         let placeholder = self.pooled_frame();
         let old = std::mem::replace(&mut self.frames[frame_index], placeholder);

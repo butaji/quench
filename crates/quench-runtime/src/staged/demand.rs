@@ -203,6 +203,8 @@ impl Demands {
 
     /// The least state the backward fold starts from: no reader observes anything yet. A row no path reaches is never
     /// folded, so it observes its value whole: dead code never observes exactness, and this keeps it from wrapping.
+    /// Per body, before the fold runs: setup, not a per-instruction cost.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     fn unread(registers: usize, before: &[Option<Snapshot>]) -> Self {
         let row = |reached: &Option<Snapshot>| match reached.is_some() {
             true => Demand::Unread,
@@ -217,6 +219,8 @@ impl Demands {
     }
 
     /// Every reader observes its value whole, which a body with a handler does at every instruction it covers.
+    /// Per body, before the fold runs: setup, not a per-instruction cost.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
     fn whole(registers: usize, len: usize) -> Self {
         Self { registers, levels: vec![Demand::Whole; len * registers], entries: Vec::new() }
     }
@@ -232,7 +236,7 @@ pub fn of(set: &ProgramSet<'_>, body: &Solved) -> Demands {
     if handled(set, body) {
         return Demands::whole(registers, len);
     }
-    let start = Settled { demands: Demands::unread(registers, &body.before), changed: false };
+    let start = Settled::start(Demands::unread(registers, &body.before));
     fold_backward(set, body, &Settle::default(), start, Settled::take_change).demands
 }
 
@@ -245,7 +249,8 @@ pub fn fold_all(set: &ProgramSet<'_>, solved: &mut [Option<Solved>]) {
     }
 }
 
-/// Whether the body has a handler: its blocks name the handler edges.
+/// Whether the body has a handler: its blocks name the handler edges. Per body: setup, not a per-instruction cost.
+#[cfg_attr(not(stencil_build), cold, inline(never))]
 fn handled(set: &ProgramSet<'_>, body: &Solved) -> bool {
     let function = set.record(body.source);
     let code: Vec<WideInstruction> = function.instructions().collect();
@@ -259,9 +264,18 @@ fn handled(set: &ProgramSet<'_>, body: &Solved) -> bool {
 struct Settled {
     demands: Demands,
     changed: bool,
+    /// The demand the row being settled's reads place on each register (`read_demands`). Rebuilt per row and kept
+    /// across rows, so settling a row allocates nothing.
+    reads: Vec<Demand>,
 }
 
 impl Settled {
+    /// The fold's starting state over `demands`: no sweep has changed anything, and no row's reads are recorded yet.
+    #[cfg_attr(not(stencil_build), cold, inline(never))]
+    fn start(demands: Demands) -> Self {
+        Self { demands, changed: false, reads: Vec::new() }
+    }
+
     /// Whether the sweep just run changed a demand. Resets the report, so the next sweep starts clean.
     fn take_change(&mut self) -> bool {
         std::mem::take(&mut self.changed)
@@ -285,7 +299,7 @@ impl<'a> Semantics for Settle<'a> {
 
 /// Recomputes the row `at`'s demands in `settled`: after it from its successors' entries, then before it from its reads.
 fn settle(settled: &mut Settled, at: &RowAt<'_>) {
-    let Settled { demands, changed } = settled;
+    let Settled { demands, changed, reads } = settled;
     let registers = demands.registers;
     let base = at.pc * registers;
     let returned = at.decoded.returned.map(Register::index);
@@ -299,8 +313,9 @@ fn settle(settled: &mut Settled, at: &RowAt<'_>) {
         put(changed, &mut demands.levels[base + register], demand);
     }
     let after = &demands.levels[base..base + registers];
+    read_demands(at, reads, registers);
     for register in 0..registers {
-        let demand = before(at, after, register);
+        let demand = before(at, after, register, reads[register]);
         put(changed, &mut demands.entries[base + register], demand);
     }
 }
@@ -313,10 +328,10 @@ fn put(changed: &mut bool, slot: &mut Demand, demand: Demand) {
     }
 }
 
-/// The demand on `register` before the row `at`, given the demands `after` it, one per register: what the row's reads
-/// observe of it, joined with what passes through unless the row defines it.
-fn before(at: &RowAt<'_>, after: &[Demand], register: usize) -> Demand {
-    let read = read_demand(at, after, reads_of(at, register));
+/// The demand on `register` before the row `at`, given the demands `after` it, one per register, and the demand `reads`
+/// place on it: what the row's reads observe of it, joined with what passes through unless the row defines it.
+fn before(at: &RowAt<'_>, after: &[Demand], register: usize, reads: Demand) -> Demand {
+    let read = read_demand(at, after, reads);
     let passed = match at.decoded.defined.map(Register::index) == Some(register) {
         true => Demand::Unread,
         false => after[register],
@@ -324,23 +339,28 @@ fn before(at: &RowAt<'_>, after: &[Demand], register: usize) -> Demand {
     read.join(passed)
 }
 
-/// The demand the row's reads place on `register`. A coercive truth test reads only truthiness, a bitwise operator's
-/// operands are read as their low 32 bits, and any other read is whole. Unread where the row reads no such register.
-fn reads_of(at: &RowAt<'_>, register: usize) -> Demand {
+/// Writes into `out` the demand the row's reads place on each of its `registers`, one per register. A coercive truth
+/// test reads only truthiness, a bitwise operator's operands are read as their low 32 bits, and any other read is whole.
+/// Unread where the row reads no such register. The row's reads are indexed once here, so each register is a lookup.
+fn read_demands(at: &RowAt<'_>, out: &mut Vec<Demand>, registers: usize) {
+    out.clear();
+    out.resize(registers, Demand::Unread);
     match (at.decoded.tested, &at.decoded.reads) {
-        (Some(tested), _) => match tested.index() == register {
-            true => Demand::Truthiness,
-            false => Demand::Unread,
-        },
-        (None, None) => Demand::Whole,
+        (Some(tested), _) => {
+            if let Some(slot) = out.get_mut(tested.index()) {
+                *slot = Demand::Truthiness;
+            }
+        }
+        (None, None) => out.fill(Demand::Whole),
         (None, Some(reads)) => {
             let demand = match at.decoded.truncates {
                 true => Demand::Low32,
                 false => Demand::Whole,
             };
-            match reads.iter().any(|&read| read.index() == register) {
-                true => demand,
-                false => Demand::Unread,
+            for &read in reads {
+                if let Some(slot) = out.get_mut(read.index()) {
+                    *slot = demand;
+                }
             }
         }
     }

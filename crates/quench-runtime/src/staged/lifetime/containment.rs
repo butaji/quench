@@ -46,17 +46,17 @@ pub(super) fn region_sites(
     candidate: BitSet,
     escaped: &[Site],
 ) -> BitSet {
-    let holders = holders(stage, solved);
     let mut region = candidate;
     for &site in escaped {
         region.remove(site as usize);
     }
-    while demote_once(stage, &holders, &mut region) {}
+    while demote_once(stage, solved, &mut region) {}
     region
 }
 
-/// Every value a word of the solve holds, in the order the fixpoint reads them.
-fn holders(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<Holder> {
+/// Every value a word of the solve holds, in the order the fixpoint reads them. Read lazily: the solve's
+/// stores are fixed while the fixpoint runs, so each pass reads them again without a buffer.
+fn holders<'a>(stage: &'a Abstract, solved: &'a [Option<Solved>]) -> impl Iterator<Item = Holder> + 'a {
     let cells = stage.objects.cells.iter().map(|(&(site, _), slot)| (Some(site), slot.value));
     let links = stage.objects.links.iter().map(|(&site, slot)| (Some(site), slot.value));
     let stored = stage.stored_cells().map(|(site, value)| (Some(site), value));
@@ -64,14 +64,14 @@ fn holders(stage: &Abstract, solved: &[Option<Solved>]) -> Vec<Holder> {
     let returned = solved.iter().flatten()
         .flat_map(|body| body.exits.normal.into_iter().chain(body.exits.abrupt))
         .map(|slot| (None, slot.value));
-    cells.chain(links).chain(stored).chain(bound).chain(returned).collect()
+    cells.chain(links).chain(stored).chain(bound).chain(returned)
 }
 
 /// One pass of the fixpoint: demotes each region site a holder names that the holder does not contain. Whether any
 /// was demoted; the caller repeats until none is.
-fn demote_once(stage: &Abstract, holders: &[Holder], region: &mut BitSet) -> bool {
+fn demote_once(stage: &Abstract, solved: &[Option<Solved>], region: &mut BitSet) -> bool {
     let mut demoted = false;
-    for &(holder, value) in holders {
+    for (holder, value) in holders(stage, solved) {
         for &site in stage.reachable_sites(value) {
             if region.contains(site as usize) && !contains(stage, region, holder, site) {
                 region.remove(site as usize);

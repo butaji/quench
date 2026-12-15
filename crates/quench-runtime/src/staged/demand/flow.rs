@@ -32,6 +32,8 @@ pub(super) struct Point {
 }
 
 impl Point {
+    /// Builds the body's point table once, before the fixpoint runs over it.
+    #[cold]
     pub(super) fn graph(code: &[WideInstruction]) -> Vec<Self> {
         let mut points: Vec<_> = code
             .iter()

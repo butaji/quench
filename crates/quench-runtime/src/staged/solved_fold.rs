@@ -139,7 +139,9 @@ fn function_row(function: u32) -> RowRef {
     RowRef::new((function >> FUNCTION_HALF_SHIFT) as u16, function as u16)
 }
 
-/// Decodes every row of `body` once, by pc: `None` where the solve did not reach the row.
+/// Decodes every row of `body` once, by pc: `None` where the solve did not reach the row. A one-time
+/// prepass per body, which the sweeps of the fold then read (`events`).
+#[cold]
 fn decode(set: &ProgramSet<'_>, body: &Solved) -> Vec<Option<Reached>> {
     let context = set.context(body.source);
     let code = set.record(body.source).instructions();
@@ -155,23 +157,24 @@ fn decode(set: &ProgramSet<'_>, body: &Solved) -> Vec<Option<Reached>> {
 
 /// The reached rows of `body`, in pc order, each as the event the fold presents. The events own their decoding, so an
 /// analysis may hold them past the sweep that produced them.
-fn events<'a>(body: &'a Solved, context: DecodeContext<'a>, rows: &[Option<Reached>]) -> Vec<RowAt<'a>> {
-    rows.iter()
-        .enumerate()
-        .filter_map(|(pc, row)| {
-            let reached = row.as_ref()?;
-            let before = body.before.get(pc)?.as_ref()?;
-            Some(RowAt {
-                function: body.source,
-                pc,
-                instruction: reached.instruction,
-                before,
-                effect: before.effect,
-                decoded: reached.decoded.clone(),
-                context,
-            })
+fn events<'a>(
+    body: &'a Solved,
+    context: DecodeContext<'a>,
+    rows: &[Option<Reached>],
+) -> impl DoubleEndedIterator<Item = RowAt<'a>> {
+    rows.iter().enumerate().filter_map(move |(pc, row)| {
+        let reached = row.as_ref()?;
+        let before = body.before.get(pc)?.as_ref()?;
+        Some(RowAt {
+            function: body.source,
+            pc,
+            instruction: reached.instruction,
+            before,
+            effect: before.effect,
+            decoded: reached.decoded.clone(),
+            context,
         })
-        .collect()
+    })
 }
 
 /// The effect signature of a row, where the solve records one: a call's, a write's, or an abort's. A row with none
@@ -218,10 +221,8 @@ pub fn reads(instruction: WideInstruction) -> (Option<Reads>, bool) {
     }
     let (left, right) = (instruction.operand_b(), instruction.operand_c());
     let operation = binary_operation(instruction.binary_operator(), instruction.result_register(), left, right);
-    let registers = [left, right]
-        .into_iter()
-        .filter_map(Operand::register_index)
-        .collect();
+    let mut registers = Reads::new();
+    registers.extend([left, right].into_iter().filter_map(Operand::register_index));
     (
         Some(registers),
         matches!(operation, Some(NumberOperation::Bitwise(_))),

@@ -207,17 +207,10 @@ impl super::Proofs<'_> {
         instruction: crate::bytecode::WideInstruction,
     ) -> Result<bool, super::RepRefusal> {
         use crate::bytecode::{Decoder, FieldLayout, InstructionField};
-        let family = instruction.op().staged();
-        let binding = matches!(family, Some(Decoder::Names | Decoder::Local));
-        // A key resolved to an own field has the same storage proof whether
-        // it arrived through a named access or an indexed access.
-        let field = matches!(
-            self.effect(function, pc),
-            Some(Effect::Field { access: super::Access::Read(..), .. })
-        );
-        if !binding && !field && !matches!(family, Some(Decoder::Value | Decoder::Literal | Decoder::Proved)) {
+        if !self.transfers_tracked_value(function, pc, instruction) {
             return Ok(false);
         }
+        let binding = matches!(instruction.op().staged(), Some(Decoder::Names | Decoder::Local));
         let rep = if let Some(register) = instruction.defined_register() {
             self.rep_normal(function, pc, instruction, register)?
         } else if binding && instruction.op().field_layout(InstructionField::A) == FieldLayout::Register {
@@ -226,5 +219,21 @@ impl super::Proofs<'_> {
             None
         };
         Ok(rep == Some(super::ClosedRep::Static))
+    }
+
+    /// Whether the instruction at `pc` of `function` is a transfer `transfer_is_static` classifies: a binding, a
+    /// resolved own-field read, or a value, literal or proved row.
+    #[cfg_attr(stencil_build, inline(always))]
+    fn transfers_tracked_value(&self, function: u32, pc: usize, instruction: crate::bytecode::WideInstruction) -> bool {
+        use crate::bytecode::Decoder;
+        let family = instruction.op().staged();
+        let binding = matches!(family, Some(Decoder::Names | Decoder::Local));
+        // A key resolved to an own field has the same storage proof whether
+        // it arrived through a named access or an indexed access.
+        let field = matches!(
+            self.effect(function, pc),
+            Some(Effect::Field { access: super::Access::Read(..), .. })
+        );
+        binding || field || matches!(family, Some(Decoder::Value | Decoder::Literal | Decoder::Proved))
     }
 }

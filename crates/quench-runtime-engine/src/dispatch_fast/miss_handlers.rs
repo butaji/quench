@@ -218,14 +218,21 @@ fn own_constant_resumed(
     if matches!(probe, OwnConstantProbe::Ordinary) {
         return None;
     }
+    bind_own_constant(cx, ip, probe);
+    r.set(Register::from_raw(i.a), value);
+    Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
+}
+
+/// Binds a non-ordinary own-constant probe to its site: the dependency hint it names, and the row the site requickens
+/// to under the probe's proof. A probe with no proof leaves the site as it was.
+fn bind_own_constant(cx: *mut LaneContext, ip: Ip, probe: OwnConstantProbe) {
+    let vm = unsafe { vm(cx) };
     if let Some((index, proof)) = crate::dispatch_fast::proof::sites::prove_own_constant(probe) {
         if let Some(dependency) = vm.own_constant_dependency(index) {
             set_target_hint(cx, ip, quench_edge::ShapeId::from_raw(OWN_CONSTANT_HINT), index, dependency);
         }
         requicken(cx, ip, lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, OWN_CONSTANT_REGISTER, false), crate::dispatch_fast::rewrite::Why::quicken(proof));
     }
-    r.set(Register::from_raw(i.a), value);
-    Some(Resumed::At(r, following(ip), Carried::script_in(cx, view)))
 }
 
 /// The own-field row past its hit (`row_get_field_own_refresh`): the probe's own constant row, the general

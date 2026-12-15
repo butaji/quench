@@ -6,7 +6,7 @@ use super::*;
 use crate::staged::demand::WrapProof;
 
 #[inline(always)]
-fn arithmetic_operation(
+const fn arithmetic_operation(
     operation: NumberArithmetic,
     mode: ArithmeticMode,
     destination: Register,
@@ -16,12 +16,13 @@ fn arithmetic_operation(
 ) -> NumberOperation {
     let overflow = if wrap.is_some() {
         Overflow::Wrap
-    } else if domain == Domain::Int32 || (mode == ArithmeticMode::Exact && operation.integral()) {
+    } else if matches!(domain, Domain::Int32)
+        || (matches!(mode, ArithmeticMode::Exact) && operation.integral()) {
         Overflow::Exit
     } else {
         Overflow::Widen
     };
-    let zero = if domain == Domain::Int32 && mode != ArithmeticMode::Exact {
+    let zero = if matches!(domain, Domain::Int32) && !matches!(mode, ArithmeticMode::Exact) {
         NegativeZero::Exit
     } else {
         NegativeZero::Ignore
@@ -44,7 +45,7 @@ fn arithmetic_operation(
 /// operator). `None` for any other operator (equality, `in`, `instanceof`): the VM's. The operator
 /// tables are the operations' own (`NumberArithmetic::from_operator` and its siblings).
 #[cfg_attr(not(quench_unoptimized), inline(always))]
-pub fn binary_operation(
+pub const fn binary_operation(
     operator: u32,
     destination: Register,
     left: Operand,
@@ -81,7 +82,7 @@ pub fn binary_operation(
 
 /// `binary_operation` of a bitwise or a relation operator; `None` for any other operator.
 #[inline(always)]
-fn bitwise_or_relation(
+const fn bitwise_or_relation(
     operator: u32,
     destination: Register,
     left: Operand,
@@ -96,17 +97,17 @@ fn bitwise_or_relation(
             mode,
         }));
     }
-    NumberRelation::from_operator(operator).map(|relation| {
-        NumberOperation::RelationValue(RelationValueOperation {
-            destination,
-            left,
-            right,
-            relation,
-            domain: Domain::Float64,
-            strict: crate::vm::operations::equality_operator(operator)
-                .is_some_and(|(strict, _)| strict),
-        })
-    })
+    let Some(relation) = NumberRelation::from_operator(operator) else {
+        return None;
+    };
+    Some(NumberOperation::RelationValue(RelationValueOperation {
+        destination,
+        left,
+        right,
+        relation,
+        domain: Domain::Float64,
+        strict: matches!(crate::vm::operations::equality_operator(operator), Some((true, _))),
+    }))
 }
 
 #[inline(always)]

@@ -389,8 +389,7 @@ impl Vm {
         }
         #[cfg(any(test, feature = "test-support"))]
         super::super::activation::note_frame_made();
-        self.promote_tier0_if_due(self.active.program, p, id);
-        self.count_activation(p, id);
+        self.begin_activation(p, id);
         // The receiver is already coerced, so binding it cannot fail.
         let this = self
             .lexical_activation_this(function, env, this)
