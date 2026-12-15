@@ -7,6 +7,7 @@ use super::super::module::data_address;
 use super::super::refusal::Missing;
 use super::Definer;
 use quench_layers::engine::closed::{ClosedProofs, ErrorMessagePlan};
+use quench_layers::engine::closed_code::ir;
 use quench_runtime::bytecode::{Register, WideInstruction};
 use quench_runtime::staged::Invocation;
 use quench_runtime::staged::lifetime::Placed;
@@ -53,7 +54,7 @@ impl Definer<'_, '_, '_> {
             MessageSource::Empty => Some(self.empty_word()?),
             MessageSource::Register(_) => None,
         };
-        Ok(Some(ErrorMessagePlan { place, source, store: tickets.stored.push(store), empty }))
+        Ok(Some(ErrorMessagePlan { place, source, store: tickets.push(store), empty }))
     }
 
     /// The first argument register of the call `instruction` decodes, where it passes one.

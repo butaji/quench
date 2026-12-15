@@ -16,7 +16,7 @@ use quench_runtime::staged::proofs::{Fit, RowFacts, Slot};
 use quench_runtime::typed_ir::{IntRange, Reals, Type};
 use quench_runtime::staged::NumericStage as _;
 use quench_runtime::staged::{
-    self as staged, Float64, Int32, IntFact, NumberFact, NumberOperation,
+    self as staged, Float64, Int32, NumberOperation,
 };
 
 mod edges;
@@ -27,7 +27,7 @@ use element_grow::grow_element;
 mod elements;
 mod views;
 mod calls;
-pub use calls::{Answer, Argument, CallEmitter, CallPlan, Callee, DirectCall, EdgeGuard, Emitters, Made, Receiving, SolvedTarget};
+pub use calls::{Answer, Argument, CallEmitter, CallPlan, Callee, DirectCall, Emitters, Made, Receiving, SolvedTarget};
 mod direct;
 mod frame;
 mod text;
@@ -39,6 +39,8 @@ mod numeric;
 mod plans;
 mod representation;
 pub use representation::{closure, convert, optional, payload};
+mod global;
+pub use global::Global;
 mod storage;
 pub use storage::{Storage, initial_word};
 mod sealed;
@@ -70,7 +72,7 @@ pub use quench_runtime::staged::proofs::ClosedRep as Rep;
 /// representation its fact names.
 pub trait Homes {
     /// The decided facts of the row being defined, when the caller has them (`RowFacts`, sealed by the solve).
-    fn row(&self) -> Option<&RowFacts> {
+    fn row(&self) -> Option<&RowFacts<'_>> {
         None
     }
 
@@ -141,6 +143,10 @@ pub trait Homes {
     /// The home class `register`'s slot is read as (`RowFacts::guided`): by its representation.
     fn fit(&self, register: Register) -> Fit {
         fit_of(self.fact(register))
+    }
+    /// The tested argument and its representation before the call. Refuse a guard without evidence for its word.
+    fn checked_argument(&self, _arguments: quench_runtime::staged::Arguments, _index: u16) -> Option<(Register, Rep)> {
+        None
     }
     /// The registers a call's arguments name, in order, where the caller holds the program's call records (a list's
     /// registers are the records'); `None` where it holds none.

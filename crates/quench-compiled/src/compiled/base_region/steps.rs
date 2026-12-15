@@ -400,7 +400,7 @@ fn plan_throw(layout: &Layout, pc: u32, helpers: LaneHelpers) -> Result<Planned,
 }
 
 /// A catch at `pc`: the move of the thrown value to the handler's register, then the jump to the
-/// handler's block. The value binds as the shared rule says (`throws::bound`): a binding the rule
+/// handler's block. The value binds as the shared rule says (`throws::binds_as_held`): a binding the rule
 /// refuses is a layout that holds the handler's register apart from what reaches it, so the region
 /// refuses it.
 fn plan_catch(

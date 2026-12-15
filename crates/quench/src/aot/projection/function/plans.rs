@@ -6,10 +6,10 @@ use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::{Definer, Signature, source_of};
 use quench_facts::thrown::Thrown;
-use quench_layers::engine::closed::{AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, EdgeGuard, Made, Receiving, Rep};
+use quench_layers::engine::closed::{AllocatedRecord, Answer, Argument, CallPlan, ClosedPlans, ClosedProofs, DirectCall, Made, Receiving, Rep};
 use quench_runtime::bytecode::{Register, WideInstruction};
-use quench_runtime::staged::lifetime::{Passable, passable as held_passable};
-use quench_runtime::staged::proofs::{BodyExit, Making, RowFacts, Target};
+use quench_runtime::staged::lifetime::{Passable, ProofTable, passable as held_passable};
+use quench_runtime::staged::proofs::{BodyExit, Making, Property, RowFacts, Target};
 use quench_runtime::staged::{CallOperation, Invocation, Operation, Receiver};
 
 impl Definer<'_, '_, '_> {
@@ -21,19 +21,31 @@ impl Definer<'_, '_, '_> {
     ) -> Result<ClosedPlans, Missing> {
         let host = self.host_value(pc, before)?;
         let mut tickets = ClosedProofs::default();
+        let mut passable = ProofTable::<Passable>::default();
         let target = self.proven(|proofs| proofs.target_at(self.index, pc));
-        let call_plan = self.call_plan(pc, instruction, before, &target, &mut tickets)?;
+        let call_plan = self.call_plan(pc, instruction, before, &target, &mut passable)?;
         let static_result = self.static_result(pc, instruction)?;
-        let (field, store) = self.field_plans(pc, static_result, &mut tickets)?;
-        let (element_read, element_store, element_write) = self.element_plans(pc, &mut tickets).map_err(Missing::Storage)?;
+        let index = self.index;
+        let (named, field, store, (element_read, element_store, element_write)) =
+            self.module.world.proven(|proofs| match proofs.property_at(index, pc) {
+                Some(Property::Field(access)) => {
+                    let (field, store) = self.field_plans(pc, static_result, &access, &mut tickets)?;
+                    Ok((Some(access.atom()), field, store, (None, None, None)))
+                }
+                Some(Property::Element(access)) => {
+                    let plans = self.element_plans(pc, &access, &mut tickets).map_err(Missing::Storage)?;
+                    Ok((None, None, None, plans))
+                }
+                None => Ok::<_, Missing>((None, None, None, (None, None, None))),
+            })?;
         let made = self.making(pc)?;
         let environment = self.environment_plan(self.proven(|proofs| proofs.environment_at(self.index, pc)), &mut tickets)?;
-        let truncated_sum = self.signature.wraps.proof_at(pc).map(|proof| tickets.wraps.push(proof));
+        let truncated_sum = self.signature.wraps.proof_at(pc);
         let error_message = self.error_message_plan(pc, instruction, &target, &mut tickets)?;
         Ok(ClosedPlans {
             allocated: made.as_ref().map(Emitted::record),
             text: self.text_host(pc),
-            named: self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom())),
+            named,
             clock: matches!(target, Target::Clock),
             line: matches!(target, Target::Line),
             slot: environment,
@@ -54,6 +66,7 @@ impl Definer<'_, '_, '_> {
             successors: self.successors(pc, instruction),
             static_result,
             proofs: tickets,
+            passable,
             ..ClosedPlans::default()
         })
     }
@@ -89,18 +102,18 @@ impl Definer<'_, '_, '_> {
 
     /// The call the row at `pc` realizes where its target is one the closed row emits: a direct or super call (its callee
     /// and words, `CallPlan::direct`), the record an `Array` or an Error construction makes, or an Error base's `this`
-    /// (`CallPlan::made`). Its edge test is the solve's, with the representation each register holds before the call.
+    /// (`CallPlan::made`). Its edge test is the solve's, emitted by the frame in the row.
     fn call_plan(
         &mut self,
         pc: usize,
         instruction: WideInstruction,
         before: &RowFacts,
         target: &Target,
-        tickets: &mut ClosedProofs,
+        passable: &mut ProofTable<Passable>,
     ) -> Result<Option<CallPlan>, Missing> {
         let (direct, made) = match target {
-            Target::Direct(callee) => (self.direct_call(pc, instruction, before, *callee, Answer::Returned, tickets)?, None),
-            Target::Super(callee) => (self.direct_call(pc, instruction, before, *callee, Answer::This, tickets)?, None),
+            Target::Direct(callee) => (self.direct_call(pc, instruction, before, *callee, Answer::Returned, passable)?, None),
+            Target::Super(callee) => (self.direct_call(pc, instruction, before, *callee, Answer::This, passable)?, None),
             Target::Allocated(site) => (None, Some(Made::Record(self.allocate_made(*site)?.record().word()))),
             Target::SuperError(_) => {
                 self.this.ok_or(Missing::NoThis)?;
@@ -114,21 +127,11 @@ impl Definer<'_, '_, '_> {
             Target::Among(_) | Target::Ambiguous | Target::Line | Target::Clock | Target::Unresolved => return Ok(None),
         };
         let edge = match target {
-            Target::Direct(_) | Target::Super(_) => self.edge_guard(pc),
+            Target::Direct(_) | Target::Super(_) => self.proven(|proofs| proofs.edge_check_at(self.index, pc)),
             Target::Allocated(_) | Target::SuperError(_) | Target::Among(_) | Target::Ambiguous | Target::Line
             | Target::Clock | Target::Unresolved => None,
         };
         Ok(Some(CallPlan { edge, direct, made }))
-    }
-
-    /// The solve's edge test of the call at `pc`, with the representation each register holds before it (`EdgeGuard`).
-    fn edge_guard(&self, pc: usize) -> Option<EdgeGuard> {
-        let check = self.proven(|proofs| proofs.edge_check_at(self.index, pc))?;
-        let registers = self.module.set.record(self.source).registers;
-        let reps: Vec<Option<Rep>> = self.proven(|proofs| {
-            (0..registers).map(|register| proofs.register_facts(self.index, pc, register).rep().ok().flatten()).collect()
-        });
-        Some(EdgeGuard { check, reps })
     }
 
     /// The direct call at `pc`: the callee's declaration, what it defines as its result (`answer`), and each receiver and
@@ -141,7 +144,7 @@ impl Definer<'_, '_, '_> {
         before: &RowFacts,
         callee: u32,
         answer: Answer,
-        tickets: &mut ClosedProofs,
+        passable: &mut ProofTable<Passable>,
     ) -> Result<Option<DirectCall>, Missing> {
         let Some(site) = self.direct_site(instruction, before)? else {
             return Ok(None);
@@ -154,8 +157,8 @@ impl Definer<'_, '_, '_> {
         let answer = constructed.map_or(answer, |record| Answer::Record(record.word()));
         let (number, signature) = self.module.declared[callee as usize].clone().ok_or(Missing::CalleeNotReached)?;
         let noreturn = self.lowerable_exit(callee)? == BodyExit::NoReturn;
-        let receiver = self.receiving(site.receiver, constructed, signature.this, tickets)?;
-        let arguments = self.argument_slots(&site, &signature, tickets)?;
+        let receiver = self.receiving(site.receiver, constructed, signature.this, passable)?;
+        let arguments = self.argument_slots(&site, &signature, passable)?;
         Ok(Some(DirectCall {
             number,
             params: signature.params.clone(),
@@ -188,19 +191,19 @@ impl Definer<'_, '_, '_> {
         &self,
         site: &Invocation,
         signature: &Signature,
-        tickets: &mut ClosedProofs,
+        passable: &mut ProofTable<Passable>,
     ) -> Result<Vec<Argument>, Missing> {
         let (program, _) = self.module.set.function(self.source);
         let mut passed = Vec::new();
         for (position, register) in site.arguments.registers(&program.method_arguments).enumerate() {
-            let passable = self.passable_at(position + 1, register)?;
-            passed.push((register, tickets.passable.push(passable)));
+            let proof = self.passable_at(position + 1, register)?;
+            passed.push((register, passable.push(proof)));
         }
         let params = &signature.params[usize::from(signature.this)..];
         let mut arguments = Vec::with_capacity(signature.homes.len());
         for ((&(parameter, _), &rep), _) in signature.homes.iter().zip(&signature.passed).zip(params) {
-            let &(register, passable) = passed.get(usize::from(parameter)).ok_or(Missing::UnpassedParameter)?;
-            arguments.push(Argument { register, rep, passable });
+            let &(register, proof) = passed.get(usize::from(parameter)).ok_or(Missing::UnpassedParameter)?;
+            arguments.push(Argument { register, rep, passable: proof });
         }
         Ok(arguments)
     }
@@ -213,20 +216,20 @@ impl Definer<'_, '_, '_> {
         receiver: Receiver,
         constructed: Option<AllocatedRecord>,
         takes_this: bool,
-        tickets: &mut ClosedProofs,
+        passable: &mut ProofTable<Passable>,
     ) -> Result<Receiving, Missing> {
         if !takes_this {
             return Ok(Receiving::Absent);
         }
         if let Some(record) = constructed {
             let held = record.held();
-            let passable = held_passable(held).ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
-            return Ok(Receiving::Record(record.word(), tickets.passable.push(passable)));
+            let proof = held_passable(held).ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
+            return Ok(Receiving::Record(record.word(), passable.push(proof)));
         }
         Ok(match receiver {
             Receiver::Register(register) => {
-                let passable = self.passable_at(0, register)?;
-                Receiving::Register(register, tickets.passable.push(passable))
+                let proof = self.passable_at(0, register)?;
+                Receiving::Register(register, passable.push(proof))
             }
             Receiver::This { path: None } => {
                 self.this.ok_or(Missing::NoThis)?;
@@ -250,15 +253,14 @@ impl Definer<'_, '_, '_> {
 
     /// The proof that the value of register `register` of the row being defined may be passed to parameter `index` of the
     /// callee the row calls (index 0 is `this`): the solve's `Passable` for it, a refusal where it has none.
-    pub(super) fn passable_at(&self, index: usize, register: Register) -> Result<Passable, Missing> {
-        let held = self.proven(|proofs| proofs.lifetime_at(self.index, self.row, register));
+    fn passable_at(&self, index: usize, register: Register) -> Result<Passable, Missing> {
         self.proven(|proofs| proofs.passable_at(self.index, self.row, index, register))
-            .ok_or(Missing::Escapes { via: "a call argument", held })
+            .map_err(|held| Missing::Escapes { via: "a call argument", held })
     }
 
     /// How the closed function `callee` leaves, where a call of it lowers. A throw out of it lowers as the throw edge
     /// does, unless the thrown value is one no edge prints (`Thrown::Other`).
-    pub(super) fn lowerable_exit(&self, callee: u32) -> Result<BodyExit, Missing> {
+    fn lowerable_exit(&self, callee: u32) -> Result<BodyExit, Missing> {
         match self.proven(|proofs| proofs.exit_of(callee)).ok_or(Missing::NotReached { function: callee })? {
             BodyExit::Throws(kinds) if kinds.contains(Thrown::Other) => Err(Missing::ThrowOf(Thrown::Other)),
             exit @ (BodyExit::Returns | BodyExit::NoReturn | BodyExit::Throws(_)) => Ok(exit),

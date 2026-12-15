@@ -2,13 +2,12 @@
 //! that makes the call. The row class is `base_region::call_plan::choose_direct`, the planning the b-jit chooses its calls
 //! by, over the solve's call target as its fact source (`SolvedTarget`). The test is the solve's `EdgeCheck` of the
 //! call's argument, emitted as the shared guard rows (`closed_code`). The call itself is emitted in the row (`direct.rs`).
+use super::edges::EdgeEmitter;
 use super::frame::ClosedFrame;
 use super::*;
 use crate::compiled::base_region::call_plan::{CallSource, Choice, Declined, choose_direct};
-use super::edges::EdgeEmitter;
-use quench_runtime::staged::lifetime::{Passable, Ticket};
-use quench_runtime::bytecode::Register;
 use quench_facts::host_edges::HostEdge;
+use quench_runtime::staged::lifetime::{Passable, Ticket};
 use quench_runtime::staged::edge_checks::{EdgeCheck, EdgeTest};
 use quench_runtime::staged::error_class::CLASS_WORD;
 use quench_runtime::staged::sealed::{Held, Place};
@@ -21,13 +20,6 @@ impl CallSource for SolvedTarget {
     fn declined(&self, _argc: u16) -> Option<Declined> {
         None
     }
-}
-
-/// The declared-type test the solve proves of a call (`EdgeCheck`), with the representation each register holds before
-/// the call (`None` where no single representation holds it, so the test is refused).
-pub struct EdgeGuard {
-    pub check: EdgeCheck,
-    pub reps: Vec<Option<Rep>>,
 }
 
 /// Where a direct call's `this` word comes from.
@@ -87,7 +79,7 @@ pub struct DirectCall {
 /// A closed call's plan, which its row reads (`ClosedPlans::call_plan`): the edge test the solve proves of it, if any, and
 /// what the row realizes: a direct call, or the record or `this` it makes (`made`).
 pub struct CallPlan {
-    pub edge: Option<EdgeGuard>,
+    pub edge: Option<EdgeCheck>,
     pub direct: Option<DirectCall>,
     pub made: Option<Made>,
 }
@@ -135,7 +127,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     pub(super) fn guarded_call(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation) -> Option<Called> {
         let plans = self.plans;
         let plan = plans.call_plan.as_ref()?;
-        let argc = u16::try_from(self.homes.call_registers(site.arguments)?.len()).ok()?;
+        let argc = site.arguments.count();
         if choose_direct(argc, Some(&SolvedTarget)) != Choice::Direct {
             return None;
         }
@@ -160,11 +152,9 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
 
     /// The solve's test of the call's tested argument, at its register's representation: passes where the word is one of
     /// the test's constants; raises at once where no value of that representation holds the declared languages.
-    fn edge_test(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, guard: &EdgeGuard) -> Option<Tested> {
-        let registers = self.homes.call_registers(site.arguments)?;
-        let register = *registers.get(usize::from(guard.check.argument()))?;
-        let rep = (*guard.reps.get(usize::from(register))?)?;
-        match guard.check.test(rep) {
+    fn edge_test(&mut self, stage: &mut Emit<'_, '_>, site: &staged::Invocation, guard: &EdgeCheck) -> Option<Tested> {
+        let (register, rep) = self.homes.checked_argument(site.arguments, guard.argument())?;
+        match guard.test(rep) {
             EdgeTest::Holds => Some(Tested::Passed),
             EdgeTest::Never => self.raise_type_error(stage).map(|()| Tested::Raised),
             EdgeTest::Untested => None,

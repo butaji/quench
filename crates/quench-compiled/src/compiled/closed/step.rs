@@ -9,8 +9,7 @@ use quench_runtime::staged::proofs::RowFacts;
 use quench_runtime::staged::guided::{Guided, GuidedFrame, GuidedWord};
 
 /// What a register or flow step did: defined its registers, realized its own jump or branch on its plan's successor
-/// blocks, ended in control the caller realizes (a return, raise or branch table), or decoded a call site the caller
-/// realizes (its callee is a closed function or host edge of its facts).
+/// blocks, or ended in control the caller realizes (a return, raise or branch table).
 #[derive(Debug, Clone, Copy)]
 pub enum Stepped {
     Value,

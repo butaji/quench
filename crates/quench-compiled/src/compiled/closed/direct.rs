@@ -80,7 +80,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     fn receiving_word(&mut self, stage: &mut Emit<'_, '_>, receiving: Receiving) -> Option<ir::Value> {
         match receiving {
             Receiving::Register(register, passable) => self.passed_word(stage, register, Rep::Word, passable),
-            Receiving::Record(word, passable) => Some(self.plans.proofs.passable.mint(passable).carry(word).into_word()),
+            Receiving::Record(word, passable) => Some(self.plans.passable.mint(passable).carry(word).into_word()),
             Receiving::This => self.homes.this(stage.builder),
             Receiving::Absent => Some(closed_code::absent(stage.builder, staged::closed_numbers::Absent::Undefined)),
         }
@@ -101,6 +101,6 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
     ) -> Option<ir::Value> {
         let (value, from) = self.operand(stage, Operand::register(register))?;
         let word = convert(stage.builder, value, from, rep).ok()?;
-        Some(self.plans.proofs.passable.mint(passable).carry(word).into_word())
+        Some(self.plans.passable.mint(passable).carry(word).into_word())
     }
 }

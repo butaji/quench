@@ -1,8 +1,7 @@
 //! The heap answers of a closed frame: indexed element reads and stores (`ElementFrame`) and property reads (`PropertyFrame`).
 use super::frame::ClosedFrame;
-use super::sealed::VariableLens;
 use super::*;
-use quench_runtime::staged::optic::{ElementLens, Lens};
+use quench_runtime::staged::optic::Lens;
 
 /// The element of a planned read at an int32 key that is in its bounds or absent. A fixed literal's word is read at
 /// the clamped `index` (0 where absent, so the load stays in the array) and selected; a growing array's is read in
@@ -16,14 +15,14 @@ fn optional_element(
 ) -> ir::Value {
     let Some(values) = through else {
         let address = staged::sealed::element(stage, array, index);
-        let word = ElementLens(element).get(stage, address);
+        let word = element.element_lens().get(stage, address);
         let word = held_as_absent(stage, word, absent);
         let absent = absent.materialize(stage.builder);
         return stage.select(present, word, absent);
     };
     element_or_absent(stage, present, absent, |stage| {
         let address = staged::sealed::element(stage, values, index);
-        let word = ElementLens(element).get(stage, address);
+        let word = element.element_lens().get(stage, address);
         held_as_absent(stage, word, absent)
     })
 }
@@ -101,7 +100,7 @@ impl<H: Homes> staged::ElementFrame<Emit<'_, '_>> for ClosedFrame<'_, '_, H> {
         }
     }
     /// The atom the caller proved the key names (`ClosedPlans::named`).
-    fn named_key(&self, _key: Operand) -> Option<u32> {
+    fn named_key(&self, _key: Operand) -> Option<quench_runtime::bytecode::Atom> {
         self.plans.named
     }
     /// A store into a closed array literal is one write where its plan says (`ClosedPlans::element_store`): the
@@ -160,7 +159,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
             _ if store.widen => widened(stage, word, store.place.held),
             _ => word,
         };
-        let proof = self.plans.proofs.stored.mint(store.store);
+        let proof = self.plans.proofs.mint(store.store);
         Some(quench_facts::held::StoredValue::with(word, proof))
     }
     /// The in-place store of a literal (`planned_element_store`): the element at the key among the growing array's
@@ -206,7 +205,7 @@ fn write_element(
     value: quench_facts::held::StoredValue<ir::Value>,
 ) {
     let address = staged::sealed::element(stage, elements, index);
-    ElementLens(place).put(stage, address, value);
+    place.element_lens().put(stage, address, value);
 }
 
 impl<H: Homes> ClosedFrame<'_, '_, H> {
@@ -218,7 +217,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         place: staged::sealed::Place,
     ) -> Option<ir::Value> {
         let array = self.word(stage, base);
-        Some(ElementLens(place).get(stage, array))
+        Some(place.element_lens().get(stage, array))
     }
     /// The element of the literal at `base` at the key `key` reads (`ElementAt::Indexed`).
     fn indexed_read(
@@ -256,7 +255,7 @@ impl<H: Homes> ClosedFrame<'_, '_, H> {
         element: staged::sealed::Place,
     ) -> Option<ir::Value> {
         let address = self.stepped_address(stage, step)?;
-        Some(ElementLens(element).get(stage, address))
+        Some(element.element_lens().get(stage, address))
     }
 }
 

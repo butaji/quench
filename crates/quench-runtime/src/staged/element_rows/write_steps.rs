@@ -114,9 +114,6 @@ fn store_added<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     super::super::elements::store_added(stage, chain, (object, key, word), miss)
 }
 
-/// The store the frame's facts decide, where they decide one: the named store of the atom a key the frame proves
-/// named names (`ElementFrame::named_key`), or the element its plan places (`planned_element_store`). `None` where
-/// they decide none, and the store takes its view.
 /// The store the frame's plan writes whole, growing the array where the plan grows it (`ElementFrame::growth_within`):
 /// a key within the length writes in place, a key past it takes the frame's growth edge (`grow_store`), which writes
 /// the element itself. Both arms are the frame's, so the frame sits in a cell that each arm borrows in turn.
@@ -138,6 +135,9 @@ fn planned_store<S: NumericStage + ArenaStage, F: ElementFrame<S>>(
     )
 }
 
+/// The store the frame's facts decide, where they decide one: the named store of the atom a key the frame proves
+/// named names (`ElementFrame::named_key`), or the element its plan places (`planned_element_store`). `None` where
+/// they decide none, and the store takes its view.
 #[cfg(not(stencil_build))]
 #[inline]
 fn planned_write<S: NumericStage + ArenaStage, F: ElementFrame<S>>(

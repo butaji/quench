@@ -6,14 +6,14 @@ use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::Definer;
 use quench_layers::engine::closed::{
-    ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, Homes, Rep, StoreAt, held_rep, initial_word,
+    ClosedProofs, ElementAt, ElementStore, ElementWrite, FieldAt, Rep, StoreAt, held_rep, initial_word,
 };
 use quench_layers::engine::closed_code::frontend::Variable;
 use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Atom, Register};
 use quench_runtime::staged::lifetime::Placed;
 use quench_facts::held::{ConstantKind, StoredProof, StoredValue};
-use quench_runtime::staged::proofs::{Access, Element, Field, RowFacts, Site};
+use quench_runtime::staged::proofs::{Access, Element, Field, Site};
 use quench_runtime::staged::proofs::Constructed;
 use quench_runtime::staged::sealed::Held;
 
@@ -104,19 +104,6 @@ impl Definer<'_, '_, '_> {
             Some(ElementStore { place, widen, store, through: None, grow: None, step: None }),
             Some(ElementWrite { place, widen, store, kept: None }),
         ))
-    }
-
-    /// Writes `value` of representation `rep` to `register`'s home.
-    pub(super) fn write(
-        &mut self,
-        register: Register,
-        value: ir::Value,
-        rep: Rep,
-        before: &RowFacts,
-    ) -> Result<(), Missing> {
-        let (builder, mut homes) = self.registers(before);
-        homes.write(builder, register, value, rep);
-        homes.refused.map_or(Ok(()), Err)
     }
 
     /// A record of the construction at `pc`, from the arena: as many words as its site's records keep fields
