@@ -161,3 +161,28 @@ fn private_record_initializer_cannot_hide_a_write_or_an_unknown_observer() {
     );
     assert!(!empty);
 }
+
+#[test]
+fn equality_preserves_private_methods_only_for_hook_free_operands() {
+    for (other, direct) in [
+        ("Node.new(2)", true),
+        ("{}", true),
+        ("arg[1]", true),
+        ("setmetatable({}, {__eq=function(x,y) x.key=3 return false end})", false),
+    ] {
+        let source = format!(
+            "local Node={{}}
+             function Node.new(v)
+                 return setmetatable({{key=v,parent=nil}},{{__index=Node}})
+             end
+             function Node:get() return self.key end
+             local a=Node.new(1)
+             local b={other}
+             if a~=b then print(a:get()) end"
+        );
+        let bodies = project(&source);
+        let retained = super::effects(bodies[0].as_ref().unwrap())
+            .any(|effect| matches!(effect, Effect::Direct(2)));
+        assert_eq!(retained, direct, "{other}");
+    }
+}
