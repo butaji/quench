@@ -30,7 +30,7 @@ impl Vm {
         &self,
         step: GcStep,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
     ) -> Result<FieldOperands, JsError> {
         let (aggregate, access) = step.field().expect("field step");
         let field = GcField::from_tag(i.imm()).expect("validated field operand");
@@ -47,7 +47,7 @@ impl Vm {
     fn wasm_struct_field_operands(
         &self,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
         field: GcField,
         access: GcFieldAccess,
         raw: bool,
@@ -78,7 +78,7 @@ impl Vm {
     fn wasm_array_field_operands(
         &self,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value,
+        read: impl Fn(&Self, Register) -> Value,
         field: GcField,
         access: GcFieldAccess,
         raw: bool,
@@ -156,7 +156,7 @@ impl Vm {
         &mut self,
         step: GcStep,
         i: WideInstruction,
-        read: impl Fn(&Self, u16) -> Value + Copy,
+        read: impl Fn(&Self, Register) -> Value + Copy,
     ) -> Result<Option<Value>, JsError> {
         let operands = self.wasm_field_operands(step, i, read)?;
         self.wasm_field_rule(operands)

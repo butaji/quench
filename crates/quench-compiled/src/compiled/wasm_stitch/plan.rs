@@ -122,7 +122,7 @@ pub(super) fn leak(name: String) -> &'static str {
 /// The shape code and the right operand's hole of a row: a register, or an immediate word.
 fn operand_fields(width: Width, right: Operand) -> (u8, u64) {
     match right {
-        Operand::Register(register) => (codes::REGISTER, slot(Register::from_raw(register))),
+        Operand::Register(register) => (codes::REGISTER, slot(register)),
         Operand::Constant(value) => (codes::IMMEDIATE, word(width, value)),
     }
 }
@@ -199,7 +199,7 @@ fn binary_rows(
             instruction,
             operator,
             width,
-            Register::from_raw(form.left(instruction)),
+            form.left(instruction),
             form.right(instruction),
         )]
     } else {
@@ -208,7 +208,7 @@ fn binary_rows(
             width,
             form.right(instruction),
             instruction.register_a(),
-            Register::from_raw(form.left(instruction)),
+            form.left(instruction),
         )]
     }
 }

@@ -5,60 +5,28 @@
 use super::Protocol;
 use crate::bytecode::{Op, ProtocolWasmRoute, Register, Traits, WasmOperandRoute, WideInstruction};
 
-/// The fields of the instruction a host step runs: its opcode, its three register fields and its
-/// immediate. The host rebuilds the instruction from them, so its helper reads what the
-/// interpreter's handler reads.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) struct WasmHostFields {
-    op: Op,
-    a: Register,
-    b: Register,
-    c: Register,
-    imm: u32,
-}
-
-impl WasmHostFields {
-    #[inline(always)]
-    fn of(instruction: WideInstruction) -> Self {
-        Self {
-            op: instruction.op(),
-            a: instruction.a(),
-            b: instruction.b(),
-            c: instruction.c(),
-            imm: instruction.imm(),
-        }
-    }
-
-    /// The instruction these fields are.
-    #[inline(always)]
-    pub(crate) fn instruction(self) -> WideInstruction {
-        WideInstruction::new(self.op, self.a, self.b, self.c, self.imm)
-    }
-}
-
 macro_rules! host_steps {
     ($($op:ident),* $(,)?) => {
         /// A Wasm heap, table, memory, atomic or exception step the host makes by the interpreter's
         /// own definition, one variant per opcode, carrying the instruction's fields.
         #[derive(Clone, Copy, PartialEq, Eq, Debug)]
         pub(crate) enum WasmHostStep {
-            $($op(WasmHostFields),)*
+            $($op(WideInstruction),)*
         }
 
         impl WasmHostStep {
             /// The step `instruction` denotes among these opcodes; `None` for any other.
             #[inline(always)]
             fn of(instruction: WideInstruction) -> Option<Self> {
-                let fields = WasmHostFields::of(instruction);
                 Some(match instruction.op().protocol_wasm_route() {
-                    $(ProtocolWasmRoute::$op => Self::$op(fields),)*
+                    $(ProtocolWasmRoute::$op => Self::$op(instruction),)*
                     ProtocolWasmRoute::None => return None,
                 })
             }
 
-            /// The fields of the step.
+            /// The instruction passed to the host unchanged.
             #[inline(always)]
-            pub(crate) fn fields(self) -> WasmHostFields {
+            pub(crate) fn instruction(self) -> WideInstruction {
                 match self {
                     $(Self::$op(fields) => fields,)*
                 }
@@ -88,12 +56,11 @@ host_steps! {
 /// reads, it reads from the running frame.
 #[inline(always)]
 pub(crate) fn operands(instruction: WideInstruction) -> [Option<Register>; 2] {
-    let (a, b, c) = (instruction.a(), instruction.b(), instruction.c());
     match instruction.op().wasm_operand_route() {
-        WasmOperandRoute::WriteAB => [Some(a), Some(b)],
-        WasmOperandRoute::ReadBC => [Some(b), Some(c)],
-        WasmOperandRoute::ThrowA => [Some(a), None],
-        WasmOperandRoute::ReadB => [Some(b), None],
+        WasmOperandRoute::WriteAB => [Some(instruction.register_a()), Some(instruction.register_b())],
+        WasmOperandRoute::ReadBC => [Some(instruction.register_b()), Some(instruction.register_c())],
+        WasmOperandRoute::ThrowA => [Some(instruction.register_a()), None],
+        WasmOperandRoute::ReadB => [Some(instruction.register_b()), None],
         WasmOperandRoute::None => [None, None],
     }
 }
@@ -119,13 +86,13 @@ pub(super) fn decode(
 
 #[cfg(not(stencil_build))]
 impl Protocol {
-    /// The Wasm instruction this step makes, rebuilt from the step's fields, for a tier whose host
+    /// The original Wasm instruction for a tier whose host
     /// runs it over its own registers (a GC value step, `Vm::wasm_gc_value_step`); `None` for a
     /// step that is no Wasm host step.
     #[inline(always)]
     pub fn wasm_instruction(self) -> Option<WideInstruction> {
         match self {
-            Protocol::Wasm(step) => Some(step.fields().instruction()),
+            Protocol::Wasm(step) => Some(step.instruction()),
             Protocol::GetIterator { .. } | Protocol::ForInStart { .. } |
             Protocol::IteratorClose { .. } | Protocol::AppendArray { .. } |
             Protocol::RestView { .. } | Protocol::ConstantFieldsHeld { .. } |

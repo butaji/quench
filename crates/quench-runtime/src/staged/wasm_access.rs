@@ -144,25 +144,25 @@ impl WasmAccessOperation {
         match instruction.op().class() {
             Class::WasmMemoryLoad => Some(Self::GenericLoad {
                 operator: MemoryLoad::from_tag(wide.imm())?,
-                destination: wide.a(),
-                memory: wide.b(),
-                address: wide.c(),
+                destination: wide.register_a(),
+                memory: wide.register_b(),
+                address: wide.register_c(),
             }),
             Class::WasmMemoryStore => Some(Self::GenericStore {
                 operator: MemoryStore::from_tag(wide.imm())?,
-                source: wide.a(),
-                memory: wide.b(),
-                address: wide.c(),
+                source: wide.register_a(),
+                memory: wide.register_b(),
+                address: wide.register_c(),
             }),
             Class::WasmMemoryAddress => Some(Self::EffectiveAddress {
-                destination: wide.a(),
-                index: wide.b(),
-                memory: wide.c(),
+                destination: wide.register_a(),
+                index: wide.register_b(),
+                memory: wide.register_c(),
                 offset: instruction.constant(context)?.value.bits64()?,
             }),
             Class::WasmMemorySize => Some(Self::Size(MemorySize {
-                destination: wide.a(),
-                memory: wide.b(),
+                destination: wide.register_a(),
+                memory: wide.register_b(),
             })),
             _ => Self::decode_bulk(instruction),
         }
@@ -176,18 +176,18 @@ impl WasmAccessOperation {
             Class::WasmMemoryFill => {
                 let (output, _) = wide.register_pair();
                 Some(Self::Fill(MemoryFill {
-                    memory: wide.a(),
-                    byte: wide.b(),
-                    length: wide.c(),
+                    memory: wide.register_a(),
+                    byte: wide.register_b(),
+                    length: wide.register_c(),
                     output,
                 }))
             }
             Class::WasmMemoryCopy => {
                 let (output, input) = wide.register_pair();
                 Some(Self::Copy(MemoryCopy {
-                    destination: wide.a(),
-                    source: wide.b(),
-                    length: wide.c(),
+                    destination: wide.register_a(),
+                    source: wide.register_b(),
+                    length: wide.register_c(),
                     output,
                     input,
                 }))
@@ -204,16 +204,16 @@ impl WasmAccessOperation {
         if let Some(access) = MemoryLoad::from_direct_op(op).and_then(Access::of_load) {
             return Some(Self::Load(DirectLoad {
                 access,
-                destination: wide.a(),
-                address: wide.c(),
+                destination: wide.register_a(),
+                address: wide.register_c(),
                 offset: wide.imm(),
             }));
         }
         if let Some(store) = MemoryStore::from_direct_op(op) {
             return Some(Self::Store(DirectStore {
                 access: Access::of_store(store),
-                source: wide.a(),
-                address: wide.c(),
+                source: wide.register_a(),
+                address: wide.register_c(),
                 offset: wide.imm(),
             }));
         }

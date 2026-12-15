@@ -2,7 +2,7 @@
 //! table, the registers a constant defines, the global primitives on the interpreter's stage per storage
 //! and the instance stage's scalar rules against `ConcreteWasm`.
 
-use crate::bytecode::Register;
+use crate::bytecode::{Register, RegisterWindow};
 use super::ConcreteWasm;
 use super::machine::MachineStage;
 use super::wasm::{Width, integer_binary};
@@ -40,9 +40,9 @@ fn only_a_global_access_reads_a_global() {}
 #[test]
 fn a_constant_defines_one_register_and_a_fill_its_window() {
     let constant = WideInstruction::new(Op::LoadConst, 5, 0, 0, 3);
-    assert_eq!(Instance::Constant.constant_registers(constant), Some(5..6));
+    assert_eq!(Instance::Constant.constant_registers(constant), Some(RegisterWindow { base: Register::from_raw(5), count: 1 }));
     let fill = WideInstruction::new(Op::WasmFillRegisters, 0, 8, 3, 3);
-    assert_eq!(Instance::Fill.constant_registers(fill), Some(8..11));
+    assert_eq!(Instance::Fill.constant_registers(fill), Some(RegisterWindow { base: Register::from_raw(8), count: 3 }));
     assert_eq!(Instance::Move.constant_registers(constant), None);
 }
 

@@ -4,7 +4,7 @@
 use super::wasm::{Width, binary_result, unary_result};
 use super::wasm_float::{Float, is_float_comparison};
 use crate::WasmType;
-use crate::bytecode::{Class, Op, WideInstruction};
+use crate::bytecode::{Class, Op, Register, WideInstruction};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::float::{
     F32BinaryOperator, F32UnaryOperator, F64BinaryOperator as FloatBinary,
@@ -34,27 +34,27 @@ pub enum Form {
 
 /// An operand: a register, or a constant of the operation's width.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Operand {
-    Register(u16),
-    Constant(i64),
+pub enum Operand<C = i64> {
+    Register(Register),
+    Constant(C),
 }
 
 impl Form {
     #[inline(always)]
-    pub fn left(self, instruction: WideInstruction) -> u16 {
+    pub fn left(self, instruction: WideInstruction) -> Register {
         match self {
-            Self::Register | Self::Immediate | Self::Short => instruction.b(),
-            Self::Branch | Self::BranchImmediate => instruction.a(),
+            Self::Register | Self::Immediate | Self::Short => instruction.register_b(),
+            Self::Branch | Self::BranchImmediate => instruction.register_a(),
         }
     }
 
     #[inline(always)]
     pub fn right(self, instruction: WideInstruction) -> Operand {
         match self {
-            Self::Register => Operand::Register(instruction.c()),
+            Self::Register => Operand::Register(instruction.register_c()),
             Self::Immediate => Operand::Constant(i64::from(instruction.imm() as i32)),
             Self::Short => Operand::Constant(i64::from(instruction.c() as i16)),
-            Self::Branch => Operand::Register(instruction.b()),
+            Self::Branch => Operand::Register(instruction.register_b()),
             Self::BranchImmediate => Operand::Constant(i64::from(instruction.b() as i16)),
         }
     }
@@ -264,16 +264,16 @@ impl WasmOperation {
     }
 
     /// The registers it reads: the left operand, and the right where that is a register.
-    pub fn reads(self, instruction: WideInstruction) -> (u16, Option<u16>) {
+    pub fn reads(self, instruction: WideInstruction) -> (Register, Option<Register>) {
         match self {
             Self::Binary { form, .. } => match form.right(instruction) {
                 Operand::Register(register) => (form.left(instruction), Some(register)),
                 Operand::Constant(_) => (form.left(instruction), None),
             },
-            Self::FloatBinary { .. } => (instruction.b(), Some(instruction.c())),
-            Self::Test { .. } => (instruction.a(), None),
+            Self::FloatBinary { .. } => (instruction.register_b(), Some(instruction.register_c())),
+            Self::Test { .. } => (instruction.register_a(), None),
             Self::Unary { .. } | Self::FloatUnary { .. } | Self::Convert { .. } |
-            Self::BitField { .. } | Self::AddBranch { .. } => (instruction.b(), None),
+            Self::BitField { .. } | Self::AddBranch { .. } => (instruction.register_b(), None),
         }
     }
 

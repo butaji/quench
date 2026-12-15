@@ -14,7 +14,7 @@ use super::wasm_machine::{ConcreteBytes, ConcreteMemory};
 #[cfg(not(stencil_build))]
 use crate::WasmValue;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Op, WasmMemoryRoute, WideInstruction};
+use crate::bytecode::{Op, WasmMemoryRoute, Register, WideInstruction};
 use crate::wasm::V128_BYTES;
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as Binary;
@@ -58,7 +58,7 @@ impl Access {
             self,
             address,
             0,
-            false,
+            None,
         )?;
         Ok(WasmValue::from_bits(self.ty, word))
     }
@@ -79,7 +79,7 @@ impl Access {
             address,
             0,
             value.word(),
-            false,
+            None,
         )
     }
 
@@ -209,14 +209,14 @@ impl Memory {
 /// instruction, a grow (whose call-out reads the memory again) and a copy (which names two)
 /// included.
 #[cfg(not(stencil_build))]
-pub fn bound_memory_register(instruction: WideInstruction) -> Option<crate::bytecode::Register> {
+pub fn bound_memory_register(instruction: WideInstruction) -> Option<Register> {
     let op = instruction.op();
     if MemoryLoad::from_direct_op(op).is_some() || MemoryStore::from_direct_op(op).is_some() {
-        return Some(instruction.b());
+        return Some(instruction.register_b());
     }
     match Memory::of(op)? {
-        Memory::Size => Some(instruction.b()),
-        Memory::Fill => Some(instruction.a()),
+        Memory::Size => Some(instruction.register_b()),
+        Memory::Fill => Some(instruction.register_a()),
         Memory::Load(_) | Memory::Store(_) | Memory::Grow | Memory::Copy => None,
     }
 }
@@ -423,32 +423,32 @@ pub(crate) fn copy_across<S: WasmMemoryPair>(
 #[cfg(not(stencil_build))]
 impl Memory {
     /// The registers naming the memory the operation reads: its binding register.
-    pub fn memories(self, instruction: WideInstruction) -> [Option<u16>; 2] {
+    pub fn memories(self, instruction: WideInstruction) -> [Option<Register>; 2] {
         match self {
             Self::Load(_) | Self::Store(_) | Self::Size | Self::Grow => {
-                [Some(instruction.b()), None]
+                [Some(instruction.register_b()), None]
             }
-            Self::Fill => [Some(instruction.a()), None],
-            Self::Copy => [Some(instruction.a()), Some(instruction.b())],
+            Self::Fill => [Some(instruction.register_a()), None],
+            Self::Copy => [Some(instruction.register_a()), Some(instruction.register_b())],
         }
     }
 
     /// The registers holding 32-bit addresses, lengths and bytes the operation reads.
-    pub fn operands(self, instruction: WideInstruction) -> [Option<u16>; 3] {
+    pub fn operands(self, instruction: WideInstruction) -> [Option<Register>; 3] {
         match self {
-            Self::Load(_) | Self::Store(_) | Self::Grow => [Some(instruction.c()), None, None],
+            Self::Load(_) | Self::Store(_) | Self::Grow => [Some(instruction.register_c()), None, None],
             Self::Size => [None, None, None],
             Self::Fill => {
                 let (destination, _) = instruction.register_pair();
                 [
-                    Some(instruction.b()),
-                    Some(instruction.c()),
+                    Some(instruction.register_b()),
+                    Some(instruction.register_c()),
                     Some(destination),
                 ]
             }
             Self::Copy => {
                 let (destination, source) = instruction.register_pair();
-                [Some(destination), Some(source), Some(instruction.c())]
+                [Some(destination), Some(source), Some(instruction.register_c())]
             }
         }
     }

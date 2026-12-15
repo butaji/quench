@@ -64,11 +64,7 @@ impl WasmRelation {
 
 /// The right operand of a comparison: a register, or the 16-bit constant an immediate form carries,
 /// sign-extended.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(crate) enum WasmRight {
-    Register(Register),
-    Constant(i32),
-}
+pub(crate) type WasmRight = super::wasm_operation::Operand<i32>;
 
 /// A Wasm i32 jump: where its edge goes, and what it writes first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,25 +98,25 @@ impl WasmJump {
         Some(match op.wasm_jump_route() {
             WasmJumpRoute::CompareRegister => Self::Compare {
                 relation: WasmRelation::of(I32BinaryOperator::from_jump_op(op)?)?,
-                left: instruction.a(),
-                right: WasmRight::Register(instruction.b()),
+                left: instruction.register_a(),
+                right: WasmRight::Register(instruction.register_b()),
             },
             WasmJumpRoute::CompareImmediate => Self::Compare {
                 relation: WasmRelation::of(I32BinaryOperator::from_immediate_jump_op(op)?)?,
-                left: instruction.a(),
+                left: instruction.register_a(),
                 right: WasmRight::Constant(i32::from(instruction.b() as i16)),
             },
             WasmJumpRoute::TestZero => Self::Test {
-                register: instruction.a(),
+                register: instruction.register_a(),
                 nonzero: false,
             },
             WasmJumpRoute::TestNonZero => Self::Test {
-                register: instruction.a(),
+                register: instruction.register_a(),
                 nonzero: true,
             },
             WasmJumpRoute::AddNonZero => Self::AddNonZero {
-                destination: instruction.a(),
-                source: instruction.b(),
+                destination: instruction.register_a(),
+                source: instruction.register_b(),
                 addend: i32::from(instruction.c() as i16),
             },
             WasmJumpRoute::None => return None,
@@ -322,7 +318,7 @@ impl BranchTable {
             return None;
         }
         Some(Self {
-            index: instruction.a(),
+            index: instruction.register_a(),
             entries: instruction.imm().checked_add(1)?,
         })
     }

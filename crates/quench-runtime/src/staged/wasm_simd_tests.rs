@@ -145,12 +145,12 @@ fn the_table_names_each_vector_opcode() {
 #[test]
 fn a_vector_access_reads_its_memory_and_address_where_the_table_says() {
     let instruction = WideInstruction::new(Op::WasmMemoryLoad, 1, 2, 3, 0);
-    assert_eq!(Simd::Load.memory(instruction), Some(2));
-    assert_eq!(Simd::Store.memory(instruction), Some(2));
-    assert_eq!(Simd::Address.memory(instruction), Some(3));
+    assert_eq!(Simd::Load.memory(instruction), Some(Register::from_raw(2)));
+    assert_eq!(Simd::Store.memory(instruction), Some(Register::from_raw(2)));
+    assert_eq!(Simd::Address.memory(instruction), Some(Register::from_raw(3)));
     assert_eq!(Simd::Shuffle.memory(instruction), None);
-    assert_eq!(Simd::Load.operand(instruction), 3);
-    assert_eq!(Simd::Address.operand(instruction), 2);
+    assert_eq!(Simd::Load.operand(instruction), Register::from_raw(3));
+    assert_eq!(Simd::Address.operand(instruction), Register::from_raw(2));
     assert!(Step::Simd(Simd::Load).reads_memory());
     assert!(!Step::Simd(Simd::Shuffle).reads_memory());
 }

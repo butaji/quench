@@ -210,10 +210,10 @@ mod operation {
                 WasmFloatRoute::WasmSelect => {
                     let (condition, _) = ImmediateLayout::register_pair(instruction.imm());
                     Some(Self::Select {
-                        destination: instruction.a(),
+                        destination: instruction.register_a(),
                         condition,
-                        chosen: instruction.b(),
-                        other: instruction.c(),
+                        chosen: instruction.register_b(),
+                        other: instruction.register_c(),
                     })
                 }
                 WasmFloatRoute::WasmScalar => Self::decode_scalar(instruction, instruction.op()),
@@ -224,13 +224,13 @@ mod operation {
         /// The float or conversion record `op` denotes: its operator is `WasmOperation::of`'s.
         #[inline(always)]
         fn decode_scalar(instruction: WideInstruction, op: Op) -> Option<Self> {
-            let (destination, b, c) = (instruction.a(), instruction.b(), instruction.c());
+            let (destination, b) = (instruction.register_a(), instruction.register_b());
             let raw = raw_float(op);
             Some(match WasmOperation::of(op, instruction.imm())? {
                 WasmOperation::FloatBinary { operator, float } => Self::Binary {
                     destination,
                     left: b,
-                    right: c,
+                    right: instruction.register_c(),
                     operator,
                     float,
                     raw,

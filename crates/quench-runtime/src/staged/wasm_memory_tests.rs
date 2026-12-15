@@ -360,8 +360,8 @@ fn an_address_that_wraps_the_word_is_out_of_bounds() {
 fn a_growth_names_its_memory_and_page_count_and_calls_out() {
     assert_eq!(Memory::of(Op::WasmMemoryGrow), Some(Memory::Grow));
     let grow = WideInstruction::new(Op::WasmMemoryGrow, 1, 2, 3, 0);
-    assert_eq!(Memory::Grow.memories(grow), [Some(2), None]);
-    assert_eq!(Memory::Grow.operands(grow), [Some(3), None, None]);
+    assert_eq!(Memory::Grow.memories(grow), [Some(Register::from_raw(2)), None]);
+    assert_eq!(Memory::Grow.operands(grow), [Some(Register::from_raw(3)), None, None]);
     assert!(Memory::Grow.needs_compiled_memory());
     let callouts: Vec<_> = [Memory::Size, Memory::Fill, Memory::Copy, Memory::Grow]
         .into_iter()

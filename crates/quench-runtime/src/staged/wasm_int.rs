@@ -125,7 +125,7 @@ fn computed_binary<F: WasmFrame<Concrete<Arenas>>>(
     };
     let word = integer_binary(&mut ConcreteWasm, operator, width, left, right).ok()?;
     Some((
-        instruction.a(),
+        instruction.register_a(),
         word,
         rep_of(binary_result(operator, width), raw),
     ))
@@ -141,10 +141,10 @@ fn computed_unary<F: WasmFrame<Concrete<Arenas>>>(
     operator: Unary,
     width: Width,
 ) -> Option<Computed> {
-    let value = wasm_operand(stage, frame, instruction.b(), rep_of(width, raw))?;
+    let value = wasm_operand(stage, frame, instruction.register_b(), rep_of(width, raw))?;
     let word = ConcreteWasm.operate_unary(operator, width, value);
     Some((
-        instruction.a(),
+        instruction.register_a(),
         word,
         rep_of(unary_result(operator, width), raw),
     ))
@@ -158,7 +158,7 @@ fn computed_bit_field<F: WasmFrame<Concrete<Arenas>>>(
     instruction: WideInstruction,
 ) -> Option<Computed> {
     // The shift, then the mask, as the two i32 operators the extraction names.
-    let value = frame.wasm_read(stage, instruction.b(), WasmRep::Int32)?;
+    let value = frame.wasm_read(stage, instruction.register_b(), WasmRep::Int32)?;
     let shift = ConcreteWasm.constant(Width::I32, i64::from(instruction.c() as i16));
     let shifted = integer_binary(
         &mut ConcreteWasm,
@@ -170,5 +170,5 @@ fn computed_bit_field<F: WasmFrame<Concrete<Arenas>>>(
     .ok()?;
     let mask = ConcreteWasm.constant(Width::I32, i64::from(instruction.imm() as i32));
     let word = integer_binary(&mut ConcreteWasm, Binary::And, Width::I32, shifted, mask).ok()?;
-    Some((instruction.a(), word, WasmRep::Int32))
+    Some((instruction.register_a(), word, WasmRep::Int32))
 }

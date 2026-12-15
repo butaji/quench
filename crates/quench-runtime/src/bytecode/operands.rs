@@ -177,6 +177,12 @@ pub struct RegisterWindow {
 }
 
 impl RegisterWindow {
+    /// Consecutive register identities, including the empty window.
+    #[inline]
+    pub fn registers(self) -> impl ExactSizeIterator<Item = Register> {
+        (self.base.raw()..self.base.offset(self.count).raw()).map(Register::from_raw)
+    }
+
     /// The window's last register, when it has one.
     pub fn last(self) -> Option<Register> {
         self.count.checked_sub(1).map(|offset| self.base.offset(offset))

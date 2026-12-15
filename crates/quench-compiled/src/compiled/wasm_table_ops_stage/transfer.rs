@@ -52,8 +52,7 @@ impl Analysis<'_> {
         let registers = function.registers;
         let (_, memory_slot) = memory;
         let (first, second) = op.bindings(instruction);
-        let (first, second) = (first.map(Register::from_raw), second.map(Register::from_raw));
-        let words = op.words(instruction).map(|word| word.map(Register::from_raw));
+        let words = op.words(instruction);
         match op {
             TableOp::SegmentDrop => Some(()),
             TableOp::Copy | TableOp::Init | TableOp::MemoryInit => self.transfer_segment_op(
@@ -85,15 +84,15 @@ impl Analysis<'_> {
             }
             TableOp::Set => {
                 word_operand(state, words[0], registers)?;
-                reference_operand(state, op.value(instruction).map(Register::from_raw), registers)
+                reference_operand(state, op.value(instruction), registers)
             }
             TableOp::Grow => {
                 word_operand(state, words[0], registers)?;
-                reference_operand(state, op.value(instruction).map(Register::from_raw), registers)?;
+                reference_operand(state, op.value(instruction), registers)?;
                 state.set(instruction.register_a(), registers, Slot::Value(Kind::I32))
             }
             TableOp::Fill => {
-                reference_operand(state, op.value(instruction).map(Register::from_raw), registers)?;
+                reference_operand(state, op.value(instruction), registers)?;
                 word_operand(state, words[0], registers)?;
                 word_operand(state, words[1], registers)
             }

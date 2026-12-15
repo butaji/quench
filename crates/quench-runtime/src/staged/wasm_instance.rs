@@ -6,9 +6,7 @@
 use super::wasm::WasmStage;
 use crate::WasmType;
 #[cfg(not(stencil_build))]
-use crate::bytecode::{Class, Op, WideInstruction};
-#[cfg(not(stencil_build))]
-use std::ops::Range;
+use crate::bytecode::{Class, Op, RegisterWindow, WideInstruction};
 
 /// The binding-time decisions the interpreter and the u-jit make per instruction; the stencil
 /// build does not decode instructions, so it has none of them.
@@ -58,13 +56,10 @@ impl Instance {
     }
 
     /// The registers a constant operation defines: one, or a window.
-    pub fn constant_registers(self, instruction: WideInstruction) -> Option<Range<u16>> {
+    pub fn constant_registers(self, instruction: WideInstruction) -> Option<RegisterWindow> {
         match self {
-            Self::Constant => Some(instruction.a()..instruction.a() + 1),
-            Self::Fill => {
-                let window = instruction.register_window();
-                Some(window.base..window.base + window.count)
-            }
+            Self::Constant => Some(RegisterWindow { base: instruction.register_a(), count: 1 }),
+            Self::Fill => Some(instruction.register_window()),
             _ => None,
         }
     }

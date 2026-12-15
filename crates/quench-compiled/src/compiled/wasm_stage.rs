@@ -38,7 +38,7 @@ impl Emitter<'_, '_> {
         operation: WasmOperation,
     ) -> bool {
         let (left, _) = operation.reads(instruction);
-        let left = self.read_typed(Register::from_raw(left), operation.operand_type());
+        let left = self.read_typed(left, operation.operand_type());
         let value = match operation {
             WasmOperation::FloatBinary { operator, float } => {
                 let right = self.read_typed(instruction.register_c(), float.ty());
@@ -78,7 +78,7 @@ impl Emitter<'_, '_> {
             } => {
                 let right = match form.right(instruction) {
                     Operand::Constant(value) => self.constant(width, value),
-                    Operand::Register(register) => self.read_typed(Register::from_raw(register), width.ty()),
+                    Operand::Register(register) => self.read_typed(register, width.ty()),
                 };
                 self.integer(operator, width, left, right)
             }
@@ -114,9 +114,9 @@ pub fn transfer(
     let holds =
         |state: &AnalysisState, register: Register| (value(state, register)? == operand).then_some(());
     let (left, right) = operation.reads(instruction);
-    holds(state, Register::from_raw(left))?;
+    holds(state, left)?;
     if let Some(right) = right {
-        holds(state, Register::from_raw(right))?;
+        holds(state, right)?;
     }
     if !operation.writes() {
         return Some(());

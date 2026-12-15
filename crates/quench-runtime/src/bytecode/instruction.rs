@@ -62,7 +62,7 @@ fn register_run(base: u16, len: u16) -> core::ops::Range<u16> {
     base..base.saturating_add(len)
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WideInstruction {
     op: Op,
     a: u16,
