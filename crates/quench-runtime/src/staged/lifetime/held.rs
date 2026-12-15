@@ -65,10 +65,10 @@ impl HeldLifetime {
     /// The lifetime one site's placement proves.
     pub fn of(placed: &Placed) -> Self {
         match placed {
-            Placed::Static(_) => Self::Static,
-            Placed::Region(_) => Self::Region,
-            Placed::Register(_) => Self::Register,
-            Placed::Heap(_) => Self::Heap,
+            Placed::Static(_) => Static::HELD,
+            Placed::Region(_) => Region::HELD,
+            Placed::Register(_) => Register::HELD,
+            Placed::Heap(_) => Heap::HELD,
         }
     }
 

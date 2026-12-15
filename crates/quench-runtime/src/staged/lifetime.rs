@@ -34,8 +34,11 @@ mod sealed {
     pub trait Sealed {}
 }
 
-/// A lifetime: where a record or a home lives. Sealed: only the four markers below implement it.
-pub trait Lifetime: sealed::Sealed + Copy + std::fmt::Debug + 'static {}
+/// A lifetime: where a record or a home lives. Sealed: only the four markers below implement it. `HELD` is the
+/// `HeldLifetime` a value of this lifetime carries: the single place each marker's lattice point is named.
+pub trait Lifetime: sealed::Sealed + Copy + std::fmt::Debug + 'static {
+    const HELD: HeldLifetime;
+}
 
 /// Static data: made once per program run, in the module body's prefix, and never swept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,14 +57,21 @@ pub struct Register;
 pub struct Heap;
 
 macro_rules! lifetimes {
-    ($($marker:ty),+) => {
+    ($($marker:ty => $held:expr),+ $(,)?) => {
         $(
             impl sealed::Sealed for $marker {}
-            impl Lifetime for $marker {}
+            impl Lifetime for $marker {
+                const HELD: HeldLifetime = $held;
+            }
         )+
     };
 }
-lifetimes!(Static, Region, Register, Heap);
+lifetimes!(
+    Static => HeldLifetime::Static,
+    Region => HeldLifetime::Region,
+    Register => HeldLifetime::Register,
+    Heap => HeldLifetime::Heap,
+);
 
 /// A value of lifetime `Self` may be stored into a home of lifetime `D`. A static or arena value may be held by any
 /// home (static data is a root, the arena is traced). A region value is held only by its own activation's homes: a
@@ -129,6 +139,38 @@ impl<L: Lifetime> Proof<L> {
     /// The function and pc of the instruction that makes the record, where one makes it.
     pub fn origin(&self) -> Option<(u32, u32)> {
         self.origin
+    }
+
+    /// The handle of a record this proof places, holding its `word`. Only a proof makes a handle, so a handle's
+    /// lifetime is the one the solve proved for its site.
+    pub fn alloc<W>(&self, word: W) -> Alloc<L, W> {
+        Alloc { word, proof: *self }
+    }
+}
+
+/// A record's word at lifetime `L`: the one typed handle a backend holds for an allocated site. The fields are private
+/// and the only maker is `Proof::<L>::alloc`, so a handle exists only where its proof was made by `plans`. Its `held` is
+/// the marker's `HELD`, so a handle's lifetime is the one its proof carries and no second copy of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Alloc<L: Lifetime, W> {
+    word: W,
+    proof: Proof<L>,
+}
+
+impl<L: Lifetime, W> Alloc<L, W> {
+    /// The word the record is addressed by.
+    pub fn word(self) -> W {
+        self.word
+    }
+
+    /// The lifetime the record's proof gave it, as the data a row carries (`HeldLifetime`).
+    pub fn held(&self) -> HeldLifetime {
+        L::HELD
+    }
+
+    /// The site the record's proof places.
+    pub fn site(&self) -> Site {
+        self.proof.site()
     }
 }
 
