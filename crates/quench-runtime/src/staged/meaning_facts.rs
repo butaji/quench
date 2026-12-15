@@ -1,6 +1,7 @@
 //! Staged queries the facts tier code asks instead of naming opcodes or matching `Operation` variants.
 //! The instruction queries read `meaning::means`, the operation queries test a decoded `Operation` the
-//! tier already holds, so the semantics own every variant the facts tier looks at.
+//! tier already holds, so the semantics own every variant the facts tier looks at. A decoded
+//! record's registers, constants and lookups are read here once, never from its raw fields.
 
 use super::meaning::{Meaning, means};
 pub use super::meaning_instructions::*;
@@ -9,9 +10,15 @@ use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
 use crate::bytecode::{Register, WideInstruction};
 
-mod operands;
+mod fields;
+mod flow;
+mod numbers;
+mod slots;
 mod value_body;
-pub use operands::*;
+pub use fields::*;
+pub use flow::*;
+pub use numbers::*;
+pub use slots::*;
 pub use value_body::{ValueStep, value_step};
 
 /// Whether `instruction` denotes a comparison jump (`CompareJump`, `JumpBinaryFalse`).

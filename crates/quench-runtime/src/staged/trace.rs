@@ -87,6 +87,18 @@ impl Machine for Trace {
     }
 }
 
+/// Trace methods that record one word: `fn name(args) = "format", exprs;` pushes the trace
+/// `format` (a word operand is written `w{n}`) and returns the fresh word it names.
+macro_rules! record {
+    ($(fn $name:ident($($arg:ident: $ty:ty),*) = $fmt:literal $(, $with:expr)*;)*) => {
+        $(
+            fn $name(&mut self, $($arg: $ty),*) -> u32 {
+                self.word(format!($fmt $(, $with)*))
+            }
+        )*
+    };
+}
+
 impl Stage for Trace {
     type Proof = ();
     type Cond = u32;
@@ -112,38 +124,29 @@ impl Stage for Trace {
             hole: Some(self.holes.len() as u32 - 1),
         }
     }
-    fn constant(&mut self, bits: u64) -> u32 {
-        self.word(format!("constant {bits:#x}"))
-    }
-    fn load_cell(&mut self, cell: LoadCell, _at: Access, base: u32, offset: i32) -> u32 {
-        self.word(format!("{} w{base}+{offset}", cell.name()))
-    }
-    fn load_site(&mut self, _at: Access, base: u32, offset: Imm) -> u32 {
-        self.word(format!("load_site w{base}+{}", Self::operand(offset)))
-    }
-    fn load_table(&mut self, _at: Access, address: u32) -> u32 {
-        self.word(op("load_table", &[address]))
-    }
-    fn imm_word(&mut self, imm: Imm) -> u32 {
-        self.word(format!("imm {}", Self::operand(imm)))
-    }
-    fn mul_imm(&mut self, a: u32, imm: impl Into<Imm>) -> u32 {
-        self.word(format!("mul_imm w{a} {}", Self::operand(imm.into())))
-    }
-    fn sar32_imm(&mut self, a: u32, shift: u32) -> u32 {
-        self.word(format!("sar32_imm w{a} {shift}"))
-    }
-    fn store_gate(&mut self, space: super::StagedRecordSpace, record_id: u32, value: u32) -> u32 {
-        self.word(format!("store_gate {space:?} w{record_id} w{value}"))
-    }
-    fn immediate_store_open(&mut self) -> u32 {
-        self.word("immediate_store_open".to_string())
-    }
-    fn ult(&mut self, a: u32, b: u32) -> u32 {
-        self.word(op("ult", &[a, b]))
-    }
-    fn eq(&mut self, a: u32, b: u32) -> u32 {
-        self.word(op("eq", &[a, b]))
+    record! {
+        fn constant(bits: u64) = "constant {bits:#x}";
+        fn load_cell(cell: LoadCell, _at: Access, base: u32, offset: i32) = "{} w{base}+{offset}", cell.name();
+        fn load_site(_at: Access, base: u32, offset: Imm) = "load_site w{base}+{}", Self::operand(offset);
+        fn load_table(_at: Access, address: u32) = "load_table w{address}";
+        fn imm_word(imm: Imm) = "imm {}", Self::operand(imm);
+        fn mul_imm(a: u32, imm: impl Into<Imm>) = "mul_imm w{a} {}", Self::operand(imm.into());
+        fn sar32_imm(a: u32, shift: u32) = "sar32_imm w{a} {shift}";
+        fn store_gate(space: super::StagedRecordSpace, record_id: u32, value: u32) = "store_gate {space:?} w{record_id} w{value}";
+        fn immediate_store_open() = "immediate_store_open";
+        fn ult(a: u32, b: u32) = "ult w{a} w{b}";
+        fn eq(a: u32, b: u32) = "eq w{a} w{b}";
+        fn uextend32(a: u32) = "uextend32 w{a}";
+        fn select(cond: u32, then: u32, otherwise: u32) = "select w{cond} w{then} w{otherwise}";
+        fn f64_from_bits(bits: u32) = "f64_from_bits w{bits}";
+        fn box_number(number: super::Float64<u32>) = "box_number w{}", number.word();
+        fn box_float(number: super::Float64<u32>) = "box_float w{}", number.word();
+        fn clamp_u8(a: u32) = "clamp_u8 w{a}";
+        fn not(cond: u32) = "not w{cond}";
+        fn any(a: u32, b: u32) = "any w{a} w{b}";
+        fn pick(cond: u32, then: u32, otherwise: u32) = "pick w{cond} w{then} w{otherwise}";
+        fn number_truthy(bits: u32) = "number_truthy w{bits}";
+        fn shape_in(shape: ShapeId, shapes: &[ShapeId]) = "shape_in w{shape} {shapes:?}";
     }
     /// The body is recorded once, over fresh carried words, and its exits are fresh words too.
     fn loop_words<const N: usize>(
@@ -157,42 +160,9 @@ impl Stage for Trace {
         self.ops.push(format!("loop_back w{go_on} {next:?}"));
         std::array::from_fn(|index| self.word(format!("loop_exit {index} of {carried:?}")))
     }
-    fn uextend32(&mut self, a: u32) -> u32 {
-        self.word(op("uextend32", &[a]))
-    }
-    fn select(&mut self, cond: u32, then: u32, otherwise: u32) -> u32 {
-        self.word(op("select", &[cond, then, otherwise]))
-    }
     fn store_cell(&mut self, cell: StoreCell, _at: Access, base: u32, offset: i32, value: u32) {
         self.ops
             .push(format!("{} w{base}+{offset} w{value}", cell.name()));
-    }
-    fn f64_from_bits(&mut self, bits: u32) -> u32 {
-        self.word(op("f64_from_bits", &[bits]))
-    }
-    fn box_number(&mut self, number: super::Float64<u32>) -> u32 {
-        self.word(op("box_number", &[number.word()]))
-    }
-    fn box_float(&mut self, number: super::Float64<u32>) -> u32 {
-        self.word(op("box_float", &[number.word()]))
-    }
-    fn clamp_u8(&mut self, a: u32) -> u32 {
-        self.word(op("clamp_u8", &[a]))
-    }
-    fn not(&mut self, cond: u32) -> u32 {
-        self.word(op("not", &[cond]))
-    }
-    fn any(&mut self, a: u32, b: u32) -> u32 {
-        self.word(op("any", &[a, b]))
-    }
-    fn pick(&mut self, cond: u32, then: u32, otherwise: u32) -> u32 {
-        self.word(op("pick", &[cond, then, otherwise]))
-    }
-    fn number_truthy(&mut self, bits: u32) -> u32 {
-        self.word(op("number_truthy", &[bits]))
-    }
-    fn shape_in(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
-        self.word(format!("shape_in w{shape} {shapes:?}"))
     }
     fn shape_in_site(&mut self, shape: ShapeId, shapes: &[ShapeId]) -> u32 {
         let mut found = None;
