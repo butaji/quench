@@ -1,7 +1,8 @@
 //! `node:test`'s module exports: the `test` function carrying its variants, hooks and `mock`,
 //! the bootstrap of the root test, and `run({ files })`, which streams `--test` reports.
+use crate::modules::host_members::define_data;
 use super::*;
-use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{install_members, Attr, Attrs, Key, Member};
 
 /// The registration function of each `FACTORIES` tag, created as `node:test` names it.
 fn registration_factories(c: &mut Context<'_>) -> Result<Vec<(&'static str, RootId)>, RootedError> {
@@ -46,15 +47,11 @@ fn attach_variants(
         for variant in ["skip", "todo", "only"] {
             let value = factory_named(factories, &format!("{prefix}.{variant}"))?;
             let install_key = c.string_rooted(variant);
-            install_members(
+            define_data(
                 c,
                 base,
-                &[Member::Data(
-                    Key::Rooted(install_key),
-                    DataValue::Capture(0),
-                )],
+                &[(Key::Rooted(install_key), value)],
                 Attrs::ENUMERABLE,
-                &[value],
             )?;
         }
     }
@@ -72,16 +69,7 @@ fn attach_hooks(c: &mut Context<'_>, test: RootId) -> Result<(), RootedError> {
             data,
         )?;
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            test,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[hook],
-        )?;
+        define_data(c, test, &[(Key::Rooted(install_key), hook)], Attrs::ENUMERABLE)?;
     }
     Ok(())
 }
@@ -134,16 +122,7 @@ pub(crate) fn module(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         ("test", test),
     ] {
         let install_key = c.string_rooted(name);
-        install_members(
-            c,
-            test,
-            &[Member::Data(
-                Key::Rooted(install_key),
-                DataValue::Capture(0),
-            )],
-            Attrs::ENUMERABLE,
-            &[value],
-        )?;
+        define_data(c, test, &[(Key::Rooted(install_key), value)], Attrs::ENUMERABLE)?;
     }
     attach_mock_getter(c, test, undefined)?;
     Ok(test)
@@ -305,13 +284,7 @@ fn readable_stream(c: &mut Context<'_>) -> Result<RootId, RootedError> {
     let readable = get(c, stream, "Readable")?;
     let options = c.object_rooted()?;
     let yes = c.boolean(true);
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("objectMode"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[yes],
-    )?;
+    define_data(c, options, &[(Key::Name("objectMode"), yes)], Attrs::ENUMERABLE)?;
     let undefined = c.undefined();
     let read = function(
         c,
@@ -319,13 +292,7 @@ fn readable_stream(c: &mut Context<'_>) -> Result<RootId, RootedError> {
         "read",
         undefined,
     )?;
-    install_members(
-        c,
-        options,
-        &[Member::Data(Key::Name("read"), DataValue::Capture(0))],
-        Attrs::ENUMERABLE,
-        &[read],
-    )?;
+    define_data(c, options, &[(Key::Name("read"), read)], Attrs::ENUMERABLE)?;
     c.construct_rooted(readable, readable, &[options])
 }
 
