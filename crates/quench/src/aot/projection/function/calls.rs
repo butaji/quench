@@ -10,9 +10,10 @@ use super::Signature;
 use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
+use quench_runtime::staged::edge_checks::EdgeTest;
 use quench_runtime::staged::lifetime::Passable;
 use quench_runtime::staged::proofs::RowFacts;
-use quench_runtime::staged::proofs::{Exit, Target};
+use quench_runtime::staged::proofs::{Exit, RepProof, Target};
 use quench_runtime::staged::thrown::Thrown;
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -71,22 +72,78 @@ impl Definer<'_, '_, '_> {
         if matches!(exit, Exit::Throws(_)) && self.in_try(pc) {
             return Err(Missing::InTry);
         }
-        self.edge_tests(pc)?;
         let (number, signature) = self.module.declared[callee as usize]
             .clone()
             .ok_or(Missing::CalleeNotReached)?;
         let declared = Declared { number, signature, exit };
         let arguments = self.passables(arguments)?;
+        if !self.edge_tests(pc, &arguments, before)? {
+            return Ok(false);
+        }
         self.invoke(pc, site, declared, &arguments, before)
     }
 
-    /// Refuses a call at `pc` the closed solve tests (`EdgeCheck`). The test raises a TypeError on mismatch,
-    /// which no lowered row does, so no test is emitted: the function keeps the interpreter's checks.
-    fn edge_tests(&self, pc: usize) -> Result<(), Missing> {
-        match self.proven(|proofs| proofs.edge_check_at(self.index, pc)) {
-            Some(check) => Err(Missing::EdgeTest { argument: check.argument() }),
-            None => Ok(()),
+    /// Emits the one test the closed solve proves of the call at `pc` (`EdgeCheck`): the tested argument must hold its
+    /// declared languages, else a cold path raises the TypeError. The callee emits nothing. Returns whether control
+    /// falls into the call: a test that always raises ends the row.
+    fn edge_tests(&mut self, pc: usize, passed: &[Passed], before: &RowFacts) -> Result<bool, Missing> {
+        let Some(check) = self.proven(|proofs| proofs.edge_check_at(self.index, pc)) else {
+            return Ok(true);
+        };
+        let argument = check.argument();
+        let (register, _) = *passed.get(usize::from(argument)).ok_or(Missing::UnpassedParameter)?;
+        let rep = self.edge_rep(pc, register)?.ok_or(Missing::UntestedEdge { argument })?;
+        match check.test(rep) {
+            EdgeTest::Holds => Ok(true),
+            EdgeTest::Never => {
+                self.raise_type_error();
+                Ok(false)
+            }
+            EdgeTest::WordIn(words) => {
+                let word = self.operand(Operand::register(register), Rep::Word, before)?;
+                self.test_word(word, &words);
+                Ok(true)
+            }
+            EdgeTest::Untested => Err(Missing::UntestedEdge { argument }),
         }
+    }
+
+    /// The representation the solve proves of register `register` at `pc`; `None` where no path reaches the row.
+    fn edge_rep(&self, pc: usize, register: Register) -> Result<Option<RepProof>, Missing> {
+        self.proven(|proofs| proofs.rep_at(self.index, pc, register))
+            .map_err(|why| Missing::Representation(why.to_string()))
+    }
+
+    /// Continues where the word `word` is one of `words`, else on a cold path that raises the TypeError.
+    fn test_word(&mut self, word: ir::Value, words: &[i64]) {
+        let pass = self.builder.create_block();
+        let fail = code::cold_block(self.builder);
+        self.branch_word_in(word, words, (pass, fail));
+        self.builder.switch_to_block(fail);
+        self.raise_type_error();
+        self.builder.switch_to_block(pass);
+    }
+
+    /// Branches to `pass` where `word` is one of `words` (a chain of compares, the last one to `fail`), else to `fail`.
+    fn branch_word_in(&mut self, word: ir::Value, words: &[i64], (pass, fail): (ir::Block, ir::Block)) {
+        let Some((last, rest)) = words.split_last() else {
+            code::jump(self.builder, fail, &[]);
+            return;
+        };
+        for &bits in rest {
+            let is = code::word_is(self.builder, word, bits);
+            let next = self.builder.create_block();
+            code::branch(self.builder, is, pass, next);
+            self.builder.switch_to_block(next);
+        }
+        let is = code::word_is(self.builder, word, *last);
+        code::branch(self.builder, is, pass, fail);
+    }
+
+    /// Raises the TypeError of a failed edge test: the type-error edge, which never returns.
+    fn raise_type_error(&mut self) {
+        self.edge(Edge::TypeError, &[]);
+        code::unreachable(self.builder);
     }
 
     /// The call of a declared function, passed by its signature, whose result the call's site takes.

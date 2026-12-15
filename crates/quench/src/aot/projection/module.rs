@@ -66,6 +66,8 @@ support_edges! {
     TimeValue => ("quench_time_value", &[], &[types::F64]),
     Sites => ("quench_sites", &[WORD, WORD], &[]),
     Throw => ("quench_throw", &[WORD, types::I32], &[]),
+    // Raises the TypeError of a call edge's failed test (`EdgeTest::WordIn`, `EdgeTest::Never`): it never returns.
+    TypeError => ("quench_type_error", &[], &[]),
 }
 
 /// The address of the image's data symbol.
