@@ -3,6 +3,7 @@
 //! the projection lacks, and its `Display` is the text the `.refused` file and the Jones verdict carry.
 use quench_layers::engine::closed::Rep;
 use quench_runtime::bytecode::{Decoder, Op, Register};
+use quench_runtime::staged::lifetime::HeldLifetime;
 use std::fmt;
 
 /// Why a function's rows refuse it: the fact a row lacks, or the one a whole function lacks.
@@ -62,6 +63,11 @@ pub enum Missing {
     Place { name: String, why: String },
     /// A field of a record kept in variables that its allocation declared no variable for.
     NoRegisterField { name: String },
+    /// A field store whose value's lifetime the object's home may not hold (`StoreProof`).
+    StoreHome { name: String },
+    /// A record of lifetime `held` that the row would let leave its activation via `via` (a return, a call argument, a
+    /// constructed receiver), where the solve's answer does not permit it (`HeldLifetime::returnable` and `passable`).
+    Escapes { via: &'static str, held: HeldLifetime },
     /// Parameter `at` whose representation the solve cannot give.
     Parameter { at: usize, why: Box<Missing> },
     /// The return whose representation the solve cannot give.
@@ -109,6 +115,8 @@ impl fmt::Display for Missing {
             Self::NoWordField { name } => write!(f, "a field that keeps no word used as one (`{name}`)"),
             Self::Place { name, why } => write!(f, "{why} (`{name}`)"),
             Self::NoRegisterField { name } => write!(f, "a field no variable of its record holds (`{name}`)"),
+            Self::StoreHome { name } => write!(f, "a store its object's home may not hold (`{name}`)"),
+            Self::Escapes { via, held } => write!(f, "a {held:?} record leaving its activation by {via}"),
             Self::Parameter { at, why } => write!(f, "parameter {at}: {why}"),
             Self::Return(why) => write!(f, "its return: {why}"),
             Self::Instruction { op, why } => write!(f, "{op:?}: {why}"),

@@ -14,7 +14,10 @@
 //! (`quench/src/aot/replay_support/collector.rs`, `Heap::mark_stack`), as it marks a value spilled to a register.
 
 mod containment;
+mod held;
 mod register;
+
+pub use held::{HeldLifetime, Passable, Returnable, StoreProof};
 
 use super::Allocation;
 use super::abstract_flow::Solved;

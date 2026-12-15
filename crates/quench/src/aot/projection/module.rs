@@ -274,10 +274,10 @@ pub(super) fn object(closed: &Closed, target: &NativeTarget) -> Result<Vec<u8>, 
     let mut stage = (entry.realm)(&entry.path);
     let roots = roots(&set, closed.files().len());
     let solved = solve(&mut stage, &set, &roots);
-    import_stores(&Proofs::of(&stage, &solved))?;
     let storage = Storage::of(&stage, &solved).map_err(Rule::Storage)?;
     let placed = |site: u32, atom: u32| matches!(storage.place(&[site], atom), Ok(Some(_)));
     let plans = lifetime::plans(Some(&set), &stage, &solved, &placed);
+    import_stores(&Proofs::of(&stage, &solved, &plans))?;
     let unit = Unit {
         image: &image,
         set: &set,
@@ -382,7 +382,7 @@ fn import_stores(proofs: &Proofs<'_>) -> Result<(), ProgramRefusal> {
 /// The temperature the solve proves of body `index` (`Proofs::frequency`).
 fn temperature_of(unit: &Unit<'_>, index: u32) -> Temperature {
     let stage = unit.stage();
-    temperature::of(&Proofs::of(&stage, &unit.solved), index)
+    temperature::of(&Proofs::of(&stage, &unit.solved, &unit.plans), index)
 }
 
 /// `main` of several files: each root's body in initialization order, then status zero. A root's body returns status

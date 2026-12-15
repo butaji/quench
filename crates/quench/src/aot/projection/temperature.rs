@@ -40,7 +40,8 @@ mod tests {
         let set = ProgramSet::new(vec![&program]).expect("one file has one key rule");
         let mut stage = super::super::node_realm("temperature.mjs");
         let solved = super::super::module::solve(&mut stage, &set, &[0]);
-        let proofs = Proofs::of(&stage, &solved);
+        let plans = quench_runtime::staged::lifetime::plans(Some(&set), &stage, &solved, &|_: u32, _: u32| false);
+        let proofs = Proofs::of(&stage, &solved, &plans);
         let named = (0..program.function_count())
             .filter_map(|index| Some((name_of(&program, index)?, of(&proofs, index as u32))))
             .collect();

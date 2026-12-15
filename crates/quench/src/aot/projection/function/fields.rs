@@ -13,7 +13,7 @@ use quench_layers::engine::closed_code::{self as code, ir, ir::types};
 use quench_runtime::bytecode::{Operand, Register, WideInstruction};
 use quench_runtime::staged::abstract_frame::{Access, Snapshot};
 use quench_runtime::staged::abstract_stage::Site;
-use quench_runtime::staged::lifetime::{Placed, Placement};
+use quench_runtime::staged::lifetime::{Placed, Placement, StoreProof};
 use quench_runtime::staged::proofs::{Constructed, Proofs};
 use quench_runtime::staged::sealed::Held;
 
@@ -29,7 +29,7 @@ impl Definer<'_, '_, '_> {
     ) -> Result<(Option<FieldAt>, Option<StoreAt>), Missing> {
         let module = self.module;
         let stage = module.stage();
-        let Some(field) = Proofs::of(&stage, &module.solved).field_at(self.index, pc) else {
+        let Some(field) = Proofs::of(&stage, &module.solved, &module.plans).field_at(self.index, pc) else {
             return Ok((None, None));
         };
         let (atom, access) = (field.atom(), field.access());
@@ -49,7 +49,10 @@ impl Definer<'_, '_, '_> {
             .map_err(|why| Missing::Place { name: name(), why })?;
         match (access, place) {
             (Access::Read(..), Some(place)) => Ok((Some(FieldAt::Sealed(place)), None)),
-            (Access::Store(_), Some(place)) => Ok((None, Some(StoreAt::Sealed(place)))),
+            (Access::Store(_), Some(place)) => {
+                let proof = self.stored(pc, atom)?;
+                Ok((None, Some(StoreAt::Sealed(place, proof))))
+            }
             (Access::Store(value), None)
                 if homes::proven_rep(self.proven(|proofs| proofs.rep_at(self.index, pc, value)))?
                     == Some(Rep::Static) =>
@@ -67,7 +70,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn element_plans(&self, pc: usize) -> Result<ElementPlans, String> {
         let module = self.module;
         let stage = module.stage();
-        let Some(element) = Proofs::of(&stage, &module.solved).element_at(self.index, pc) else {
+        let Some(element) = Proofs::of(&stage, &module.solved, &module.plans).element_at(self.index, pc) else {
             return Ok((None, None, None));
         };
         let place = module
@@ -144,7 +147,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn allocate(&mut self, pc: usize, result: Register) -> Result<Emitted, Missing> {
         let module = self.module;
         let stage = module.stage();
-        let site = Proofs::of(&stage, &module.solved)
+        let site = Proofs::of(&stage, &module.solved, &module.plans)
             .constructed_at(self.index, pc, result)
             .map_err(|why| match why {
                 Constructed::Unread => Missing::Unread,
@@ -190,7 +193,7 @@ impl Definer<'_, '_, '_> {
     pub(super) fn register_field(&mut self, pc: usize, before: &Snapshot) -> Result<bool, Missing> {
         let module = self.module;
         let stage = module.stage();
-        let Some(field) = Proofs::of(&stage, &module.solved).field_at(self.index, pc) else {
+        let Some(field) = Proofs::of(&stage, &module.solved, &module.plans).field_at(self.index, pc) else {
             return Ok(false);
         };
         // The site a field base names, where that site's records are kept in variables: its base names no other site.
@@ -206,6 +209,8 @@ impl Definer<'_, '_, '_> {
                 self.write(destination, value, rep, before)?;
             }
             Access::Store(source) => {
+                // The field's variable takes the value only where the value's lifetime may live in a register home.
+                let _proof = self.stored(pc, atom)?;
                 let (builder, mut homes) = self.registers(before);
                 let (word, held) = homes
                     .read(builder, Operand::register(source))
@@ -215,6 +220,14 @@ impl Definer<'_, '_, '_> {
             }
         }
         Ok(true)
+    }
+
+    /// The proof that the field store at `pc` may hold its value in its object's home (`Proofs::store_proof`): a
+    /// refusal where the rule refuses it.
+    fn stored(&self, pc: usize, atom: u32) -> Result<StoreProof, Missing> {
+        self.proven(|proofs| proofs.store_proof(self.index, pc)).ok_or_else(|| Missing::StoreHome {
+            name: self.module.atom_name(atom).to_owned(),
+        })
     }
 
     /// The variable and representation holding field `atom` of `site`'s record (`declare_fields`).

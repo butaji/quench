@@ -8,6 +8,7 @@ use super::abstract_frame::{Access, Effect, Slot, Snapshot, TextPart, text_word}
 use super::abstract_host::Input;
 use super::abstract_stage::{Abstract, Site};
 use super::closed_numbers::Absent;
+use super::lifetime::{HeldLifetime, Placed, StoreProof};
 use crate::bytecode::{Function, Operand, Register, WideInstruction, unfold};
 use crate::typed_ir::Type;
 use crate::ValueType;
@@ -16,11 +17,13 @@ mod rep;
 pub use rep::{HeldClass, RepProof, RepRefusal, RepResult, rep_of_slot};
 use rep::held_class_of;
 
-/// The solve of a program: its stage's facts and each reached body's solve, by global function id.
+/// The solve of a program: its stage's facts, each reached body's solve by global function id, and the placement
+/// proof of each site (`lifetime::plans`), indexed by site.
 #[derive(Clone, Copy)]
 pub struct Proofs<'a> {
     stage: &'a Abstract,
     bodies: &'a [Option<Solved>],
+    plans: &'a [Placed],
 }
 
 /// What the solve proves of the call a row makes (`Effect`'s call families), in the lowering's terms.
@@ -148,9 +151,9 @@ impl<'a> Element<'a> {
 }
 
 impl<'a> Proofs<'a> {
-    /// The view of a program's solve: its stage and its bodies' solves, in global function order.
-    pub fn of(stage: &'a Abstract, bodies: &'a [Option<Solved>]) -> Self {
-        Self { stage, bodies }
+    /// The view of a program's solve: its stage, its bodies' solves in global function order, and its placements.
+    pub fn of(stage: &'a Abstract, bodies: &'a [Option<Solved>], plans: &'a [Placed]) -> Self {
+        Self { stage, bodies, plans }
     }
 
     fn body(&self, function: u32) -> Option<&'a Solved> {
@@ -283,6 +286,39 @@ impl<'a> Proofs<'a> {
     pub fn rep_normal(&self, function: u32, pc: usize, instruction: WideInstruction, register: Register) -> RepResult {
         let normal = self.body(function).and_then(|solved| solved.normal_result(pc, instruction, register));
         normal.map_or(Ok(None), |slot| rep_of_slot(self.stage, slot))
+    }
+
+    /// The join of the placements of `sites`: the lifetime a value naming them may hold. A site with no placement is
+    /// `Mixed`, which no escape or home accepts.
+    fn sites_lifetime(&self, sites: &[Site]) -> HeldLifetime {
+        sites.iter().fold(HeldLifetime::Unallocated, |held, &site| {
+            held.join(self.plans.get(site as usize).map_or(HeldLifetime::Mixed, HeldLifetime::of))
+        })
+    }
+
+    /// The lifetime of the value register `register` holds before row `pc` of `function`. `Unallocated` where no path
+    /// reaches the row, since then the register holds nothing.
+    pub fn lifetime_at(&self, function: u32, pc: usize, register: Register) -> HeldLifetime {
+        self.slot(function, pc, register).map_or(HeldLifetime::Unallocated, |slot| self.sites_lifetime(self.stage.sites(slot.value)))
+    }
+
+    /// The lifetime of the value `function` returns, over all its returns (`Solved::returned`).
+    pub fn lifetime_returned(&self, function: u32) -> HeldLifetime {
+        self.body(function).map_or(HeldLifetime::Unallocated, |solved| {
+            self.sites_lifetime(self.stage.sites(solved.returned.value))
+        })
+    }
+
+    /// The proof that the field store at row `pc` of `function` may hold its value in its object's home: the value's
+    /// lifetime against the lifetime of the sites the object names. `None` where the row is not a store, or the rule
+    /// refuses it.
+    pub fn store_proof(&self, function: u32, pc: usize) -> Option<StoreProof> {
+        let Effect::Field { base, access: Access::Store(value), .. } = self.effect(function, pc)? else {
+            return None;
+        };
+        let held = self.lifetime_at(function, pc, value);
+        let home = self.sites_lifetime(self.stage.sites(base.value));
+        StoreProof::new(held, home)
     }
 
     /// The class of the value register `register` holds before row `pc` of `function`.

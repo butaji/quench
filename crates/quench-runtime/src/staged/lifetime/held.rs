@@ -1,0 +1,128 @@
+//! What a register's value may be, in lifetimes, as the solve proves it: the join of the lifetimes of the sites it may
+//! name (`Proofs::lifetime_at`). The three sealed tokens built from it are the only way a lowering may let a value
+//! leave its activation or enter a home: `Returnable` (a return), `Passable` (a call argument or receiver), and
+//! `StoreProof` (a field store, the value's lifetime against its object's home).
+//!
+//! The lattice is `Unallocated` (no site: a number, a string, a value the build holds whole) below `Static` and
+//! `Heap` (with `Static` below `Heap`), and `Region` and `Register` each join only with themselves. Any other join is
+//! `Mixed`, which no home or escape accepts.
+
+use super::Placed;
+
+/// The lifetime a register's value may have: the join of its sites' lifetimes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldLifetime {
+    /// Names no allocation site: a value no record backs.
+    Unallocated,
+    /// Every site is `Static`.
+    Static,
+    /// Every site is `Heap`, or `Static` and `Heap` both.
+    Heap,
+    /// Every site is `Region`: the activation's stack frame.
+    Region,
+    /// Every site is `Register`: no memory, its fields are variables.
+    Register,
+    /// A join no single home takes: a region or register record may be among its sites with another lifetime.
+    Mixed,
+}
+
+/// The proof that a value may be returned: its record outlives the activation that returns it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Returnable(HeldLifetime);
+
+/// The proof that a value may be passed to a callee. A `Region` record is not passed: the solve proves no per-parameter
+/// confinement, so no call receives one (`HeldLifetime::passable`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Passable(HeldLifetime);
+
+/// The proof that a value may be stored into a home: `value.may_hold(home)`, the runtime form of `Holds<D>`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StoreProof {
+    value: HeldLifetime,
+    home: HeldLifetime,
+}
+
+impl HeldLifetime {
+    /// The lifetime one site's placement proves.
+    pub fn of(placed: &Placed) -> Self {
+        match placed {
+            Placed::Static(_) => Self::Static,
+            Placed::Region(_) => Self::Region,
+            Placed::Register(_) => Self::Register,
+            Placed::Heap(_) => Self::Heap,
+        }
+    }
+
+    /// The least lifetime holding both `self` and `other`.
+    pub fn join(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Unallocated, held) | (held, Self::Unallocated) => held,
+            (a, b) if a == b => a,
+            (Self::Static, Self::Heap) | (Self::Heap, Self::Static) => Self::Heap,
+            _ => Self::Mixed,
+        }
+    }
+
+    /// The return proof: a value whose record outlives its activation. `Region`, `Register` and `Mixed` have none.
+    pub fn returnable(self) -> Option<Returnable> {
+        match self {
+            Self::Unallocated | Self::Static | Self::Heap => Some(Returnable(self)),
+            Self::Region | Self::Register | Self::Mixed => None,
+        }
+    }
+
+    /// The argument proof: a value a callee may receive. `Region` is refused, since no solver fact confines a region
+    /// record to its callee's parameter. `Register` has no word, and `Mixed` may hold one.
+    pub fn passable(self) -> Option<Passable> {
+        match self {
+            Self::Unallocated | Self::Static | Self::Heap => Some(Passable(self)),
+            Self::Region | Self::Register | Self::Mixed => None,
+        }
+    }
+
+    /// Whether a value of this lifetime may be stored into a home of lifetime `home` (the runtime form of `Holds`).
+    fn may_hold(self, home: Self) -> bool {
+        match self {
+            Self::Unallocated | Self::Static | Self::Heap => home.is_home(),
+            Self::Region => matches!(home, Self::Region | Self::Register),
+            Self::Register | Self::Mixed => false,
+        }
+    }
+
+    /// Whether this is a lifetime a home can have: a record's words live there.
+    fn is_home(self) -> bool {
+        matches!(self, Self::Static | Self::Heap | Self::Region | Self::Register)
+    }
+}
+
+impl Returnable {
+    /// The lifetime the returned value holds.
+    pub fn held(self) -> HeldLifetime {
+        self.0
+    }
+}
+
+impl Passable {
+    /// The lifetime the passed value holds.
+    pub fn held(self) -> HeldLifetime {
+        self.0
+    }
+}
+
+impl StoreProof {
+    /// The proof of a store of a value of lifetime `value` into a home of lifetime `home`, where the rule allows it.
+    /// Built only by the solve's `Proofs::store_proof`.
+    pub(in crate::staged) fn new(value: HeldLifetime, home: HeldLifetime) -> Option<Self> {
+        (home.is_home() && value.may_hold(home)).then_some(Self { value, home })
+    }
+
+    /// The lifetime of the stored value.
+    pub fn value(self) -> HeldLifetime {
+        self.value
+    }
+
+    /// The lifetime of the home the value is stored into.
+    pub fn home(self) -> HeldLifetime {
+        self.home
+    }
+}

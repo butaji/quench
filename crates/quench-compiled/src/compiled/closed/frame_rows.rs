@@ -309,7 +309,7 @@ impl<H: Homes> staged::AllocationFrame<Emit<'_, '_>> for ClosedFrame<'_, H> {
         _allocation: staged::Allocation,
         _proof: EmitProof,
     ) -> Option<ir::Value> {
-        let word = self.plans.allocated?;
+        let word = self.plans.allocated?.word();
         self.homes
             .write(stage.builder, destination, word, Rep::Word);
         Some(word)

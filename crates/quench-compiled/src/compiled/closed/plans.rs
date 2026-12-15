@@ -11,12 +11,38 @@ pub enum FieldAt {
     Known(Option<(ir::Value, Rep)>),
 }
 
-/// Where a field store of the running instruction goes: a sealed record's place, or nowhere (a store
-/// the build made, a prototype's method).
+/// Where a field store of the running instruction goes: a sealed record's place, with the proof that its value's
+/// lifetime may be held by the record's home (`StoreProof`, built by the solve's `Proofs::store_proof`), or nowhere (a
+/// store the build made, a prototype's method).
 #[derive(Debug, Clone, Copy)]
 pub enum StoreAt {
-    Sealed(staged::sealed::Place),
+    Sealed(staged::sealed::Place, staged::lifetime::StoreProof),
     Folded,
+}
+
+/// A record the lowering emitted for the running instruction: its word, and the lifetime its placement proof gave it.
+/// Built by the lowering from a `Placed` proof only, so the word is never an unproven record's.
+#[derive(Debug, Clone, Copy)]
+pub struct AllocatedRecord {
+    word: ir::Value,
+    held: staged::lifetime::HeldLifetime,
+}
+
+impl AllocatedRecord {
+    /// The record at `word`, whose lifetime its proof gave as `held`.
+    pub fn new(word: ir::Value, held: staged::lifetime::HeldLifetime) -> Self {
+        Self { word, held }
+    }
+
+    /// The word the record is addressed by.
+    pub fn word(self) -> ir::Value {
+        self.word
+    }
+
+    /// The lifetime the record's placement proof gave it.
+    pub fn held(self) -> staged::lifetime::HeldLifetime {
+        self.held
+    }
 }
 
 /// Where an element read of a closed array literal is: its word in the sealed array at the fixed index, at
@@ -181,9 +207,9 @@ pub struct ClosedPlans {
     pub slot: Option<SlotAt>,
     /// The row reads the closed function's `this`, an object the caller holds (`Homes::this`): `LoadThis`.
     pub this: bool,
-    /// The address of the array literal the instruction allocates, where the caller placed it (an arena or a
-    /// stack slot, by the literal's lifetime): the row's allocation is that word (`AllocationFrame::allocate_value`).
-    pub allocated: Option<ir::Value>,
+    /// The record the instruction allocates, where the caller placed it (an arena, a stack slot or a static image, by
+    /// the literal's lifetime): the row's allocation is that record's word (`AllocationFrame::allocate_value`).
+    pub allocated: Option<AllocatedRecord>,
     /// The element an indexed read reads (`ElementFrame::planned_element`).
     pub element_read: Option<ElementAt>,
     /// The element a literal's definition writes (`AllocationFrame::define_element`).
@@ -246,7 +272,7 @@ impl staged::property::PlanSource for ClosedPlans {
     }
     fn store_plan(&self, _site: u16) -> Option<staged::property::StorePlan<'_>> {
         Some(match self.store? {
-            StoreAt::Sealed(place) => staged::property::StorePlan::Sealed(place),
+            StoreAt::Sealed(place, _proof) => staged::property::StorePlan::Sealed(place),
             StoreAt::Folded => staged::property::StorePlan::Folded,
         })
     }

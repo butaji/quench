@@ -63,7 +63,7 @@ fn solved<'m>(module: &'m Unit<'_>, index: u32) -> Result<&'m Solved, Missing> {
 /// question, so the answer is an owned value (a decision), never a borrow of the solve.
 fn proven<T>(module: &Unit<'_>, query: impl FnOnce(&Proofs<'_>) -> T) -> T {
     let stage = module.stage();
-    query(&Proofs::of(&stage, &module.solved))
+    query(&Proofs::of(&stage, &module.solved, &module.plans))
 }
 
 /// Each register's representation over function `index`: the join of what every definition of it leaves in it
@@ -355,7 +355,8 @@ impl<'f> Definer<'_, '_, 'f> {
         let falls = self.step(pc, instruction, before)?;
         if returning {
             let after = before.returned.as_deref().ok_or(Missing::NoReturnValue)?;
-            self.ret(instruction.result_register(), after)?;
+            let returnable = self.returned_value()?;
+            self.ret(instruction.result_register(), returnable, after)?;
             return Ok(false);
         }
         Ok(falls)
@@ -417,7 +418,7 @@ impl<'f> Definer<'_, '_, 'f> {
         };
         let named = self.proven(|proofs| proofs.field_at(self.index, pc).map(|access| access.atom()));
         Ok(ClosedPlans {
-            allocated: made.map(Emitted::word),
+            allocated: made.map(Emitted::record),
             named,
             slot: self.environment_plan(before.effect)?,
             environment: true,

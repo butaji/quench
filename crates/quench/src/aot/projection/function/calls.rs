@@ -1,14 +1,17 @@
 //! The calls a function's rows decode, realized as direct calls of closed functions and as constructions. What a call
-//! is and how its callee leaves are the solve's sealed answers (`Proofs::target_at`, `Proofs::exit_of`).
+//! is and how its callee leaves are the solve's sealed answers (`Proofs::target_at`, `Proofs::exit_of`). A call passes
+//! each argument, and its receiver, only with the `Passable` proof that the value may leave the activation
+//! (`HeldLifetime::passable`).
 use super::super::module::Edge;
 use super::super::refusal::Missing;
 use super::allocated::Emitted;
 use super::{Definer, solved};
 use super::Signature;
-use quench_layers::engine::closed::Rep;
+use quench_layers::engine::closed::{AllocatedRecord, Rep};
 use quench_layers::engine::closed_code::{self as code, ir};
 use quench_runtime::bytecode::{Operand, Register};
 use quench_runtime::staged::abstract_frame::Snapshot;
+use quench_runtime::staged::lifetime::Passable;
 use quench_runtime::staged::proofs::{Exit, Target};
 use quench_runtime::staged::{Invocation, Receiver};
 
@@ -18,6 +21,9 @@ struct Declared {
     signature: Signature,
     exit: Exit,
 }
+
+/// An argument register with the proof its value may be passed to the callee.
+type Passed = (Register, Passable);
 
 impl Definer<'_, '_, '_> {
     /// The call a row decoded, realized: a host edge the build knows, or a direct call of the
@@ -65,7 +71,8 @@ impl Definer<'_, '_, '_> {
             .clone()
             .ok_or(Missing::CalleeNotReached)?;
         let declared = Declared { number, signature, exit };
-        self.invoke(pc, site, declared, arguments, before)
+        let arguments = self.passables(arguments)?;
+        self.invoke(pc, site, declared, &arguments, before)
     }
 
     /// Refuses a call at `pc` the closed solve tests (`EdgeCheck`). The test raises a TypeError on mismatch,
@@ -84,7 +91,7 @@ impl Definer<'_, '_, '_> {
         pc: usize,
         site: Invocation,
         declared: Declared,
-        arguments: impl Iterator<Item = Register> + Clone,
+        arguments: &[Passed],
         before: &Snapshot,
     ) -> Result<bool, Missing> {
         let Declared { number, signature, exit } = declared;
@@ -92,7 +99,7 @@ impl Definer<'_, '_, '_> {
             Receiver::Allocated => Some(self.allocate(pc, site.result)?),
             _ => None,
         };
-        let passed = self.pass(&signature, (site.receiver, constructed.map(Emitted::word)), arguments, before)?;
+        let passed = self.pass(&signature, (site.receiver, constructed.map(Emitted::record)), arguments, before)?;
         let abi = self.module.image.abi(&signature);
         let reference = super::super::module::import(self.builder, number, abi);
         let results = code::call(self.builder, reference, &passed);
@@ -127,29 +134,51 @@ impl Definer<'_, '_, '_> {
             (None, None) => {}
         }
         if site.returns {
-            self.ret(site.result, before)?;
+            let returnable = self.returned_value()?;
+            self.ret(site.result, returnable, before)?;
             return Ok(false);
         }
         Ok(true)
     }
 
+    /// Each argument register with the proof its value may be passed, in argument order: a refusal where one may not.
+    fn passables(&self, registers: impl Iterator<Item = Register>) -> Result<Vec<Passed>, Missing> {
+        let mut passed = Vec::new();
+        for register in registers {
+            passed.push((register, self.passable_at(register)?));
+        }
+        Ok(passed)
+    }
+
+    /// The proof that the value register `register` of the row being defined may be passed to a callee.
+    fn passable_at(&self, register: Register) -> Result<Passable, Missing> {
+        let held = self.proven(|proofs| proofs.lifetime_at(self.index, self.row, register));
+        held.passable().ok_or(Missing::Escapes { via: "a call argument", held })
+    }
+
+    /// The arguments of a call, passed by the callee's signature: the constructed or receiver `this`, then each
+    /// parameter's argument word. Each word leaves its activation only under its `Passable`.
     fn pass(
         &mut self,
         signature: &Signature,
-        (receiver, constructed): (Receiver, Option<ir::Value>),
-        arguments: impl Iterator<Item = Register> + Clone,
+        (receiver, constructed): (Receiver, Option<AllocatedRecord>),
+        arguments: &[Passed],
         before: &Snapshot,
     ) -> Result<Vec<ir::Value>, Missing> {
         let mut passed = Vec::with_capacity(signature.params.len());
         if signature.this {
             let this = match (receiver, constructed) {
-                (_, Some(record)) => record,
+                (_, Some(record)) => {
+                    let held = record.held();
+                    let passable = held.passable().ok_or(Missing::Escapes { via: "a constructed receiver", held })?;
+                    passing(passable, record.word())
+                }
                 (Receiver::Register(register), _) => {
-                    self.operand(Operand::register(register), Rep::Word, before)?
+                    let passable = self.passable_at(register)?;
+                    let word = self.operand(Operand::register(register), Rep::Word, before)?;
+                    passing(passable, word)
                 }
-                (Receiver::This { path: None }, _) => {
-                    self.this.ok_or(Missing::NoThis)?
-                }
+                (Receiver::This { path: None }, _) => self.this.ok_or(Missing::NoThis)?,
                 _ => code::absent(self.builder, quench_runtime::staged::closed_numbers::Absent::Undefined),
             };
             passed.push(this);
@@ -158,14 +187,19 @@ impl Definer<'_, '_, '_> {
         for ((&(parameter, _), &rep), &ty) in
             signature.homes.iter().zip(&signature.passed).zip(params)
         {
-            let argument = arguments
-                .clone()
-                .nth(usize::from(parameter))
+            let &(argument, passable) = arguments
+                .get(usize::from(parameter))
                 .ok_or(Missing::UnpassedParameter)?;
-            let value = self.operand(Operand::register(argument), rep, before)?;
+            let word = self.operand(Operand::register(argument), rep, before)?;
+            let value = passing(passable, word);
             debug_assert_eq!(self.builder.func().dfg.value_type(value), ty);
             passed.push(value);
         }
         Ok(passed)
     }
+}
+
+/// The word a call passes, under the proof that its value may leave the activation.
+fn passing(_passable: Passable, word: ir::Value) -> ir::Value {
+    word
 }

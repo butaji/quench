@@ -221,7 +221,7 @@ impl Registers<'_> {
         }
         let (function, pc) = self.at;
         let stage = self.module.stage();
-        let proofs = Proofs::of(&stage, &self.module.solved);
+        let proofs = Proofs::of(&stage, &self.module.solved, &self.module.plans);
         let rep = self.reps.get(at)?.at(proofs.held_class(function, pc, register)?)?;
         if rep == Rep::Word && proofs.word_unproven(function, pc, register) {
             return None;
@@ -240,7 +240,7 @@ impl Registers<'_> {
         let home = self.fact(register);
         let (function, pc) = self.at;
         let stage = self.module.stage();
-        let proofs = Proofs::of(&stage, &self.module.solved);
+        let proofs = Proofs::of(&stage, &self.module.solved, &self.module.plans);
         if let Some(absent) = proofs.held_absent(function, pc, register) {
             return Some(Some((code::absent(builder, absent), Rep::Word)));
         }
