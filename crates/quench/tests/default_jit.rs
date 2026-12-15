@@ -327,3 +327,26 @@ fn recursive_side_effects_survive_an_unproductive_entry_trial() {
     // A body that never completes must stop retrying before every outer call pays for it.
     assert!(completed > 0 || entered < 20_000, "{entered} fruitless entries");
 }
+
+/// A counted loop must advance the whole window, even if its first
+/// iteration would give the same predicate result as every later one.
+#[test]
+fn truth_rule_survives_counted_loop_iterations() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, _) = fixture_events(flag, "branch_truth.lua");
+        assert_eq!(actual, b"2200000\n", "{flag:?}");
+    }
+}
+
+/// Recursion drives native entry independently of numeric loop admission.
+/// Exercise both branch polarities and materialized negation on each call.
+#[test]
+fn truth_rule_survives_native_recursion() {
+    let (expected, _) = fixture_events(Some("--no-jit"), "recursive_truth.lua");
+    assert_eq!(expected, b"2200000\n");
+    for flag in [None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, [_, entered, _, _, completed]) = fixture_events(flag, "recursive_truth.lua");
+        assert_eq!(actual, expected, "{flag:?}");
+        assert!(entered >= completed && completed > 0, "{flag:?} {entered} {completed}");
+    }
+}

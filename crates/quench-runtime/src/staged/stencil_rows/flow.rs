@@ -39,6 +39,7 @@ pub(crate) fn step_jump_if_of<const KIND: u16, S: NumericStage + crate::staged::
     frame: &mut F,
     register: Register,
     taken: bool,
+    truth: crate::staged::TruthRule,
 ) -> Step<S::Word, F::Control> {
     step_flow_of::<KIND, _, _>(
         stage,
@@ -46,7 +47,7 @@ pub(crate) fn step_jump_if_of<const KIND: u16, S: NumericStage + crate::staged::
         Operation::JumpIf {
             register,
             taken,
-            truth: crate::staged::TruthRule::Coercive,
+            truth,
         },
     )
 }
@@ -80,6 +81,7 @@ pub(crate) fn step_logical_not_of<const KIND: u16, S: NumericStage + crate::stag
     frame: &mut F,
     destination: Register,
     source: Register,
+    truth: crate::staged::TruthRule,
 ) -> Step<S::Word, F::Control> {
     step_arith_of::<KIND, _, _>(
         stage,
@@ -87,7 +89,7 @@ pub(crate) fn step_logical_not_of<const KIND: u16, S: NumericStage + crate::stag
         Operation::LogicalNot {
             destination,
             source,
-            truth: crate::staged::TruthRule::Coercive,
+            truth,
         },
     )
 }

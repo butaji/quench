@@ -138,6 +138,10 @@ row_kinds! {
     NullishNe = NULLISH_NE,
     BoolTrue = BOOL_TRUE,
     BoolFalse = BOOL_FALSE,
+    /// Truth tests under the nullish-or-false rule.
+    JumpTrueNullishOrFalse = JUMP_TRUE_NF,
+    JumpFalseNullishOrFalse = JUMP_FALSE_NF,
+    NotNullishOrFalse = NOT_NF,
 }
 
 impl Kind {
