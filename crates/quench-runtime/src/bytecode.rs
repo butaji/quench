@@ -371,6 +371,8 @@ pub use operand_layouts::*;
 
 #[path = "bytecode/opcode_rows.rs"]
 mod opcode_rows;
+#[path = "bytecode/operator_rows.rs"]
+mod operator_rows;
 pub use opcode_rows::*;
 
 #[path = "bytecode/declarations.rs"]
