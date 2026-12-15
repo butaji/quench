@@ -1,9 +1,10 @@
 //! `net.SocketAddress`: the class, its record encoding, option validation and text parsing.
 
+use crate::modules::host_members::define_data;
 use super::*;
 use crate::host::shared_vm::marked_operation;
 use crate::modules::dgram_shared_vm::MAX_PORT;
-use crate::modules::event_target_shared_vm::{install_members, Attrs, DataValue, Key, Member};
+use crate::modules::event_target_shared_vm::{Attrs, Key};
 use crate::modules::js::{is_undefined, methods};
 
 /// A SocketAddress record: family, address, port, flow label.
@@ -87,16 +88,7 @@ pub(super) fn build_class(
         marked_operation!("netSocketAddressInspect"),
     )?;
     methods(c, socket_address, SOCKET_ADDRESS_STATICS)?;
-    install_members(
-        c,
-        holder,
-        &[Member::Data(
-            Key::Name("SocketAddress"),
-            DataValue::Capture(0),
-        )],
-        Attrs::HIDDEN,
-        &[socket_address],
-    )?;
+    define_data(c, holder, &[(Key::Name("SocketAddress"), socket_address)], Attrs::HIDDEN)?;
     Ok(())
 }
 
@@ -231,16 +223,7 @@ pub(super) fn instantiate(c: &mut Context<'_>, address: SocketAddress) -> Outcom
     let object = c.object_rooted()?;
     c.set_prototype_rooted(object, prototype)?;
     let record = c.uint8_array_rooted(&address.encode())?;
-    install_members(
-        c,
-        object,
-        &[Member::Data(
-            Key::Rooted(intrinsics.socket_slot),
-            DataValue::Capture(0),
-        )],
-        Attrs::of(&[]),
-        &[record],
-    )?;
+    define_data(c, object, &[(Key::Rooted(intrinsics.socket_slot), record)], Attrs::of(&[]))?;
     Ok(object)
 }
 
@@ -316,13 +299,7 @@ pub(crate) fn socket_address_construct(
     let address = socket_address_from_options(c, options)?;
     let slot = intrinsics(c)?.socket_slot;
     let record = c.uint8_array_rooted(&address.encode())?;
-    install_members(
-        c,
-        this,
-        &[Member::Data(Key::Rooted(slot), DataValue::Capture(0))],
-        Attrs::of(&[]),
-        &[record],
-    )?;
+    define_data(c, this, &[(Key::Rooted(slot), record)], Attrs::of(&[]))?;
     Ok(this)
 }
 
