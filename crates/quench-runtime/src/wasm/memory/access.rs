@@ -1,6 +1,7 @@
 //! Scalar and addressed memory accesses: a direct access through the memory's binding
 //! register, or an access through an effective address the operand computes.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 impl super::super::Lowering<'_> {
@@ -19,7 +20,7 @@ impl super::super::Lowering<'_> {
             return Ok(true);
         }
         let offset = u32::try_from(memarg.offset).map_err(|_| {
-            crate::Diagnostic::unsupported(self.name, "Wasm memory32 offset out of range")
+            crate::Diagnostic::unsupported(self.name, WasmUnsupported::Memory32OffsetOutOfRange)
         })?;
         if MemoryStore::from_direct_op(op).is_some() {
             let value = self.pop()?;
@@ -43,7 +44,7 @@ impl super::super::Lowering<'_> {
             return Ok(false);
         };
         self.memories.get(arg.memory as usize).ok_or_else(|| {
-            crate::Diagnostic::unsupported(self.name, "Wasm memory out of bounds")
+            crate::Diagnostic::unsupported(self.name, WasmUnsupported::MemoryOutOfBounds)
         })?;
         if self.path == super::super::Reachability::Dead {
             return Ok(true);

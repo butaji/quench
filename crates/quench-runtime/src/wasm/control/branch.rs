@@ -1,5 +1,6 @@
 //! Branch lowering: conditions fused into jumps, label targets, and the jumps that bind them.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 impl Lowering<'_> {
@@ -188,7 +189,7 @@ impl Lowering<'_> {
             .depth
             .checked_sub(arity)
             .filter(|values| *values >= self.control_base().raw())
-            .ok_or_else(|| self.control_error("missing Wasm branch values"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::MissingBranchValues))?;
         Ok(BranchTarget {
             index,
             base,
@@ -220,9 +221,9 @@ impl Lowering<'_> {
             .targets()
             .chain(std::iter::once(Ok(targets.default())))
             .collect::<Result<Vec<u32>, _>>()
-            .map_err(|e| Diagnostic::unsupported(self.name, e.to_string()))?;
+            .map_err(|e| Diagnostic::unsupported(self.name, WasmUnsupported::Foreign(e.to_string())))?;
         let cases = u32::try_from(labels.len() - 1)
-            .map_err(|_| self.control_error("Wasm branch table too large"))?;
+            .map_err(|_| self.control_error(WasmUnsupported::BranchTableTooLarge))?;
         self.emit_emission(wasm_emit::branch_table(index, cases))?;
         let entries = labels
             .iter()

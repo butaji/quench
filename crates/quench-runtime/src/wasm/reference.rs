@@ -1,4 +1,5 @@
 //! A cast target retains a heap-type index; its declaration graph stays in the program.
+use crate::wasm::unsupported::WasmUnsupported;
 use super::numeric::selectors;
 use super::{Lowering, Reachability};
 use crate::{Diagnostic, staged::wasm_emit};
@@ -275,7 +276,7 @@ impl Lowering<'_> {
             _ => return Ok(false),
         };
         let error =
-            || Diagnostic::unsupported(self.name, "unsupported Wasm reference test/cast target");
+            || Diagnostic::unsupported(self.name, WasmUnsupported::UnsupportedReferenceCastTarget);
         let ty = RefType::new(nullable, heap).ok_or_else(error)?;
         let target = self.reference_target(ty, described)?;
         if self.path == Reachability::Live {
@@ -297,7 +298,7 @@ impl Lowering<'_> {
         ty: RefType,
         described: bool,
     ) -> Result<ReferenceTarget, Diagnostic> {
-        let error = || Diagnostic::unsupported(self.name, "unsupported Wasm reference target");
+        let error = || Diagnostic::unsupported(self.name, WasmUnsupported::UnsupportedReferenceTarget);
         self.signatures
             .declarations
             .callable_value_type(wasmparser::ValType::Ref(ty))
@@ -310,7 +311,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm cast target has no descriptor",
+                WasmUnsupported::CastTargetHasNoDescriptor,
             ));
         }
         Ok(target)

@@ -1,3 +1,4 @@
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 
 #[test]
@@ -134,7 +135,7 @@ fn initializer_function_dependency(function: &WasmConstantExpression) {
         function
             .evaluate("function-facts", None, |_| Err(Diagnostic::unsupported(
                 "function-facts",
-                "no owner"
+                WasmUnsupported::NoOwner
             )))
             .is_err()
     );
@@ -156,7 +157,7 @@ fn initializer_import_fold(globals: &[WasmGlobal]) {
         expression
             .evaluate("initializer-facts", None, |_| Err(Diagnostic::unsupported(
                 "initializer-facts",
-                "unresolved import"
+                WasmUnsupported::UnresolvedImport
             )))
             .is_err()
     );

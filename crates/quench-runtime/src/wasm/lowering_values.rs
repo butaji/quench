@@ -1,5 +1,6 @@
 //! Lowering of register locals, constants, globals and calls.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 use crate::bitset::BitSet;
 
@@ -64,7 +65,7 @@ impl Lowering<'_> {
     pub(super) fn append_constant(&mut self, value: Constant) -> Result<u32, Diagnostic> {
         self.constants
             .intern(self.settled_constants, value)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "too many Wasm constants"))
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::TooManyConstants))
     }
 
     #[inline]
@@ -72,7 +73,7 @@ impl Lowering<'_> {
         self.append_constant(value.constant().ok_or_else(|| {
             Diagnostic::unsupported(
                 self.name,
-                "non-null reference is not a static scalar constant",
+                WasmUnsupported::NonNullReferenceConstant,
             )
         })?)
     }
@@ -120,7 +121,7 @@ impl Lowering<'_> {
         if ImmediateLayout::call_window_base(immediate) != base {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm call exceeds argument window layout",
+                WasmUnsupported::CallArgumentWindowOverflow,
             ));
         }
         let receiver = self.call_receiver(target)?;
@@ -155,7 +156,7 @@ impl Lowering<'_> {
             .checked_sub(params)
             .filter(|base| *base >= self.control_base().raw())
             .map(Register::from_raw)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm call argument stack underflow"))
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::CallArgumentStackUnderflow))
     }
 
     /// The receiver of a call: a reference target's closure, loaded with the void result, or
@@ -210,11 +211,11 @@ impl Lowering<'_> {
         let global = self
             .globals
             .get(global_index as usize)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "Wasm global out of bounds"))?;
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::GlobalOutOfBounds))?;
         if write && !global.mutable {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "write to immutable Wasm global",
+                WasmUnsupported::WriteImmutableGlobal,
             ));
         }
         if self.path == Reachability::Dead {

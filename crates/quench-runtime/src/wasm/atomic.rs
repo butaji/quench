@@ -1,5 +1,6 @@
 //! Atomic access layouts derive from one table; byte rules remain in memory.rs.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use crate::bytecode::Register;
 use super::memory::{MemoryLoad, MemoryStorage, MemoryStore};
 use super::{WasmTrap, WasmType, WasmValue};
@@ -254,7 +255,7 @@ impl super::Lowering<'_> {
             return Ok(false);
         };
         self.memories.get(arg.memory as usize).ok_or_else(|| {
-            crate::Diagnostic::unsupported(self.name, "Wasm memory out of bounds")
+            crate::Diagnostic::unsupported(self.name, WasmUnsupported::MemoryOutOfBounds)
         })?;
         if self.path == super::Reachability::Dead {
             return Ok(true);

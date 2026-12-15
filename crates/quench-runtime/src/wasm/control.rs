@@ -1,6 +1,7 @@
 //! Structured labels resolve to the shared residual's jump targets. This is
 //! lowering state, not an executable Wasm IR or a second interpreter stack.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::*;
 use crate::staged::wasm_emit;
 use wasmparser::{BlockType, Catch, TryTable};
@@ -292,7 +293,7 @@ impl Lowering<'_> {
                     .function_shape(self.name, index as usize)?;
                 let count = |n| {
                     u16::try_from(n)
-                        .map_err(|_| self.control_error("Wasm block arity exceeds register layout"))
+                        .map_err(|_| self.control_error(WasmUnsupported::BlockArityOverflow))
                 };
                 (
                     count(signature.params().len())?,
@@ -308,18 +309,18 @@ impl Lowering<'_> {
             self.depth
                 .checked_sub(params)
                 .filter(|base| *base >= self.control_base().raw())
-                .ok_or_else(|| self.control_error("missing Wasm block parameters"))?
+                .ok_or_else(|| self.control_error(WasmUnsupported::MissingBlockParameters))?
         } else {
             self.depth
         };
         let input_end = base
             .checked_add(params)
-            .ok_or_else(|| self.control_error("Wasm block arity exceeds register layout"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::BlockArityOverflow))?;
         let result_end = base
             .checked_add(results)
-            .ok_or_else(|| self.control_error("Wasm block arity exceeds register layout"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::BlockArityOverflow))?;
         if input_end.max(result_end) > crate::bytecode::REGISTER_MASK + 1 {
-            return Err(self.control_error("Wasm block arity exceeds register layout"));
+            return Err(self.control_error(WasmUnsupported::BlockArityOverflow));
         }
         // Then and else consume the same input values, even when then rewrites
         // their operand registers. Hidden frame locals preserve those inputs.
@@ -355,7 +356,7 @@ impl Lowering<'_> {
         let first = self.temporary_base + self.temporary_locals;
         first
             .checked_add(params)
-            .ok_or_else(|| self.control_error("too many Wasm locals"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::TooManyLocals))?;
         self.temporary_locals += params;
         for offset in 0..params {
             self.emit_emission(wasm_emit::store_local(base.offset(offset), first + offset))?;
@@ -394,12 +395,12 @@ impl Lowering<'_> {
             .controls
             .len()
             .checked_sub(1)
-            .ok_or_else(|| self.control_error("extra Wasm end"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::ExtraEnd))?;
         self.finish_delegation(current)?;
         let control = self
             .controls
             .pop()
-            .ok_or_else(|| self.control_error("extra Wasm end"))?;
+            .ok_or_else(|| self.control_error(WasmUnsupported::ExtraEnd))?;
         let mut live = self.path == Reachability::Live || !control.exits.is_empty();
         if let Kind::If(IfArm::Then { false_jump }) = control.kind
             && let Some(false_jump) = false_jump
@@ -473,7 +474,7 @@ impl Lowering<'_> {
 
     fn patch_jump(&mut self, pc: usize, target: usize) -> Result<(), Diagnostic> {
         let target =
-            u32::try_from(target).map_err(|_| self.control_error("Wasm jump target too large"))?;
+            u32::try_from(target).map_err(|_| self.control_error(WasmUnsupported::JumpTargetTooLarge))?;
         if self.code[pc].is_wide() {
             let index = self.code[pc].wide_index();
             self.wide[index].set_jump_target(target);
@@ -481,7 +482,7 @@ impl Lowering<'_> {
             let mut instruction = self.code[pc].as_wide();
             instruction.set_jump_target(target);
             let marker = Instr::wide(self.wide.len())
-                .ok_or_else(|| self.control_error("Wasm residual too large"))?;
+                .ok_or_else(|| self.control_error(WasmUnsupported::ResidualTooLarge))?;
             self.wide.push(instruction);
             self.code[pc] = marker;
         }

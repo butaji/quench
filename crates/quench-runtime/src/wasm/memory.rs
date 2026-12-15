@@ -1,5 +1,6 @@
 //! Memory layout and scalar access rules. Heap ownership stays in the VM.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::{WasmTrap, WasmType, WasmValue};
 use crate::bytecode::Register;
 use crate::staged::wasm_emit;
@@ -275,7 +276,7 @@ impl super::Lowering<'_> {
         index: u32,
     ) -> Result<crate::bytecode::Register, crate::Diagnostic> {
         self.memories.get(index as usize).ok_or_else(|| {
-            crate::Diagnostic::unsupported(self.name, "Wasm memory out of bounds")
+            crate::Diagnostic::unsupported(self.name, WasmUnsupported::MemoryOutOfBounds)
         })?;
         if let Some(Some(register)) = self.memory_registers.get(index as usize) {
             return Ok(*register);
@@ -311,7 +312,7 @@ impl super::Lowering<'_> {
         if super::simd::SimdOperator::from_selector(lane_selector).is_none() {
             return Err(crate::Diagnostic::unsupported(
                 self.name,
-                "invalid SIMD memory lane",
+                WasmUnsupported::InvalidSimdMemoryLane,
             ));
         }
         let scalar = self.push()?;
@@ -341,7 +342,7 @@ impl super::Lowering<'_> {
             _ => return Ok(false),
         };
         self.memories.get(index as usize).ok_or_else(|| {
-            crate::Diagnostic::unsupported(self.name, "Wasm memory out of bounds")
+            crate::Diagnostic::unsupported(self.name, WasmUnsupported::MemoryOutOfBounds)
         })?;
         if self.path == super::Reachability::Dead {
             return Ok(true);
@@ -387,7 +388,7 @@ struct LaneAccess {
 impl super::Lowering<'_> {
     pub(super) fn data_slot(&self, index: u32) -> Result<u16, crate::Diagnostic> {
         self.data.get(index as usize).ok_or_else(|| {
-            crate::Diagnostic::unsupported(self.name, "Wasm data segment out of bounds")
+            crate::Diagnostic::unsupported(self.name, WasmUnsupported::DataSegmentOutOfBounds)
         })?;
         Ok(self.layout.slot(super::WasmBinding::Data(index as usize)) as u16)
     }

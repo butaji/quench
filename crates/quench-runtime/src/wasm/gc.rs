@@ -1,4 +1,5 @@
 //! GC operations use the common heap and activation registers.
+use crate::wasm::unsupported::WasmUnsupported;
 use crate::staged::wasm_gc::{Aggregate, GcStep};
 use wasmparser::{FieldType, StorageType};
 
@@ -169,7 +170,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm type has no descriptor",
+                WasmUnsupported::TypeHasNoDescriptor,
             ));
         }
         if self.path == Reachability::Live {
@@ -196,7 +197,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "Wasm struct constructor descriptor mismatch",
+                WasmUnsupported::StructConstructorDescriptorMismatch,
             ));
         }
         let fields = self
@@ -204,7 +205,7 @@ impl Lowering<'_> {
             .declarations
             .struct_fields(index)
             .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "unsupported Wasm struct declaration")
+                Diagnostic::unsupported(self.name, WasmUnsupported::UnsupportedStructDeclaration)
             })?;
         for field in fields {
             self.check_constructed_field(field, mode.defaulted())?;
@@ -229,7 +230,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "unsupported Wasm struct field",
+                WasmUnsupported::UnsupportedStructField,
             ));
         }
         Ok(())
@@ -259,7 +260,7 @@ impl Lowering<'_> {
             u16::try_from(field_count).map_err(|_| {
                 Diagnostic::unsupported(
                     self.name,
-                    "Wasm struct input window exceeds register layout",
+                    WasmUnsupported::StructInputWindowOverflow,
                 )
             })?
         };
@@ -268,7 +269,7 @@ impl Lowering<'_> {
             .ok_or_else(|| {
                 Diagnostic::unsupported(
                     self.name,
-                    "Wasm struct input window exceeds register layout",
+                    WasmUnsupported::StructInputWindowOverflow,
                 )
             })
     }
@@ -286,7 +287,7 @@ impl Lowering<'_> {
             .checked_sub(inputs)
             .filter(|&base| base >= self.control_base().raw())
             .map(Register::from_raw)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "missing Wasm struct fields"))?;
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::MissingStructFields))?;
         self.depth = base.raw();
         let result = self.push()?;
         self.emit_emission(WideInstruction::new(
@@ -328,7 +329,7 @@ impl Lowering<'_> {
             .copied()
             .filter(|field| access.supports(*field))
             .ok_or_else(|| {
-                Diagnostic::unsupported(self.name, "invalid Wasm struct field access")
+                Diagnostic::unsupported(self.name, WasmUnsupported::InvalidStructFieldAccess)
             })?;
         if let StorageType::Val(ty) = declaration.element_type
             && self
@@ -339,7 +340,7 @@ impl Lowering<'_> {
         {
             return Err(Diagnostic::unsupported(
                 self.name,
-                "unsupported Wasm struct field",
+                WasmUnsupported::UnsupportedStructField,
             ));
         }
         if self.path == Reachability::Live {
@@ -370,7 +371,7 @@ impl Lowering<'_> {
         // holds for every live object. A read and a write carry the field's static offset in `c`.
         let offset = self.static_field_offset(index, field);
         let field = GcField::new(field, element_type)
-            .ok_or_else(|| Diagnostic::unsupported(self.name, "invalid Wasm struct field"))?;
+            .ok_or_else(|| Diagnostic::unsupported(self.name, WasmUnsupported::InvalidStructField))?;
         self.emit_emission(WideInstruction::new(
             GcStep::field_step(Aggregate::Struct, access).op(),
             a.raw(),

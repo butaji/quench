@@ -8,7 +8,7 @@ use quench_runtime::bytecode::{ConditionCompiler, ConditionExits, Emit as _, Ope
 
 impl Compiler {
     pub(super) fn compile_while(&mut self, cond: &Expr, body: &Block) {
-        let loop_idx = self.push_loop();
+        self.push_loop();
         let head = self.fn_mut().code.pc();
         let j_exit = self.condition_exits(cond, false);
 
@@ -16,18 +16,18 @@ impl Compiler {
         let body_scope = self.fn_mut().scopes.len() - 1;
         let flow = self.compile_block_stmts(&body.stmts);
         self.close_loop_body(flow, body_scope, head);
-        self.exit_loop(loop_idx, &j_exit);
+        self.exit_loop(&j_exit);
     }
 
     pub(super) fn compile_repeat(&mut self, body: &Block, cond: &Expr) {
-        let loop_idx = self.push_loop();
+        self.push_loop();
         let head = self.fn_mut().code.pc();
         self.push_scope(ScopeKind::Loop);
         let body_scope = self.fn_mut().scopes.len() - 1;
         if self.compile_block_stmts(&body.stmts) == Flow::Ends {
             self.pop_scope_unwind_only();
             let end = self.fn_mut().code.pc();
-            self.pop_loop(loop_idx, end);
+            self.pop_loop(end);
             return;
         }
         // The condition sees the iteration's locals. When leaving the scope
@@ -54,7 +54,7 @@ impl Compiler {
             self.fn_mut().code.emit_clone_env(plan);
         }
         self.fn_mut().code.jump(head);
-        self.exit_loop(loop_idx, &exits);
+        self.exit_loop(&exits);
     }
 
     /// Ends a loop body opened in scope `body_scope` that loops back to `head`: a body that can
@@ -72,10 +72,10 @@ impl Compiler {
         self.fn_mut().code.jump(head);
     }
 
-    /// Ends loop `loop_idx` here, where its exit jumps land.
-    pub(super) fn exit_loop(&mut self, loop_idx: usize, exits: &[Pc]) {
+    /// Ends the innermost loop here, where its exit jumps land.
+    pub(super) fn exit_loop(&mut self, exits: &[Pc]) {
         let end_pc = self.fn_mut().code.pc();
         self.patch_exits(exits);
-        self.pop_loop(loop_idx, end_pc);
+        self.pop_loop(end_pc);
     }
 }

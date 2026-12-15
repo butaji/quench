@@ -20,7 +20,8 @@ impl Compiler {
         let storages = [fn_st, state_st, ctrl_st, VarStorage::Slot(close_slot)];
         self.compile_local_assign_storages(&storages, iters);
         self.fn_mut().mark_close_slot(close_slot);
-        let (loop_idx, head) = (self.push_loop(), self.fn_mut().code.pc());
+        self.push_loop();
+        let head = self.fn_mut().code.pc();
         self.push_scope(ScopeKind::Loop);
         let body_scope = self.fn_mut().scopes.len() - 1;
         let var_storages: Vec<VarStorage> = vars
@@ -35,7 +36,7 @@ impl Compiler {
         let j_exit = self.emit_for_in_nil_check(var_storages[0], ctrl_st);
         let flow = self.compile_block_stmts(&body.stmts);
         self.close_loop_body(flow, body_scope, head);
-        self.exit_loop(loop_idx, &[j_exit]);
+        self.exit_loop(&[j_exit]);
         self.pop_scope();
     }
 
@@ -81,17 +82,16 @@ impl Compiler {
         self.fn_mut().next_reg = saved;
     }
 
-    pub(super) fn push_loop(&mut self) -> usize {
+    pub(super) fn push_loop(&mut self) {
         let scope_depth = self.fn_mut().scopes.len();
         self.fn_mut().loops.push(LoopFrame {
             counter: None,
             scope_depth,
             break_jumps: Vec::new(),
         });
-        self.fn_mut().loops.len() - 1
     }
 
-    pub(super) fn pop_loop(&mut self, _idx: usize, exit_pc: Pc) {
+    pub(super) fn pop_loop(&mut self, exit_pc: Pc) {
         let frame = self.fn_mut().loops.pop().expect("loop stack balanced");
         for jump_pc in frame.break_jumps {
             self.fn_mut().code.patch_jump(jump_pc, exit_pc);

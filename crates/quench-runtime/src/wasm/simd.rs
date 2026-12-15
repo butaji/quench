@@ -2,6 +2,7 @@
 //! semantics are `staged::wasm_simd_lanes` (shared with the b-jit rows); this module adds the
 //! `WasmValue` boundary, the kernel table the interpreter reads, and the interpreter's fast paths.
 
+use crate::wasm::unsupported::WasmUnsupported;
 use super::{V128_BYTES, WasmValue};
 use crate::bytecode::Register;
 use crate::staged::wasm_emit;
@@ -108,7 +109,7 @@ impl super::Lowering<'_> {
         if SimdOperator::from_selector(op.selector(lane)).is_none() {
             return Err(crate::Diagnostic::unsupported(
                 self.name,
-                "invalid SIMD lane",
+                WasmUnsupported::InvalidSimdLane,
             ));
         }
         if self.path == super::Reachability::Dead {
@@ -126,7 +127,7 @@ impl super::Lowering<'_> {
         if !shuffle_indices_valid(lanes) {
             return Err(crate::Diagnostic::unsupported(
                 self.name,
-                "invalid SIMD shuffle",
+                WasmUnsupported::InvalidSimdShuffle,
             ));
         }
         if self.path == super::Reachability::Dead {

@@ -32,12 +32,12 @@ impl Compiler {
             .emit_counted_loop_prep(window.counter(), is_static, 0);
         let visible = self.fn_mut().alloc_reg();
         self.fn_mut().code.emit_move(visible, window.counter());
-        let loop_idx = self.push_loop();
+        self.push_loop();
         let head = self.fn_mut().code.pc();
         self.compile_counted_body(var, visible, window, body, head);
         let end_pc = self.fn_mut().code.pc();
         self.fn_mut().code.patch_jump(prep, end_pc);
-        self.pop_loop(loop_idx, end_pc);
+        self.pop_loop(end_pc);
         self.pop_scope();
     }
 
