@@ -1,4 +1,5 @@
 //! Public async-hooks classes over the shared context and hook engines.
+use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{
     Accessor, AccessorName, Attr, Attrs, DataValue, Key, Member as TableMember, Method,
     MethodData, install_members,
@@ -189,15 +190,7 @@ pub(crate) fn set_private(
 ) -> Result<(), RootedError> {
     let data = c.host_function_data()?;
     let key = get(c, data, name)?;
-    install_members(
-        c,
-        object,
-        &[
-            TableMember::Data(Key::Rooted(key), DataValue::Capture(0)),
-        ],
-        Attrs::of(&[Attr::Writable]),
-        &[value],
-    )?;
+    define_data(c, object, &[(Key::Rooted(key), value)], Attrs::of(&[Attr::Writable]))?;
     Ok(())
 }
 
@@ -289,15 +282,7 @@ fn install_class(
 ) -> Result<(), RootedError> {
     let constructor = c.host_constructor_named_with_data(class.operation.id(), class.name, data)?;
     let prototype = get(c, constructor, "prototype")?;
-    install_members(
-        c,
-        constructor,
-        &[
-            TableMember::Data(Key::Name("prototype"), DataValue::Capture(0)),
-        ],
-        Attrs::of(&[]),
-        &[prototype],
-    )?;
+    define_data(c, constructor, &[(Key::Name("prototype"), prototype)], Attrs::of(&[]))?;
     put(c, data, class.name, constructor)?;
     if class.exported {
         let export = TableMember::Data(Key::Name(class.name), DataValue::Capture(0));
@@ -334,15 +319,7 @@ fn install_scope_dispose(c: &mut Context<'_>, data: RootId) -> Result<(), Rooted
         "[Symbol.dispose]",
         data,
     )?;
-    install_members(
-        c,
-        prototype,
-        &[
-            TableMember::Data(Key::Rooted(dispose), DataValue::Capture(0)),
-        ],
-        Attrs::HIDDEN,
-        &[callback],
-    )?;
+    define_data(c, prototype, &[(Key::Rooted(dispose), callback)], Attrs::HIDDEN)?;
     Ok(())
 }
 
