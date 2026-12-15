@@ -6,6 +6,7 @@ use super::*;
 use crate::heap::trace_walk::{self, TraceSpace};
 use crate::heap::ScopeView;
 use crate::heap::environment_scopes::scope_view_in;
+use std::ops::Deref;
 
 impl<'heap> ParallelMarkView<'heap> {
     /// `mark_value` for the kinds it does not visit inline (iterators, collections, promises,
@@ -187,6 +188,28 @@ impl<'heap> TraceSpace for ParallelMarkView<'heap> {
 
     fn mark_wasm_gc(&self, id: RecordId) -> bool {
         self.wasm_gcs.mark_if_new(id)
+    }
+
+    fn mark_string(&self, id: RecordId) -> bool {
+        self.strings.mark_if_new(id)
+    }
+
+    fn mark_small_string(&self, local: RecordId) -> bool {
+        self.small_strings.mark_if_new(local)
+    }
+
+    fn string(&self, id: RecordId) -> &StringRecord {
+        // SAFETY: the walk names a live string, which no write or free reaches while the view lives.
+        unsafe { self.strings.get(id) }
+    }
+
+    fn small_parts(&self, local: RecordId) -> &SmallParts {
+        // SAFETY: the walk marked this small string in this view before reading it.
+        unsafe { self.small_strings.get(local) }
+    }
+
+    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_ {
+        self.string_parts
     }
 
     fn environment_record(&self, id: RecordId) -> Option<&EnvironmentRecord> {

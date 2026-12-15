@@ -3,7 +3,6 @@
 
 use super::*;
 use crate::heap::trace_walk::{self, MarkVisitor, VisitParts};
-use crate::heap::{small_strings, string_parts};
 
 /// What one value's visit writes to: the worklist, the batch the collector applies, the object
 /// roots' trace, and the prototypes already pushed by this round.
@@ -81,8 +80,9 @@ impl<'heap> ParallelMarkView<'heap> {
         match reference {
             HeapReference::ObjectRecord(id) => self.mark_object(value, id, visit),
             HeapReference::ArrayRecord(id) => self.mark_array(value, id, visit),
-            HeapReference::FunctionRecord(_) => trace_walk::trace_kind(self, value, reference, visit),
-            HeapReference::StringRecord(id) => self.mark_string(id, visit.work),
+            HeapReference::FunctionRecord(_) | HeapReference::StringRecord(_) => {
+                trace_walk::trace_kind(self, value, reference, visit)
+            }
             _ => self.mark_rare_value(value, reference, visit),
         }
     }
@@ -94,7 +94,6 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         // SAFETY: this view just marked the occupied record.
         let object = unsafe { self.objects.get(id) };
-        let (strings, small_strings, parts) = (self.strings, self.small_strings, self.string_parts);
         let (roots, trace_kind) = (visit.object_roots, visit.trace_kind);
         {
             let mut object_roots = object_roots_sink(roots, &mut visit.batch.object_roots);
@@ -106,13 +105,8 @@ impl<'heap> ParallelMarkView<'heap> {
                 &self.elements,
                 |child, work, last_proto| match child.heap_reference() {
                     Some(HeapReference::StringRecord(string)) => {
-                        string_parts::mark_leaf_string_if_new(
-                            &strings,
-                            parts,
-                            &small_strings,
-                            string,
-                            work,
-                        )
+                        trace_walk::trace_string(self, string, work);
+                        true
                     }
                     Some(HeapReference::ArrayRecord(array)) => self
                         .mark_leaf_array_if_new(child, array, roots, trace_kind, last_proto, work),
@@ -135,7 +129,6 @@ impl<'heap> ParallelMarkView<'heap> {
         }
         // SAFETY: this view just marked the occupied record.
         let array = unsafe { self.arrays.get(id) };
-        let strings = self.strings;
         {
             let mut object_roots =
                 object_roots_sink(visit.object_roots, &mut visit.batch.object_roots);
@@ -145,7 +138,7 @@ impl<'heap> ParallelMarkView<'heap> {
                 self.properties,
                 &self.extras,
                 &self.elements,
-                |string| string_parts::mark_flat_if_new(&strings, string),
+                |string| trace_walk::mark_flat(self, string),
                 visit.work,
                 &mut object_roots,
                 visit.trace_kind,
@@ -155,19 +148,4 @@ impl<'heap> ParallelMarkView<'heap> {
         self.note_marked_key(value, visit.batch);
     }
 
-    /// The string kind of `mark_value`. A string holds no edges but its parts': marking it and
-    /// tracing them is the visit.
-    fn mark_string(&self, id: RecordId, work: &mut Vec<Value>) {
-        if let Some(local) = small_strings::small_string_local(id) {
-            if !self.small_strings.mark_if_new(local) {
-                return;
-            }
-            small_strings::trace_small_if_new(&self.small_strings, &self.strings, local, work);
-        } else {
-            if !self.strings.mark_if_new(id) {
-                return;
-            }
-            string_parts::trace_parts_if_new(&self.strings, self.string_parts, id, work);
-        }
-    }
 }

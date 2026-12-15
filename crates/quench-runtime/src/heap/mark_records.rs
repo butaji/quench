@@ -53,14 +53,6 @@ impl Heap {
         ephemeron_tail!(self, ctx, value, Some(cell));
     }
 
-    /// Traces the parts of a small string.
-    #[inline(never)]
-    pub(super) fn mark_small_string(&mut self, local: RecordId, work: &mut Vec<Value>) {
-        if self.small_strings.mark(local) {
-            small_strings::trace_small(&self.small_strings, &mut self.string_records, local, work);
-        }
-    }
-
     /// Tells the weak map values waiting on a newly marked `value` (`EphemeronWork::newly_marked`).
     #[inline(never)]
     pub(super) fn notify_ephemerons_marked(

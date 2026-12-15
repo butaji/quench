@@ -5,7 +5,11 @@
 use super::collection_entries::CollectionReader;
 use super::element_arena::ElementRead;
 use super::extras_arena::ExtrasRead;
+use super::small_strings::{SmallParts, is_small_string, small_string_local};
+use super::string_parts::{StringParts, for_each_held};
+use super::string_record::StringRecord;
 use super::*;
+use std::ops::Deref;
 
 /// The state a visit writes to: the work list and object roots of a child walk, the
 /// prototypes pushed last, and the weak map entries a newly marked value may release.
@@ -53,6 +57,10 @@ pub(crate) trait TraceSpace {
     fn mark_function(&self, id: RecordId) -> bool;
     /// Marks an environment, answering whether it was newly marked.
     fn mark_environment(&self, id: RecordId) -> bool;
+    /// Marks a string record, answering whether it was newly marked.
+    fn mark_string(&self, id: RecordId) -> bool;
+    /// Marks a small string, answering whether it was newly marked.
+    fn mark_small_string(&self, local: RecordId) -> bool;
     /// Marks a Wasm GC object, answering whether it was newly marked.
     fn mark_wasm_gc(&self, id: RecordId) -> bool;
     /// The record of an environment, when one is live.
@@ -62,6 +70,12 @@ pub(crate) trait TraceSpace {
     fn environment_runs(&self) -> &Self::Runs;
     /// The record of a marked Wasm GC object.
     fn wasm_gc(&self, id: RecordId) -> &WasmGcRecord;
+    /// The record of a live string: one a walk or the heap holds.
+    fn string(&self, id: RecordId) -> &StringRecord;
+    /// The parts of a marked small string.
+    fn small_parts(&self, local: RecordId) -> &SmallParts;
+    /// The parts of the strings of parts, by record id.
+    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_;
     /// The record of a marked function.
     fn function(&self, id: RecordId) -> &FunctionRecord;
     /// The record of a marked iterator.
@@ -108,6 +122,7 @@ pub(crate) fn trace_kind<S: TraceSpace, V: MarkVisitor>(
         HeapReference::AwaitRecord(id) => trace_await(space, id, v),
         HeapReference::EnvironmentRecord(id) => trace_environment(space, value, id, v),
         HeapReference::WasmGcRecord(id) => trace_wasm_gc(space, value, id, v),
+        HeapReference::StringRecord(id) => v.with_parts(|parts| trace_string(space, id, parts.work)),
         _ => unreachable!("trace_kind walks only the kinds it is dispatched"),
     }
 }
@@ -231,6 +246,47 @@ fn trace_environment<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id:
     });
 }
 
+/// The walk of a string: a small string's parts, or a string of parts' held records. The string
+/// is marked here, and each part is marked in place when it is flat (`mark_flat`) and pushed
+/// onto `work` otherwise, so a string never enters `work` itself: its visit is its parts'.
+/// Strings notify no weak entry.
+pub(super) fn trace_string<S: TraceSpace>(space: &S, id: RecordId, work: &mut Vec<Value>) {
+    if let Some(local) = small_string_local(id) {
+        if space.mark_small_string(local) {
+            space
+                .small_parts(local)
+                .for_each_text(|part| mark_part(space, part, work));
+        }
+    } else if space.mark_string(id) {
+        let record = *space.string(id);
+        let parts = space.string_parts();
+        for_each_held(&parts, id, &record, |part| mark_part(space, part, work));
+    }
+}
+
+/// A part a string holds: a flat string is marked where the walk finds it, and any other is
+/// pushed onto `work`.
+#[inline(always)]
+fn mark_part<S: TraceSpace>(space: &S, part: RecordId, work: &mut Vec<Value>) {
+    if !mark_flat(space, part) {
+        work.push(Value::direct_string(part));
+    }
+}
+
+/// Marks the string `id` of an array element or a string part when it is flat, which a leaf
+/// visit would skip; answers whether it did. A small string is left to its visit.
+pub(super) fn mark_flat<S: TraceSpace>(space: &S, id: RecordId) -> bool {
+    if is_small_string(id) {
+        return false;
+    }
+    // An array or a string of parts holds live strings.
+    let flat = space.string(id).is_flat();
+    if flat {
+        space.mark_string(id);
+    }
+    flat
+}
+
 /// The walk of a Wasm GC object: the references its payload holds, then the weak entries.
 fn trace_wasm_gc<S: TraceSpace, V: MarkVisitor>(space: &S, value: Value, id: RecordId, v: &mut V) {
     if !space.mark_wasm_gc(id) {
@@ -247,6 +303,29 @@ impl TraceSpace for Heap {
 
     fn mark_environment(&self, id: RecordId) -> bool {
         self.environment_records.mark_if_new(id)
+    }
+
+    fn mark_string(&self, id: RecordId) -> bool {
+        self.string_records.mark_if_new(id)
+    }
+
+    fn mark_small_string(&self, local: RecordId) -> bool {
+        self.small_strings.mark_if_new(local)
+    }
+
+    fn string(&self, id: RecordId) -> &StringRecord {
+        // SAFETY: the caller names a live string, which a reachable Value or record holds.
+        unsafe { self.string_records.get_live(id) }
+    }
+
+    fn small_parts(&self, local: RecordId) -> &SmallParts {
+        // SAFETY: the caller marked this small string, which names an initialized record.
+        unsafe { self.small_strings.get_live(local) }
+    }
+
+    fn string_parts(&self) -> impl Deref<Target = StringParts> + '_ {
+        // A mark walk holds no borrow of the parts mutably (a read writes parts out between walks).
+        self.string_parts.borrow()
     }
 
     fn mark_wasm_gc(&self, id: RecordId) -> bool {

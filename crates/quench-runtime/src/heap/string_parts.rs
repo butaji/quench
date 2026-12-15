@@ -3,7 +3,6 @@
 //! are kept in `StringParts`, keyed by its record id, so the record itself stays 24 bytes. The
 //! texts they make are copied into the string arenas (`string_arena`), and the record takes them
 //! in place.
-use super::records::{ParallelRecordMarks, StringRecordSpace};
 use super::string_record::StringRecord;
 use super::*;
 use crate::vm::wtf16::{Part, Parts, Units};
@@ -55,100 +54,6 @@ pub(super) fn for_each_held(
         each(left);
         each(right);
     }
-}
-
-/// The strings the just-marked string `record_id` is made of, pushed onto `work`.
-pub(super) fn trace_parts(
-    records: &mut StringRecordSpace,
-    parts: &StringParts,
-    record_id: RecordId,
-    work: &mut Vec<Value>,
-) {
-    // SAFETY: the caller just marked the record, so it is occupied.
-    let record = *unsafe { records.get_live(record_id) };
-    for_each_held(parts, record_id, &record, |part| {
-        if !mark_leaf_part(|id| mark_flat(records, id), part) {
-            work.push(Value::direct_string(part))
-        }
-    });
-}
-
-/// `trace_parts` through a parallel view.
-pub(super) fn trace_parts_if_new(
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    parts: &StringParts,
-    record_id: RecordId,
-    work: &mut Vec<Value>,
-) {
-    // SAFETY: the caller's view just marked the occupied record.
-    let record = *unsafe { records.get(record_id) };
-    for_each_held(parts, record_id, &record, |part| {
-        if !mark_leaf_part(|id| mark_flat_if_new(records, id), part) {
-            work.push(Value::direct_string(part))
-        }
-    });
-}
-
-/// Marks the string `record_id` that an object property holds where the trace finds it
-/// (`Heap::object_children_marking`), and traces its held records as its visit would: a flat
-/// part is marked in place and any other goes to `work`, so the string itself never enters it.
-/// A small string is marked in its own space (`small_strings::mark_leaf_small_if_new`). Out of
-/// line, so the property loop that calls it stays small.
-#[inline(never)]
-pub(super) fn mark_leaf_string_if_new(
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    parts: &StringParts,
-    small: &ParallelRecordMarks<'_, super::SmallParts>,
-    record_id: RecordId,
-    work: &mut Vec<Value>,
-) -> bool {
-    if let Some(local) = super::small_strings::small_string_local(record_id) {
-        return super::small_strings::mark_leaf_small_if_new(small, records, local, work);
-    }
-    if records.mark_if_new(record_id) {
-        trace_parts_if_new(records, parts, record_id, work);
-    }
-    true
-}
-
-/// Marks a flat part where the trace finds it, as an array's flat string elements are
-/// (`Heap::mark_leaf`): a flat string holds no edges, so pushing it would only pop a value
-/// already marked or one whose mark is the whole visit (V8-v7 Splay: three parts per leaf
-/// string, about two fifths of a full collection's pops). Profiling builds push every part,
-/// so each visit is counted.
-#[inline(always)]
-fn mark_leaf_part(mark_flat: impl FnOnce(RecordId) -> bool, part: u32) -> bool {
-    mark_flat(part)
-}
-
-/// Marks the string `record_id` of an array element if it is flat, which a leaf visit would
-/// skip; answers whether it did. A small string (`super::small_strings`) is left to its visit.
-pub(super) fn mark_flat(records: &mut StringRecordSpace, record_id: RecordId) -> bool {
-    if super::is_small_string(record_id) {
-        return false;
-    }
-    // SAFETY: an array holds live strings.
-    let flat = unsafe { records.get_live(record_id) }.is_flat();
-    if flat {
-        records.mark_if_new(record_id);
-    }
-    flat
-}
-
-/// `mark_flat` through a parallel view.
-pub(super) fn mark_flat_if_new(
-    records: &ParallelRecordMarks<'_, StringRecord>,
-    record_id: RecordId,
-) -> bool {
-    if super::is_small_string(record_id) {
-        return false;
-    }
-    // SAFETY: an array holds live strings.
-    let flat = unsafe { records.get(record_id) }.is_flat();
-    if flat {
-        records.mark_if_new(record_id);
-    }
-    flat
 }
 
 impl Heap {

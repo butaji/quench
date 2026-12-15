@@ -17,8 +17,9 @@ impl Heap {
         match reference {
             HeapReference::ObjectRecord(id) => self.mark_direct_object(value, id, ctx),
             HeapReference::ArrayRecord(id) => self.mark_direct_array(value, id, ctx),
-            HeapReference::FunctionRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
-            HeapReference::StringRecord(id) => self.mark_direct_string(id, ctx.work),
+            HeapReference::FunctionRecord(_) | HeapReference::StringRecord(_) => {
+                trace_walk::trace_kind(self, value, reference, ctx)
+            }
             _ => self.mark_rare_value(value, reference, ctx),
         }
     }
@@ -65,33 +66,19 @@ impl Heap {
         }
         // SAFETY: a direct Array Value names an initialized record.
         let array = unsafe { self.array_records.get_live(record_id) };
-        let string_records = &mut self.string_records;
         Self::array_children(
             value,
             array,
             &self.properties,
             &self.extras_arena,
             &self.element_arena,
-            |string| string_parts::mark_flat(string_records, string),
+            |string| trace_walk::mark_flat(&*self, string),
             ctx.work,
             ctx.object_roots,
             ctx.trace_kind,
             &mut ctx.last_proto,
         );
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-    }
-
-    /// The visit of a direct string (`mark_value`): a small string marks its local record; any
-    /// other string holds no edges but its parts', so marking it and tracing them is the visit.
-    #[inline]
-    pub(super) fn mark_direct_string(&mut self, record_id: u32, work: &mut Vec<Value>) {
-        if let Some(local) = small_strings::small_string_local(record_id) {
-            self.mark_small_string(local, work);
-            return;
-        }
-        if self.string_records.mark_if_new(record_id) {
-            string_parts::trace_parts(&mut self.string_records, self.string_parts.get_mut(), record_id, work);
-        }
     }
 
     /// Marks a value of a kind `mark_value` does not visit inline (iterators, collections,
