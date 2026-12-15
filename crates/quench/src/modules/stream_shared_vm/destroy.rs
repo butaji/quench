@@ -4,10 +4,8 @@
 use crate::modules::node_errors_shared_vm::{ABORTED, AbortLayout, Cause, abort_error};
 use super::errors;
 use super::state::{self, bits, change, raw_bits};
-use super::{attempt, emit, intrinsic, tick, utils, Slot, Tick};
-use crate::modules::event_target_shared_vm::{
-    install_members, Attrs, FunctionName, Key as MemberKey, Member, Method, MethodData,
-};
+use super::{attempt, emit, intrinsic, plain_method, tick, utils, Slot, Tick};
+use crate::modules::event_target_shared_vm::{install_members, Attrs, FunctionName, Member};
 use crate::modules::js::{
     arg, call_method, captures, closure, get, put, set_capture, Context, Outcome, THIRD_ARGUMENT,
 };
@@ -27,21 +25,15 @@ pub(super) fn define_default_destroy_methods(
     prototype: RootId,
 ) -> Result<(), RootedError> {
     let members = [
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_undestroy"),
-                crate::host::shared_vm::marked_operation!("streamUndestroy"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Exact("undestroy")),
+        plain_method(
+            "_undestroy",
+            crate::host::shared_vm::marked_operation!("streamUndestroy"),
+            FunctionName::Exact("undestroy"),
         ),
-        Member::Method(
-            Method::keyed(
-                MemberKey::Name("_destroy"),
-                crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
-                MethodData::Plain,
-            )
-            .with_function_name(FunctionName::Empty),
+        plain_method(
+            "_destroy",
+            crate::host::shared_vm::marked_operation!("streamDefaultDestroy"),
+            FunctionName::Empty,
         ),
     ];
     install_members(c, prototype, &members, Attrs::ENUMERABLE, &[])
