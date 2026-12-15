@@ -15,10 +15,7 @@ impl FunctionCompiler<'_, '_> {
     pub(super) fn typeof_switch_operand<'s, 'a>(
         item: &'s SwitchStatement<'a>,
     ) -> Option<&'s Expression<'a>> {
-        let mut discriminant = &item.discriminant;
-        while let Expression::ParenthesizedExpression(parenthesized) = discriminant {
-            discriminant = &parenthesized.expression;
-        }
+        let discriminant = item.discriminant.without_parentheses();
         let Expression::UnaryExpression(unary) = discriminant else {
             return None;
         };

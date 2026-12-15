@@ -1,5 +1,6 @@
 use crate::bytecode::Emit as _;
 use super::*;
+use crate::compile::class::AccessorKind;
 use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
 
@@ -177,8 +178,8 @@ impl FunctionCompiler<'_, '_> {
             return;
         }
         if let Some(accessor) = match property.kind {
-            PropertyKind::Get => Some("get"),
-            PropertyKind::Set => Some("set"),
+            PropertyKind::Get => Some(AccessorKind::Get),
+            PropertyKind::Set => Some(AccessorKind::Set),
             PropertyKind::Init => None,
         } {
             self.object_accessor_property(dst, property, accessor, super_atom);
@@ -310,7 +311,7 @@ impl FunctionCompiler<'_, '_> {
         &mut self,
         dst: Register,
         property: &ObjectProperty<'_>,
-        accessor: &str,
+        accessor: AccessorKind,
         super_atom: Option<Atom>,
     ) {
         let computed = property.computed;
@@ -351,37 +352,29 @@ impl FunctionCompiler<'_, '_> {
         &mut self,
         property: &ObjectProperty<'_>,
         computed: bool,
-        accessor: &str,
+        accessor: AccessorKind,
         item: Register,
         key: Register,
     ) {
-        if computed {
-            self.emit(
-                Op::SetFunctionNameKey,
-                item,
-                key,
-                Register::from_raw(0),
-                if accessor == "get" {
-                    crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
-                } else {
-                    crate::bytecode::FUNCTION_NAME_PREFIX_SETTER
-                },
-            );
-        } else if let Some(name) = Self::static_key(&property.key) {
-            let name = self.owner.atom(&format!("{accessor} {name}"));
-            self.emit_function_name(item, name);
+        let name = if computed {
+            None
         } else {
-            self.emit(
-                Op::SetFunctionNameKey,
-                item,
-                key,
-                Register::from_raw(0),
-                if accessor == "get" {
-                    crate::bytecode::FUNCTION_NAME_PREFIX_GETTER
-                } else {
-                    crate::bytecode::FUNCTION_NAME_PREFIX_SETTER
-                },
-            );
+            Self::static_key(&property.key)
+        };
+        match name {
+            Some(name) => {
+                let name = self.owner.atom(&format!("{} {name}", accessor.name()));
+                self.emit_function_name(item, name);
+            }
+            None => {
+                self.emit(
+                    Op::SetFunctionNameKey,
+                    item,
+                    key,
+                    Register::from_raw(0),
+                    accessor.name_prefix(),
+                );
+            }
         }
     }
 
@@ -461,12 +454,14 @@ impl FunctionCompiler<'_, '_> {
         }
     }
 
-    fn define_accessor(&mut self, target: Register, key: Register, function: Register, kind: &str) {
-        let mode = match kind {
-            "get" => crate::bytecode::PropertyDefinitionMode::EnumerableGetter,
-            "set" => crate::bytecode::PropertyDefinitionMode::EnumerableSetter,
-            _ => unreachable!("object accessor kind"),
-        };
+    fn define_accessor(
+        &mut self,
+        target: Register,
+        key: Register,
+        function: Register,
+        kind: AccessorKind,
+    ) {
+        let mode = kind.mode(true);
         self.emit(Op::DefinePropertyRecord, function, target, key, mode.word());
     }
 

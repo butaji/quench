@@ -1,4 +1,5 @@
 use super::*;
+use crate::compile::class::AccessorKind;
 
 impl FunctionCompiler<'_, '_> {
     /// Defines one non-static element of the class on its prototype or the class itself.
@@ -53,16 +54,8 @@ impl FunctionCompiler<'_, '_> {
             prototype
         };
         let halves = [
-            (
-                getter_id,
-                "get",
-                crate::bytecode::FUNCTION_NAME_PREFIX_GETTER,
-            ),
-            (
-                setter_id,
-                "set",
-                crate::bytecode::FUNCTION_NAME_PREFIX_SETTER,
-            ),
+            (getter_id, AccessorKind::Get),
+            (setter_id, AccessorKind::Set),
         ];
         for half in halves {
             self.define_accessor_half(accessor, (target, computed_key), name_text.as_deref(), half);
@@ -75,7 +68,7 @@ impl FunctionCompiler<'_, '_> {
         accessor: &AccessorProperty<'_>,
         (target, computed_key): (Register, Option<Register>),
         name_text: Option<&str>,
-        (function_id, kind, prefix): (u32, &str, u32),
+        (function_id, kind): (u32, AccessorKind),
     ) {
         let function = self.reg();
         self.emit(
@@ -91,11 +84,11 @@ impl FunctionCompiler<'_, '_> {
                 function,
                 key,
                 Register::from_raw(0),
-                prefix,
+                kind.name_prefix(),
             );
         } else if let Some(name) = name_text {
             let visible_name = accessor_visible_name(&accessor.key, name);
-            let atom = self.owner.atom(&format!("{kind} {visible_name}"));
+            let atom = self.owner.atom(&format!("{} {visible_name}", kind.name()));
             self.emit_function_name(function, atom);
         }
         self.define_class_accessor(target, function, computed_key, name_text, kind);
@@ -163,8 +156,8 @@ impl FunctionCompiler<'_, '_> {
         (computed_key, name_text): (Option<Register>, Option<&str>),
     ) {
         let accessor = match method.kind {
-            MethodDefinitionKind::Get => "get",
-            MethodDefinitionKind::Set => "set",
+            MethodDefinitionKind::Get => AccessorKind::Get,
+            MethodDefinitionKind::Set => AccessorKind::Set,
             _ => {
                 self.define_class_method(target, function, computed_key, name_text);
                 return;
@@ -176,7 +169,7 @@ impl FunctionCompiler<'_, '_> {
                 function,
                 key,
                 Register::from_raw(0),
-                accessor_name_prefix(accessor),
+                accessor.name_prefix(),
             );
         }
         self.define_class_accessor(target, function, computed_key, name_text, accessor);
@@ -377,14 +370,5 @@ fn accessor_visible_name(key: &PropertyKey<'_>, name: &str) -> String {
     match key {
         PropertyKey::PrivateIdentifier(identifier) => format!("#{}", identifier.name),
         _ => name.to_owned(),
-    }
-}
-
-/// The function-name prefix of a getter or setter, none for a plain method.
-fn accessor_name_prefix(accessor: &str) -> u32 {
-    match accessor {
-        "get" => crate::bytecode::FUNCTION_NAME_PREFIX_GETTER,
-        "set" => crate::bytecode::FUNCTION_NAME_PREFIX_SETTER,
-        _ => crate::bytecode::FUNCTION_NAME_PREFIX_NONE,
     }
 }

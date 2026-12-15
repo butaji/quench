@@ -164,13 +164,7 @@ pub(super) fn thread_jumps(function: &mut BcFunction) {
 /// becomes a `Nop` that compaction removes; it must be unreachable except by fallthrough, and
 /// must not be a back edge, which is the collection safepoint that `thread_jumps` preserves.
 pub(super) fn invert_branches_over_jumps(function: &mut BcFunction) {
-    let protected = protected_positions(
-        &function.code,
-        &function.wide,
-        &function.handlers,
-        function.parameter_end_pc,
-        &function.binding_sites,
-    );
+    let protected = function.protected_positions();
     for pc in 0..function.code.len().saturating_sub(1) {
         let skipped_pc = pc + 1;
         let (branch, skipped) = (function.code[pc], function.code[skipped_pc]);
