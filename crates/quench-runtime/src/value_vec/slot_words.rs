@@ -3,7 +3,7 @@
 use super::*;
 
 /// Narrow values packed into each word of a narrow run.
-pub(super) const NARROW_VALUES_PER_WORD: usize = 2;
+pub(crate) const NARROW_VALUES_PER_WORD: usize = 2;
 
 /// The words a narrow run of `len` values fills.
 #[inline(always)]

@@ -105,10 +105,45 @@ impl<K: Ord, V> FlatMap<K, V> {
             }
         }
     }
+
+    pub fn try_reserve(
+        &mut self,
+        additional: usize,
+    ) -> Result<(), std::collections::TryReserveError> {
+        self.entries.try_reserve(additional)
+    }
 }
 
 impl<K: Ord, V: Default> FlatMap<K, V> {
     pub fn get_or_default(&mut self, key: K) -> &mut V {
         self.get_or_insert_with(key, V::default)
+    }
+}
+
+impl<K: Ord, V> std::ops::Index<&K> for FlatMap<K, V> {
+    type Output = V;
+
+    fn index(&self, key: &K) -> &V {
+        self.get(key).expect("key present in FlatMap")
+    }
+}
+
+impl<K, V> IntoIterator for FlatMap<K, V> {
+    type Item = (K, V);
+    type IntoIter = std::vec::IntoIter<(K, V)>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.entries.into_iter()
+    }
+}
+
+impl<K: Ord, V> FromIterator<(K, V)> for FlatMap<K, V> {
+    fn from_iter<T: IntoIterator<Item = (K, V)>>(iter: T) -> Self {
+        let mut entries: Vec<(K, V)> = iter.into_iter().collect();
+        // Reverse before a stable sort so dedup keeps the last value per key, matching HashMap.
+        entries.reverse();
+        entries.sort_by(|(a, _), (b, _)| a.cmp(b));
+        entries.dedup_by(|a, b| a.0 == b.0);
+        Self { entries }
     }
 }

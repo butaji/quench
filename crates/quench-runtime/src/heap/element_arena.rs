@@ -27,6 +27,7 @@ use crate::staged::element_run_layout::{
 };
 use crate::staged::encodings::{DOUBLE_LEN, ENCODED_LEN, LEN_FLAGS_MASK, NARROW_LEN, Origin};
 use crate::staged::object_encoding::{BIASED, HEADER_CAPACITY_MASK, KEEP_WIDE};
+use crate::value_vec::NARROW_VALUES_PER_WORD;
 use std::mem::{align_of, size_of};
 
 /// A run's header, at its first word. Its fields are read and written by offset, so the consts
@@ -69,9 +70,6 @@ pub(crate) enum Encoding {
     Narrow,
     Double,
 }
-
-/// Narrow values packed into one word.
-const NARROW_VALUES_PER_WORD: usize = 2;
 
 impl Encoding {
     /// The words the elements of `capacity` values take.

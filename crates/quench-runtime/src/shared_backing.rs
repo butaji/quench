@@ -1,7 +1,8 @@
 //! Shared JavaScript and Wasm data blocks, including their atomic waiter lifecycle.
 //! Every access, including non-Atomics views, must use these operations.
+use crate::dense_map::FlatMap;
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::VecDeque,
     sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
@@ -71,7 +72,7 @@ impl Waiter {
 #[derive(Debug)]
 pub(crate) struct State {
     pub(crate) bytes: crate::wasm::memory::LinearBytes,
-    waiters: HashMap<usize, VecDeque<Arc<Waiter>>>,
+    waiters: FlatMap<usize, VecDeque<Arc<Waiter>>>,
 }
 /// Views share a single storage lock and waiter queue across independent runtimes.
 /// No byte slice or raw pointer escapes the storage guard.
@@ -118,7 +119,7 @@ impl State {
             self.waiters.remove(&offset);
         }
         if self.waiters.is_empty() {
-            self.waiters = HashMap::new();
+            self.waiters = FlatMap::new();
         }
     }
 }
@@ -136,7 +137,7 @@ impl SharedBacking {
         Ok(Arc::new(Self {
             state: Arc::new(Mutex::new(State {
                 bytes: crate::wasm::memory::LinearBytes::heap(bytes),
-                waiters: HashMap::new(),
+                waiters: FlatMap::new(),
             })),
             extent: if growable {
                 BackingExtent::Growable { maximum }
@@ -150,7 +151,7 @@ impl SharedBacking {
         Self {
             state: Arc::new(Mutex::new(State {
                 bytes,
-                waiters: HashMap::new(),
+                waiters: FlatMap::new(),
             })),
             extent: BackingExtent::WasmMemory,
         }

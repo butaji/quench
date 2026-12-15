@@ -402,3 +402,33 @@ fn flat_map_values_and_get_or_default() {
     );
 }
 
+#[test]
+fn flat_map_from_iter_index_and_into_iter() {
+    const EXTRA_CAPACITY: usize = 4;
+
+    let mut map: FlatMap<u32, &'static str> = [(3, "a"), (1, "x"), (3, "b")].into_iter().collect();
+    assert_eq!(map[&1], "x");
+    assert_eq!(map[&3], "b");
+    assert!(map.try_reserve(EXTRA_CAPACITY).is_ok());
+    assert_eq!(map.into_iter().collect::<Vec<_>>(), vec![(1, "x"), (3, "b")]);
+}
+
+#[test]
+fn flat_map_snap_round_trip() {
+    use quench_runtime::snapshot::{Reader, Snap, Writer};
+
+    const FIRST_KEY: u64 = 7;
+    const SECOND_KEY: u64 = 3;
+
+    let mut map: FlatMap<u64, Vec<u32>> = FlatMap::new();
+    map.insert(FIRST_KEY, vec![10, 20]);
+    map.insert(SECOND_KEY, vec![30]);
+
+    let mut writer = Writer::new();
+    map.snap(&mut writer).unwrap();
+    let bytes = writer.finish();
+    let mut reader = Reader::new(&bytes, None).unwrap();
+    let restored: FlatMap<u64, Vec<u32>> = Snap::unsnap(&mut reader).unwrap();
+    assert_eq!(restored, map);
+}
+
