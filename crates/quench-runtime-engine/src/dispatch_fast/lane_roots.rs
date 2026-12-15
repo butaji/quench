@@ -302,9 +302,6 @@ impl Vm {
         self.lane_stack.refresh_activation_limit();
         self.lane_stack
             .enter_generation((self.cache_epochs.gc, self.realm.globals));
-        // The tier's diagnostics, which no proved call runs under (`Admission::DIAGNOSED`).
-        self.lane_stack
-            .set_diagnosed(self.programs.js_jit_diagnostics_enabled());
         let epoch = self.cache_epochs.gc;
         let cx: *mut LaneContext = context;
         // The lane's admission takes the run's script-host condition; the outer run's resumes after this one.

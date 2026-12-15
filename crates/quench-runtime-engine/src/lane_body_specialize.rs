@@ -187,10 +187,12 @@ impl LaneView {
         Ok((outcome, entries))
     }
 
-    /// Moves the body epoch on: a state change that the view's attempts depend on.
+    /// Moves the body epoch on: a state change that the view's attempts depend on. The refused back edges
+    /// of the view are relinked to their loop rows here, so no edge compares the epoch.
     fn bump_body_epoch(&self) {
-        let epochs = &self.tier().body_epoch;
-        epochs.set(epochs.get().wrapping_add(1));
+        let tier = self.tier();
+        tier.body_epoch.set(tier.body_epoch.get().wrapping_add(1));
+        crate::dispatch_fast::relink_refused_jumps(tier.refused_jumps.take());
     }
 
     /// The body of a function of a program with a loaded AOT image: `install` takes it from the

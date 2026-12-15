@@ -4,36 +4,6 @@ use crate::ext_traits::*;
 
 pub(crate) use quench_runtime::vm::engine_types::LaneBodyStats;
 
-#[quench_macros::ext(LaneBodyStatsOps1)]
-impl LaneBodyStats {
-    pub(crate) fn compiled(&self, function: u32, frames: &[crate::compiled::InlinedCall]) {
-        self.function.set(function);
-        self.compiles.set(self.compiles.get() + 1);
-        self.frames.set(frames.len() as u32);
-        self.compiled_at.borrow_mut().push(
-            quench_runtime::clock::system_now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |elapsed| elapsed.as_millis() as u64),
-        );
-        *self.shape.borrow_mut() = frames
-            .iter()
-            .enumerate()
-            .map(|(index, frame)| {
-                let parent = frame
-                    .parent
-                    .map_or_else(|| String::from("root"), |parent| parent.to_string());
-                format!(
-                    "{index}:f{}<-{parent}@{}{}",
-                    frame.target.function,
-                    frame.call,
-                    if frame.alternative.is_some() { "+" } else { "" }
-                )
-            })
-            .collect::<Vec<_>>()
-            .join(" ");
-    }
-}
-
 /// Why a lane body's call or construction helper answered `LANE_CALL_MISSED`, which leaves the
 /// body at the call: one variant per refusal site in `body_call_helper`, `body_construct_helper` and
 /// `body_native_call_in_lane`, named `site:reason` (`MISS_NAMES`).

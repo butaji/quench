@@ -2,21 +2,12 @@
 //! makes without an activation value (`enter_plain_window`).
 use super::*;
 
-/// Counts a proved call's entry, which only the tier's diagnostics make (`enter_plain_window`).
-#[cold]
-#[inline(never)]
-fn count_proved_entry_in_lane(vm: &mut Vm, target: &ScriptCallTarget) {
-    let (program, function) = (target.program(), target.function);
-    vm.programs.record_js_jit_lane_entry(program, function);
-}
-
 /// `enter_window_of_in_lane` of a proved plain call (`plain_call_activation` past `PLAIN_LINK`):
 /// the record it would build is always plain (no general form, so no crossing; no
 /// construction, settling, keeping or forwarding; an empty native prefix; a lane stack
 /// window), so its header goes below the window straight from the call's words
 /// (`protocol::push_plain_at`), with no `Activation` value and no `LaneStack::header_flags`
 /// test. `depth` is the plain depth `LaneStack::plain_room` admitted it at.
-/// The tier's entry count (`record_js_jit_lane_entry`) is made here only under diagnostics.
 #[inline(always)]
 #[allow(clippy::too_many_arguments)]
 pub(in crate::dispatch_fast) fn enter_plain_window(
@@ -41,11 +32,6 @@ pub(in crate::dispatch_fast) fn enter_plain_window(
     );
     plain_header_below_window(cx, vm, ip, r, target, callee_registers, depth, argc);
     enter_plain_context(cx, vm, callee_registers, target, this, checked);
-    // A proved call skips the tier entry count (`enter_window_of_in_lane`'s `COUNTED`) unless the
-    // tier's diagnostics count entries: then this cold branch does, so they observe the same path.
-    if vm.programs.js_jit_diagnostics_enabled() {
-        count_proved_entry_in_lane(vm, target);
-    }
     (callee_registers, unsafe { (*target.view).start() })
 }
 

@@ -84,20 +84,8 @@ pub struct LoopSite {
     pub body_wait: std::cell::Cell<u64>,
     /// Whether a call boundary no region runs made the loop a body's (`loop_body::offer_body`).
     pub body_offered: std::cell::Cell<bool>,
-    /// The compile this site was last refused under (`LoopSite::refuse_warming`).
-    pub refusal: LoopRefusal,
     /// Whether an enclosing admitted loop still enters (`LoopSite::inside_admitted_loop`); false once none does.
     pub enclosed: std::cell::Cell<bool>,
-}
-
-/// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges
-/// still plain under it, and the wait that last refusal set.
-pub struct LoopRefusal {
-    pub epoch: std::cell::Cell<u32>,
-    /// The view that refused it: the site lies in that view, so its epoch is read through this pointer.
-    pub view: std::cell::Cell<*const LaneView>,
-    pub wait: std::cell::Cell<u32>,
-    pub span: std::cell::Cell<u32>,
 }
 
 /// A loop's admissible region and the facts its entry needs.

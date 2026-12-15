@@ -282,6 +282,7 @@ mod field_activations;
 #[allow(unused_imports)]
 pub use field_activations::*;
 mod loop_native_runs;
+pub(crate) use loop_native_runs::relink_refused_jumps;
 #[allow(unused_imports)]
 pub use loop_native_runs::*;
 mod loop_regions;

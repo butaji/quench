@@ -244,16 +244,6 @@ fn new_loop_site(
     }
 }
 
-/// The refusal of a site no compile has refused: the epoch none is, and no view or wait.
-fn no_refusal() -> LoopRefusal {
-    LoopRefusal {
-        epoch: std::cell::Cell::new(loop_runs::NO_REFUSAL),
-        view: std::cell::Cell::new(std::ptr::null()),
-        wait: std::cell::Cell::new(0),
-        span: std::cell::Cell::new(0),
-    }
-}
-
 /// Clears the hookable flag of each site whose header another site shares, or that lies too far
 /// from its jump for the header's `call_link` (`header_site_in_lane`).
 fn settle_hookable(sites: &mut [(usize, LoopSite)]) {

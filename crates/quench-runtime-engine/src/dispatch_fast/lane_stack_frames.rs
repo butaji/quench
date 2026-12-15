@@ -261,16 +261,6 @@ impl LaneStack {
         self.refused & Admission::CONDITIONS != 0
     }
 
-    /// Notes whether the tier's diagnostics count every entry (`Admission::DIAGNOSED`), which
-    /// every lane run's start mirrors (`Vm::drive_lane`): while they do, no proved plain call
-    /// runs. Changes nothing where it is already so.
-    #[inline(always)]
-    pub(crate) fn set_diagnosed(&mut self, diagnosed: bool) {
-        if (self.refused & Admission::DIAGNOSED != 0) != diagnosed {
-            self.set_condition(Admission::DIAGNOSED, diagnosed);
-        }
-    }
-
     /// Takes the proof (`Admission::UNPROVEN`) from every script call entry of `view`, whose
     /// entry cell just published a body: a proved call of it would skip the body.
     pub(crate) fn unprove_view_entries(&mut self, view: *const LaneView) {
