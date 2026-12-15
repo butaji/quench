@@ -311,19 +311,15 @@ pub(super) fn holder_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Optio
     }
 }
 
-/// The inherited entry of `object` walked past its immediate prototype (`INHERITED_WALK_SITE`):
-/// the site's entries and their chain walk, which proves one again (`Vm::inherited_field_entry_hit`);
-/// the entry that answered becomes the record's inherited hint.
+/// The inherited entry of `object` walked past its immediate prototype (`INHERITED_WALK_SITE`): the
+/// entry that answers is the record's inherited hint. The answer is not baked into the record, since
+/// the record holds no dependency on the prototype chain: a write to the chain retires the entry
+/// (its chain fact), and the entry alone must answer.
 pub(super) fn inherited_entry(cx: *mut LaneContext, ip: Ip, object: Value) -> Option<Value> {
     // SAFETY: as `hashed_entry`.
     let code = unsafe { &*(*cx).code };
     let i = unsafe { &*ip };
-    let vm = unsafe { vm(cx) };
-    let (value, entry) = vm.inherited_field_entry_hit(code, object, i.c)?;
+    let (value, entry) = unsafe { vm(cx) }.inherited_field_entry_hit(code, object, i.c)?;
     set_inherited_hint(cx, ip, entry);
-    if let Ok(index) = u16::try_from(entry) {
-        let refresh = lane_row!(generated_row; FIELD_LEAF_READ, ACC_NONE, INHERITED_WALK_SITE, false);
-        bake_hint_answer(cx, ip, INHERITED_HINT, index, vm.receiver_layout_hint(object), value.to_bits(), refresh);
-    }
     Some(value)
 }
