@@ -190,16 +190,23 @@ impl Gate {
         }
     }
 
-    /// The deepest reachable step paid for by `runs`.
+    /// A borrowed memo only needs to know whether it can stay in place.
+    /// The owning decision consumes the target of the same promotion.
+    #[inline]
+    pub fn promotion(&self, at: Depth, runs: Runs, cap: DepthCap) -> Option<Depth> {
+        if self.full(at, cap).is_some_and(|due| runs >= due) {
+            Some(Depth::Full)
+        } else if runs >= self.zero_to_stencil && self.stencil_first(at, cap) {
+            Some(Depth::Stencil)
+        } else {
+            None
+        }
+    }
+
+    /// The deepest reachable step paid for by `runs`, or the current depth.
     #[inline]
     pub fn next(&self, at: Depth, runs: Runs, cap: DepthCap) -> Depth {
-        if self.full(at, cap).is_some_and(|due| runs >= due) {
-            Depth::Full
-        } else if runs >= self.zero_to_stencil && self.stencil_first(at, cap) {
-            Depth::Stencil
-        } else {
-            at
-        }
+        self.promotion(at, runs, cap).unwrap_or(at)
     }
 
     /// The first run count at which this unit can move, or `Runs::MAX`.

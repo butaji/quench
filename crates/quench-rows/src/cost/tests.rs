@@ -128,6 +128,10 @@ fn first_move_and_next_agree_even_at_saturation() {
             let gate = Gate { zero_to_stencil, zero_to_full, stencil_to_full: runs(2) };
             for at in depths {
                 for cap in caps {
+                    for n in counts {
+                        let target = gate.next(at, n, cap);
+                        assert_eq!(gate.promotion(at, n, cap), (target > at).then_some(target));
+                    }
                     let first = counts.into_iter().find(|&n| gate.next(at, n, cap) != at);
                     assert_eq!(gate.first_move(at, cap), first.unwrap_or(Runs::MAX));
                     let forced = gate.next(at, Runs::MAX, cap);

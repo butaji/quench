@@ -169,7 +169,7 @@ impl<W> MemoEntry<W> {
             DepthState::Full(_) | DepthState::Compiling(_) => return true,
         };
         self.priced.as_ref().is_some_and(|priced| {
-            priced.matches(prices, unit) && priced.gate.next(at, runs, cap) == at
+            priced.matches(prices, unit) && priced.gate.promotion(at, runs, cap).is_none()
         })
     }
 
