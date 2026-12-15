@@ -26,16 +26,12 @@ impl Module<'_> {
     /// require instantiation; unsupported operators fail explicitly.
     pub fn lower_shared_i32(&self, export: &str) -> Result<WasmI32Function, WasmError> {
         let function = self.lower_shared(export)?;
-        if function
-            .signature()
+        let signature = function.signature();
+        if signature
             .params
             .iter()
+            .chain(&signature.results)
             .any(|ty| *ty != WasmType::I32)
-            || function
-                .signature()
-                .results
-                .iter()
-                .any(|ty| *ty != WasmType::I32)
         {
             return Err(WasmError::Unsupported(UnsupportedReason::TypedBoundary));
         }
@@ -125,7 +121,6 @@ fn lower_functions(
     lowered.map_err(WasmError::lowering)
 }
 
-// Decodes the import section: the function, tag, table, memory and global imports.
 /// Decode a global section into `globals` under `types`, checking each initializer.
 pub fn decode_globals(
     reader: wasmparser::GlobalSectionReader<'_>,

@@ -1,7 +1,6 @@
 use super::*;
 use crate::index::{MemoryIndex, TableIndex};
 
-/// Pushes one import of the given kind, each into the list its kind fills.
 /// Pushes a function import, exact or not, of the declared type `index`.
 fn push_function_import(
     ty: wasmparser::TypeRef,
@@ -35,6 +34,7 @@ fn push_global_import(
     Ok(())
 }
 
+/// Pushes one import of the given kind into the list its kind fills.
 fn push_import(
     ty: wasmparser::TypeRef,
     name: quench_runtime::WasmImportName,
@@ -61,12 +61,10 @@ fn push_import(
             ty,
             import: Some(name),
         }),
-        wasmparser::TypeRef::Global(ty) if !ty.shared => {
-            push_global_import(ty, name, globals, types)?
-        }
-        _ => {
+        wasmparser::TypeRef::Global(ty) if ty.shared => {
             return Err(WasmError::Unsupported(UnsupportedReason::ImportKind));
         }
+        wasmparser::TypeRef::Global(ty) => push_global_import(ty, name, globals, types)?,
     }
     Ok(())
 }
@@ -102,7 +100,6 @@ pub(super) fn decode_import_section(
     Ok(())
 }
 
-/// Decodes the data segments, whose active offsets are constant expressions over the globals.
 /// The mode of a data segment: passive, or active in a memory at a constant offset.
 fn data_mode(
     kind: wasmparser::DataKind<'_>,
@@ -140,6 +137,7 @@ fn data_mode(
     Ok(mode)
 }
 
+/// Decodes the data segments, whose active offsets are constant expressions over the globals.
 pub(super) fn decode_data_section(
     reader: wasmparser::DataSectionReader<'_>,
     data: &mut Vec<WasmData>,
@@ -215,7 +213,6 @@ pub(super) fn reference_initializer(
     .map_err(WasmError::lowering)
 }
 
-/// The mode of an element segment: declared, passive, or active in a table at a constant offset.
 /// The reference type and the initializers of an element segment's items.
 fn element_items(
     items: wasmparser::ElementItems<'_>,
@@ -254,6 +251,7 @@ fn element_items(
     Ok((element_type, items))
 }
 
+/// The mode of an element segment: declared, passive, or active in a table at a constant offset.
 fn element_mode(
     kind: wasmparser::ElementKind<'_>,
     globals: &[WasmGlobal],
