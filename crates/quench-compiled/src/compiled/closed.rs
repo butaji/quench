@@ -27,7 +27,7 @@ use element_grow::{store_past_length, write_element};
 mod elements;
 mod views;
 mod calls;
-pub use calls::{CallPlan, EdgeGuard, SolvedTarget};
+pub use calls::{CallPlan, SolvedTarget};
 mod frame;
 mod text;
 pub use text::text_word;
@@ -142,6 +142,10 @@ pub trait Homes {
     /// The home class `register`'s slot is read as (`RowFacts::guided`): by its representation.
     fn fit(&self, register: Register) -> Fit {
         fit_of(self.fact(register))
+    }
+    /// The tested argument and its representation before the call. Refuse a guard without evidence for its word.
+    fn checked_argument(&self, _arguments: quench_runtime::staged::Arguments, _index: u16) -> Option<(Register, Rep)> {
+        None
     }
     /// The registers a call's arguments name, in order, where the caller holds the program's call records (a list's
     /// registers are the records'); `None` where it holds none.

@@ -75,11 +75,6 @@ impl HandleRefs {
     pub(crate) fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
-
-    /// Forgets every handle, for a replaced VM heap whose weak roots are gone with it.
-    pub(crate) fn clear(&mut self) {
-        self.entries.clear();
-    }
 }
 
 /// The key a handle object stores its scheduler id under.

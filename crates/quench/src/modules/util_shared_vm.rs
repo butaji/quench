@@ -113,7 +113,7 @@ mod ranges;
 mod bindings;
 
 pub(crate) use arguments::{
-    Accepts, Encoding, argument_type_description, argument_type_error,
+    Encoding, argument_type_description, argument_type_error,
     argument_type_error_with_expected, argument_value_error, argument_value_error_inspected,
     invalid_type, invalid_value,
     require_new, require_string,

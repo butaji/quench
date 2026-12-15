@@ -373,15 +373,16 @@ impl<'a> Proofs<'a> {
     /// The proof that register `register`, before row `pc` of `function`, may be passed to parameter `index` of the
     /// callee the row calls (index 0 is `this`, `k + 1` the positional `k`). A region value passes only where every
     /// callee the row may enter (`callees_at`) confines that parameter (`Confined`).
-    pub fn passable_at(&self, function: u32, pc: usize, index: usize, register: Register) -> Option<Passable> {
+    /// On refusal return the same lifetime that failed admission, for the caller's diagnostic.
+    pub fn passable_at(&self, function: u32, pc: usize, index: usize, register: Register) -> Result<Passable, HeldLifetime> {
         let held = self.lifetime_at(function, pc, register);
         if let Some(passable) = passable(held) {
-            return Some(passable);
+            return Ok(passable);
         }
         if held != HeldLifetime::Region {
-            return None;
+            return Err(held);
         }
-        self.callee_confined(function, pc, index).map(Passable::confined)
+        self.callee_confined(function, pc, index).map(Passable::confined).ok_or(held)
     }
 
     /// The evidence that the call at `pc` of `function` confines its parameter `index`: every callee it may enter does.

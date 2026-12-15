@@ -1,7 +1,7 @@
 use super::*;
 use crate::compiled::lane_interface::OperandKinds;
 use crate::compiled::lane_types::OperandClass;
-use quench_runtime::typed_ir::{Rep, Type, at_least, widest};
+use quench_runtime::typed_ir::{Rep, Type};
 use std::convert::Infallible;
 
 pub mod fixpoint;
@@ -17,7 +17,7 @@ pub fn operand_repr(
 ) -> Option<Rep> {
     match source {
         Some(Source::Register(register)) => reprs
-            .get(usize::from(register))
+            .get(register.index())
             .copied()
             .unwrap_or(Some(Rep::Tagged)),
         Some(Source::Constant(word)) if word >> HALF == INT_HIGH => Some(Rep::Int32),
@@ -187,7 +187,7 @@ fn kind_repr(
     operands: Option<Rep>,
     widened: bool,
 ) -> Option<Rep> {
-    if kind == Kind::Not || operands == Some(Rep::Tagged) {
+    if matches!(kind, Kind::Not | Kind::NotNullishOrFalse) || operands == Some(Rep::Tagged) {
         return Some(Rep::Tagged);
     }
     rounded_repr(kind, operands, widened).or_else(|| arithmetic_repr(kind, operands, widened))
@@ -280,7 +280,7 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Rep> {
         return None;
     }
     let observed = seen
-        .get(usize::from(register))
+        .get(register.index())
         .copied()
         .unwrap_or(Type::ANY);
     Some(if Rep::Int32.accepts(observed) {
@@ -295,7 +295,7 @@ fn entry_repr(entered: bool, register: Register, seen: &[Type]) -> Option<Rep> {
 /// The u-jit's facts of a region's rows: each writer's result from the row's decoded operation, its operands'
 /// representations so far, and the feedback its site observed (`settle_row`).
 struct Feedback<'a> {
-    span: &'a Span,
+    span: &'a Span<'a>,
     decoded: &'a [Decoded],
     widened: &'a [usize],
     kinds: &'a [Option<OperandKinds>],
@@ -310,7 +310,7 @@ struct Feedback<'a> {
 impl<'a> Feedback<'a> {
     /// The facts of `decoded`'s rows, entered with the types the compile observed (`seen`; dead at the header: none yet).
     fn new(
-        span: &'a Span,
+        span: &'a Span<'a>,
         decoded: &'a [Decoded],
         (widened, kinds): (&'a [usize], &'a [Option<OperandKinds>]),
         seen: &[Type],
@@ -346,7 +346,7 @@ impl<'a> Feedback<'a> {
         let numbers = self
             .span
             .number_registers()
-            .contains(&self.webs.orig[usize::from(dst)])
+            .contains(&self.webs.orig[dst.index()])
             || row.global.is_some_and(Access::numeric);
         let result = if concat_site(row, site) {
             Some(Rep::Tagged)
@@ -355,7 +355,7 @@ impl<'a> Feedback<'a> {
             let widened = row_widened(self.widened, k, loads, site);
             result_repr(row, reprs, widened, numbers)
         };
-        let dst_moved = raise(&mut reprs[usize::from(dst)], result)?;
+        let dst_moved = raise(&mut reprs[dst.index()], result)?;
         Ok(also_moved || dst_moved)
     }
 }
@@ -397,11 +397,11 @@ pub fn representations(
 fn settle_also(row: &Decoded, reprs: &mut [Option<Rep>]) -> bool {
     let Some(also) = row
         .also
-        .filter(|also| !at_least(reprs[usize::from(*also)], Rep::Tagged))
+        .filter(|also| !at_least(reprs[also.index()], Rep::Tagged))
     else {
         return false;
     };
-    reprs[usize::from(also)] = Some(Rep::Tagged);
+    reprs[also.index()] = Some(Rep::Tagged);
     true
 }
 
@@ -415,10 +415,10 @@ fn settle_stored(row: &Decoded, site: Option<&OperandKinds>, reprs: &mut [Option
     else {
         return false;
     };
-    if !declines(site) || at_least(reprs[usize::from(value)], Rep::Tagged) {
+    if !declines(site) || at_least(reprs[value.index()], Rep::Tagged) {
         return false;
     }
-    reprs[usize::from(value)] = Some(Rep::Tagged);
+    reprs[value.index()] = Some(Rep::Tagged);
     true
 }
 
@@ -436,7 +436,7 @@ fn concat_site(row: &Decoded, kinds: Option<&OperandKinds>) -> bool {
 /// relation is no int32.
 pub fn is_general(row: &Decoded, reprs: &[Option<Rep>]) -> bool {
     match row.dst {
-        Some(dst) => reprs[usize::from(dst)] != Some(Rep::Int32),
+        Some(dst) => reprs[dst.index()] != Some(Rep::Int32),
         None => {
             at_least(widest(operand_repr(reprs, row.a), operand_repr(reprs, row.b)), Rep::Float64)
         }
@@ -452,14 +452,26 @@ pub fn ranked(
     let mut uses = vec![0usize; reprs.len()];
     for row in decoded {
         for web in row.registers() {
-            uses[usize::from(web)] += 1;
+            uses[web.index()] += 1;
         }
     }
     let mut ranked: Vec<(Register, usize)> = (0..reprs.len())
         .filter(|web| uses[*web] > 0 && reprs[*web] == repr)
-        .map(|web| (web as Register, uses[web]))
+        .map(|web| (Register::from_raw(web as u16), uses[web]))
         .collect();
     ranked.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     ranked.into_iter().map(|(web, _)| web).collect()
 }
 
+/// The wider of two representations, where `None` is unseen and joins as nothing does (`Rep::join`).
+fn widest(a: Option<Rep>, b: Option<Rep>) -> Option<Rep> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(Rep::join(a, b)),
+        (rep, None) | (None, rep) => rep,
+    }
+}
+
+/// Whether a representation is seen and at least as wide as `bound`, by `Rep::numeric_rank`.
+fn at_least(operands: Option<Rep>, bound: Rep) -> bool {
+    operands.is_some_and(|rep| rep.numeric_rank() >= bound.numeric_rank())
+}
