@@ -9,7 +9,7 @@
 
 use crate::modules::host_members::define_data;
 use crate::modules::event_target_shared_vm::{Accessor, AccessorName, MethodData, Attr};
-use crate::modules::event_target_shared_vm::{Attrs, DataValue, Key, Member, install_members};
+use crate::modules::event_target_shared_vm::{Attrs, Key, Member, install_members};
 use super::state;
 use crate::host::shared_vm::{marked_operation, MarkedOperation};
 use crate::modules::event_target_shared_vm as events;
@@ -174,13 +174,7 @@ fn methods(
         } else {
             Attrs::HIDDEN
         };
-        install_members(
-            c,
-            prototype,
-            &[Member::Data(Key::Rooted(key), DataValue::Capture(0))],
-            attrs,
-            &[function],
-        )?;
+        define_data(c, prototype, &[(Key::Rooted(key), function)], attrs)?;
     }
     Ok(())
 }
