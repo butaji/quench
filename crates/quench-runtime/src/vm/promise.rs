@@ -72,9 +72,6 @@ pub(super) const fn native_length_definition(kind: Native) -> Option<f64> {
     if let Some(length) = super::finalization::finalization_native_length(kind) {
         return Some(length);
     }
-    if let Some(length) = super::finalization::disposal_native_length(kind) {
-        return Some(length);
-    }
     if let Some(length) = super::wasm_js::wasm_js_native_length(kind) {
         return Some(length);
     }
