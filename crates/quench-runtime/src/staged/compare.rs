@@ -290,7 +290,7 @@ fn by_vm_operator<S: NumericStage, F: ArithFrame<S>>(
 #[cfg(not(stencil_build))]
 fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u32> {
     Some(match comparison {
-        Comparison::Relation { relation, .. } => relation.binary_operator(),
+        Comparison::Relation { relation, .. } => relation.code(),
         Comparison::Operator(operator) => operator,
         Comparison::Instanceof | Comparison::Membership | Comparison::Decided(_)
             if !both_registers =>
@@ -299,7 +299,7 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
         }
         Comparison::Equality { strict, negated } => equality_binary_operator(strict, negated),
         Comparison::ValueEquality { negated } => value_equality_operator(negated),
-        Comparison::Bitwise(operation) => operation.binary_operator(),
+        Comparison::Bitwise(operation) => operation.code(),
         _ => return None,
     })
 }

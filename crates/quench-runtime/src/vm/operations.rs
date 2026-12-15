@@ -70,35 +70,30 @@ pub(super) enum ArrayLikeElementKind {
 /// The comparison operators occupy the binary operator discriminants up to this one.
 pub const LAST_COMPARISON_OPERATOR: u32 = BinaryOperator::GreaterEqualThan as u32;
 
-macro_rules! number_arithmetic_operators {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        impl NumberArithmetic {
-            /// The Number arithmetic operation the decoded instruction denotes: the arithmetic row of the
-            /// staged Number operation, which `Binary` decodes its arithmetic operators to
-            /// (`staged::numeric::binary_operation`). No record of another opcode denotes one.
-            pub(crate) fn from_instruction(
-                instruction: crate::bytecode::WideInstruction,
-            ) -> Option<Self> {
-                crate::staged::meaning_facts::number_arithmetic_operator(
-                    crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
-                )
-            }
+impl NumberArithmetic {
+    /// The Number arithmetic operation the decoded instruction denotes: the arithmetic row of the
+    /// staged Number operation, which `Binary` decodes its arithmetic operators to
+    /// (`staged::numeric::binary_operation`). No record of another opcode denotes one.
+    pub(crate) fn from_instruction(
+        instruction: crate::bytecode::WideInstruction,
+    ) -> Option<Self> {
+        crate::staged::meaning_facts::number_arithmetic_operator(
+            crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
+        )
+    }
 
-            /// `from_instruction` of an opcode and its operator field, for a caller that holds
-            /// the opcode but no record: the record is built with the operator in its immediate.
-            pub fn from_js_instruction(instruction: Op, operator: u32) -> Option<Self> {
-                Self::from_instruction(crate::bytecode::WideInstruction::new(
-                    instruction,
-                    0,
-                    0,
-                    0,
-                    operator,
-                ))
-            }
-        }
-    };
+    /// `from_instruction` of an opcode and its operator field, for a caller that holds
+    /// the opcode but no record: the record is built with the operator in its immediate.
+    pub fn from_js_instruction(instruction: Op, operator: u32) -> Option<Self> {
+        Self::from_instruction(crate::bytecode::WideInstruction::new(
+            instruction,
+            0,
+            0,
+            0,
+            operator,
+        ))
+    }
 }
-number_arithmetic_rows!(number_arithmetic_operators);
 
 #[cfg(any(test, feature = "test-support"))]
 /// Whether swapping two already-evaluated operands preserves the canonical Number
@@ -121,61 +116,37 @@ macro_rules! int32_zero_product_sign {
     }};
 }
 
-macro_rules! number_unary_operators {
-    ($($operation:ident => $operator:ident, $stage_method:ident;)+) => {
-        impl NumberUnary {
-            #[inline(always)]
-            pub fn from_operator(operator: u32) -> Option<Self> {
-                $(
-                    if operator == UnaryOperator::$operator as u32 {
-                        return Some(Self::$operation);
-                    }
-                )+
-                None
-            }
-
-            /// The side-effect-free Number unary operation denoted by JavaScript bytecode.
-            /// Other unary operators still require their normal coercion and effect paths.
-            pub fn from_js_instruction(instruction: Op, operator: u32) -> Option<Self> {
-                (instruction as u16 == crate::staged::UNARY_ROW)
-                    .then(|| Self::from_operator(operator))
-                    .flatten()
-            }
-        }
-    };
+impl NumberUnary {
+    /// The side-effect-free Number unary operation denoted by JavaScript bytecode.
+    /// Other unary operators still require their normal coercion and effect paths.
+    pub fn from_js_instruction(instruction: Op, operator: u32) -> Option<Self> {
+        (instruction as u16 == crate::staged::UNARY_ROW)
+            .then(|| Self::from_operator(operator))
+            .flatten()
+    }
 }
-number_unary_rows!(number_unary_operators);
 
-/// `number_bitwise_rows` rows' operators: which binary operator denotes each operation.
-macro_rules! number_bitwise_operators {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        impl NumberBitwise {
-            /// `from_operator` of a decoded operator, as one match.
-            #[inline(always)]
-            pub(crate) fn from_binary_operator(operator: BinaryOperator) -> Option<Self> {
-                match operator {
-                    $(BinaryOperator::$operator => Some(Self::$operation),)+
-                    _ => None,
-                }
-            }
+impl NumberBitwise {
+    /// `from_operator` of a decoded operator, as one match.
+    #[inline(always)]
+    pub(crate) fn from_binary_operator(operator: BinaryOperator) -> Option<Self> {
+        Self::from_operator(operator as u32)
+    }
 
-            /// The signed int32 operation the decoded instruction denotes: the bitwise row of the
-            /// staged Number operation, which `Binary` decodes its bitwise operators to.
-            pub(crate) fn from_instruction(instruction: crate::bytecode::WideInstruction) -> Option<Self> {
-                crate::staged::meaning_facts::number_bitwise_operator(
-                    crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
-                )
-            }
+    /// The signed int32 operation the decoded instruction denotes: the bitwise row of the
+    /// staged Number operation, which `Binary` decodes its bitwise operators to.
+    pub(crate) fn from_instruction(instruction: crate::bytecode::WideInstruction) -> Option<Self> {
+        crate::staged::meaning_facts::number_bitwise_operator(
+            crate::staged::Operation::<u64, ()>::of(instruction).as_ref(),
+        )
+    }
 
-            /// `from_instruction` of an opcode and its operator field, for a caller that holds
-            /// the opcode but no record.
-            pub fn from_js_instruction(instruction: Op, operator: u32) -> Option<Self> {
-                Self::from_instruction(crate::bytecode::WideInstruction::new(instruction, 0, 0, 0, operator))
-            }
-        }
-    };
+    /// `from_instruction` of an opcode and its operator field, for a caller that holds
+    /// the opcode but no record.
+    pub fn from_js_instruction(instruction: Op, operator: u32) -> Option<Self> {
+        Self::from_instruction(crate::bytecode::WideInstruction::new(instruction, 0, 0, 0, operator))
+    }
 }
-number_bitwise_rows!(number_bitwise_operators);
 
 impl NumberBitwise {
     /// A nonzero effective zero-fill shift clears the sign bit. All other

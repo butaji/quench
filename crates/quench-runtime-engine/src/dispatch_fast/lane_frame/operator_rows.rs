@@ -227,26 +227,20 @@ pub(crate) const fn binary_number_kind(operator: u32) -> u8 {
     use quench_runtime::staged::numeric::{ArithmeticMode, kind};
     use quench_runtime::vm::operations::{
         BINARY_OP_FLOOR_REMAINDER, BINARY_OP_INT64_AND, BINARY_OP_INT64_OR, BINARY_OP_INT64_XOR,
-        binary_operator as code,
+        NumberBitwise, NumberRelation, binary_operator as code,
     };
-    macro_rules! bitwise {
-        ($($operation:ident => $operator:ident, $a:ident, $b:literal;)+) => { false $(|| operator == code::$operator)+ };
-    }
-    macro_rules! relation {
-        ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $a:ident;)+) => { false $($(|| operator == code::$operator)+)+ };
-    }
     if ArithmeticMode::from_operator(operator).is_some() {
         kind::ARITHMETIC
     } else if operator == code::Remainder || operator == BINARY_OP_FLOOR_REMAINDER {
         kind::REMAINDER
-    } else if quench_runtime::number_bitwise_rows!(bitwise)
+    } else if NumberBitwise::from_operator(operator).is_some()
         || matches!(
             operator,
             BINARY_OP_INT64_AND | BINARY_OP_INT64_OR | BINARY_OP_INT64_XOR
         )
     {
         kind::BITWISE
-    } else if quench_runtime::number_relation_rows!(relation) {
+    } else if NumberRelation::from_operator(operator).is_some() {
         kind::RELATION_VALUE
     } else {
         kind::ANY

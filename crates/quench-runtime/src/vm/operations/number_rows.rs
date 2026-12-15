@@ -7,7 +7,7 @@
 pub const WORD32_SHIFT_MASK: u32 = u32::BITS - 1;
 
 /// A stage supplies the machine operation for each semantic Number relation.
-/// The relation table below is shared by interpreter values and native emitters.
+/// The relation family (`number_rows/operator_families.rs`) is shared by interpreter values and native emitters.
 pub trait NumberRelationStage<T>: crate::projection::Sealed {
     type Output;
 
@@ -19,62 +19,23 @@ pub trait NumberRelationStage<T>: crate::projection::Sealed {
     fn greater_equal(&mut self, left: T, right: T) -> Self::Output;
 }
 
-macro_rules! number_relations {
-    ($($relation:ident => [$($operator:ident $symbol:literal),+ $(,)?], $stage_method:ident;)+) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum NumberRelation { $($relation),+ }
+impl NumberRelation {
+    /// Whether the relation is an equality (`==`, `===`) or its negation.
+    pub(crate) fn is_equality(self) -> bool {
+        matches!(self, Self::Equal | Self::NotEqual)
+    }
 
-        impl NumberRelation {
-            #[inline(always)]
-            pub fn apply<T, S: NumberRelationStage<T>>(
-                self,
-                stage: &mut S,
-                left: T,
-                right: T,
-            ) -> S::Output {
-                match self {
-                    $(Self::$relation => stage.$stage_method(left, right)),+
-                }
-            }
-
-            /// Whether the relation is an equality (`==`, `===`) or its negation.
-            pub(crate) fn is_equality(self) -> bool {
-                matches!(self, Self::Equal | Self::NotEqual)
-            }
-
-            /// A relational operator's answer for totally ordered operands; `None` for equality.
-            pub(crate) fn of_ordering(self, ordering: std::cmp::Ordering) -> Option<bool> {
-                Some(match self {
-                    Self::LessThan => ordering.is_lt(),
-                    Self::LessEqual => ordering.is_le(),
-                    Self::GreaterThan => ordering.is_gt(),
-                    Self::GreaterEqual => ordering.is_ge(),
-                    Self::Equal | Self::NotEqual => return None,
-                })
-            }
-        }
-    };
+    /// A relational operator's answer for totally ordered operands; `None` for equality.
+    pub(crate) fn of_ordering(self, ordering: std::cmp::Ordering) -> Option<bool> {
+        Some(match self {
+            Self::LessThan => ordering.is_lt(),
+            Self::LessEqual => ordering.is_le(),
+            Self::GreaterThan => ordering.is_gt(),
+            Self::GreaterEqual => ordering.is_ge(),
+            Self::Equal | Self::NotEqual => return None,
+        })
+    }
 }
-
-/// Each relation with the operators that denote it; consumers take the table.
-#[macro_export]
-#[doc(hidden)]
-macro_rules! number_relation_rows {
-    ($consumer:ident) => {
-        $consumer! {
-            Equal => [Equality "==", StrictEquality "==="], equal;
-            NotEqual => [Inequality "!=", StrictInequality "!=="], not_equal;
-            LessThan => [LessThan "<"], less_than;
-            LessEqual => [LessEqualThan "<="], less_equal;
-            GreaterThan => [GreaterThan ">"], greater_than;
-            GreaterEqual => [GreaterEqualThan ">="], greater_equal;
-        }
-    };
-}
-#[allow(unused_imports)] // the stencil build's supernode rules (`supernode_rules.rs`) name it
-pub(crate) use number_relation_rows;
-
-number_relation_rows!(number_relations);
 
 /// The four IEEE Number arithmetic operations have one operator-to-method
 /// mapping. Interpreter values and native Cranelift values supply the stage.
@@ -87,60 +48,51 @@ pub trait NumberArithmeticStage<T>: crate::projection::Sealed {
     fn divide(&mut self, left: T, right: T) -> Self::Output;
 }
 
-macro_rules! number_arithmetic {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:tt, $float:ident, $checked:ident, $overflow:ident;)+) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-        pub enum NumberArithmetic { $($operation),+ }
+impl NumberArithmeticStage<f64> for NumberF64Stage {
+    type Output = f64;
 
-        impl NumberArithmeticStage<f64> for NumberF64Stage {
-            type Output = f64;
-            $(#[inline(always)]
-            fn $stage_method(&mut self, left: f64, right: f64) -> f64 { left $symbol right })+
-        }
-        crate::projection!(CheckedInt32Stage => Concrete);
-        pub(crate) struct CheckedInt32Stage;
-        impl NumberArithmeticStage<i32> for CheckedInt32Stage {
-            type Output = Option<i32>;
-            $(#[inline(always)]
-            fn $stage_method(&mut self, left: i32, right: i32) -> Self::Output {
-                number_arithmetic!(@checked left, right, $checked)
-            })+
-        }
-
-        impl NumberArithmetic {
-            #[inline(always)]
-            pub fn apply<T, S: NumberArithmeticStage<T>>(
-                self,
-                stage: &mut S,
-                left: T,
-                right: T,
-            ) -> S::Output {
-                match self {
-                    $(Self::$operation => stage.$stage_method(left, right)),+
-                }
-            }
-        }
-    };
-    (@checked $left:ident, $right:ident, None) => {
-        { let _ = ($left, $right); unreachable!("division has a Float64 result") }
-    };
-    (@checked $left:ident, $right:ident, $method:ident) => { $left.$method($right) };
+    #[inline(always)]
+    fn add(&mut self, left: f64, right: f64) -> f64 {
+        left + right
+    }
+    #[inline(always)]
+    fn subtract(&mut self, left: f64, right: f64) -> f64 {
+        left - right
+    }
+    #[inline(always)]
+    fn multiply(&mut self, left: f64, right: f64) -> f64 {
+        left * right
+    }
+    #[inline(always)]
+    fn divide(&mut self, left: f64, right: f64) -> f64 {
+        left / right
+    }
 }
 
-// The primitive views of each Number operation, including checked signed-int32
-// arithmetic. Backends consume these rows rather than maintain another mapping.
-#[macro_export]
-#[doc(hidden)]
-macro_rules! number_arithmetic_rows {
-    ($consumer:ident) => { $consumer! {
-        Add => Addition, add, +, fadd, checked_add, sadd_overflow;
-        Subtract => Subtraction, subtract, -, fsub, checked_sub, ssub_overflow;
-        Multiply => Multiplication, multiply, *, fmul, checked_mul, smul_overflow;
-        Divide => Division, divide, /, fdiv, None, None;
-    }};
+crate::projection!(CheckedInt32Stage => Concrete);
+pub(crate) struct CheckedInt32Stage;
+
+impl NumberArithmeticStage<i32> for CheckedInt32Stage {
+    type Output = Option<i32>;
+
+    #[inline(always)]
+    fn add(&mut self, left: i32, right: i32) -> Self::Output {
+        left.checked_add(right)
+    }
+    #[inline(always)]
+    fn subtract(&mut self, left: i32, right: i32) -> Self::Output {
+        left.checked_sub(right)
+    }
+    #[inline(always)]
+    fn multiply(&mut self, left: i32, right: i32) -> Self::Output {
+        left.checked_mul(right)
+    }
+    #[inline(always)]
+    fn divide(&mut self, left: i32, right: i32) -> Self::Output {
+        let _ = (left, right);
+        unreachable!("division has a Float64 result")
+    }
 }
-pub(crate) use number_arithmetic_rows;
-number_arithmetic_rows!(number_arithmetic);
 
 pub trait NumberUnaryStage<T>: crate::projection::Sealed {
     type Output;
@@ -148,38 +100,6 @@ pub trait NumberUnaryStage<T>: crate::projection::Sealed {
     fn plus(&mut self, value: T) -> Self::Output;
     fn negate(&mut self, value: T) -> Self::Output;
 }
-
-macro_rules! number_unary {
-    ($($operation:ident => $operator:ident, $stage_method:ident;)+) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum NumberUnary { $($operation),+ }
-
-        impl NumberUnary {
-            #[inline(always)]
-            pub(crate) fn apply<T, S: NumberUnaryStage<T>>(
-                self,
-                stage: &mut S,
-                value: T,
-            ) -> S::Output {
-                match self {
-                    $(Self::$operation => stage.$stage_method(value)),+
-                }
-            }
-        }
-    };
-}
-
-/// Each unary operation with the operator that denotes it; consumers take the table.
-macro_rules! number_unary_rows {
-    ($consumer:ident) => {
-        $consumer! {
-            Plus => UnaryPlus, plus;
-            Negate => UnaryNegation, negate;
-        }
-    };
-}
-pub(crate) use number_unary_rows;
-self::number_unary_rows!(number_unary);
 
 /// The int32 operations used by JavaScript bitwise expressions. Keeping their
 /// operator mapping and operation selection in one stage lets the interpreter
@@ -194,45 +114,6 @@ pub trait NumberBitwiseStage<T>: crate::projection::Sealed {
     fn shift_right(&mut self, left: T, right: T) -> Self::Output;
     fn shift_right_unsigned(&mut self, left: T, right: T) -> Self::Output;
 }
-
-macro_rules! number_bitwise {
-    ($($operation:ident => $operator:ident, $stage_method:ident, $symbol:literal;)+) => {
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum NumberBitwise { $($operation),+ }
-
-        impl NumberBitwise {
-            #[inline(always)]
-            pub(crate) fn apply<T, S: NumberBitwiseStage<T>>(
-                self,
-                stage: &mut S,
-                left: T,
-                right: T,
-            ) -> S::Output {
-                match self {
-                    $(Self::$operation => stage.$stage_method(left, right)),+
-                }
-            }
-        }
-    };
-}
-
-/// Each bitwise operation with the operator that denotes it; consumers take the table.
-#[macro_export]
-#[doc(hidden)]
-macro_rules! number_bitwise_rows {
-    ($consumer:ident) => {
-        $consumer! {
-            And => BitwiseAnd, and, "&";
-            Or => BitwiseOR, or, "|";
-            Xor => BitwiseXOR, xor, "^";
-            ShiftLeft => ShiftLeft, shift_left, "<<";
-            ShiftRight => ShiftRight, shift_right, ">>";
-            ShiftRightUnsigned => ShiftRightZeroFill, shift_right_unsigned, ">>>";
-        }
-    };
-}
-pub(crate) use number_bitwise_rows;
-number_bitwise_rows!(number_bitwise);
 
 pub(crate) struct I32BitwiseStage;
 
@@ -495,3 +376,7 @@ pub use operator_codes::{
 };
 #[allow(unused_imports)] // the stencil build's supernode rules name it
 pub(crate) use row_kinds::number_row_kinds;
+
+#[path = "number_rows/operator_families.rs"]
+mod operator_families;
+pub use operator_families::{NumberArithmetic, NumberBitwise, NumberRelation, NumberUnary};

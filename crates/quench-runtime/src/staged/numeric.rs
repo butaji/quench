@@ -62,7 +62,7 @@ impl ArithmeticMode {
     #[inline(always)]
     pub const fn binary_operator(self, op: NumberArithmetic) -> u32 {
         match (self, op) {
-            (Self::Canonical, op) => op.binary_operator(),
+            (Self::Canonical, op) => op.code(),
             (Self::Exact, NumberArithmetic::Add) => BINARY_OP_EXACT_ADD,
             (Self::Exact, NumberArithmetic::Subtract) => BINARY_OP_EXACT_SUB,
             (Self::Exact, NumberArithmetic::Multiply) => BINARY_OP_EXACT_MUL,
@@ -79,7 +79,7 @@ impl ArithmeticMode {
             (Self::Exact, NumberBitwise::And) => BINARY_OP_INT64_AND,
             (Self::Exact, NumberBitwise::Or) => BINARY_OP_INT64_OR,
             (Self::Exact, NumberBitwise::Xor) => BINARY_OP_INT64_XOR,
-            (_, op) => op.binary_operator(),
+            (_, op) => op.code(),
         }
     }
 
@@ -391,7 +391,7 @@ fn binary_parts(operation: &NumberOperation) -> Option<(Register, Operand, Opera
             right,
             relation,
             ..
-        }) if !relation.is_equality() => (destination, left, right, relation.binary_operator()),
+        }) if !relation.is_equality() => (destination, left, right, relation.code()),
         _ => return None,
     })
 }

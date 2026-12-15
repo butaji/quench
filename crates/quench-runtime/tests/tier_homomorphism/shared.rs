@@ -25,29 +25,18 @@ pub(crate) fn arithmetic_rows() -> Vec<(NumberArithmetic, bool)> {
     BINARY_ARITHMETIC
         .law
         .iter()
-        .map(|(kind, _)| {
-            let operation = NumberArithmetic::from_operator(*kind).expect("an arithmetic code");
-            (operation, operation.integral())
-        })
+        .map(|(operation, _)| (*operation, operation.integral()))
         .collect()
 }
 
 /// The relation rows.
 pub(crate) fn relation_rows() -> Vec<NumberRelation> {
-    BINARY_RELATION
-        .law
-        .iter()
-        .map(|(kind, _)| NumberRelation::from_operator(*kind).expect("a relation code"))
-        .collect()
+    BINARY_RELATION.law.iter().map(|(relation, _)| *relation).collect()
 }
 
 /// The bitwise rows.
 pub(crate) fn bitwise_rows() -> Vec<NumberBitwise> {
-    BINARY_BITWISE
-        .law
-        .iter()
-        .map(|(kind, _)| NumberBitwise::from_operator(*kind).expect("a bitwise code"))
-        .collect()
+    BINARY_BITWISE.law.iter().map(|(operation, _)| *operation).collect()
 }
 
 /// The `NumberOperation` rows whose operator is a table row, with the shapes a tier decodes them
