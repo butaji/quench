@@ -310,6 +310,9 @@ pub struct ClosedPlans {
     pub error_message: Option<ErrorMessagePlan>,
     /// The proofs the plans name by ticket: each query mints the proof it reads (`ClosedProofs`).
     pub proofs: ClosedProofs,
+    /// The plan of the call the row makes, where its target is a direct call (`Target::Direct`, `Target::Super`): the
+    /// solve's edge test of it, emitted by the frame in the row (`ClosedFrame::guarded_call`).
+    pub call_plan: Option<CallPlan>,
 }
 
 /// The proofs a `ClosedPlans` names by ticket: its store proofs and its wrap proof. A plan holds only the ticket, so the

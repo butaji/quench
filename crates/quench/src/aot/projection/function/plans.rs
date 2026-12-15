@@ -3,7 +3,7 @@
 use super::super::refusal::Missing;
 use super::Definer;
 use super::allocated::Emitted;
-use quench_layers::engine::closed::{ClosedPlans, ClosedProofs};
+use quench_layers::engine::closed::{CallPlan, ClosedPlans, ClosedProofs, EdgeGuard, Rep};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::proofs::{Making, RowFacts, Target};
 
@@ -37,6 +37,7 @@ impl Definer<'_, '_, '_> {
             truncated_sum,
             host,
             error_message,
+            call_plan: self.call_plan(pc, &target),
             field,
             store,
             element_read,
@@ -47,6 +48,22 @@ impl Definer<'_, '_, '_> {
             proofs: tickets,
             ..ClosedPlans::default()
         })
+    }
+
+    /// The plan of the call at `pc` where its target is a direct or super call: the solve's edge test of it, with the
+    /// representation each register holds before the call (`EdgeGuard`). The frame emits the test in the row.
+    fn call_plan(&self, pc: usize, target: &Target) -> Option<CallPlan> {
+        if !matches!(target, Target::Direct(_) | Target::Super(_)) {
+            return None;
+        }
+        let edge = self.proven(|proofs| proofs.edge_check_at(self.index, pc)).map(|check| {
+            let registers = self.module.set.record(self.source).registers;
+            let reps: Vec<Option<Rep>> = self.proven(|proofs| {
+                (0..registers).map(|register| proofs.register_facts(self.index, pc, register).rep().ok().flatten()).collect()
+            });
+            EdgeGuard { check, reps }
+        });
+        Some(CallPlan { edge })
     }
 
     /// The record the row at `pc` makes, where the solve proves one: an empty record's or an array's (`Making`).
