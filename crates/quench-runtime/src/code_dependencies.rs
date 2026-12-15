@@ -12,7 +12,10 @@ use quench_rows::residual::{CensusLease, Certificate};
 use quench_rows::{Dep, Stamp};
 
 pub trait DependentCode {
-    fn is_published(&self) -> bool;
+    /// Whether the code is still published, which is the default for code that is never retired.
+    fn is_published(&self) -> bool {
+        true
+    }
     fn retire(&self);
 }
 

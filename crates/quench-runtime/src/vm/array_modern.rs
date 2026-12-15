@@ -1,5 +1,6 @@
 use super::promise::ThenCapability;
 use super::*;
+use super::array_copy::CopyingNative;
 use crate::api::DescriptorFields;
 use crate::heap::{ArrayFromAsyncAwait, ArrayFromAsyncState};
 use crate::staged::Strict;
@@ -26,8 +27,11 @@ impl Vm {
         args: &[Value],
     ) -> Result<Value, JsError> {
         match native {
-            Native::ArrayToReversed | Native::ArrayToSpliced => {
-                self.array_copy_native(p, native, this, args)
+            Native::ArrayToReversed => {
+                self.array_copy_native(p, CopyingNative::ToReversed, this, args)
+            }
+            Native::ArrayToSpliced => {
+                self.array_copy_native(p, CopyingNative::ToSpliced, this, args)
             }
             Native::ArraySort => self.array_sort_native(p, this, args, true),
             Native::ArrayToSorted => self.array_sort_native(p, this, args, false),

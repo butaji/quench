@@ -137,21 +137,7 @@ impl RecordDraft {
     }
 }
 
-impl std::ops::Deref for RecordDraft {
-    type Target = LaneInstruction;
-
-    #[inline]
-    fn deref(&self) -> &LaneInstruction {
-        &self.record
-    }
-}
-
-impl std::ops::DerefMut for RecordDraft {
-    #[inline]
-    fn deref_mut(&mut self) -> &mut LaneInstruction {
-        &mut self.record
-    }
-}
+crate::delegate_deref!(mut RecordDraft => LaneInstruction, record);
 
 /// Only the first read and its forwarded method can determine a leaf plan.
 const LEAF_PREFIX: usize = 2;

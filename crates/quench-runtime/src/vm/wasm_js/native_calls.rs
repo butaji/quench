@@ -68,20 +68,6 @@ native_family! {
     }
 }
 
-impl ConstructorNative {
-    /// The `Native` this member is.
-    pub fn native(self) -> crate::library_surface::Native {
-        match self {
-            Self::Module => crate::library_surface::Native::WasmModule,
-            Self::Instance => crate::library_surface::Native::WasmInstance,
-            Self::Memory => crate::library_surface::Native::WasmMemory,
-            Self::Table => crate::library_surface::Native::WasmTable,
-            Self::Global => crate::library_surface::Native::WasmGlobal,
-            Self::Tag => crate::library_surface::Native::WasmTag,
-        }
-    }
-}
-
 /// A WebAssembly JS API native, sorted once at the call edge into the family that runs it.
 enum WasmCall {
     Namespace(NamespaceNative),
@@ -150,7 +136,7 @@ impl Vm {
         p: &ResidualProgram,
         native: ConstructorNative,
     ) -> JsError {
-        let native = native.native();
+        let native = crate::library_surface::Native::from(native);
         let name = INTERFACES
             .iter()
             .find(|interface| interface.constructor == native)
@@ -371,7 +357,11 @@ impl Vm {
     ) -> Result<Value, JsError> {
         let arg = |index: usize| wasm_js_argument(args, index);
         match constructor {
-            ConstructorNative::Module => self.wasm_compile_module(p, arg(0), constructor.native()),
+            ConstructorNative::Module => self.wasm_compile_module(
+                p,
+                arg(0),
+                crate::library_surface::Native::from(constructor),
+            ),
             ConstructorNative::Instance => {
                 let module = self.wasm_module_of(p, arg(0))?;
                 self.wasm_instantiate(p, &module, arg(1))
