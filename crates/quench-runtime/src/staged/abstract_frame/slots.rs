@@ -3,10 +3,21 @@
 //! to the product stage (`guided::GuidedFrame`), so its rows read them as the solve's.
 
 use super::super::abstract_stage::{AbstractValue, int_value};
-use super::{Constant, Slot};
+use super::{Constant, Constants, Slot};
+use crate::bytecode::{Operand, WideInstruction};
+use crate::staged::DecodeContext;
 use crate::typed_ir::{IntRange, Reals, Type};
 
 impl Slot {
+    /// Integer evidence can come from the language type or a binary64
+    /// operation whose complete result interval consists of exact integers.
+    pub(in crate::staged) fn integer_range(self) -> Option<IntRange> {
+        if self.ty == Type::NEVER || !self.ty.is_subtype(Type::NUMBER) {
+            return None;
+        }
+        self.ty.int_range().or_else(|| self.value.reals().int32())
+    }
+
     /// The common machine representation of all numeric paths. An
     /// optional integer requires a proof about the present side alone.
     pub fn number_held(self) -> Option<crate::staged::closed_numbers::NumberHeld> {
@@ -15,7 +26,7 @@ impl Slot {
             return None;
         }
         if self.ty.is_subtype(Type::NUMBER) {
-            if self.ty.int_range().is_some() || self.value.reals().int32().is_some() {
+            if self.integer_range().is_some() {
                 return Some(NumberHeld::Int32);
             }
             return Some(NumberHeld::Float64);
@@ -107,5 +118,41 @@ pub fn constant_word(constant: Constant) -> (AbstractValue, Type) {
             };
             (AbstractValue::constant(constant.value.to_bits()), ty)
         }
+    }
+}
+
+impl Constants {
+    /// Every constant operand of `code` the decode `context` types, so the rows read it as the frame
+    /// holds its constant table (`ArithFrame::constant_operand`).
+    #[cold]
+    pub(in crate::staged) fn collect(
+        code: &[WideInstruction],
+        context: DecodeContext<'_>,
+    ) -> Constants {
+        use crate::bytecode::InstructionField;
+        let mut typed = Vec::new();
+        for instruction in code {
+            for &field in InstructionField::ALL {
+                let Some(index) = instruction
+                    .operand_in(field)
+                    .and_then(|op| op.constant_index())
+                else {
+                    continue;
+                };
+                let index = usize::from(index);
+                if index >= typed.len() {
+                    typed.resize(index + 1, None);
+                }
+                if typed[index].is_none() {
+                    typed[index] = context.constant(index);
+                }
+            }
+        }
+        Constants(typed.into())
+    }
+
+    pub(in crate::staged) fn integer(&self, operand: Operand) -> Option<i32> {
+        let index = usize::from(operand.constant_index()?);
+        self.0.get(index)?.as_ref()?.immediate()?.as_int()
     }
 }

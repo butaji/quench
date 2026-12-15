@@ -9,6 +9,7 @@ impl FieldLayout {
             Self::ResultRegister
                 | Self::Register
                 | Self::RegisterWindowBase
+                | Self::LoopWindowBase
                 | Self::WriteRegister
                 | Self::ReadWriteRegister
         )
@@ -18,7 +19,7 @@ impl FieldLayout {
     pub const fn reads_register(self) -> bool {
         matches!(
             self,
-            Self::Register | Self::RegisterWindowBase | Self::ReadWriteRegister
+            Self::Register | Self::RegisterWindowBase | Self::LoopWindowBase | Self::ReadWriteRegister
         )
     }
 

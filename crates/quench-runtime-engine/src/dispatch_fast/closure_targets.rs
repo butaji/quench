@@ -147,9 +147,8 @@ impl Vm {
             return None;
         }
         let stores = capture.addr() & CAPTURE_STORES;
-        let quench_runtime::tier_surface::EnvironmentRecord { slots, .. } =
-            self.heap_reads().environment(env)?;
-        let storage = slots.dense_storage()?;
+        let heap = self.heap_reads();
+        let storage = heap.dense_environment_storage(heap.environment(env)?.slots)?;
         if stores != 0 {
             self.write_barrier(env);
         }
@@ -239,22 +238,20 @@ impl Vm {
         else {
             return false;
         };
-        let (old, old_program) = (*old, old_scope.program());
+        let heap = self.heap_reads();
+        let (old, old_program) = (*old, heap.scope_view(*old_scope).program());
         matches!(
-            self.heap_reads().reachable_environment(env),
+            heap.reachable_environment(env),
             Some(quench_runtime::tier_surface::EnvironmentRecord { function, scope, .. })
-                if *function == old && scope.program() == old_program
+                if *function == old && heap.scope_view(*scope).program() == old_program
         )
     }
 
     /// The dense captures of `env`, tagged with the stores `capture` admits (`CAPTURE_STORES`), whose
     /// barrier the tagging takes once.
     fn sibling_capture(&mut self, capture: *const usize, env: Value) -> Option<*const usize> {
-        let storage = self
-            .heap_reads()
-            .reachable_environment(env)?
-            .slots
-            .dense_storage()?;
+        let heap = self.heap_reads();
+        let storage = heap.dense_environment_storage(heap.reachable_environment(env)?.slots)?;
         let stores = capture.addr() & CAPTURE_STORES;
         if stores != 0 {
             self.write_barrier(env);

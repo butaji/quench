@@ -4,6 +4,7 @@
 use super::object::decode_narrow;
 use super::*;
 use crate::Value;
+use crate::heap::extras_arena::ExtrasArena;
 use crate::heap::{Cell, Heap, Object};
 use crate::value::NarrowLayout;
 use crate::value_vec::INLINE_PROPERTY_COUNT;
@@ -18,9 +19,9 @@ enum Observed {
     DisplacedArena,
 }
 
-fn observed(heap: &Heap, object: &Object) -> Observed {
+fn observed(object: &Object, extras: &ExtrasArena) -> Observed {
     match (
-        object.inline_properties(heap.extras_arena()).is_some(),
+        object.inline_properties(extras).is_some(),
         object.plain_property_storage().is_some(),
     ) {
         (true, true) => Observed::Packed,
@@ -52,7 +53,7 @@ fn objects_of_every_form(heap: &mut Heap) -> Vec<(Value, Vec<Value>)> {
                 heap.property_add(object, *value, slot as u32 + 1);
             }
             if prototype {
-                heap.mark_prototype(object);
+                heap.object_mutation(object).unwrap().mark_as_prototype();
             }
             objects.push((object, values.clone()));
         }
@@ -67,14 +68,15 @@ fn the_interpreter_reading_of_own_layout_matches_the_object_model_in_every_form(
     let mut forms = std::collections::HashSet::new();
     for (object, values) in objects {
         let data = heap.object(object).unwrap();
-        forms.insert(observed(&heap, data));
+        forms.insert(observed(data, &heap.extras_arena));
         for (slot, expected) in values.iter().enumerate() {
             // SAFETY: the object's exact shape holds every slot it was given.
             let reference = unsafe { heap.property_get_unchecked(data, slot) };
-            assert_eq!(reference, *expected, "{:?} slot {slot}", observed(&heap, data));
+            let form = observed(data, &heap.extras_arena);
+            assert_eq!(reference, *expected, "{form:?} slot {slot}");
             // SAFETY: as above; the heap's arena holds the object's run.
-            let staged = unsafe { concrete_own_read(data, heap.property_tables(), slot) };
-            assert_eq!(staged, *expected, "{:?} slot {slot}", observed(&heap, data));
+            let staged = unsafe { concrete_own_read(data, heap.property_values_base(), slot) };
+            assert_eq!(staged, *expected, "{form:?} slot {slot}");
         }
     }
     for form in [

@@ -7,7 +7,7 @@ impl ArrayElements {
     /// first non-int32 Number: never one made generic from an encoded backing (`KEEP_WIDE`),
     /// nor one with front room a front removal dropped (`BIASED`).
     #[inline(always)]
-    pub(super) fn takes_double(&self, arena: &ElementArena) -> bool {
+    pub(super) fn takes_double(&self, arena: &impl ElementRead) -> bool {
         arena.header(self.run).capacity_word() & (KEEP_WIDE | BIASED) == 0 && double_elements()
     }
 
@@ -123,7 +123,7 @@ impl ArrayElements {
         }
     }
 
-    fn can_enter_double(&self, arena: &ElementArena, one_based: bool) -> bool {
+    fn can_enter_double(&self, arena: &impl ElementRead, one_based: bool) -> bool {
         !one_based
             && self.is_unique(arena)
             && self.others_count(arena) == 0

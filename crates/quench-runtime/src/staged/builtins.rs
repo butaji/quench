@@ -8,7 +8,10 @@
 //! static argument that leaves no code), the array backing (`elements::array_backing`) and the
 //! prototype chain holding no index, which is a dependency, not a per-call test.
 
-use super::elements::{Backing, append_element, array_backing, other, recount, resizable_backing};
+use super::elements::{
+    Backing, append_element, array_backing, from_values, other, recount, resizable_backing,
+};
+use crate::heap::{ELEMENT_RUN_LEN_OFFSET, ELEMENT_RUN_OTHERS_OFFSET};
 use super::math::FloatUnary;
 use super::numeric::{Domain, NumericStage};
 use super::region::Region;
@@ -223,20 +226,20 @@ fn pop_present<S: Stage>(
     let others = stage.load_u32(
         Region::Elements.mutable(),
         values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
     );
     let (added, removed) = (stage.constant(0), other(stage, value));
     let others = recount(stage, others, added, removed);
     stage.store_u32(
         Region::Elements.mutable(),
         values,
-        crate::heap::OTHERS_FROM_VALUES,
+        from_values(ELEMENT_RUN_OTHERS_OFFSET),
         others,
     );
     stage.store_u32(
         Region::Elements.mutable(),
         values,
-        crate::heap::LENGTH_FROM_VALUES,
+        from_values(ELEMENT_RUN_LEN_OFFSET),
         last,
     );
     Some(value)

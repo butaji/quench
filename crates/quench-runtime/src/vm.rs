@@ -1,4 +1,6 @@
 pub mod builtin_table;
+mod placements;
+pub mod allocation_forms;
 pub mod engine_types;
 pub mod rewrite;
 pub mod specializations;
@@ -126,6 +128,7 @@ pub mod boolean;
 pub mod builtins;
 pub mod coroutine;
 pub use coroutine::{CoroutineResume, CoroutineStatus};
+pub(crate) mod counted_loop;
 pub(crate) mod exact_int;
 pub use exact_int::number_text::float_text as exact_float_text;
 pub mod meta_hooks;
@@ -421,6 +424,16 @@ pub struct Vm {
     /// What the general loop dispatches now: the active program, its context, registers and roots.
     pub active: ActiveState,
     pub with_stack: Vec<Value>,
+    /// The placement columns of each unit's solve, by (program, function): the allocation sites of that function
+    /// that do not take `Collector` read them. Each unit's solve publishes its columns once it is promoted.
+    pub(crate) placements: FxHashMap<(ProgramId, u32), crate::staged::lifetime::PlacementColumns>,
+    /// The columns a view derivation solved, by (program, function), queued until `Vm::publish_placements` runs at a
+    /// lane exit: a derivation holds only `&Vm` (or runs mid-lane), so it cannot publish and re-form records itself.
+    pub(crate) unpublished_placements:
+        std::cell::RefCell<Vec<(ProgramId, u32, crate::staged::lifetime::PlacementColumns)>>,
+    /// The object records of the live activations' `ActivationFrame` allocations, in allocation order; an
+    /// activation frees those above its mark on return or unwind (`leave_region`).
+    pub(crate) region_records: Vec<u32>,
     /// The realm's intrinsics as the host bootstrap left them (`seal_startup_intrinsics`).
     startup_intrinsics: startup_intrinsics::StartupIntrinsics,
     /// Dynamic scope state: `with` objects and what lane reads of names past an eval rely on.

@@ -95,7 +95,7 @@ impl Vm {
     ) -> Routed {
         (native == Native::String).then(|| {
             let argument = self.string_constructor_argument(args);
-            let text = match self.heap.symbol_data(argument) {
+            let text = match self.heap.symbol_description(argument) {
                 Some(symbol) => symbol_descriptive_text(symbol.as_deref()),
                 None => self.coerce_js_string(p, argument)?,
             };

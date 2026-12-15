@@ -1,6 +1,6 @@
 //! The native readers' views of the fixed record layouts: where an array, function, object or environment
 //! record keeps the words generated code reads, each derived from the storage types themselves.
-use super::{cell, extras_arena, records, thin_slice};
+use super::{cell, extras_arena, records};
 use crate::staged::layout_offsets as L;
 pub use crate::staged::layout_offsets::{
     NATIVE_ARRAY_LAYOUT, NATIVE_ENVIRONMENT_LAYOUT, NATIVE_FUNCTION_LAYOUT, NATIVE_OBJECT_LAYOUT,
@@ -62,15 +62,21 @@ pub enum PropertyStoreLayout {
     MayWiden,
 }
 
-/// The header of storage that holds no slot: marked sparse, so a dense read of it misses.
-static ABSENT_ENVIRONMENT_HEADER: u64 = thin_slice::NATIVE_MARK_BIT;
-/// The storage word that names that header, as an `EnvironmentSlots` names its own.
-static ABSENT_ENVIRONMENT_STORAGE: &u64 = &ABSENT_ENVIRONMENT_HEADER;
+/// The header of storage that holds no slot: sparse, so a dense read of it misses.
+static ABSENT_ENVIRONMENT_HEADER: super::environment_arena::EnvironmentRunHeader =
+    super::environment_arena::EnvironmentRunHeader {
+        len: 0,
+        flags: crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE,
+        epoch: 0,
+        parent: 0,
+        parent_run: 0,
+    };
 
-/// The address of storage every native environment read misses at (`staged::environment::environment_slot`): the word
-/// a payload holds where its running body has no environment window.
+/// The address of storage every native environment read misses at (`staged::environment::environment_slot`):
+/// the storage word a payload holds where its running body has no environment window. It is the header's
+/// address, as an in-place storage's is (`EnvironmentRuns::read_storage`).
 pub fn absent_environment_storage() -> u64 {
-    std::ptr::from_ref(&ABSENT_ENVIRONMENT_STORAGE).addr() as u64
+    std::ptr::from_ref(&ABSENT_ENVIRONMENT_HEADER).addr() as u64
 }
 
 const _: () = assert!(
@@ -151,6 +157,9 @@ const _: () = assert!(L::NATIVE_ARRAY_LAYOUT.elements_offset == cell::NATIVE_ARR
 const _: () = assert!(
     L::NATIVE_ARRAY_LAYOUT.extras_elements_offset == cell::NATIVE_ARRAY_EXTRAS_ELEMENTS_OFFSET
 );
+const _: () = assert!(
+    L::NATIVE_ARRAY_LAYOUT.capacity_mask == crate::staged::object_encoding::HEADER_CAPACITY_MASK
+);
 const _: () = assert!(L::NATIVE_ARRAY_LAYOUT.object_offset == cell::NATIVE_ARRAY_OBJECT_OFFSET);
 const _: () = assert!(L::NATIVE_ARRAY_LAYOUT.frozen_mask == crate::value_vec::VALUE_VEC_FROZEN);
 const _: () =
@@ -162,10 +171,12 @@ const _: () = assert!(
     L::NATIVE_RECORD_CURSOR_LAYOUT.limit_offset
         == std::mem::offset_of!(records::RecordCursor, limit)
 );
-const _: () = assert!(L::NATIVE_ENVIRONMENT_LAYOUT.header_pointer_offset == 0);
-const _: () = assert!(L::NATIVE_ENVIRONMENT_LAYOUT.sparse_mark == thin_slice::NATIVE_MARK_BIT);
 const _: () = assert!(
-    L::NATIVE_ENVIRONMENT_LAYOUT.slots_offset == thin_slice::NATIVE_WORD_ELEMENTS_OFFSET as u64
+    L::NATIVE_ENVIRONMENT_LAYOUT.sparse_mark == crate::staged::environment_run_layout::ENVIRONMENT_RUN_SPARSE as u64
+);
+const _: () = assert!(
+    L::NATIVE_ENVIRONMENT_LAYOUT.slots_offset
+        == crate::staged::environment_run_layout::ENVIRONMENT_RUN_HEADER_BYTES as u64
 );
 const _: () =
     assert!(L::NATIVE_ENVIRONMENT_LAYOUT.slot_size == std::mem::size_of::<Value>() as u64);

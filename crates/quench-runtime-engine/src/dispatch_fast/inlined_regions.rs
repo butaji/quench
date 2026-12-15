@@ -93,7 +93,7 @@ fn captures_in_lane(
             // SAFETY: the context's dense slots remain live until the next collection.
             // A cache miss follows the same non-effectful lookup as LoadCapture.
             let stored = unsafe {
-                quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot)
+                quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot)
             };
             stored
                 .or_else(|| capture_read_value(cx, 0, slot))
@@ -354,7 +354,7 @@ pub(super) fn inlined_target_in_lane(
     (target.function == frame.function
         && target.entry.activates()
         && target.program() == unsafe { (*cx).program }
-        && unsafe { (*cx).script_calls }
+        && unsafe { hosts_script_calls_in_lane(cx) }
         && activation_room_in_lane(vm, target)
         && call_this_in_lane(vm, target, receiver).is_some_and(|bound| {
             bound == receiver

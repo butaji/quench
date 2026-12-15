@@ -8,7 +8,7 @@ use super::{
     run_of_mut,
 };
 use crate::heap::growth::{GrowthPolicy, grown_capacity};
-use crate::heap::side_arena::{NO_PART, Relocatable, SideArena};
+use crate::heap::side_arena::{ArenaId, NO_PART, Relocatable, SideArena};
 use crate::value::Value;
 
 /// The fewest slots a slot run allocates when it first grows.
@@ -26,12 +26,11 @@ fn regrow<T: Relocatable>(
     len: u32,
 ) -> u32 {
     let new = alloc_run(arena, capacity);
-    let from = run_of(arena, old, old_len)[..len as usize].as_ptr();
-    let to = run_of_mut(arena, new, capacity)[..len as usize].as_mut_ptr();
-    // SAFETY: `old` and `new` are distinct runs of `arena`, each holding at least `len` values,
-    // and no reallocation happens between taking the pointers and the copy. A relocatable value
-    // is plain words, so the bits move whole, and `release_run` then frees the old run unread.
-    unsafe { std::ptr::copy_nonoverlapping(from, to, len as usize) };
+    if let Some(id) = ArenaId::from_raw(new) {
+        // The new run is fresh and disjoint from the old, so `T` need not be `Clone`.
+        let kept = &run_of(arena, old, old_len)[..len as usize];
+        arena.write_fresh(id, kept);
+    }
     release_run(arena, old, old_len);
     new
 }

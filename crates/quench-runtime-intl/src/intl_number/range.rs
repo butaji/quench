@@ -98,9 +98,8 @@ impl Vm {
                         parts.push(literal);
                         parts.extend(vm.number_format_tag_parts(p, second, "endRange")?);
                     }
-                    Ok(
-                        vm.allocate_new_array(Self::empty_object(vm.array_prototype_for_realm(vm.realm.globals)), parts),
-                    )
+                    let prototype = vm.array_prototype_for_realm(vm.realm.globals);
+                    Ok(vm.allocate_array_of(prototype, &parts))
                 })
             })
         })

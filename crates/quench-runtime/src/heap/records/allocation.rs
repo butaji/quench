@@ -138,12 +138,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
         count
     }
 
-    /// The records `for_each_live` visits: the live count without the unallocated rest of the
-    /// cursor's run, which `cursor_refill` counts live and occupies before any record is made.
-    pub(in crate::heap) fn initialized_count(&self) -> usize {
-        self.live - self.cursor.limit.saturating_sub(self.cursor.next) as usize
-    }
-
     /// Whether `id` lies in the cursor's run and is not yet allocated (occupied, unallocated).
     #[inline]
     pub(super) fn in_unallocated_run(cursor: RecordCursor, id: RecordId) -> bool {
@@ -244,7 +238,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
 
     /// `RecordBlock::claim` on the block at `block_index`, which marks the block dirty.
     #[inline(always)]
-    fn claim_block(&mut self, block_index: usize, record_index: usize) -> bool {
+    pub(super) fn claim_block(&mut self, block_index: usize, record_index: usize) -> bool {
         let claimed = self.blocks[block_index].claim(record_index);
         if claimed {
             self.dirty.insert(block_index);
@@ -253,7 +247,7 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     }
 
     /// Adds blocks until `block_index` exists; a block of the hole withholds every id.
-    fn add_blocks_through(&mut self, block_index: usize) {
+    pub(super) fn add_blocks_through(&mut self, block_index: usize) {
         while self.blocks.len() <= block_index {
             let mut block = RecordBlock::new();
             if Self::in_hole((self.blocks.len() * RECORDS_PER_BLOCK) as RecordId) {
@@ -269,35 +263,6 @@ impl<T, const CAPACITY: usize, const HOLE: usize> RecordSpace<T, CAPACITY, HOLE>
     #[inline]
     pub(super) fn returnable(&self, block_index: usize) -> bool {
         self.dirty.contains(block_index) && !self.blocks[block_index].in_use()
-    }
-
-    /// Places `value` at `id`, as a snapshot restores it (`crate::snapshot`): ids arrive in
-    /// increasing order, each marked (old), as after a full collection; the ids skipped are
-    /// reusable once `finish_snapshot_inserts` runs. `false` when the id cannot be placed.
-    pub(in crate::heap) fn insert_snapshot(&mut self, id: RecordId, value: T) -> bool {
-        if !self.ensure_reserved()
-            || id as usize >= self.reserved
-            || id < self.next_id
-            || Self::in_hole(id)
-        {
-            return false;
-        }
-        let (block_index, record_index) = Self::split_id(id);
-        self.add_blocks_through(block_index);
-        if !self.claim_block(block_index, record_index) {
-            return false;
-        }
-        // SAFETY: the occupancy bit claims this previously uninitialized id.
-        unsafe {
-            self.base
-                .as_ptr()
-                .add(id as usize)
-                .write(MaybeUninit::new(value))
-        };
-        self.blocks[block_index].mark(record_index);
-        self.next_id = id + 1;
-        self.live += 1;
-        true
     }
 
     /// Makes the ids `insert_snapshot` skipped reusable, scanning down from the high water.

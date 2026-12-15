@@ -3,10 +3,16 @@
 //! state a full collection leaves: every cell and record marked (old), nothing young or
 //! remembered, and pacing planned from the live count.
 
-use super::cell::{read_rare_table, write_rare_table};
-use super::string_record::StringRecord;
+use super::box_slab::BoxSlab;
+use super::cell::{
+    read_environment_scope, read_promise_rare, read_rare_table, write_environment_scope,
+    write_promise_rare, write_rare_table,
+};
+use super::slab::{read_slab, write_slab};
+use super::side_arena::ArenaKind;
 use super::*;
-use crate::snapshot::{ArenaSection, Reader, SnapshotError, SnapshotResult, Writer};
+use crate::snapshot::{ArenaSection, Reader, Snap, SnapshotError, SnapshotResult, Writer};
+use crate::vm::activation::GeneratorRecord;
 
 impl Heap {
     pub(crate) fn write_snapshot(&self, writer: &mut Writer) -> SnapshotResult<()> {
@@ -14,18 +20,36 @@ impl Heap {
         if !self.abandoned_contexts.is_empty() {
             return Err(SnapshotError::unsupported("host contexts awaiting release"));
         }
-        writer.arena_sections(self.side_arenas());
+        self.ensure_collections_settled()?;
+        self.ensure_promises_snapshottable()?;
+        writer.u64s(&layouts::snapshot_rows());
+        let images = [
+            (ArenaKind::StringRecords, self.string_records.image_bytes()),
+            (ArenaKind::ObjectRecords, self.object_records.image_bytes()),
+            (ArenaKind::ArrayRecords, self.array_records.image_bytes()),
+            (ArenaKind::FunctionRecords, self.function_records.image_bytes()),
+            (ArenaKind::CollectionRecords, self.collection_records.image_bytes()),
+            (ArenaKind::PromiseRecords, self.promise_records.image_bytes()),
+            (ArenaKind::IteratorRecords, self.iterator_records.image_bytes()),
+            (ArenaKind::SymbolRecords, self.symbol_records.image_bytes()),
+            (ArenaKind::EnvironmentRecords, self.environment_records.image_bytes()),
+            (ArenaKind::SmallStringRecords, self.small_strings.image_bytes()),
+        ];
+        writer.arena_sections(self.side_arenas(), &images);
         write_rare_table(writer, &self.extras_arena)?;
+        write_slab(writer, &self.promise_rare, write_promise_rare)?;
         writer.len(self.slots.len());
         for slot in self.slots.iter() {
             match &slot.cell {
                 None => writer.bool(false),
                 Some(cell) => {
                     writer.bool(true);
-                    cell.write_snapshot(writer, &self.extras_arena, &self.element_arena)?;
+                    cell.write_snapshot(writer, &self.extras_arena)?;
                 }
             }
         }
+        // The pinned object records (`static_records`) are not written: `pin_static` runs only for a placed allocation,
+        // which runs after the entry's placements are installed, and the startup snapshot is taken before that.
         self.write_object_records(writer)?;
         self.write_remaining_records(writer)?;
         self.properties.write_snapshot(writer);
@@ -33,23 +57,36 @@ impl Heap {
         Ok(())
     }
 
-    /// The object, array, function and promise records, then the refusal of the families a
-    /// snapshot cannot keep: suspended async functions, Wasm vectors and Wasm GC objects.
+    /// Refuses a snapshot while a Map or Set is being walked: its entries are not at rest.
+    fn ensure_collections_settled(&self) -> SnapshotResult<()> {
+        let mut walked = false;
+        self.collection_records
+            .for_each_live(|_, collection| walked |= collection.entries().is_walked());
+        if walked {
+            return Err(SnapshotError::unsupported("a collection being walked"));
+        }
+        Ok(())
+    }
+
+    /// Refuses a snapshot while a promise waits on a module's evaluation: no module record is kept.
+    fn ensure_promises_snapshottable(&self) -> SnapshotResult<()> {
+        let mut evaluating = false;
+        self.promise_records
+            .for_each_live(|_, promise| evaluating |= promise.record.module_evaluation());
+        if evaluating {
+            return Err(SnapshotError::unsupported("a module evaluation promise"));
+        }
+        Ok(())
+    }
+
+    /// The object, array, function and promise records' indexes (their images are sections), then
+    /// the refusal of the families a snapshot cannot keep: suspended async functions, Wasm vectors
+    /// and Wasm GC objects.
     fn write_object_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let extras = &self.extras_arena;
-        let elements = &self.element_arena;
-        write_records(writer, &self.object_records, |writer, record| {
-            record.write_snapshot(writer, extras, elements)
-        })?;
-        write_records(writer, &self.array_records, |writer, record| {
-            record.write_snapshot(writer, extras, elements)
-        })?;
-        write_records(writer, &self.function_records, |writer, record| {
-            record.write_snapshot(writer, extras, elements)
-        })?;
-        write_records(writer, &self.promise_records, |writer, record| {
-            record.write_snapshot(writer, extras, elements)
-        })?;
+        write_image_index(writer, &self.object_records);
+        write_image_index(writer, &self.array_records);
+        write_image_index(writer, &self.function_records);
+        write_image_index(writer, &self.promise_records);
         if self.await_records.live_count() != 0 {
             return Err(SnapshotError::unsupported("a suspended async function"));
         }
@@ -65,29 +102,20 @@ impl Heap {
     /// The iterator, collection, environment, symbol and string records, in the order
     /// `read_record_spaces` reads them.
     fn write_remaining_records(&self, writer: &mut Writer) -> SnapshotResult<()> {
-        let extras = &self.extras_arena;
-        let elements = &self.element_arena;
-        write_records(writer, &self.iterator_records, |writer, record| {
-            record.write_snapshot(writer, extras, elements)
-        })?;
-        write_records(writer, &self.collection_records, |writer, record| {
-            record.write_snapshot(writer, extras, elements)
-        })?;
-        write_records(writer, &self.environment_records, |writer, record| {
-            record.write_snapshot(writer)
-        })?;
-        write_records(writer, &self.symbol_records, |writer, record| {
-            record.write_snapshot(writer)
-        })?;
-        write_records(writer, &self.string_records, |writer, record| {
-            record.write_snapshot(writer);
-            Ok(())
-        })?;
-        // Every small string was written out above: each is kept as its text.
-        write_records(writer, &self.small_strings, |writer, record| {
-            let _: () = record.written_text().write_snapshot(writer);
-            Ok(())
-        })?;
+        // The slabs of the iterators' helper states and generator records come first: the
+        // iterator records name them by id.
+        self.iterator_helpers
+            .write_snapshot(writer, |writer, helper| helper.snap(writer))?;
+        self.generators
+            .write_snapshot(writer, |writer, record| record.snap(writer))?;
+        write_image_index(writer, &self.iterator_records);
+        write_image_index(writer, &self.collection_records);
+        write_slab(writer, &self.environment_scopes, write_environment_scope)?;
+        write_image_index(writer, &self.environment_records);
+        write_image_index(writer, &self.symbol_records);
+        write_image_index(writer, &self.string_records);
+        // Every small string was written out above, so each record names its text's run.
+        write_image_index(writer, &self.small_strings);
         Ok(())
     }
 
@@ -98,17 +126,22 @@ impl Heap {
     ) -> SnapshotResult<Self> {
         let mut heap = Self::new();
         heap.set_memory_policy(policy);
-        let sections = reader.read_arena_sections()?;
+        // The layouts come first: every record below names its layout id.
+        read_layout_rows(reader)?;
+        let mut sections = reader.read_arena_sections()?;
+        let images = RecordSections::take(&mut sections)?;
         heap.map_side_arenas(reader, sections)?;
         read_rare_table(reader, &mut heap.extras_arena)?;
+        heap.promise_rare = read_slab(reader, read_promise_rare, "promise rare parts")?;
         let slots = reader.len()?;
         for index in 0..slots {
             Self::read_slot(&mut heap, reader, index)?;
         }
-        Self::read_record_spaces(&mut heap, reader)?;
+        Self::read_record_spaces(&mut heap, reader, &images)?;
         heap.properties = crate::value_vec::ValueArena::read_snapshot(reader)?;
         heap.refresh_store_watch();
         heap.roots = root::RootTable::read_snapshot(reader)?;
+        validate_restored_codes(&heap)?;
         heap.settle_restored_pacing();
         heap.register_restored_prototypes();
         Ok(heap)
@@ -143,7 +176,7 @@ impl Heap {
     /// Restores one slot: its cell, and the marks and free bitmap that name it.
     fn read_slot(heap: &mut Self, reader: &mut Reader<'_>, index: usize) -> SnapshotResult<()> {
         let cell = if reader.bool()? {
-            Some(Cell::read_snapshot(reader, &mut heap.extras_arena, &mut heap.element_arena)?)
+            Some(Cell::read_snapshot(reader)?)
         } else {
             None
         };
@@ -174,22 +207,39 @@ impl Heap {
         Ok(())
     }
 
+    /// Drops every restored environment's collection link (`EnvironmentRuns::unlink`): a snapshot's
+    /// links name the collections of the saved heap, which this heap's epochs may repeat.
+    fn clear_restored_environment_links(&mut self) {
+        let runs = &mut self.environment_runs;
+        self.environment_records
+            .for_each_live(|_, environment| runs.unlink(environment.slots));
+    }
+
     /// Restores every record space in the order `write_snapshot` wrote them.
-    fn read_record_spaces(heap: &mut Self, reader: &mut Reader<'_>) -> SnapshotResult<()> {
-        let (extras, arena) = (&mut heap.extras_arena, &mut heap.element_arena);
-        read_records(reader, &mut heap.object_records, extras, arena, Object::read_snapshot)?;
-        read_records(reader, &mut heap.array_records, extras, arena, ArrayObject::read_snapshot)?;
-        read_records(reader, &mut heap.function_records, extras, arena, FunctionRecord::read_snapshot)?;
-        read_records(reader, &mut heap.promise_records, extras, arena, PromiseCell::read_snapshot)?;
-        read_records(reader, &mut heap.iterator_records, extras, arena, IteratorRecord::read_snapshot)?;
-        read_records(reader, &mut heap.collection_records, extras, arena, CollectionRecord::read_snapshot)?;
-        read_records(reader, &mut heap.environment_records, extras, arena, |reader, _, _| EnvironmentRecord::read_snapshot(reader))?;
-        read_records(reader, &mut heap.symbol_records, extras, arena, |reader, _, _| SymbolData::read_snapshot(reader))?;
-        heap.string_parts.get_mut().clear();
-        read_records(reader, &mut heap.string_records, extras, arena, |reader, _, _| StringRecord::read_snapshot(reader))?;
-        read_records(reader, &mut heap.small_strings, extras, arena, |reader, _, _| {
-            Ok(small_strings::SmallParts::written(JsString::read_snapshot(reader)?))
+    fn read_record_spaces(
+        heap: &mut Self,
+        reader: &mut Reader<'_>,
+        images: &RecordSections,
+    ) -> SnapshotResult<()> {
+        read_image_index(reader, &mut heap.object_records, &images.objects)?;
+        read_image_index(reader, &mut heap.array_records, &images.arrays)?;
+        read_image_index(reader, &mut heap.function_records, &images.functions)?;
+        read_image_index(reader, &mut heap.promise_records, &images.promises)?;
+        heap.iterator_helpers = BoxSlab::read_snapshot(reader, |reader| {
+            <IteratorHelper as Snap>::unsnap(reader)
         })?;
+        heap.generators = BoxSlab::read_snapshot(reader, |reader| {
+            <GeneratorRecord as Snap>::unsnap(reader)
+        })?;
+        read_image_index(reader, &mut heap.iterator_records, &images.iterators)?;
+        read_image_index(reader, &mut heap.collection_records, &images.collections)?;
+        heap.environment_scopes = read_slab(reader, read_environment_scope, "environment scopes")?;
+        read_image_index(reader, &mut heap.environment_records, &images.environments)?;
+        heap.clear_restored_environment_links();
+        read_image_index(reader, &mut heap.symbol_records, &images.symbols)?;
+        heap.string_parts.get_mut().clear();
+        read_image_index(reader, &mut heap.string_records, &images.strings)?;
+        read_image_index(reader, &mut heap.small_strings, &images.small)?;
         Ok(())
     }
 
@@ -306,43 +356,89 @@ impl Heap {
     }
 }
 
-fn write_records<T, const CAPACITY: usize, const HOLE: usize>(
-    writer: &mut Writer,
-    space: &records::RecordSpace<T, CAPACITY, HOLE>,
-    mut write: impl FnMut(&mut Writer, &T) -> SnapshotResult<()>,
-) -> SnapshotResult<()> {
-    writer.len(space.initialized_count());
-    let mut result = Ok(());
-    space.for_each_live(|id, record| {
-        if result.is_ok() {
-            writer.u32(id);
-            result = write(writer, record);
-        }
-    });
-    result?;
-    writer.u32(space.high_water_id());
-    Ok(())
+/// The layout rows a snapshot keeps: each interned layout's header word, in id order. They come
+/// before the arena table, so `install_rows` runs before any record is read.
+fn read_layout_rows(reader: &mut Reader<'_>) -> SnapshotResult<()> {
+    let count = reader.len()?;
+    let mut rows = Vec::new();
+    for _ in 0..count {
+        rows.push(reader.u64()?);
+    }
+    layouts::install_rows(&rows).ok_or_else(|| {
+        SnapshotError("snapshot object layouts conflict with this process".into())
+    })
 }
 
-fn read_records<T, const CAPACITY: usize, const HOLE: usize>(
+/// Takes the section of `kind` out of the table.
+fn take_section(sections: &mut Vec<ArenaSection>, kind: ArenaKind) -> SnapshotResult<ArenaSection> {
+    let at = sections
+        .iter()
+        .position(|section| section.kind == kind)
+        .ok_or_else(|| SnapshotError("snapshot lacks a record section".into()))?;
+    Ok(sections.swap_remove(at))
+}
+
+/// The image sections of the record spaces, taken out of the arena table before the side arenas
+/// map theirs (`map_side_arenas` takes what is left).
+struct RecordSections {
+    strings: ArenaSection,
+    objects: ArenaSection,
+    arrays: ArenaSection,
+    functions: ArenaSection,
+    collections: ArenaSection,
+    promises: ArenaSection,
+    iterators: ArenaSection,
+    symbols: ArenaSection,
+    environments: ArenaSection,
+    small: ArenaSection,
+}
+
+impl RecordSections {
+    fn take(sections: &mut Vec<ArenaSection>) -> SnapshotResult<Self> {
+        Ok(Self {
+            strings: take_section(sections, ArenaKind::StringRecords)?,
+            objects: take_section(sections, ArenaKind::ObjectRecords)?,
+            arrays: take_section(sections, ArenaKind::ArrayRecords)?,
+            functions: take_section(sections, ArenaKind::FunctionRecords)?,
+            collections: take_section(sections, ArenaKind::CollectionRecords)?,
+            promises: take_section(sections, ArenaKind::PromiseRecords)?,
+            iterators: take_section(sections, ArenaKind::IteratorRecords)?,
+            symbols: take_section(sections, ArenaKind::SymbolRecords)?,
+            environments: take_section(sections, ArenaKind::EnvironmentRecords)?,
+            small: take_section(sections, ArenaKind::SmallStringRecords)?,
+        })
+    }
+}
+
+/// The high water mark and live bitmap of a record image, written beside its section.
+fn write_image_index<T: super::side_arena::Relocatable, const CAPACITY: usize, const HOLE: usize>(
+    writer: &mut Writer,
+    space: &records::RecordSpace<T, CAPACITY, HOLE>,
+) {
+    writer.u32(space.high_water_id());
+    writer.u64s(&space.live_bitmap());
+}
+
+/// Restores a record space from its image section and the index `write_image_index` wrote.
+fn read_image_index<T: super::side_arena::Relocatable, const CAPACITY: usize, const HOLE: usize>(
     reader: &mut Reader<'_>,
     space: &mut records::RecordSpace<T, CAPACITY, HOLE>,
-    extras: &mut ExtrasArena,
-    arena: &mut ElementArena,
-    mut read: impl FnMut(&mut Reader<'_>, &mut ExtrasArena, &mut ElementArena) -> SnapshotResult<T>,
+    images: &ArenaSection,
 ) -> SnapshotResult<()> {
-    let live = reader.len()?;
-    for _ in 0..live {
-        let id = reader.u32()?;
-        let record = read(reader, extras, arena)?;
-        if !space.insert_snapshot(id, record) {
-            return Err(SnapshotError("snapshot record out of order".into()));
-        }
+    let pages = reader.section_pages(images)?;
+    let high_water = reader.u32()?;
+    let words = reader.len()?;
+    let mut live = Vec::new();
+    for _ in 0..words {
+        live.push(reader.u64()?);
     }
-    let _high_water = reader.u32()?;
-    space.finish_snapshot_inserts();
-    Ok(())
+    space
+        .restore_image(pages, high_water, &live)
+        .ok_or_else(|| SnapshotError("snapshot records do not fit their space".into()))
 }
+
+mod restored_codes;
+use restored_codes::validate_restored_codes;
 
 #[cfg(test)]
 pub(super) mod tests;

@@ -44,7 +44,7 @@ pub(crate) fn ends_run(
     vm.lane
         .completion
         .set(LaneCompletion::NativeReturned(value));
-    Some(Resumed::Exit(exit(frame.call())))
+    Some(Resumed::Exit(exit(cx, LaneExit::At((frame.call()) as usize))))
 }
 
 /// Whether `resume`, the record a body's callee left at, is where the lane left for the
@@ -69,7 +69,7 @@ pub(super) fn left_at(cx: *mut LaneContext, resume: Ip, acc: Value) -> u64 {
 /// The status of a body's call whose nested run ended as `run_nested` says.
 fn ended(cx: *mut LaneContext, left: Option<Ip>) -> u64 {
     left.map_or(LANE_CALL_COMPLETED, |left| {
-        left_at(cx, exit(left), Value::UNDEFINED)
+        left_at(cx, exit(cx, LaneExit::At((left) as usize)), Value::UNDEFINED)
     })
 }
 
@@ -214,8 +214,8 @@ fn body_call(cx: *mut LaneContext, call: &BodyCall) -> (u64, bool) {
 fn call_admitted(cx: *mut LaneContext, vm: &Vm, call: &BodyCall) -> Result<(), u64> {
     // One compare of the admission word; the miss names which condition refused.
     if !vm.lane_stack.admits_program(vm.active.program) {
-        let reason = if !vm.lane_stack.script_calls_allowed() {
-            Miss::NoScriptCalls
+        let reason = if !vm.lane_stack.hosts_script_calls_allowed() {
+            Miss::NoScriptHost
         } else {
             Miss::CallConstructing
         };
@@ -371,10 +371,7 @@ fn body_call_target_in_lane(
     vm.linked_script_call_entry(callee, link).or_else(|| {
         if matches!(
             vm.function_record(callee),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(_),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(_))
         ) || vm.cross_call_entry(callee).is_some()
         {
             return None;

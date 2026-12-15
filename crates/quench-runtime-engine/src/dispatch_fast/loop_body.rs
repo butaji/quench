@@ -4,7 +4,7 @@
 use super::*;
 #[cfg(feature = "jit")]
 use crate::compiled::LaneBodyStart;
-use crate::compiled::{LaneBodyOutcome, LaneExit};
+use crate::compiled::{EntryCall, EntryKind, EntrySite, LaneBodyOutcome, LaneExit};
 #[allow(unused_imports)]
 use crate::ext_traits::*;
 
@@ -108,7 +108,7 @@ fn plan_jit_loop_body(cx: *mut LaneContext, own: &LaneView, site: &LoopSite) {
     let outcome = planned_body_outcome(cx, own, site);
     *body = LoopBody::after(outcome);
     if matches!(*body, LoopBody::Ready { .. }) {
-        raise_tier_up(vm, site);
+        raise_tier_up(vm);
     }
 }
 
@@ -224,16 +224,7 @@ fn run_loop_body(
     };
     let (resumed, _) = body_left_in_lane(cx, r, own, &method, resume);
     drop(method);
-    if site.diagnostics {
-        count_body_run(site);
-    }
     Some(loop_attempt(cx, ip, resumed))
-}
-
-/// Counts one run of `site`'s body among its diagnostics (`LoopSiteCounters::body_runs`).
-fn count_body_run(site: &LoopSite) {
-    let runs = &site.counters.body_runs;
-    runs.set(runs.get().saturating_add(1));
 }
 
 /// The body of `site`'s loop to run, if it is ready (`LoopBody::ready`). Where none is, the loop plans
@@ -268,17 +259,21 @@ fn run_body_method(
         )
     };
     let captures = unsafe { (*cx).registers }.capture();
-    let exit = vm.run_lane_method(
+    let site = EntrySite {
         method,
-        direct_calls_in_lane(cx),
         program,
-        code,
-        r.0,
+        residual: code,
+        registers: r.0,
         receiver,
         captures,
-        cx.cast(),
-        None,
-    );
+        lane_context: cx.cast(),
+        resume: None,
+    };
+    let call = EntryCall {
+        direct_calls: direct_calls_in_lane(cx),
+        materialized: false,
+    };
+    let exit = vm.run_lane_method(EntryKind::Top, site, call);
     unsafe { (*cx).callee_warming = false };
     exit
 }
@@ -288,7 +283,7 @@ fn run_body_method(
 /// was reached at.
 pub(crate) fn loop_attempt(cx: *mut LaneContext, ip: Ip, resumed: LaneBodyLeft) -> LoopAttempt {
     match resumed {
-        LaneBodyLeft::Terminated => LoopAttempt::Leave(super::exit(ip)),
+        LaneBodyLeft::Terminated => LoopAttempt::Leave(super::exit(cx, LaneExit::At((ip) as usize))),
         // A callee's run that left the lane for the general path leaves it at its record.
         LaneBodyLeft::Resume(_, next, _) if body_calls::left_lane(next) => LoopAttempt::Leave(next),
         LaneBodyLeft::Resume(registers, next, carried) => {

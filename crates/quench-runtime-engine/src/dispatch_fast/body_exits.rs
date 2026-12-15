@@ -236,7 +236,7 @@ pub(super) fn raised_exit_in_lane(cx: *mut LaneContext, record: Ip) -> Ip {
         vm.defer_lane_call(cx, call_pc);
         vm.materialize_deferred_lane();
     }
-    exit(record)
+    exit(cx, LaneExit::At((record) as usize))
 }
 
 /// Where the lane continues after a body left at `pc` of `own`'s function on registers `r`: the

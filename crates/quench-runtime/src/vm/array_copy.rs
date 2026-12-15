@@ -277,17 +277,13 @@ impl Vm {
         }
         let values = self
             .heap
-            .array(source)
-            .expect("matched an array above")
-            .elements(self.heap.extras_arena())
-            .values_cow(self.heap.element_arena())
-            .to_vec();
-        let elements = crate::heap::ArrayElements::from_slice(self.heap.element_arena_mut(), &values);
-        let (target, arena) = self
-            .heap
-            .array_elements_mut(array)
+            .retained_array_elements(source)
             .expect("matched an array above");
-        std::mem::replace(target, elements).release(arena);
+        let (slot, _) = self
+            .heap
+            .array_elements_and_arena(array)
+            .expect("matched an array above");
+        *slot = values;
         true
     }
 }

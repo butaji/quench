@@ -6,7 +6,7 @@
 use super::Vm;
 use crate::Value;
 use crate::code_dependencies::{DependentCode, PrototypeChain, PublishedCode, SlotDependency};
-use crate::heap::{ArrayObject, EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
+use crate::heap::{EnvironmentRecord, Cell, FunctionRecord, Heap, Object, RootId, TableWords};
 use crate::vm::engine_types::InstanceRecord;
 use crate::vm::wtf16::JsString;
 use std::rc::Rc;
@@ -190,8 +190,8 @@ impl Vm {
 
     /// A new symbol (`Heap::alloc_symbol`).
     #[inline(always)]
-    pub fn allocate_symbol(&mut self, symbol: crate::heap::SymbolData) -> Value {
-        self.heap.alloc_symbol(symbol)
+    pub fn allocate_symbol(&mut self, description: Option<impl AsRef<str>>) -> Value {
+        self.heap.alloc_symbol(description)
     }
 
     /// A new cell (`Heap::alloc`).
@@ -268,17 +268,6 @@ impl Vm {
         Some((elements.as_mut_ptr(arena), elements.len(arena)))
     }
 
-    /// The elements of the record array `value` for an in-place store of `stored`, unlogged
-    /// (`Heap::record_array_store_mut_unlogged`).
-    #[inline(always)]
-    pub fn record_array_store_mut_unlogged(
-        &mut self,
-        value: Value,
-        stored: Value,
-    ) -> Option<&mut ArrayObject> {
-        self.heap.record_array_store_mut_unlogged(value, stored)
-    }
-
     /// The elements of the record array `value` for an unlogged in-place store of `stored`, with
     /// the element arena they live in (`Heap::unlogged_array_elements_mut`).
     #[inline(always)]
@@ -302,14 +291,14 @@ impl Vm {
     }
 
     /// The constants of the array literal `start..start + count` of program `id`, as a new handle
-    /// on the element arena (`ProgramStore::const_array`).
+    /// on the element arena (`Vm::const_array_elements`).
     pub fn program_const_array(
         &mut self,
         id: crate::vm::program_store::ProgramId,
         start: usize,
         count: usize,
     ) -> Option<crate::heap::ArrayElements> {
-        self.programs.const_array(id, start, count, self.heap.element_arena_mut())
+        self.const_array_elements(id, start, count)
     }
 
     /// A new array of record `prototype` holding `elements` (`Heap::alloc_fresh_array`).

@@ -158,9 +158,9 @@ fn pending_callee_in_lane(cx: *mut LaneContext) -> LoopAttempt {
             (*cx).callee.callee_acc,
         )
     };
-    let (record, _) = exited(resume);
+    let (record, _) = exited(cx, resume);
     if record != base {
-        return LoopAttempt::Leave(exit(resume));
+        return LoopAttempt::Leave(exit(cx, LaneExit::At((resume) as usize)));
     }
     let mut carried = Carried::script(cx);
     carried.acc = Slot::of(acc);
@@ -181,7 +181,7 @@ fn inlined_attempt(
     pc: u32,
 ) -> LoopAttempt {
     let frame = region.inlining.as_ref().expect("an inlining region").frames[frame];
-    LoopAttempt::Leave(exit(inlined_activation_in_lane(
+    LoopAttempt::Leave(exit(cx, LaneExit::At((inlined_activation_in_lane(
         cx,
         r,
         region,
@@ -189,7 +189,7 @@ fn inlined_attempt(
         frame,
         loop_record_at(header, site, frame.call),
         pc,
-    )))
+    )) as usize)))
 }
 
 /// The attempt for a run that exits the region at `pc`: a loop left for a tier-up resumes at its header, and any
@@ -199,7 +199,7 @@ fn exit_attempt(cx: *mut LaneContext, header: Ip, site: &LoopSite, pc: u32) -> L
     if loop_body::left_for_tier_up(cx, site, pc) {
         return LoopAttempt::At(loop_record_at(header, site, site.header));
     }
-    LoopAttempt::Leave(exit(loop_record_at(header, site, pc)))
+    LoopAttempt::Leave(exit(cx, LaneExit::At(loop_record_at(header, site, pc) as usize)))
 }
 
 /// Gives `site` its `header` record (`LoopSite::hookable`) once its region has code: the
@@ -220,18 +220,7 @@ pub(super) fn loop_hold_header_in_lane(base: Ip, header: Ip, site: &LoopSite) {
     }
 }
 
-/// The site whose header record is at `ip` (`LoopSite::hookable`): the header's `call_link`
-/// is the distance, in records, to the site's backward jump, whose operand is the site
-/// (`install_loop_sites`). A held header's jump still holds it: retiring the site gives the
-/// header its own handler back first (`loop_retire_in_lane`).
-///
-/// # Safety
-/// `ip` is a held header record of a live view.
-#[inline(always)]
-pub(super) unsafe fn header_site_in_lane(ip: Ip) -> *const LoopSite {
-    // SAFETY: the jump lies `call_link` records past its header in the same view.
-    unsafe { (*ip.add(usize::from((*ip).call_link.get()))).loop_site() }
-}
+pub(super) use quench_runtime::vm::engine_types::loop_header_site as header_site_in_lane;
 
 /// Gives a loop site that will not enter native code again its plain backward jump back,
 /// so each iteration takes the jump without the site's checks.

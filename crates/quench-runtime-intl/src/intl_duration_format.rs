@@ -289,9 +289,7 @@ impl Vm {
             }
             values.push(object);
         }
-        Ok(
-            self.allocate_new_array(Self::empty_object(self.proto.array), values),
-        )
+        Ok(self.allocate_array_of(self.proto.array, &values))
     }
 
     fn duration_format_parts(

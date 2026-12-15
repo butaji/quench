@@ -108,15 +108,6 @@ impl<'a> Reader<'a> {
     }
 
     #[inline]
-    pub(crate) fn option_string(&mut self) -> SnapshotResult<Option<String>> {
-        Ok(if self.bool()? {
-            Some(self.string()?)
-        } else {
-            None
-        })
-    }
-
-    #[inline]
     pub(crate) fn u16s(&mut self) -> SnapshotResult<Vec<u16>> {
         Ok(self
             .words()?

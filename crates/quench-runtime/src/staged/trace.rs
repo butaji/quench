@@ -6,7 +6,7 @@
 use super::machine::Machine;
 use super::region::Access;
 use super::wasm::Width;
-use super::{Stage, Table};
+use super::{Resolve, Stage, Table};
 use crate::wasm::conversion::ScalarConversionOperator;
 use crate::wasm::integer::I64BinaryOperator as IntegerBinary;
 
@@ -247,7 +247,7 @@ impl Stage for Trace {
     fn known(&self, _cond: u32) -> Option<bool> {
         None
     }
-    fn table(&mut self, table: Table) -> u32 {
+    fn table(&mut self, table: Table, _: Resolve) -> u32 {
         self.word(format!("table {table:?}"))
     }
 }

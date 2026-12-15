@@ -93,6 +93,7 @@ pub const WASM_ACCESS: u16 = 89;
 pub const WASM_VECTOR: u16 = 90;
 pub const PROLOGUE: u16 = 91;
 pub const BODY_ENTRY: u16 = 92;
+pub const COUNTED_LOOP: u16 = 93;
 
 /// Whether a dispatcher instantiated for `kind` runs an arm of `variants`.
 pub(crate) const fn admits(kind: u16, variants: &[u16]) -> bool {

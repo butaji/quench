@@ -390,7 +390,7 @@ impl Stage for Emit<'_, '_> {
     fn known(&self, cond: ir::Value) -> Option<bool> {
         fold::constant(&self.builder.func().dfg, cond).map(|bits| bits != 0)
     }
-    fn table(&mut self, table: Table) -> ir::Value {
+    fn table(&mut self, table: Table, _: Resolve) -> ir::Value {
         match table {
             Table::PropertyValues => match (self.property_values, self.payload) {
                 (Some(base), _) => base,
@@ -399,9 +399,17 @@ impl Stage for Emit<'_, '_> {
                 }
                 (None, None) => panic!("an operation addressing the arena has its base"),
             },
-            Table::ExtrasRecords | Table::ElementWords => match self.payload {
+            Table::ExtrasRecords => match self.payload {
                 Some(payload) => super::super::super::emit_js_arena_base(self.builder, payload, table),
                 None => panic!("an operation addressing a heap arena has its payload"),
+            },
+            Table::ElementRuns => match self.payload {
+                Some(payload) => super::super::super::emit_js_element_run_base(self.builder, payload),
+                None => panic!("an operation addressing the element runs has its payload"),
+            },
+            Table::EnvironmentRuns => match self.payload {
+                Some(payload) => super::super::super::emit_js_environment_run_base(self.builder, payload),
+                None => panic!("an operation addressing the environment runs has its payload"),
             },
             // The table is a static that never moves; in-process code embeds its address.
             Table::Layouts => {
@@ -420,5 +428,23 @@ impl Stage for Emit<'_, '_> {
     ) -> (ir::Value, ir::Value) {
         let links = max_depth.min(crate::compiled::tier_policy::PROTOTYPE_UNROLL_LINKS);
         quench_runtime::staged::object::walk_prototypes(self, records, object, target, links)
+    }
+}
+
+/// A compiled stage never rewrites words: a requicken leaves through its miss edge, and the interpreter
+/// switches the record when it runs the row after the exit (its feedback retires this code).
+impl quench_runtime::staged::helpers::requicken::Requicken for Emit<'_, '_> {
+    type Record = ();
+    type Row = quench_runtime::vm::engine_types::LaneRow;
+    type Rule = quench_runtime::vm::rewrite::Rule;
+
+    fn requicken(
+        &mut self,
+        _record: (),
+        _to: quench_runtime::vm::engine_types::LaneRow,
+        _rule: quench_runtime::vm::rewrite::Rule,
+        _miss: ir::Block,
+    ) -> Option<()> {
+        None
     }
 }

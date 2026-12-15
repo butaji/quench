@@ -76,7 +76,7 @@ fn shape_roots_keep_symbols_and_active_accessors_alive() {
 fn symbol_shape_roots_follow_their_objects(vm: &mut Vm, program: &quench_runtime::ResidualProgram) {
     let symbol = vm
         .heap
-        .alloc_symbol(quench_runtime::heap::SymbolData::public(None));
+        .alloc_symbol(None::<&str>);
     let symbol_weak = vm.heap.weak_handle(symbol).unwrap();
     let symbol_shape = vm.transition_property_shape(0, PropertyKey::symbol(symbol));
     let first =
@@ -197,19 +197,11 @@ fn private_names_resolve_per_class_across_collections() {
 /// Allocates an environment with no program and no bindings, returning its value.
 fn alloc_empty_environment(vm: &mut Vm) -> Value {
     vm.heap
-        .alloc_environment(
+        .alloc_environment_values(
             quench_runtime::Value::NULL,
             u32::MAX,
-            Vec::<Value>::new().into_boxed_slice().into(),
-            quench_runtime::heap::EnvironmentScopeRef::new(
-                quench_runtime::heap::EnvironmentScope {
-                    program: None,
-                    root_eval_scope: false,
-                    binding_site_pc: None,
-                    dynamic_bindings: vec![].into(),
-                    with_objects: Box::default(),
-                },
-            ),
+            Vec::<Value>::new().into_iter(),
+            quench_runtime::heap::EnvironmentScopeRef::shared(None),
         )
         .0
 }

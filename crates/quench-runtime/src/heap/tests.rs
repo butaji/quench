@@ -16,13 +16,20 @@ mod write_barrier;
 
 mod parallel;
 
-fn share_array(heap: &mut Heap, elements: &ArrayElements) -> Value {
-    let shared = elements.retain(heap.element_arena_mut());
-    heap.alloc_fresh_array(Value::NULL, shared)
-}
-
 fn plain_object() -> Object {
     Object::new(Value::NULL)
+}
+
+/// An array of `values` with a backing of its own in the heap's element arena.
+fn new_array(heap: &mut Heap, values: &[Value]) -> Value {
+    let elements = ArrayElements::from_slice(&mut heap.element_arena, values);
+    heap.alloc_new_array(plain_object(), elements)
+}
+
+/// Writes `value` at `index` of the array `array`'s backing, as an element store does.
+fn set_element(heap: &mut Heap, array: Value, index: usize, value: Value) {
+    let (elements, arena) = heap.array_elements_and_arena(array).unwrap();
+    elements.make_mut(arena).set(arena, index, value);
 }
 
 fn collect_minor(heap: &mut Heap, roots: impl IntoIterator<Item = Value>) -> Vec<(Value, Value)> {
@@ -44,14 +51,12 @@ fn for_each_promotion_age(mut scenario: impl FnMut(&mut Heap, PromotionAge)) {
 }
 
 fn minor_collection_traces_remembered_edges(heap: &mut Heap) {
-    let owner = heap.alloc_new_array(plain_object(), vec![Value::UNDEFINED]);
-    let sparse = heap.alloc_new_array(plain_object(), Vec::new());
+    let owner = new_array(heap, &[Value::UNDEFINED]);
+    let sparse = new_array(heap, &[]);
     heap.collect([owner, sparse]);
 
     let child = heap.alloc(Cell::Error("dense child".into()));
-    if let Some((elements, arena)) = heap.array_elements_mut(owner) {
-        elements.make_mut(arena).set(arena, 0, child);
-    }
+    set_element(heap, owner, 0, child);
     let sparse_child = heap.alloc(Cell::Error("sparse child".into()));
     let sparse_index = MAX_DENSE_ARRAY_HOLE_LENGTH + 1;
     heap.sparse_set(sparse, sparse_index, sparse_child);
@@ -63,9 +68,7 @@ fn minor_collection_traces_remembered_edges(heap: &mut Heap) {
     assert!(heap.get(sparse_child).is_some());
     assert!(heap.get(garbage).is_none());
 
-    if let Some((elements, arena)) = heap.array_elements_mut(owner) {
-        elements.make_mut(arena).set(arena, 0, Value::UNDEFINED);
-    }
+    set_element(heap, owner, 0, Value::UNDEFINED);
     heap.collect([owner, sparse]);
     assert!(heap.get(child).is_none());
 }
@@ -129,7 +132,7 @@ fn assert_unreferenced_old_owner_dies_at_full(
 
 fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age: PromotionAge) {
     let owner = heap.alloc_object(plain_object());
-    let array = heap.alloc_new_array(plain_object(), vec![Value::UNDEFINED]);
+    let array = new_array(heap, &[Value::UNDEFINED]);
     assert!(owner.direct_object_index().is_some());
     assert!(array.direct_array_index().is_some());
     heap.collect([owner, array]);
@@ -141,8 +144,7 @@ fn minor_collection_keeps_records_written_into_old_records(heap: &mut Heap, age:
         .unwrap()
         .set_inline_property(0, child);
     let element = heap.alloc_object(plain_object());
-    let (elements, arena) = heap.array_elements_mut(array).unwrap();
-    elements.make_mut(arena).set(arena, 0, element);
+    set_element(heap, array, 0, element);
     let garbage = heap.alloc_object(plain_object());
     // The barrier logged both owners, so they are young until the minor traces them.
     assert!(!heap.is_old(owner) && !heap.is_old(array));

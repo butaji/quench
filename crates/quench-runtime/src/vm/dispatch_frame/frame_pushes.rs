@@ -59,20 +59,22 @@ impl Vm {
         }
     }
 
-    /// Counts a backward jump of `cursor`'s activation in the general path over `span`
-    /// instructions; at `HOT_LOOP_BACK_EDGES` of them, once their spans repay a view
-    /// (`HotLoop`), its function's lane view is derived, which the lane enters at the loop's
-    /// next instruction.
+    /// Counts a backward jump of `cursor`'s activation in the general path to `header`, over `span`
+    /// instructions. Once the loop's back edges are due (`ProgramStore::loop_back_edge_due`) and
+    /// their spans repay a view (`HotLoop`), its function's lane view is derived, which the lane
+    /// enters at the loop's next instruction.
     #[inline(always)]
-    pub(super) fn note_back_edge(&self, cursor: &mut GeneralCodeCursor, span: usize) {
+    pub(super) fn note_back_edge(&self, cursor: &mut GeneralCodeCursor, header: usize, span: usize) {
         let Some(hot) = cursor.back_edges.as_mut() else {
             return;
         };
-        hot.taken = hot.taken.saturating_add(1);
         hot.work = hot
             .work
             .saturating_add(u32::try_from(span).unwrap_or(u32::MAX));
-        if hot.taken >= HOT_LOOP_BACK_EDGES && hot.work >= hot.due {
+        let due = self
+            .programs
+            .loop_back_edge_due(cursor.program, cursor.function, header as u32);
+        if due && hot.work >= hot.due {
             cursor.back_edges = None;
             cursor.lane = self.hot_loop_lane_view(cursor.program, cursor.function);
         }
@@ -181,7 +183,7 @@ impl Vm {
         let mut frame = self.pooled_frame();
         bind_wasm_locals(&mut frame, function, arguments);
         frame.prepare_wasm_registers(function, arguments);
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallContext::Internal;
         frame.fixed_this = false;
         self.frames.push(frame);
@@ -212,7 +214,7 @@ impl Vm {
         frame.registers.clear();
         frame.registers.extend_from_slice(registers);
         frame.initialized_registers = frame.initialized_registers.max(registers.len());
-        frame.place(id, program, env, Value::UNDEFINED, with_base);
+        frame.place(id, program, env, Value::UNDEFINED, with_base, self.enter_region());
         frame.context = CallContext::Internal;
         frame.fixed_this = false;
         self.frames.push(frame);
@@ -224,7 +226,7 @@ impl Vm {
     #[cold]
     #[inline(never)]
     pub(in crate::vm) fn empty_frame(&self) -> Box<Frame> {
-        Box::new(Frame::empty(self.active.program, self.with_stack.len()))
+        Box::new(Frame::empty(self.active.program, self.with_stack.len(), self.enter_region()))
     }
 
     /// Starts an activation that the dispatch loop runs in place.
@@ -446,7 +448,8 @@ impl Vm {
         }
         #[cfg(any(test, feature = "test-support"))]
         super::super::activation::note_frame_made();
-        self.promote_tier0_if_due(p, id);
+        self.promote_tier0_if_due(self.active.program, p, id);
+        self.count_activation(p, id);
         // The receiver is already coerced, so binding it cannot fail.
         let this = self
             .lexical_activation_this(function, env, this)
@@ -466,7 +469,7 @@ impl Vm {
         id: u32,
         (env, this): (Value, Value),
     ) {
-        frame.place(id, self.active.program, env, this, self.with_stack.len());
+        frame.place(id, self.active.program, env, this, self.with_stack.len(), self.enter_region());
         frame.fixed_this = this_is_fixed(false, this);
     }
 

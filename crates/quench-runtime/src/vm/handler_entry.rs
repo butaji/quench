@@ -143,16 +143,16 @@ impl Vm {
         else {
             return Err(JsError("invalid handler binding".into()));
         };
-        let storage = std::ptr::from_ref(slots);
-        // SAFETY: `entries` is the window's entries (`bind_window_local`), and the copy's slot
-        // storage never moves while it lives.
+        let storage = self.heap.environment_runs.header_address(*slots) as u64;
+        // SAFETY: `entries` is the window's entries (`bind_window_local`); the storage word names the
+        // copy's header, which lives while the environment does.
         unsafe {
             entries
                 .add(usize::from(WINDOW_ENVIRONMENT))
                 .write(environment);
             entries
                 .add(usize::from(WINDOW_SLOTS))
-                .write(std::mem::transmute::<u64, Value>(storage as u64));
+                .write(std::mem::transmute::<u64, Value>(storage));
         }
         Ok(())
     }

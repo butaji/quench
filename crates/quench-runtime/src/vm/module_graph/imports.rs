@@ -205,7 +205,7 @@ impl Vm {
             (crate::bytecode::ModuleImportName::Named(name), "javascript") => {
                 let atom = self.intern_atom(name);
                 self.object_data(namespace)
-                    .and_then(|object| object.module_binding(self.heap.extras_arena(), atom))
+                    .and_then(|object| object.module_binding(&self.heap.extras_arena, atom))
             }
             _ => None,
         }

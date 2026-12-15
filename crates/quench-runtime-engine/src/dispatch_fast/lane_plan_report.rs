@@ -104,6 +104,7 @@ impl Vm {
         Option<&quench_runtime::vm::engine_types::LaneView>,
     )> {
         let proper_tail_calls = self.execution.proper_tail_calls;
+        let diagnostics = self.programs.js_jit_diagnostics_enabled();
         self.programs
             .plan_lane_view(id, function, |code, constants, kind, live, sites| {
                 derive_lane_view(
@@ -115,9 +116,11 @@ impl Vm {
                     live,
                     sites,
                     crate::compiled::admission::record_plan(self, kind),
-                    false,
+                    diagnostics,
                     proper_tail_calls,
                     self.programs.tiers(),
+                    &|_| quench_runtime::staged::lifetime::Placement::Collector,
+                    &|_| {},
                 )
             })
     }

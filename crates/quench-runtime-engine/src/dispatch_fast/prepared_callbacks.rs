@@ -113,26 +113,29 @@ impl CallbackTrampoline {
     }
 }
 
-script_handler! {
+/// The native's caller's registers restored and the callback's value its completion, leaving the lane at its call.
+fn callback_trampoline_step(cx: *mut LaneContext, r: Registers, i: &LaneInstruction) -> Resumed {
+    let vm = unsafe { vm(cx) };
+    let value = r.get(i.a);
+    let stack = &mut vm.lane_stack;
+    let (call, caller_registers) = (stack.callback_return.call.get(), stack.callback_return.caller_registers.get());
+    // SAFETY: the running lane's context, which nothing else accesses.
+    unsafe { (*cx).registers = caller_registers };
+    // What the callback's loops and scopes owned completed with it.
+    stack.drop_owned_from(stack.activation_count());
+    vm.lane.completion.set(LaneCompletion::NativeReturned(value));
+    Resumed::Exit(exit(cx, LaneExit::At((call) as usize)))
+}
+
+miss_projection! {
     /// `records[1]` of the return trampoline (`CallbackTrampoline`): the callback's plain return
     /// wrote its value to the trampoline's result register and restored its caller's records
     /// and the values' top. The native's caller's registers are the context's again and the run
     /// ends with the value, which the native receives, as `complete_native_callback_in_lane` ends a
     /// callback's record.
-    pub(super) fn callback_trampoline_returned<>(cx, r, ip, i, view) {
-        let vm = unsafe { vm(cx) };
-        let value = r.get(i.a);
-        let stack = &mut vm.lane_stack;
-        let (call, caller_registers) = (stack.callback_return.call.get(), stack.callback_return.caller_registers.get());
-        // SAFETY: the running lane's context, which nothing else accesses.
-        unsafe { (*cx).registers = caller_registers };
-        // What the callback's loops and scopes owned completed with it.
-        stack.drop_owned_from(stack.activation_count());
-        vm.lane.completion.set(LaneCompletion::NativeReturned(value));
-        exit(call)
-    }
+    pub(super) fn callback_trampoline_returned<>(cx, r, ip, i, view)
+        chain [ resume callback_trampoline_step(cx, r, i) ]
 }
-
 #[quench_macros::ext(PreparedEntryOps1)]
 impl PreparedEntry {
     /// The window layout the callback family's rows fill (`staged::call_callback::CallbackWindow`).

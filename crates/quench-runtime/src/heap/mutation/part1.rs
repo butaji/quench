@@ -12,20 +12,22 @@ impl Heap {
         object: Value,
         address: usize,
     ) -> Option<()> {
-        self.widened_object_and_arena(object)
-            .map(|(object, _, extras, elements)| object.set_external_address(extras, elements, address))
+        self.widened_object_arenas(object)
+            .map(|(object, _, extras, elements)| {
+                object.set_external_address(extras, elements, address)
+            })
     }
 
     /// Marks the fresh object `object` as an arguments object: a metadata write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_object(&mut self, object: Value) -> Option<()> {
-        self.widened_object_and_arena(object)
+        self.widened_object_arenas(object)
             .map(|(object, _, extras, elements)| object.set_arguments_object(extras, elements))
     }
 
     /// Records that the fresh arguments object `object` maps its first `count` parameters: a metadata
     /// write no dependency reads yet.
     pub(crate) fn set_fresh_arguments_map(&mut self, object: Value, count: usize) -> Option<()> {
-        self.widened_object_and_arena(object)
+        self.widened_object_arenas(object)
             .map(|(object, _, extras, elements)| object.set_arguments_map(extras, elements, count))
     }
 }
@@ -45,19 +47,20 @@ impl Mutation<'_> {
     /// Overwrites the present dense element `index` with `value`, copying a shared backing first.
     #[inline(always)]
     pub fn replace_dense_element<const ARRAY: bool>(&mut self, index: usize, value: Value) {
-        if self
-            .object
-            .replace_element_in_place_where(ARRAY, index, value, self.extras, self.elements)
-        {
+        if self.object.replace_element_in_place_where(
+            ARRAY,
+            index,
+            value,
+            self.extras,
+            self.elements,
+        ) {
             return;
         }
         self.object.announce_shrinking(self.extras);
-        mutable_array_elements(
-            self.object
-                .elements_raw_mut_where(ARRAY, self.extras, self.elements),
-            self.elements,
-        )
-        .set(self.elements, index, value);
+        let elements = self
+            .object
+            .elements_raw_mut_where(ARRAY, self.extras, self.elements);
+        mutable_array_elements(elements, self.elements).set(self.elements, index, value);
     }
 
     /// Overwrites the present, non-deleted dense element `index` when the object's element

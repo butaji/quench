@@ -29,10 +29,7 @@ const ARRAY_STATIC_METHODS: &[(&str, Native)] = super::native_rows::ARRAY_STATIC
 impl Vm {
     pub(super) fn install_array(&mut self, program: &ResidualProgram) -> Result<(), JsError> {
         let array = self.native_value(Native::Array);
-        self.proto.array = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.object),
-            Vec::new(),
-        );
+        self.proto.array = self.heap.alloc_array_of(self.proto.object, &[]);
         self.realm
             .intrinsics
             .builtin_prototypes

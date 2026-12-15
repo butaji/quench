@@ -1,7 +1,6 @@
 //! The name, environment and iteration rows on the interpreter's stage (`Concrete`).
 use crate::Value;
 use crate::bytecode::{Op, Operand, Register, WideInstruction};
-use crate::heap::EnvironmentSlots;
 use crate::staged::Operation as Row;
 use crate::staged::{
     ArithFrame, Concrete, Constant, Edge, EnvironmentFrame, Frame, GatheredCall, GeneralBinary,

@@ -76,6 +76,13 @@ mod scopes;
 pub use scopes::Scopes;
 use scopes::Initial;
 
+impl Bindings {
+    /// Every slot a binding holds: what a closure may capture, or an environment cell keeps (`lifetime`).
+    pub(in crate::staged) fn bound_slots(&self) -> impl Iterator<Item = Slot> + '_ {
+        self.cells.values().copied()
+    }
+}
+
 /// The cells of every binding: the join of every store to it, widened after a few growths.
 #[derive(Default)]
 pub struct Bindings {

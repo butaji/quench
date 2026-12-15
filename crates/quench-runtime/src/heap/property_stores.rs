@@ -1,6 +1,6 @@
 //! Property stores and young owner runs, as free functions over one object's storage.
 
-use super::property_writes::joined_referent;
+use super::property_writes::direct_referent;
 use super::*;
 use crate::typed_ir::Referent;
 
@@ -102,7 +102,13 @@ pub(super) fn outgrow_inline_storage(
     let mut grown = [value; INLINE_PROPERTY_COUNT + 1];
     grown[..INLINE_PROPERTY_COUNT].copy_from_slice(&inline);
     let moved = properties.with_values(shape, &grown);
-    data.replace_property_storage(moved, [Value::UNDEFINED; INLINE_PROPERTY_COUNT], properties, extras, elements);
+    data.replace_property_storage(
+        moved,
+        [Value::UNDEFINED; INLINE_PROPERTY_COUNT],
+        properties,
+        extras,
+        elements,
+    );
 }
 
 /// Join an initialized object's contents at publication or a new live-heap census.
@@ -117,11 +123,11 @@ pub(super) fn join_object_slot_values(
     if shape != object.shape() {
         return;
     }
+    let tables = PropertyTables::of(properties, extras);
     for slot in 0..properties.shape_length(shape) {
         // SAFETY: the initialized object's exact, non-dictionary shape holds the slot.
-        let value = unsafe { read_exact_slot(object, PropertyTables::of(properties, extras), slot) };
-        let referent = joined_referent(records, properties, shape, slot, value);
-        properties.note_shape_value(shape, slot, value, referent);
+        let value = unsafe { read_exact_slot(object, tables, slot) };
+        properties.note_shape_value(shape, slot, value, direct_referent(records, value));
     }
 }
 
@@ -130,12 +136,8 @@ pub(super) fn join_object_slot_values(
 /// # Safety
 /// The slot exists and the object is not in dictionary storage.
 #[inline(always)]
-pub(super) unsafe fn read_exact_slot(
-    object: &Object,
-    tables: PropertyTables,
-    slot: usize,
-) -> Value {
-    // SAFETY: the caller proves the exact slot exists; the arena holds the object's run.
+pub(super) unsafe fn read_exact_slot(object: &Object, tables: PropertyTables, slot: usize) -> Value {
+    // SAFETY: the caller proves the exact slot exists; the tables are the arenas' bases.
     unsafe { crate::staged::concrete_own_read(object, tables, slot) }
 }
 
@@ -237,7 +239,8 @@ pub(super) fn store_packed_inline(
         return false;
     }
     let length = properties.len(data.properties(extras));
-    widen_inline_storage(data, properties, extras, elements, data.shape(), length, slot, value);
+    let shape = data.shape();
+    widen_inline_storage(data, properties, extras, elements, shape, length, slot, value);
     true
 }
 

@@ -151,10 +151,10 @@ pub(super) fn note_construct_site(
 /// their activations should it leave inside one (`body_call_helper`'s own conditions).
 pub(crate) fn direct_calls_in_lane(cx: *mut LaneContext) -> bool {
     let vm = unsafe { vm(cx) };
-    let script_calls = unsafe { (*cx).script_calls };
+    let hosts_script_calls = vm.lane_stack.hosts_script_calls_allowed();
     // A direct callee's registers follow the caller's window, where an activation that keeps its
     // locals there (`context_locals_in_window_in_lane`) has them: such a run calls through the lane.
-    script_calls
+    hosts_script_calls
         && vm.call.construct_target.is_none()
         && !unsafe { context_locals_in_window_in_lane(cx as usize) }
 }
@@ -189,9 +189,9 @@ pub(super) fn room_admits_in_lane(
     )
 }
 
-/// A compiled region's recovery demand may exceed the calls the lane has observed.
-/// Materialize before growing either Vec: live lane windows borrow their storage.
-/// The caller must exit immediately and resume from its original semantic record.
+/// A compiled region's recovery demand may exceed the calls the lane has observed: the lane grows
+/// in place for it (`room_prepare_in_lane`), and whether it did. A caller that grew re-reads its
+/// registers from the context and goes on in the lane.
 #[cold]
 #[inline(never)]
 pub(super) fn body_prepare_recovery_in_lane(
@@ -201,26 +201,21 @@ pub(super) fn body_prepare_recovery_in_lane(
     room_prepare_in_lane(cx, method.recovery_space())
 }
 
-/// Grows the lane stacks to the room `room` names (`room_admits_in_lane`), materializing the lane's
-/// activations first; whether it grew them. The caller must exit at once and resume from its
-/// original semantic record.
+/// Grows the lane stacks in place to the room `room` names (`room_admits_in_lane`), whether it grew
+/// them. The lane's registers move with the values (`LaneStack::rebase_after_grow`), so the lane goes
+/// on where it was: a caller re-reads its registers from the context after a grow.
 #[cold]
 #[inline(never)]
 pub(super) fn room_prepare_in_lane(cx: *mut LaneContext, room: LaneRecoverySpace) -> bool {
     let vm = unsafe { vm(cx) };
-    if !unsafe { (*cx).script_calls } {
-        return false;
-    }
     let values = vm.lane_stack.values.room() < room.values;
     let activations =
         vm.lane_stack.frame_capacity() - vm.lane_stack.activation_count() < room.activations;
     if !values && !activations {
         return false;
     }
-    // SAFETY: the lane context is live while its run materializes.
-    unsafe { vm.materialize_lane_activations(cx) };
     if values {
-        vm.lane_stack.reserve_values(room.values);
+        vm.lane_stack.reserve_values(cx, room.values);
     }
     if activations {
         vm.lane_stack.records_mut().reserve(room.activations);
@@ -361,19 +356,8 @@ fn push_inlined_callee(
             .add(usize::from(call.window - parent))
             .cast_const()
     };
-    let (callee, _) = step_entry_of(
-        &mut Concrete::new(std::ptr::null()),
-        &mut LanePlainEntry::<false, false> {
-            cx,
-            r: registers,
-            ip: record,
-            target,
-            passed,
-            this,
-            constructs: false,
-        },
-        (call.arguments, ()),
-    );
+    let (callee, _) = LanePlainEntry::<false, false>::new(cx, (registers, record), target, passed, (this, false))
+        .enter(call.arguments);
     callee
 }
 

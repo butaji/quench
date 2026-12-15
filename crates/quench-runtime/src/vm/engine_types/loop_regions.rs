@@ -73,9 +73,10 @@ pub struct LoopSite {
     pub skipped_entries: std::cell::Cell<u32>,
     /// Whether this VM requested OSR diagnostics when its lane view was derived.
     pub diagnostics: bool,
+    /// The counts the site keeps for the diagnostics report (`LoopSiteCounters`).
+    pub counters: LoopSiteCounters,
     /// The thresholds its VM's tier controllers read.
     pub tiers: &'static Tiers,
-    pub counters: LoopSiteCounters,
     pub tier: std::cell::RefCell<LoopTier>,
     /// The function's lane body planned to start at this loop's header (`run_loop_body`).
     pub body: std::cell::RefCell<LoopBody>,
@@ -93,22 +94,11 @@ pub struct LoopSite {
     pub enclosed: std::cell::Cell<bool>,
 }
 
-/// The counts a loop site keeps of the runs, entries, exits and compiles it made, which the
-/// diagnostics report and the tier model reads.
+/// The counts a loop site keeps for the diagnostics report, made only where diagnostics run.
 #[derive(Default)]
 pub struct LoopSiteCounters {
     /// Visits to the jump handler that did not advance the site's admission count.
     pub uncounted_backedges: std::cell::Cell<u64>,
-    pub native_entry_attempts: std::cell::Cell<u64>,
-    pub native_region_runs: std::cell::Cell<u64>,
-    /// Bodies published for this loop (`plan_loop_body`) and runs of them (`run_loop_body`).
-    pub tier_ups: std::cell::Cell<u64>,
-    pub body_runs: std::cell::Cell<u64>,
-    pub entry_guard_misses: std::cell::Cell<u64>,
-    pub native_exits: std::cell::Cell<u64>,
-    pub widenings: std::cell::Cell<u64>,
-    pub compile_attempts: std::cell::Cell<u64>,
-    pub compile_successes: std::cell::Cell<u64>,
 }
 
 /// The body epoch (`LaneView::body_epoch`) a refused compile was refused under, the back edges

@@ -1,6 +1,7 @@
 //! The value rows of the heap rows: a string's code unit and integer parse, and an empty object or array taken from
 //! its cursor's run (`heap_rows.rs`).
 
+use crate::stage::{StencilStage, bound_stage};
 use super::*;
 
 
@@ -10,7 +11,7 @@ use super::*;
 fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
     let index = need!(s, index_of::<B, HOLE_B>(&s));
     let mut frame = Places::new::<D, MEM, B>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let base = frame.read(&mut stage, LEFT);
     let strings = string_bases(payload);
     let index = index as i64 as u64;
@@ -26,7 +27,7 @@ fn char_code_at_row<const D: u8, const B: u8>(s: S, payload: usize) -> Out {
 #[inline(always)]
 fn parse_int_row<const D: u8>(s: S, payload: usize) -> Out {
     let mut frame = Places::new::<D, MEM, MEM>(s);
-    let mut stage = StencilStage::from_hole(0);
+    let mut stage = bound_stage(&s, 0);
     let base = frame.read(&mut stage, LEFT);
     let strings = string_bases(payload);
     let value = need!(frame.s, step_parse_int_of(&mut stage, (strings, base), ()));

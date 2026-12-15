@@ -120,7 +120,7 @@ impl<const GENERAL: bool> ActivationCall<Concrete> for LaneWindowCall<'_, GENERA
 
     fn bind(&mut self) -> Result<(u16, ()), Result<(Registers, Ip), Ip>> {
         if plain_activation_refused(self.cx, self.ip) {
-            return Err(Err(exit(self.ip)));
+            return Err(Err(exit(self.cx, LaneExit::At((self.ip) as usize))));
         }
         Ok((self.argc, ()))
     }

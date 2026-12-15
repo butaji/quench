@@ -331,7 +331,7 @@ impl Cell {
 }
 
 /// The union of two ascending index sequences, ascending and without repeats.
-pub(super) fn merge_ascending(
+pub(crate) fn merge_ascending(
     left: impl Iterator<Item = usize>,
     right: impl Iterator<Item = usize>,
 ) -> Vec<usize> {

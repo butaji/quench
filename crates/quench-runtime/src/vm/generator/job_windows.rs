@@ -75,8 +75,8 @@ impl Vm {
         match job.kind {
             SuspendKind::AsyncFunction => self.heap.await_state(job.object)?.suspended_frame(),
             SuspendKind::AsyncGenerator | SuspendKind::Generator => {
-                let IteratorRecord { ext, .. } = self.heap.iterator(job.object)?;
-                Some(&*ext.generator.as_deref()?.continuation()?.frame)
+                let continuation = self.heap.iterator_generator(job.object)?.continuation()?;
+                Some(&*continuation.frame)
             }
         }
     }
@@ -150,8 +150,8 @@ impl Vm {
         job.kind == SuspendKind::AsyncGenerator
             && self
                 .heap
-                .iterator(job.object)
-                .and_then(|IteratorRecord { ext, .. }| ext.generator.as_deref()?.continuation())
+                .iterator_generator(job.object)
+                .and_then(|generator| generator.continuation())
                 .is_some_and(|continuation| matches!(continuation.completion, Completion::Yield(_)))
     }
 
@@ -220,7 +220,7 @@ impl Vm {
     /// frame reuses its buffers instead of allocating them anew.
     pub(in crate::vm) fn pool_finished_frame(&mut self, frame: Box<FrameRecord>) {
         let with_base = self.with_stack.len();
-        self.pool_frame(frame.into_buffers(with_base));
+        self.pool_frame(frame.into_buffers(with_base, self.enter_region()));
     }
 
     /// `job`'s activation made a VM frame on the frame stack, where the lane's activations

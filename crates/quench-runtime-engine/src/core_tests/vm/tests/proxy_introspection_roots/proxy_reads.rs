@@ -94,9 +94,9 @@ fn proxy_read_setup(
     let property = if symbol {
         PropertyKey::symbol(
             vm.heap
-                .alloc_symbol(quench_runtime::heap::SymbolData::public(Some(
+                .alloc_symbol(Some(
                     "entry".into(),
-                ))),
+                )),
         )
     } else {
         PropertyKey::string(atom)
@@ -184,7 +184,7 @@ fn proxy_read_outcome(
         }
         Ok(result) if phase == "result-symbol" => {
             assert!(
-                matches!(vm.heap.symbol_data(result),Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref()=="answer")
+                matches!(vm.heap.symbol_description(result).flatten(), Some(name) if name == "answer")
             );
             Some(vm.heap.weak_handle(result).unwrap())
         }
@@ -221,7 +221,7 @@ fn proxy_read_success(
     if symbol {
         assert_eq!(returned_key, key);
         assert!(
-            matches!(vm.heap.symbol_data(returned_key), Some(quench_runtime::heap::SymbolData { description: Some(name), .. }) if name.as_ref() == "entry")
+            matches!(vm.heap.symbol_description(returned_key).flatten(), Some(name) if name == "entry")
         );
     } else {
         assert_eq!(vm.to_string(program, returned_key).unwrap(), "entry");

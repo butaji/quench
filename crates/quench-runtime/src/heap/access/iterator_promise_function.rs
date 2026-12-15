@@ -41,22 +41,17 @@ impl Heap {
         if !self.is_live(iterator) {
             return false;
         }
-        let Some(IteratorRecord {
-            source,
-            kind,
-            index,
-            done,
-            ext,
-            ..
-        }) = self.iterator_mut(iterator)
-        else {
+        let Some(record) = self.iterator_mut(iterator) else {
             return false;
         };
-        if *source != collection || *done || !kind.is_collection_iterator() {
+        if record.source != collection
+            || record.is_done()
+            || !record.kind().is_collection_iterator()
+        {
             return false;
         }
-        let position = move_slot(ext.position(*index));
-        ext.store_position(index, position);
+        let position = move_slot(record.ext.position(record.index));
+        record.ext.store_position(&mut record.index, position);
         true
     }
 
@@ -166,6 +161,27 @@ impl Heap {
             Cell::Coroutine(state) => Some(state),
             _ => None,
         }
+    }
+
+    /// `promise`, mutably, with the rare table its reactions and host context live in. A legacy
+    /// slot's barrier is applied first, then the slot is borrowed beside the table.
+    pub(crate) fn promise_and_rare_mut(
+        &mut self,
+        value: Value,
+    ) -> Option<(&mut PromiseCell, &mut crate::heap::PromiseRareTable)> {
+        if let Some(record_id) = value.direct_promise_index() {
+            // SAFETY: direct-promise Values name live records; `&mut self` is exclusive.
+            let cell = unsafe { self.promise_records.get_live_mut(record_id) };
+            return Some((cell, &mut self.promise_rare));
+        }
+        self.get_mut(value)?;
+        let crate::value::HeapReference::LegacySlot(index) = value.heap_reference()? else {
+            return None;
+        };
+        let Cell::Promise(promise) = self.slots.get_mut(index as usize)?.cell.as_mut()? else {
+            return None;
+        };
+        Some((&mut **promise, &mut self.promise_rare))
     }
 
     /// `promise`, mutably, past the write barrier.

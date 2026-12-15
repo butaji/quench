@@ -1,10 +1,12 @@
 //! Heap access: environment slots.
 
 use super::*;
+use crate::heap::{EnvironmentRead, EnvironmentRun, EnvironmentRuns};
+
 
 impl Heap {
     pub(crate) fn environment_binding_owner(&self, environment: Value) -> Option<Value> {
-        match self.environment(environment)?.scope.dynamic_bindings() {
+        match self.environment_scope(environment)?.dynamic_bindings() {
             EnvironmentBindings::Owned(_) => Some(environment),
             EnvironmentBindings::Shared(owner) => Some(*owner),
         }
@@ -12,7 +14,7 @@ impl Heap {
 
     pub(crate) fn environment_bindings(&self, environment: Value) -> Option<&Vec<(Atom, Value)>> {
         let owner = self.environment_binding_owner(environment)?;
-        match self.environment(owner)?.scope.dynamic_bindings() {
+        match self.environment_scope(owner)?.dynamic_bindings() {
             EnvironmentBindings::Owned(bindings) => Some(bindings),
             EnvironmentBindings::Shared(_) => None,
         }
@@ -23,34 +25,37 @@ impl Heap {
         environment: Value,
     ) -> Option<&mut Vec<(Atom, Value)>> {
         let owner = self.environment_binding_owner(environment)?;
-        match &mut self
-            .environment_mut(owner)?
-            .scope
-            .make_mut()
-            .dynamic_bindings
-        {
+        match &mut self.environment_scope_mut(owner)?.dynamic_bindings {
             EnvironmentBindings::Owned(bindings) => Some(bindings),
             EnvironmentBindings::Shared(_) => None,
         }
     }
 
     pub(crate) fn environment_slot_owner(&self, environment: Value, slot: usize) -> Option<Value> {
-        match self.environment(environment)?.slots.state(slot)? {
+        let run = self.environment(environment)?.slots;
+        match self.environment_runs.state(run, slot)? {
             EnvironmentSlotState::Owned(_) => Some(environment),
             EnvironmentSlotState::Shared(owner) => Some(owner),
         }
     }
 
     pub fn environment_slot(&self, environment: Value, slot: usize) -> Option<Value> {
-        match self.environment(environment)?.slots.state(slot)? {
+        let run = self.environment(environment)?.slots;
+        match self.environment_runs.state(run, slot)? {
             EnvironmentSlotState::Owned(value) => Some(value),
             // A shared slot names its owner, which holds the slot itself.
-            EnvironmentSlotState::Shared(owner) => self.environment(owner)?.slots.owned(slot),
+            EnvironmentSlotState::Shared(owner) => self.owned_environment_slot(owner, slot),
         }
     }
 
+    /// The value `slot` of `environment` owns, where it owns one (`EnvironmentRuns::owned`).
+    fn owned_environment_slot(&self, environment: Value, slot: usize) -> Option<Value> {
+        let run = self.environment(environment)?.slots;
+        self.environment_runs.owned(run, slot)
+    }
+
     /// The ordinary value of `slot` of `environment`, through the owner a shared slot names
-    /// (`EnvironmentSlots::iteration_copy`): `None` past the slots or at a binding in its dead zone.
+    /// (`EnvironmentRuns::iteration_copy_plan`): `None` past the slots or at a binding in its dead zone.
     #[inline]
     pub fn environment_slot_ordinary(&self, environment: Value, slot: usize) -> Option<Value> {
         self.environment_slot(environment, slot)
@@ -97,17 +102,13 @@ impl Heap {
             return false;
         };
         if !self
-            .environment(owner)
-            .and_then(|owned| owned.slots.owned(slot))
+            .owned_environment_slot(owner, slot)
             .is_some_and(admitted)
         {
             return false;
         }
         self.remember_cell(owner);
-        match self
-            .environment_mut(owner)
-            .and_then(|owned| owned.slots.owned_mut(slot))
-        {
+        match self.environment_slot_mut_of(owner, slot) {
             Some(binding) => {
                 *binding = value;
                 true
@@ -118,22 +119,31 @@ impl Heap {
 
     pub fn environment_slot_mut(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
         let owner = self.environment_slot_owner(environment, slot)?;
-        self.environment_mut(owner)?.slots.owned_mut(slot)
+        self.environment_slot_mut_of(owner, slot)
     }
 
-    /// A per-iteration copy of `environment`: the `fresh` slots own the current values,
-    /// the `reset` ones own `undefined`, and the rest share the slot's owner.
+    /// The owned slot `slot` of the environment `environment`, writable (`EnvironmentRuns::owned_mut`).
+    fn environment_slot_mut_of(&mut self, environment: Value, slot: usize) -> Option<&mut Value> {
+        let run = self.environment(environment)?.slots;
+        self.environment_runs.owned_mut(run, slot)
+    }
+
+    /// The plan of a per-iteration copy of `environment`: the `fresh` slots own the current values,
+    /// the `reset` ones own `undefined`, and the rest share the slot's owner. Committed by
+    /// `environment_runs.commit`.
     pub(crate) fn clone_environment_slots(
         &self,
         environment: Value,
         fresh: &[u16],
         reset: crate::bytecode::Resets<'_>,
-    ) -> Option<EnvironmentSlots> {
-        self.environment(environment)?.slots.iteration_copy(
+    ) -> Option<crate::heap::environment_arena::SlotCopy> {
+        let run = self.environment(environment)?.slots;
+        self.environment_runs.iteration_copy_plan(
+            run,
             environment,
             fresh,
             reset,
-            |owner, index| self.environment(owner)?.slots.owned(index),
+            |owner, index| self.owned_environment_slot(owner, index),
         )
     }
 
@@ -164,6 +174,50 @@ impl Heap {
 
     /// `environment`, mutably, past the write barrier.
     #[inline(always)]
+    /// The header address of the storage the environment `value` names (`EnvironmentRuns::header_address`):
+    /// the address a native read or the engine's window reads it at, stable for the run's life.
+    pub fn environment_storage(&self, value: Value) -> Option<*const usize> {
+        let run = self.environment(value)?.slots;
+        Some(self.environment_runs.header_address(run))
+    }
+
+    /// Links the run of `child` to the run of `parent` in the current collection, for a capture walk to
+    /// hop from one to the other (`EnvironmentRuns::link`). Both must be live environments.
+    pub fn link_environment_runs(&mut self, child: Value, parent: Value) {
+        let (Some(child_run), Some(parent_run), Some(parent_record)) = (
+            self.environment(child).map(|record| record.slots),
+            self.environment(parent).map(|record| record.slots),
+            parent.direct_environment_index(),
+        ) else {
+            return;
+        };
+        let epoch = self.collection_epoch();
+        // SAFETY: both runs belong to live environments of this heap, and no slice of the arena is borrowed.
+        unsafe {
+            EnvironmentRuns::link(
+                self.environment_runs.base(),
+                child_run,
+                parent_record,
+                parent_run,
+                epoch,
+            )
+        };
+    }
+
+    /// The number of slots the environment `value` names holds (`EnvironmentRuns::len`).
+    pub fn environment_slot_count(&self, value: Value) -> Option<usize> {
+        let run = self.environment(value)?.slots;
+        Some(self.environment_runs.len(run))
+    }
+
+    /// The header address of run `run` where it is dense: a sparse run has no dense storage to read
+    /// (`EnvironmentRuns::read_storage` misses at it).
+    pub fn dense_environment_storage(&self, run: EnvironmentRun) -> Option<*const usize> {
+        self.environment_runs
+            .is_dense(run)
+            .then(|| self.environment_runs.header_address(run))
+    }
+
     pub fn environment_mut(&mut self, value: Value) -> Option<&mut EnvironmentRecord> {
         let record_id = value.direct_environment_index()?;
         if !self.environment_records.is_live(record_id) {

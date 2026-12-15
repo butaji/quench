@@ -30,12 +30,12 @@ fn hot_trace(arguments: &[&str]) -> String {
     .1
 }
 
-/// Function and loop-region compiles reported by the hot loop.
+/// Loop sites holding compiled code, as the hot loop's statistics report them.
 fn compiles(arguments: &[&str]) -> u64 {
     hot_trace(arguments)
         .lines()
         .filter_map(|line| line.strip_prefix("QUENCH_JS_JIT_STATS "))
-        .map(|json| count_after(json, "\"compile_successes\":"))
+        .map(|json| count_after(json, "\"currently_compiled_sites\":"))
         .sum()
 }
 
@@ -151,7 +151,7 @@ fn function_attempts_and_region_runs(flag: &str) -> (u64, u64) {
     {
         let (function, osr) = json.split_once("\"osr\"").unwrap_or((json, ""));
         attempts += count_after(function, "\"compile_attempts\":");
-        runs += count_after(osr, "\"native_region_runs\":");
+        runs += count_after(osr, "\"runs\":");
     }
     (attempts, runs)
 }

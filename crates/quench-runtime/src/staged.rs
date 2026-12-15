@@ -54,6 +54,9 @@ pub mod abstract_host;
 pub mod abstract_realm;
 #[cfg(not(stencil_build))]
 pub mod abstract_stage;
+/// The lifetime each allocation site's records have, proven from the solve (`plans`).
+#[cfg(not(stencil_build))]
+pub mod lifetime;
 #[cfg(not(stencil_build))]
 pub mod abstract_word;
 #[cfg(not(stencil_build))]
@@ -87,6 +90,9 @@ pub mod native_record_layouts;
 pub mod object_encoding;
 /// The head of an object's extras record (inline values, arena start, element backing).
 pub(crate) mod object_extras;
+pub(crate) mod element_run_layout;
+/// The environment run's header layout, shared with the stencils (`stencils/layout.rs`).
+pub(crate) mod environment_run_layout;
 /// The head of a property buffer (base pointer and length), embedded first by `PropertyBuffer`.
 pub(crate) mod property_buffer;
 pub mod record_heads;
@@ -232,6 +238,8 @@ pub mod array_search;
 /// BigInt small-magnitude arithmetic and comparison: one body.
 pub(crate) mod bigint_small;
 pub mod call;
+/// The interpreter's chain helpers as staged rows: requicken, sibling, and the predicates inventory.
+pub mod helpers;
 pub mod call_activation;
 pub mod body_entry;
 pub mod call_body;
@@ -327,6 +335,7 @@ pub(crate) mod wasm_access;
 pub mod wasm_float;
 pub(crate) mod wasm_int;
 pub(crate) mod wasm_jump;
+pub(crate) mod counted_loop;
 pub(crate) mod wasm_state;
 pub(crate) use wasm_jump::BranchTable;
 pub use wasm_state::step_instance_binding_of;
@@ -371,7 +380,7 @@ pub use region::Access;
 
 mod stage;
 pub use stage::{
-    ImageWord, Passed, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
+    ImageWord, Passed, Resolve, Stage, StagedRecordSpace, Table, fill_by_rows, word_bytes, word_offset,
 };
 
 mod register_frame;

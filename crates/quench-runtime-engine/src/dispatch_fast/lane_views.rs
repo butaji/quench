@@ -264,3 +264,15 @@ impl LaneView {
         self.start.set(self.prologue.get().cast_const());
     }
 }
+
+/// The lane view of `function` in the context's views table, where the table derived one: the view
+/// an entry of `function` runs in.
+///
+/// # Safety
+/// `cx` is a live lane context, whose views table outlives the lane run.
+pub(super) unsafe fn own_view_in_lane<'a>(cx: *mut LaneContext, function: u32) -> Option<&'a LaneView> {
+    // SAFETY: as the caller promises.
+    unsafe { &*(*cx).views }
+        .get(function as usize)
+        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+}

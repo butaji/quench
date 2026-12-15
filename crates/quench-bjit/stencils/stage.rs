@@ -5,16 +5,17 @@
 //! `UNSUPPORTED_*` symbol, which `build.rs` rejects, so a row cannot silently use one.
 
 use crate::layout::{
-    JS_STEP_ELEMENT_WORDS, JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
+    JS_STEP_ELEMENT_RUN_BASE, JS_STEP_ENVIRONMENT_RUN_BASE,
+    JS_STEP_EXTRAS_RECORD_BASE, JS_STEP_FUNCTION_MARK_BLOCK_COUNT, JS_STEP_FUNCTION_MARK_BLOCKS,
     JS_STEP_OBJECT_MARK_BLOCK_COUNT, JS_STEP_OBJECT_MARK_BLOCKS, JS_STEP_PROPERTY_BUFFER,
     JS_STEP_STORE_WATCH, JS_STEP_STORES_SPECIALIZED, LAYOUT_TABLE_BASE, PROPERTY_BUFFER_BASE,
 };
 use crate::staged::barrier::{MarkList, held_unlogged, store_unlogged};
 use crate::staged::region::{Access, Region};
 use crate::staged::machine::Machine;
-use crate::staged::{Passed, Stage, StagedRecordSpace, Table};
+use crate::staged::{Passed, Resolve, Stage, StagedRecordSpace, Table};
 use crate::typed_ir::Type;
-use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, WORD_BYTES, WORD_BYTES_I32, hole};
+use crate::words::{HOLE_FOURTH, HOLE_THIRD, LAST_HOLE, S, WORD_BYTES, WORD_BYTES_I32, hole, payload};
 
 // Statics, not functions: an operation with no stencil form reads one, so its relocation fails the
 // build as a call's would, but the path holds no call, which would keep LLVM from unrolling a loop
@@ -39,6 +40,15 @@ macro_rules! unsupported {
 /// and `payload` the activation's dispatch payload
 /// (`JsStepDispatch`), which the process tables (`table`) and the barrier words (`store_gate`)
 /// are read through. A row that needs neither carries no dispatch.
+/// The stage of a row's staged step, bound to the dispatch payload of the row's activation (`payload`),
+/// through which the step's arena reads go.
+#[inline(always)]
+pub(crate) fn bound_stage(s: &S, first: u8) -> StencilStage {
+    let mut stage = StencilStage::from_hole(first);
+    stage.bind_dispatch(payload(s));
+    stage
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct StencilStage {
     sites: u8,
@@ -123,6 +133,19 @@ pub(crate) fn stage_site(stage: &mut StencilStage) -> u64 {
 }
 
 crate::projection!(StencilStage => StencilStage);
+
+/// The stencil stage never rewrites a record: a requicken leaves through its miss edge (`Miss = ()`), and the
+/// interpreter switches the record when it runs the row after the exit.
+impl crate::staged::requicken_trait::Requicken for StencilStage {
+    type Record = ();
+    type Row = ();
+    type Rule = ();
+
+    #[inline(always)]
+    fn requicken(&mut self, _record: (), _to: (), _rule: (), _miss: ()) -> Option<()> {
+        None
+    }
+}
 
 impl Machine for StencilStage {
     type Word = u64;
@@ -316,7 +339,7 @@ impl Stage for StencilStage {
         None
     }
     #[inline(always)]
-    fn table(&mut self, table: Table) -> u64 {
+    fn table(&mut self, table: Table, _: Resolve) -> u64 {
         match table {
             // The arena's header is the allocator's own, whose base native code reads each time.
             Table::PropertyValues => {
@@ -331,16 +354,22 @@ impl Stage for StencilStage {
                     PROPERTY_BUFFER_BASE as i32,
                 )
             }
-            // The extras arena's base, which the dispatch head holds beside the other heap bases.
-            Table::ElementWords => self.load_u64(
-                Region::Dispatch.mutable(),
-                self.dispatch(),
-                JS_STEP_ELEMENT_WORDS as i32,
-            ),
             Table::ExtrasRecords => self.load_u64(
                 Region::Dispatch.mutable(),
                 self.dispatch(),
                 JS_STEP_EXTRAS_RECORD_BASE as i32,
+            ),
+            // The element arena's base, which the dispatch head holds beside the extras base.
+            Table::ElementRuns => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_ELEMENT_RUN_BASE as i32,
+            ),
+            // The environment arena's base, which the dispatch head holds beside the element base.
+            Table::EnvironmentRuns => self.load_u64(
+                Region::Dispatch.mutable(),
+                self.dispatch(),
+                JS_STEP_ENVIRONMENT_RUN_BASE as i32,
             ),
             // A static of the runtime at a fixed address: no field to load.
             Table::Layouts => LAYOUT_TABLE_BASE,

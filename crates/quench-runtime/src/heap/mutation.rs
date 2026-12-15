@@ -39,8 +39,12 @@ impl super::Heap {
     /// widened first (`object_mut`), then borrowed with the extras arena (`object_and_arena_mut`).
     #[inline(always)]
     pub(crate) fn object_mutation(&mut self, value: Value) -> Option<Mutation<'_>> {
-        let (object, _, extras, elements) = self.widened_object_and_arena(value)?;
-        Some(Mutation { object, extras, elements })
+        let (object, _, extras, elements) = self.widened_object_arenas(value)?;
+        Some(Mutation {
+            object,
+            extras,
+            elements,
+        })
     }
 
     /// The write edge of the object `value` for a store of `stored`: the write barrier applies when `stored` is a
@@ -53,7 +57,11 @@ impl super::Heap {
     ) -> Option<Mutation<'_>> {
         self.object_store_mut(value, stored)?;
         let (object, _, extras, elements) = self.object_arenas_mut(value)?;
-        Some(Mutation { object, extras, elements })
+        Some(Mutation {
+            object,
+            extras,
+            elements,
+        })
     }
 
     /// The write edge of the array `object` for a store of `stored` (`array_store_mut`): the
@@ -66,22 +74,31 @@ impl super::Heap {
     ) -> Option<Mutation<'_>> {
         self.array_store_mut(object, stored)?;
         let (object, _, extras, elements) = self.object_arenas_mut(object)?;
-        Some(Mutation { object, extras, elements })
+        Some(Mutation {
+            object,
+            extras,
+            elements,
+        })
     }
 
-    /// The object `value`, widened as `object_mut` widens it, with the property and extras arenas
-    /// borrowed apart (`object_and_arena_mut`).
-    pub(crate) fn widened_object_and_arena(
+    /// The object `value`, widened as `object_mut` widens it, with the property, extras and
+    /// element arenas borrowed apart (`object_arenas_mut`).
+    pub(crate) fn widened_object_arenas(
         &mut self,
         value: Value,
-    ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena, &mut ElementArena)> {
+    ) -> Option<(
+        &mut Object,
+        &mut ValueArena,
+        &mut ExtrasArena,
+        &mut ElementArena,
+    )> {
         self.object_mut(value)?;
         self.object_arenas_mut(value)
     }
 }
 
 impl Object {
-    /// The notifying write edge for this object, with the extras arena it reads and writes.
+    /// The notifying write edge for this object, with the arenas it reads and writes.
     pub(crate) fn mutation<'o>(
         &'o mut self,
         extras: &'o mut ExtrasArena,

@@ -404,10 +404,7 @@ impl Vm {
     pub(super) fn is_html_dda(&self, value: Value) -> bool {
         matches!(
             self.heap.function(value),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::IsHTMLDDA))
         )
     }
 }
@@ -483,10 +480,7 @@ pub fn heap_cell_truthy_in(heap: &crate::heap::Heap, v: Value) -> bool {
         Some(Cell::BigInt(value)) => !value.is_zero(),
         _ => !matches!(
             heap.function(v),
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(Native::IsHTMLDDA),
-                ..
-            })
+            Some(record) if matches!(record.kind(), FunctionKind::Native(Native::IsHTMLDDA))
         ),
     }
 }

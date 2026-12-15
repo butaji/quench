@@ -6,8 +6,16 @@ use super::*;
 /// holder. Caches never record a module namespace (`immediate_prototype_data_field`), whose
 /// shape no other object shares, so a match is never a namespace and needs no test of it.
 #[inline(always)]
-pub(super) fn cached_holder_matches(holder: &crate::heap::Object, shape: u32) -> bool {
+pub(super) fn cached_holder_matches(
+    holder: &crate::heap::Object,
+    extras: &crate::heap::extras_arena::ExtrasArena,
+    shape: u32,
+) -> bool {
     let matches = holder.exact_shape() == shape;
+    debug_assert!(
+        !matches || !holder.is_module_namespace(extras),
+        "a field cache names no module namespace"
+    );
     matches
 }
 

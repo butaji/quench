@@ -40,7 +40,8 @@ impl Vm {
             return None;
         }
         // Removing stores no reference, which the write barrier passes.
-        let (elements, arena) = self.heap.array_store_elements_mut(this, Value::UNDEFINED)?;
+        self.heap.array_store_mut(this, Value::UNDEFINED)?;
+        let (elements, arena) = self.heap.array_elements_and_arena(this)?;
         super::super::index::mutable_array_elements(elements, arena).pop(arena)
     }
 

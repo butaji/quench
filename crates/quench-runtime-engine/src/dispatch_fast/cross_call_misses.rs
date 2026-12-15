@@ -1,9 +1,7 @@
 //! Cross-program call misses: the slow paths of calls into another program.
 
 use super::*;
-use quench_runtime::staged::Concrete;
-use quench_runtime::staged::call_activation::step_activation_of;
-use quench_runtime::staged::call_activation::step_entry_of;
+use super::row_outcome::resolve_script_call_cross_miss;
 
 script_handler! {
     /// A JavaScript `Call` of another program's frameless callee (`LaneStack::resolved.cross_targets`):
@@ -12,74 +10,16 @@ script_handler! {
     /// again.
     #[inline(never)]
     pub(super) fn script_call_cross_miss<>(cx, r, ip, i, view) {
-        if !unsafe { (*cx).script_calls } {
-            return exit(ip);
-        }
-        let vm = unsafe { vm(cx) };
-        let callee = r.get(i.b);
-        if constructing_in_lane(vm, callee) {
-            sibling!(native_call_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let Some(target) = vm.linked_cross_call_entry(callee, &i.call_link) else {
-            requicken(cx, ip, script_call_handler(i.imm()), rewrite::Rule::Widen);
-            sibling!(script_call_prove_miss::<ANY_ARGC, false>, r, ip, Carried::script_in(cx, view))
-        };
-        // SAFETY: as `Vm::script_call_entry`; nothing below resolves a target or collects.
-        let target = unsafe { &*target };
-        // A callee that needs a frame takes it by the frame call row.
-        if target.entry.takes_frame_across() {
-            let Some(row) = frame_call_form(cx, ip, i) else { return exit(ip) };
-            sibling!(row.dispatch(), r, ip, Carried::script_in(cx, view))
-        }
-        // A leaf runs on a window without an activation, as its own program's calls run it.
-        if let Some((registers, base)) = leaf_calls::cross_leaf_call_in_lane(cx, r, ip, i, target) {
-            next!(cx, registers, base, Carried::script(cx))
-        }
-        let Some(this) = call_this_in_lane(vm, target, r.get(i.c)) else {
-            return exit(ip);
-        };
-        let arguments = ImmediateLayout::call_window_base(i.imm());
-        // A plain activation of a window the fixed copies take, not completing its caller,
-        // pushes as `script_call_prove_miss`'s does, entering the callee's program
-        // (`enter_window_in_lane`'s cross completion); the site calls its fixed form from now on
-        // (`script_call_cross_plain_miss`).
-        let argc = ImmediateLayout::argument_count(i.imm());
-        if target.entry == CallEntry::Activates
-            && !i.returns_from_frame()
-            && argc <= FIXED_ARGUMENT_COPIES
-            && admits_window_in_lane(vm, target, argc)
-        {
-            // The link now proves the plain form (`PLAIN_LINK`): this callee's entry activates
-            // plainly and its window takes `argc`, facts fixed for the callee in this generation.
-            // SAFETY: `ip` is this call record of the running region.
-            unsafe { prove_plain_link(cx, ip, i) };
-            requicken(cx, ip, cross_plain_handler(argc), rewrite::Rule::Quicken);
-            // SAFETY: the record's window of `r` holds its values.
-            let passed = unsafe { r.0.add(usize::from(arguments)).cast_const() };
-            let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (argc, ()));
-            next!(cx, registers, base, Carried::script(cx))
-        }
-        let activated = if target.entry == CallEntry::Environment {
-            // SAFETY: the call's window is registers of the running function.
-            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LaneEnvironmentCall { cx, r, ip, target, passed: unsafe { call_window_in_lane(r, i) }, this, constructs: false }, ())
-        } else if target.forwards() {
-            activate_keeping_in_lane::<true>(cx, r, ip, target, ActivationArguments::Window(arguments), this, false, None)
-        } else {
-            step_activation_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainActivation::new(cx, r, ip, target, arguments, (this, false)), ())
-        };
-        match activated {
-            Ok((registers, base)) => next!(cx, registers, base, Carried::script_in(cx, view)),
-            Err(next) => next,
-        }
+        finish_row!(cx, r, ip, i, Carried::script_in(cx, view), resolve_script_call_cross_miss(cx, r, ip, i, view));
     }
 }
 
-script_handler! {
+miss_projection! {
     /// `script_call_cross_miss` at a site whose last callee was another program's plain
     /// activation (`CallEntry::Activates`) of `ARGC` arguments, which no completion of its
     /// caller follows: that activation alone, with the fixed copy of its window. Any other
     /// call takes the general cross form.
-    pub(super) fn script_call_cross_plain_miss<ARGC: u16>(cx, r, ip, i, view) {
+    pub(super) fn script_call_cross_plain_miss<ARGC: u16>(cx, r, ip, i, view) chain [
         let vm = unsafe { vm(cx) };
         let callee = r.get(i.b);
         // The link proves the call (`PLAIN_LINK`, set where the general form requickened to
@@ -88,25 +28,19 @@ script_handler! {
         // plain entry whose window takes `ARGC`. A link without the bit names no entry, so any
         // other callee or a refused run falls to the general form, which decides and relinks.
         let index = usize::from(i.call_link.get() ^ PLAIN_LINK);
-        if !vm.cross_call_holds(index, callee) {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        }
+        when !vm.cross_call_holds(index, callee) => sibling!(script_call_cross_miss);
         // SAFETY: `cross_call_holds` found the entry within the cache; nothing below resolves a
         // target or collects.
         let target = unsafe { &*std::ptr::from_ref(vm.lane_stack.resolved.cross_targets.entries.get_unchecked(index)) };
-        debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
+        step debug_assert!(target.entry == CallEntry::Activates && quench_runtime::staged::call::concrete_fits(u64::from(target.params), u64::from(ARGC)));
         // The stack's room is the one test that stays per call: it is the push's depth check.
-        if !activation_room_in_lane(vm, target) {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        }
-        let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)) else {
-            sibling!(script_call_cross_miss, r, ip, Carried::script_in(cx, view))
-        };
+        when !activation_room_in_lane(vm, target) => sibling!(script_call_cross_miss);
+        let Some(this) = direct_call_this_in_lane(vm, target, r.get(i.c)), else sibling!(script_call_cross_miss);
         // SAFETY: the record's window of `r` holds its values.
         let passed = unsafe { r.0.add(usize::from(ImmediateLayout::call_window_base(i.imm()))).cast_const() };
-        let (registers, base) = step_entry_of(&mut Concrete::new(std::ptr::null()), &mut LanePlainEntry::<true, false> { cx, r, ip, target, passed, this, constructs: false }, (ARGC, ()));
-        next!(cx, registers, base, Carried::script(cx))
-    }
+        let (registers, base) = LanePlainEntry::<true, false>::new(cx, (r, ip), target, passed, (this, false)).enter(ARGC);
+        resume Resumed::At(registers, base, Carried::script(cx))
+    ]
 }
 
 /// Where a call of `callee` at `ip`, whose target cache does not hold it, continues: resolving it
@@ -133,10 +67,10 @@ pub(super) fn resolved_call_form(
     let Some(target) = vm.resolve_script_call_target(code, callee) else {
         return Some(native_call_form(cx, ip, i, callee));
     };
-    let admits = !vm.lane_stack.refuses() && vm.lane_stack.script_calls_allowed();
+    let admits = !vm.lane_stack.refuses() && vm.lane_stack.hosts_script_calls_allowed();
     if target.program() == vm.active.program {
         // Under a pending construction no cached target admits a call (`LaneStack::set_refused`): the
-        // call leaves the lane, as it would. Nor in a run that makes no script calls (`NO_SCRIPT_CALLS`),
+        // call leaves the lane, as it would. Nor in a run that makes no script calls (`NO_SCRIPT_HOST`),
         // whose admission no target carries: the miss would resolve the target again forever
         // (zlib-wasm, tsf-wasm under `--no-jit`).
         return admits.then_some(lane_row!(script_call_prove_miss::<ANY_ARGC, false>; ANY_ARGC, false));
@@ -155,12 +89,9 @@ pub(super) fn resolved_call_form(
 /// `resolved_call_form` of a callee no script target resolves: a site calling a native takes the
 /// native handler from now on, which hands any other callee back; the call runs at `native_call_miss`.
 fn native_call_form(cx: *mut LaneContext, ip: Ip, i: &LaneInstruction, callee: Value) -> LaneRow {
-    if let Some(FunctionRecord {
-        kind: FunctionKind::Native(native),
-        ..
-    }) = unsafe { vm(cx) }.function_record(callee)
+    if let Some(FunctionKind::Native(native)) =
+        unsafe { vm(cx) }.function_record(callee).map(FunctionRecord::kind)
     {
-        let native = *native;
         let handler = native_call_handler(native, i, || regexp_calls::length_read(cx, ip, i));
         requicken(cx, ip, handler, rewrite::Rule::Quicken);
         // A returning call keeps the general native row (`native_call_handler`), which no fused field read runs.

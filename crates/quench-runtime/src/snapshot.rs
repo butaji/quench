@@ -123,13 +123,6 @@ impl Writer {
         self.bytes(text.as_bytes());
     }
 
-    pub(crate) fn option_str(&mut self, text: Option<&str>) {
-        self.bool(text.is_some());
-        if let Some(text) = text {
-            self.str(text);
-        }
-    }
-
     pub(crate) fn u16s(&mut self, units: &[u16]) {
         self.len(units.len());
         for unit in units {

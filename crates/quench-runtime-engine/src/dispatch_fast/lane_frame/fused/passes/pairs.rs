@@ -23,7 +23,7 @@ macro_rules! pairs {
     };
 }
 // The window pairs: a pair whose first row is a window local's installs its window record
-// (`FUSED_WINDOW`). The indices name `FUSED_ROWS` entries (`window_pair_table` names them in order).
+// (`FUSED_WINDOW`). The indices name `FUSED_ROWS` entries (`WINDOW_PAIR_TABLE` names them in order).
 macro_rules! window_pairs {
     ($($pair:expr),*) => {
         [$(
@@ -51,18 +51,17 @@ const WINDOW_PAIR_BITS: u128 = {
     bits
 };
 
-/// The window pairs' install table (`window_pairs!`): one record pair per `WINDOW_PAIRS` entry, in order. The
-/// argument count is `WINDOW_PAIR_COUNT`; a change to the family column that changes it is a type error here.
-fn window_pair_table() -> [WindowPair; WINDOW_PAIR_COUNT] {
-    window_pairs!(WINDOW_PAIRS[0], WINDOW_PAIRS[1], WINDOW_PAIRS[2])
-}
+/// The window pairs' install table (`window_pairs!`), built at compile time: one record pair per `WINDOW_PAIRS`
+/// entry, in order. The argument count is `WINDOW_PAIR_COUNT`; a change to the family column that changes it is a
+/// type error here.
+static WINDOW_PAIR_TABLE: [WindowPair; WINDOW_PAIR_COUNT] =
+    window_pairs!(WINDOW_PAIRS[0], WINDOW_PAIRS[1], WINDOW_PAIRS[2]);
 
-/// The fused pairs' install table: derived directly from `staged::with_fused_rows!`.
-fn fused_pair_table() -> [FusedPair; quench_runtime::staged::FUSED_ROWS.len()] {
-    quench_runtime::with_fused_rows!(pairs)
-}
+/// The fused pairs' install table: derived directly from `staged::with_fused_rows!`, built at compile time.
+static FUSED_PAIR_TABLE: [FusedPair; quench_runtime::staged::FUSED_ROWS.len()] =
+    quench_runtime::with_fused_rows!(pairs);
 
-/// The record and `mode` word of the window pair `first`, `second` (`window_pair_table`), where one matches: its
+/// The record and `mode` word of the window pair `first`, `second` (`WINDOW_PAIR_TABLE`), where one matches: its
 /// window record at the second row's direction.
 fn window_pair_record(
     window_pairs: &[WindowPair],
@@ -107,8 +106,6 @@ pub(crate) fn fuse_rows(
     loop_sites: bool,
     raw_results: bool,
 ) -> Vec<(usize, usize)> {
-    let window_pairs = window_pair_table();
-    let pairs = fused_pair_table();
     let install = PairInstall {
         decoded,
         live,
@@ -118,7 +115,8 @@ pub(crate) fn fuse_rows(
     };
     let mut fused_records = Vec::new();
     for pc in 0..records.len().saturating_sub(1) {
-        let Some((row, word)) = fused_pair_record(records, &install, &window_pairs, &pairs, pc)
+        let Some((row, word)) =
+            fused_pair_record(records, &install, &WINDOW_PAIR_TABLE, &FUSED_PAIR_TABLE, pc)
         else {
             continue;
         };

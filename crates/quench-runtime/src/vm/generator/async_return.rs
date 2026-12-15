@@ -22,10 +22,7 @@ impl Vm {
                         return Ok(());
                     }
                 };
-                let environment = vm.heap.alloc_new_array(
-                    Self::empty_object(vm.proto.array),
-                    vec![generator, iterator, Value::number(f64::from(destination))],
-                );
+                let environment = vm.heap.alloc_array_of(vm.proto.array, &[generator, iterator, Value::number(f64::from(destination))]);
                 let start =
                     vm.native_with_env(Native::AsyncGeneratorDelegateReturnStart, environment);
                 let completion = vm.promise_then(p, awaited, start, Value::UNDEFINED)?;
@@ -63,10 +60,7 @@ impl Vm {
                     return Ok(());
                 }
             };
-            let environment = vm.heap.alloc_new_array(
-                Self::empty_object(vm.proto.array),
-                vec![generator, promise],
-            );
+            let environment = vm.heap.alloc_array_of(vm.proto.array, &[generator, promise]);
             let natives = [
                 Native::AsyncGeneratorReturnFulfilled,
                 Native::AsyncGeneratorReturnRejected,
@@ -191,12 +185,10 @@ impl Vm {
             return Err(JsError("async delegate return state is malformed".into()));
         };
         let value = args.first().copied().unwrap_or(Value::UNDEFINED);
-        if let Some(IteratorRecord {
-            source,
-            kind: IteratorKind::AsyncFromSync,
-            ..
-        }) = self.heap.iterator(*iterator)
+        if let Some(record) = self.heap.iterator(*iterator)
+            && record.kind() == IteratorKind::AsyncFromSync
         {
+            let source = &record.source;
             return self.return_from_async_from_sync(
                 p,
                 *generator,

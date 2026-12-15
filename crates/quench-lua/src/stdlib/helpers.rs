@@ -6,7 +6,7 @@ pub(crate) use quench_runtime::string_patterns::helpers::{
     LuaNum, alloc_lua_bytes, bad_arg, check_arg, extract_lua_bytes, float_as_exact_i64, format_lua_float,
     lookup_meta_field, lua_type_name, raise_msg, to_lua_integer, with_lua_bytes,
 };
-pub(super) use quench_runtime::string_patterns::helpers::{ARG_2, ARG_3, I64_BOUND_F64, I64_MIN_F64};
+pub(super) use quench_runtime::string_patterns::helpers::{ARG_2, ARG_3};
 
 pub(crate) fn opt_lua_num(cx: &mut NativeContext<'_>, val: RootId) -> Result<Option<LuaNum>, RootedError> {
     quench_runtime::string_patterns::helpers::opt_lua_num(cx, val, &super::base::NUMBER_PARSER)
@@ -186,16 +186,3 @@ pub(crate) fn host_append_spread(cx: &mut NativeContext<'_>, _this: RootId, args
     Ok(cx.undefined())
 }
 
-pub(crate) fn host_close_var(cx: &mut NativeContext<'_>, _this: RootId, args: &[RootId]) -> Result<RootId, RootedError> {
-    let val = args.first().copied().unwrap_or_else(|| cx.undefined());
-    if matches!(cx.value_type_rooted(val), None | Some(ValueType::Undefined | ValueType::Null | ValueType::Boolean)) {
-        return Ok(cx.undefined());
-    }
-    let err = args.get(1).copied().unwrap_or_else(|| cx.undefined());
-    let Some(hook) = lookup_meta_field(cx, val, "__close") else {
-        return Err(raise_msg(cx, "variable got a non-closable value"));
-    };
-    let undef = cx.undefined();
-    cx.call_rooted(hook, undef, &[val, err])?;
-    Ok(cx.undefined())
-}

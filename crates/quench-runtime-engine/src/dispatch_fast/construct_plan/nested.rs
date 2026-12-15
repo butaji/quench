@@ -26,7 +26,7 @@ pub(super) fn capture_value(vm: &mut Vm, env: Value, capture: u32) -> Option<Val
         vm.walked_capture_slots(env, false, ImmediateLayout::capture_depth(capture))?;
     // SAFETY: as `Vm::walked_capture_slots`; nothing below collects.
     vm.plain_capture(
-        unsafe { &*slots },
+        slots,
         root,
         ImmediateLayout::capture_slot(capture),
     )

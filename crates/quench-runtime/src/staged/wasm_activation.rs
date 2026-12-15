@@ -69,7 +69,8 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     fn frame_room(&mut self) -> bool;
     /// Whether a frame of `registers` registers fits in the storage the guest calls admit.
     fn storage_room(&mut self, registers: usize) -> bool;
-    /// Whether the value stack holds a frame of `registers` registers and its fill block.
+    /// Whether the value stack holds a frame of `registers` registers and its fill block, growing it in
+    /// place where it does not.
     fn values_room(&mut self, registers: usize) -> bool;
     /// Pushes the activation of `function` with its arguments, and enters it.
     fn push_activation(&mut self, function: u32, shape: Self::Shape) -> Self::Resume;
@@ -101,10 +102,12 @@ pub trait WasmActivation: WasmStage + WasmNativeEntry {
     fn enter_frame(&mut self, frame: usize) -> Self::Resume;
 }
 
-/// The general frame push of a call the lane has no room to activate: the activations become
-/// frames, the stack grows so later calls fit, and the call's frame is pushed for the general loop
-/// to run. The order is the lane's; a call whose frame cannot be pushed leaves the lane. Out of
-/// line, so the activation path saves no registers for it.
+/// The general frame push of a call the lane cannot activate: its callee has no lane view yet, or a
+/// limit the lane cannot grow past (the Wasm activation limit, the guest stack, a due collection)
+/// refuses the activation. Room alone never reaches it: the stacks grow in place. The activations
+/// become frames, the stack grows so later calls fit, and the call's frame is pushed for the general
+/// loop to run. A call whose frame cannot be pushed leaves the lane. Out of line, so the activation
+/// path saves no registers for it.
 #[cold]
 #[inline(never)]
 pub(crate) fn push_frame<S: WasmActivation>(stage: &mut S) -> S::Resume {

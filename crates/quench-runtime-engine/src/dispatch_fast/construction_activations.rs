@@ -12,7 +12,7 @@ use forwarded_methods::{forwarded_resolution, resolved_forwarding_in_lane};
 #[inline]
 fn script_construct_admitted_in_lane(cx: *mut LaneContext, vm: &Vm) -> bool {
     quench_runtime::staged::call_construct::concrete_admits_construct(
-        unsafe { (*cx).script_calls },
+        unsafe { hosts_script_calls_in_lane(cx) },
         unsafe { (*cx).script_constructs },
         vm.call.construct_target.is_some(),
     )
@@ -66,14 +66,14 @@ pub(super) fn construct_keeping_binding_in_lane<'a>(
     let vm = unsafe { vm(cx) };
     let callee = r.get(i.b);
     if !script_construct_admitted_in_lane(cx, vm) {
-        return Err(Some(exit(ip)));
+        return Err(Some(exit(cx, LaneExit::At((ip) as usize))));
     }
     let finishes = finishes_construction_in_lane(cx, i);
     if let Some(this) = plan_finished_in_lane(vm, r, i, callee, finishes) {
         return Ok(KeepingConstruction::Finished(this));
     }
     let target = constructing_forwarder_in_lane(cx, callee, slot).ok_or(None)?;
-    let (plan, this) = planned_construction_in_lane(vm, callee).ok_or_else(|| Some(exit(ip)))?;
+    let (plan, this) = planned_construction_in_lane(vm, callee).ok_or_else(|| Some(exit(cx, LaneExit::At((ip) as usize))))?;
     constructed_entry_in_lane(
         cx,
         (r, ip),
@@ -280,10 +280,7 @@ pub(super) fn forwarded_construction_in_lane(
     let apply = forwarded_apply_read_in_lane(cx, code, function, method)?;
     if !matches!(
         vm.function_record(apply),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::FunctionApply),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionApply))
     ) || function == constructor.callee
     {
         return None;
@@ -360,32 +357,29 @@ pub(super) fn forward_binding_in_lane<'a>(
     slot: &'a mut Option<ScriptCallTarget>,
 ) -> Result<(&'a ScriptCallTarget, ActivationArguments, Value), Ip> {
     let window = ImmediateLayout::call_window_base(i.imm());
-    if !unsafe { (*cx).script_calls }
+    if !unsafe { hosts_script_calls_in_lane(cx) }
         || ImmediateLayout::argument_count(i.imm()) != FORWARDED_APPLY_ARGUMENTS
         || r.get(window + 1) != Value::UNMATERIALIZED_ARGUMENTS
     {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let vm = unsafe { vm(cx) };
     if !matches!(
         vm.function_record(r.get(i.b)),
-        Some(FunctionRecord {
-            kind: FunctionKind::Native(Native::FunctionApply),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionApply))
     ) {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     }
     let Some(kept) = (unsafe { kept_arguments_in_lane(cx) }) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     let Some(target) = script_target_in_lane(cx, r.get(i.c)) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     let target = slot.insert(target);
     let receiver = r.get(window);
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     Ok((target, kept, this))
 }

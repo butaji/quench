@@ -74,7 +74,12 @@ impl Heap {
         if let Some(record_id) = value.direct_object_index() {
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let object = unsafe { self.object_records.get_live_mut(record_id) };
-            widen_narrow_run(object, &mut self.properties, &mut self.extras_arena, &mut self.element_arena);
+            widen_narrow_run(
+                object,
+                &mut self.properties,
+                &mut self.extras_arena,
+                &mut self.element_arena,
+            );
             return Some(object);
         }
         self.object_mut_other(value)
@@ -203,12 +208,15 @@ impl Heap {
         &mut self,
         value: Value,
     ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena)> {
-        let (object, properties, extras, _) = self.object_arenas_mut(value)?;
-        Some((object, properties, extras))
+        self.object_arenas_mut(value)
+            .map(|(object, properties, extras, _)| (object, properties, extras))
     }
 
-    /// The object `value` with the property, extras and element arenas, borrowed apart.
-    pub(crate) fn object_arenas_mut(
+    /// The object of `value` with every arena it may touch, borrowed apart: the property,
+    /// extras and element arenas are disjoint fields, so all borrows may coexist. A legacy
+    /// owner passes the generational write barrier first. Arrays take their record and its
+    /// element run from this one lookup.
+    pub(in crate::heap) fn object_arenas_mut(
         &mut self,
         value: Value,
     ) -> Option<(&mut Object, &mut ValueArena, &mut ExtrasArena, &mut ElementArena)> {
@@ -287,7 +295,7 @@ impl Heap {
     /// Records the depth of the window that an `arguments` object's element writes find their
     /// parameter at (`Object::set_window_depth`).
     pub(crate) fn set_arguments_window_depth(&mut self, arguments: Value, depth: usize) {
-        if let Some((object, _, extras, _)) = self.widened_object_and_arena(arguments) {
+        if let Some((object, _, extras, _)) = self.widened_object_arenas(arguments) {
             object.set_window_depth(extras, depth);
         }
     }
@@ -295,14 +303,17 @@ impl Heap {
     /// Sets the internal prototype of `value`, notifying what depends on its layout.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_proto(&mut self, value: Value, proto: Value) -> Option<()> {
-        self.object_mutation(value)?.set_prototype(proto);
+        let (object, _, extras, elements) = self.widened_object_arenas(value)?;
+        object.mutation(extras, elements).set_prototype(proto);
         Some(())
     }
 
     /// Sets whether the object `value` is extensible (`Mutation::set_integrity`).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_object_extensible(&mut self, value: Value, extensible: bool) -> Option<()> {
-        self.object_mutation(value)?
+        let (object, _, extras, elements) = self.widened_object_arenas(value)?;
+        object
+            .mutation(extras, elements)
             .set_integrity(crate::heap::mutation::Integrity::Extensible(extensible));
         Some(())
     }
@@ -315,11 +326,13 @@ impl Heap {
         value: Value,
         bindings: Vec<(Atom, crate::vm::program_store::ProgramId, u16)>,
     ) -> Option<()> {
-        let mut mutation = self.object_mutation(value)?;
-        mutation.set_prototype(Value::NULL);
-        mutation.set_module_namespace();
-        mutation.set_module_bindings(bindings);
-        mutation.set_integrity(crate::heap::mutation::Integrity::Extensible(false));
+        let (object, _, extras, elements) = self.widened_object_arenas(value)?;
+        object.mutation(extras, elements).set_prototype(Value::NULL);
+        object.set_module_namespace(extras, elements);
+        object.set_module_bindings(extras, elements, bindings);
+        object
+            .mutation(extras, elements)
+            .set_integrity(crate::heap::mutation::Integrity::Extensible(false));
         Some(())
     }
 

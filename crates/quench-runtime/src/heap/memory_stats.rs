@@ -1,7 +1,7 @@
 //! A live census of the heap's actual record spaces and owned payloads.
 //! Shared array/string storage is charged once; collecting a census adds no
 //! allocation-path instrumentation and does not execute guest code.
-use super::{Cell, CellKind, CollectionRecord, CollectionStorage, Heap};
+use super::{Cell, CellKind, CollectionRecord, Heap};
 use crate::value::Value;
 use std::mem::size_of;
 
@@ -107,11 +107,8 @@ impl Heap {
             return name;
         }
         if flags.collection {
-            match self
-                .collection(identity)
-                .map(|collection| &collection.entries)
-            {
-                Some(CollectionStorage::Set(_)) => "set",
+            match self.collection(identity) {
+                Some(collection) if !collection.is_map() => "set",
                 _ => "map",
             }
         } else if flags.string {

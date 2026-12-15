@@ -37,15 +37,13 @@ pub(super) fn note_forwarded_in_lane(
 /// arguments kept as `undefined`, so the window alone is what such a call passes.
 #[inline(never)]
 pub(super) fn remember_bound_call_in_lane(vm: &mut Vm, callee: Value) {
-    let Some(FunctionRecord {
-        kind: FunctionKind::Native(Native::FunctionBoundCall),
-        env,
-        ..
-    }) = vm.function_record(callee)
-    else {
+    let Some(record) = vm.function_record(callee) else {
         return;
     };
-    let Some((target, this, list)) = vm.bound_function_words(*env) else {
+    if record.kind() != FunctionKind::Native(Native::FunctionBoundCall) {
+        return;
+    }
+    let Some((target, this, list)) = vm.bound_function_words(record.env) else {
         return;
     };
     let list = if vm
@@ -59,10 +57,7 @@ pub(super) fn remember_bound_call_in_lane(vm: &mut Vm, callee: Value) {
     };
     if matches!(
         vm.function_record(target),
-        Some(FunctionRecord {
-            kind: FunctionKind::User(..),
-            ..
-        })
+        Some(record) if matches!(record.kind(), FunctionKind::User(..))
     ) {
         vm.lane_stack.callees.bound_call = Some((callee, target, this, list));
     }
@@ -85,7 +80,7 @@ pub(super) fn bound_arguments_call_in_lane(
     let Some((callee, receiver, args)) = remembered_bound_call_in_lane(vm, r, i, window)
         .or_else(|| walked_bound_call_in_lane(vm, r, i, window))
     else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     let Some(target) = passed_target_in_lane(cx, callee, args.len()) else {
         return passed_frame_call_in_lane(
@@ -99,7 +94,7 @@ pub(super) fn bound_arguments_call_in_lane(
         );
     };
     let Some(this) = call_this_in_lane(vm, &target, receiver) else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     match activate_passed_in_lane(cx, r, ip, &target, &args, this) {
         Ok((registers, base)) => Resumed::At(registers, base, Carried::script(cx)),
@@ -181,9 +176,10 @@ pub(super) fn forwarded_binding_in_lane<'a>(
     };
     // `call_this_value` without its boxing of primitives, which allocates.
     let Some(this) = call_this_in_lane(vm, target, receiver) else {
-        return Err(Resumed::Exit(exit(ip)));
+        return Err(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize))));
     };
-    if let Some(resumed) = forwarded_cell_entry_in_lane(cx, r, ip, i, target, args, this) {
+    let form = ForwardedForm { args, this };
+    if let Some(resumed) = enter_resolved::<ForwardedForm<'_>>(cx, r, ip, i, target, form) {
         return Err(resumed);
     }
     Ok((target, this))
@@ -226,31 +222,6 @@ pub(super) fn forwarded_target_in_lane(
         unsafe { (*ip.cast_mut()).operand.call.memo = index as u32 };
     }
     Some(target)
-}
-
-/// `enter_cell_body_in_lane` of a forwarded call of a plain target of the running program, passed
-/// at most its parameters and not completing its caller, whose entry cell holds a body.
-#[inline(always)]
-pub(super) fn forwarded_cell_entry_in_lane(
-    cx: *mut LaneContext,
-    r: Registers,
-    ip: Ip,
-    i: &LaneInstruction,
-    target: &ScriptCallTarget,
-    args: &[Value],
-    this: Value,
-) -> Option<Resumed> {
-    let vm = unsafe { vm(cx) };
-    let argc = u16::try_from(args.len())
-        .ok()
-        .filter(|argc| *argc <= target.params)?;
-    (target.entry == CallEntry::Activates
-        && !crosses_in_lane::<true>(cx, target)
-        && !i.returns_from_frame()
-        && activation_room_in_lane(vm, target))
-    .then_some(())?;
-    let method = unsafe { (*target.view).entered_cell_body() }?;
-    enter_cell_body_in_lane(cx, r, ip, target, method, args.as_ptr(), argc, this)
 }
 
 /// The frameless target a forwarded or applied call of `callee` with `passed` values
@@ -386,11 +357,11 @@ pub(super) fn passed_frame_call_in_lane(
     // SAFETY: the context's program outlives the lane run.
     let code = unsafe { &*(*cx).code };
     let returns = i.returns_from_frame();
-    if !unsafe { (*cx).script_calls } || returns && !returning_call_admitted(cx) {
-        return Resumed::Exit(exit(ip));
+    if !unsafe { hosts_script_calls_in_lane(cx) } || returns && !returning_call_admitted(cx) {
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     }
     let Some(target) = vm.in_loop_call_target(code, callee) else {
-        return Resumed::Exit(exit(ip));
+        return Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)));
     };
     push_frame_call_in_lane(cx, r, ip, i, target, callee, receiver, passed)
 }
@@ -413,7 +384,7 @@ fn returning_native_in_place(
     {
         return Some(Ok(Some(value)));
     }
-    (!returning_call_admitted(cx)).then(|| Err(Resumed::Exit(exit(ip))))
+    (!returning_call_admitted(cx)).then(|| Err(Resumed::Exit(exit(cx, LaneExit::At((ip) as usize)))))
 }
 
 /// The value of the native call `native_call_miss` makes in place (`native_value_in_lane`), which

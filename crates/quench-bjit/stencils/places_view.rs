@@ -14,10 +14,10 @@
 //! typed rows the same site at hole 1 (read) or 0 (store), exactly as the hand rows read them.
 
 use crate::bytecode::{Operand, Register};
-use crate::heap_rows::{stage_site, word_at};
 use crate::layout::{JS_STEP_LOOP_ENTRY, LOOP_ENTRY_ARRAY_COUNT_AT, TypedArrayKind};
 use crate::places::Places;
-use crate::stage::StencilStage;
+use crate::stage::{StencilStage, stage_site};
+use crate::words::word_at;
 use crate::staged::element_rows::ElementView;
 use crate::staged::elements::DenseView;
 use crate::staged::typed_elements::NativeKind;
@@ -149,7 +149,7 @@ impl<'a> ElementFrame<Concrete> for PlacesView<'a> {
 /// backing `(values, length)` the loop's entry proved (`entry::entry_backing`).
 #[inline(always)]
 pub(crate) fn entry_dense<const H: u8>(payload: usize) -> ElementView<u64> {
-    let mut stage = StencilStage::from_hole(H);
+    let mut stage = StencilStage::with_payload(H, payload as u64);
     let record = word_at(payload, JS_STEP_LOOP_ENTRY);
     let offset = stage_site(&mut stage);
     let (values, length) = entry::entry_backing(&mut stage, record, offset);
@@ -178,7 +178,7 @@ pub(crate) fn entry_typed<const KIND: u8>(
     (at, first): (u8, u8),
 ) -> Option<ElementView<u64>> {
     let native = typed_kind::<KIND>(first)?;
-    let mut stage = StencilStage::from_hole(at);
+    let mut stage = StencilStage::with_payload(at, payload as u64);
     let offset = stage_site(&mut stage);
     let record = word_at(payload, JS_STEP_LOOP_ENTRY);
     let values = entry::entry_word(&mut stage, record, offset);

@@ -22,7 +22,7 @@
 
 use crate::code_dependencies::{self as deps, DependentCode, space};
 use crate::heap::element_arena::ElementArena;
-use crate::heap::extras_arena::ExtrasArena;
+use crate::heap::extras_arena::{ExtrasArena, ExtrasRead};
 use std::rc::Rc;
 
 /// How often a global cell was written since it was created: written at most once, its value
@@ -320,7 +320,7 @@ impl super::Object {
 
     /// The table code that read this global object's values made, if any.
     #[inline]
-    pub(crate) fn global_values(&self, extras: &ExtrasArena) -> Option<u32> {
+    pub(crate) fn global_values(&self, extras: &impl ExtrasRead) -> Option<u32> {
         self.rare(extras)?
             .global_values
             .as_ref()
@@ -330,7 +330,7 @@ impl super::Object {
     /// A change of this object's shape, integrity or prototype use: where it is a global object
     /// by name, the code that holds its layout retires.
     #[inline(always)]
-    pub(crate) fn note_global_layout_change(&self, extras: &ExtrasArena) {
+    pub(crate) fn note_global_layout_change(&self, extras: &impl ExtrasRead) {
         if let Some(table) = self.global_values(extras) {
             note_global_layout(table);
         }
@@ -338,7 +338,7 @@ impl super::Object {
 
     /// Whether code holds what this object's slots hold, so a raw store that skips
     /// `note_value_write` must not write them: a prototype's or a read global object's.
-    pub(crate) fn observes_value_writes(&self, extras: &ExtrasArena) -> bool {
+    pub(crate) fn observes_value_writes(&self, extras: &impl ExtrasRead) -> bool {
         self.holds_constant_mark()
             || self.element_facts(extras).has(super::ElementFacts::OBSERVED_VALUES)
     }

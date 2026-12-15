@@ -119,6 +119,7 @@ row_twins! {
         GuardShape => none("stencil guard: its cost is the guarded operation's"),
         GuardStores => none("stencil guard: its cost is the guarded operation's"),
         BackEdge => kernel(empty),
+        CountedLoop => none("counted loop: its phases run in the loop body, which the rows above measure"),
         IndexSetHelper => none("helper store: no benchmark op isolates it"),
         LoadName => none("lane_load_name_resolve runs inside the math_* ops, not as a twin"),
         Void => none("void: no benchmark op isolates it"),

@@ -158,7 +158,7 @@ pub(super) fn owned_flat_ascii(heap: &crate::heap::Heap, value: Value) -> Option
     let text = match heap.flat_text(value)? {
         crate::heap::FlatText::Record(Units::Ascii(_)) => heap.string(value)?.clone(),
         crate::heap::FlatText::Record(Units::Wide(_) | Units::Latin1(_)) => return None,
-        crate::heap::FlatText::Small(text) => JsString::from_shared_text(&text),
+        crate::heap::FlatText::Small(bytes) => JsString::from_ascii_bytes(bytes),
     };
     let ascii = matches!(text.units(), Units::Ascii(_));
     ascii.then_some(text)

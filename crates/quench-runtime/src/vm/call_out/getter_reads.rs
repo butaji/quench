@@ -43,10 +43,7 @@ impl GetterAnswer<Concrete> for InterpreterGetter<'_> {
 
     fn kind(&mut self, _: &mut Concrete, getter: Value) -> GetterKind {
         match self.vm.function_record(getter) {
-            Some(FunctionRecord {
-                kind: FunctionKind::Native(_),
-                ..
-            }) => GetterKind::Native,
+            Some(record) if matches!(record.kind(), FunctionKind::Native(_)) => GetterKind::Native,
             _ => GetterKind::Script,
         }
     }

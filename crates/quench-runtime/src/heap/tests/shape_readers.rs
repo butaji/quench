@@ -39,7 +39,9 @@ fn apply_departure(heap: &mut Heap, object: Value, change: Change) {
         Change::Replace => heap.initialize_object_properties(object, 2, &[Value::integer(3)]),
         Change::Copy => {
             let source = heap.alloc_object_with_properties(Value::NULL, 2, &[Value::integer(3)]);
-            assert!(heap.copy_property_storage(source, object));
+            let copy = heap.object_copy(source).unwrap();
+            assert!(heap.copy_property_storage(&copy, object));
+            heap.release_object_copy(&copy);
         }
         Change::Append => heap.property_add(object, Value::integer(3), 3),
         Change::Remap => heap.remap_live_object_shapes(
@@ -62,8 +64,8 @@ fn check_shape_departure(change: Change, inline: bool) {
     // No departure: a repeated shape and storage descriptor preserve the
     // shape assumption (physical storage needs its own proof).
     heap.set_object_shape(object, 1);
-    let (data, arena, extras, elements) = heap.object_arenas_mut(object).unwrap();
-    data.set_properties(data.properties(extras), arena, extras, elements);
+    let (data, arena, extras) = heap.object_and_arena_mut(object).unwrap();
+    data.set_properties(data.properties(extras), arena, extras);
     assert!(reader.is_published());
     apply_departure(&mut heap, object, change);
     assert!(!reader.is_published(), "{change:?}, inline={inline}");
@@ -112,24 +114,18 @@ fn publish_family(
     object: Object,
 ) -> Value {
     if let PublicationFamily::Array = family {
-        heap.alloc_new_array(object, Vec::<Value>::new())
+        heap.alloc_new_array(object, ArrayElements::new())
     } else if let PublicationFamily::Iterator = family {
-        heap.alloc_iterator(IteratorRecord {
+        heap.alloc_iterator(IteratorRecord::new(
             object,
-            source: Value::NULL,
-            kind: IteratorKind::Array,
-            index: 0,
-            done: false,
-            ext: IteratorExt::default(),
-        })
-    } else if let PublicationFamily::Function = family {
-        heap.alloc_function_with_realm(
-            FunctionRecord {
-                object,
-                env: Value::NULL,
-                kind: FunctionKind::User(crate::vm::ProgramId::MAIN, 0),
-            },
             Value::NULL,
+            IteratorKind::Array.code(),
+            IteratorExt::default(),
+        ))
+    } else if let PublicationFamily::Function = family {
+        heap.alloc_function(
+            FunctionRecord::new(object, FunctionKind::User(crate::vm::ProgramId::MAIN, 0), Value::NULL)
+                .with_realm(Value::NULL),
         )
     } else {
         publish_cell(heap, family, generic, object)
@@ -144,10 +140,10 @@ fn publish_cell(
 ) -> Value {
     let cell = match family {
         PublicationFamily::Array => unreachable!("an array is allocated as a record"),
-        PublicationFamily::Promise => Cell::Promise(Box::new(PromiseCell {
+        PublicationFamily::Promise => Cell::Promise(Box::new(PromiseCell::new(
             object,
-            record: PromiseRecord::pending(None.into()),
-        })),
+            PromiseRecord::pending(&mut heap.promise_rare, None.into()),
+        ))),
         PublicationFamily::Function => {
             unreachable!("a function is allocated as a record")
         }
@@ -188,7 +184,7 @@ fn named_property_publication_retires_readers_for_every_record_family() {
             // must admit its contents, regardless of the allocator's fast path.
             let value = Value::number(0.5);
             let (properties, inline) = heap.initial_object_storage(1, &[value], false);
-            let object = heap.object_with_storage(Value::NULL, properties, inline);
+            let object = Object::with_property_storage(Value::NULL, properties, inline);
             // Arrays, iterators and functions have no cell: their records are allocated directly, both ways.
             let published = publish_family(&mut heap, family, generic, object);
             assert!(!reader.is_published(), "{family:?}, generic={generic}");
@@ -272,7 +268,7 @@ fn check_held_write(prototype: bool) {
 
 /// A value replacement preserves this proof until the prototype changes layout.
 fn hold_layout(heap: &Heap, object: Value) -> Rc<dyn DependentCode> {
-    let subject = heap.object(object).unwrap().watched_subject(heap.extras_arena()).unwrap();
+    let subject = heap.object_watched_subject(object).unwrap();
     let reader: Rc<dyn DependentCode> = crate::code_dependencies::new_dependency();
     assert!(heap.dependencies().hold_layouts(&[subject], &reader));
     reader

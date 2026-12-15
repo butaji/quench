@@ -95,10 +95,7 @@ impl Vm {
         key: Value,
         value: Value,
     ) -> Result<(), JsError> {
-        let bucket = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            vec![value],
-        );
+        let bucket = self.heap.alloc_array_of(self.proto.array, &[value]);
         if let Some(atom) = key_atom {
             self.set_property(grouped, atom, bucket)?;
         } else {

@@ -154,12 +154,7 @@ impl Vm {
         let record: *mut GeneratorRecord = if (previous.0, previous.1) == (generator, epoch) {
             previous.2
         } else {
-            match self.heap.iterator_mut(generator) {
-                Some(IteratorRecord { ext, .. }) => {
-                    std::ptr::from_mut(ext.generator.as_deref_mut()?)
-                }
-                _ => return None,
-            }
+            std::ptr::from_mut(self.heap.iterator_generator_mut(generator)?)
         };
         self.lane_stack.last_generator = [(generator, epoch, record), last];
         // SAFETY: just found in the live heap.
@@ -224,7 +219,7 @@ impl Vm {
         with_objects: impl Iterator<Item = Value>,
     ) {
         frame.close_environment_window();
-        let mut frame = frame.into_frame(self.with_stack.len());
+        let mut frame = frame.into_frame(self.with_stack.len(), self.enter_region());
         frame.with_objects.extend(with_objects);
         frame.active_iterators.extend(iterators);
         self.activate_frame(&mut frame);

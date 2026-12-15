@@ -83,7 +83,7 @@ impl Vm {
     fn function_factory_constructor(&self, value: Value) -> Option<Value> {
         let record = self.heap.function(value)?;
         let realm = self.record_realm(record);
-        let intrinsic = match record.kind {
+        let intrinsic = match record.kind() {
             FunctionKind::User(program, id) => {
                 let program = self.programs.get(program)?;
                 let function = program.functions.get(id as usize)?.header();
@@ -123,19 +123,12 @@ impl Vm {
         }
         // These iterator maps have inaccessible intrinsic constructors. Their
         // immutable names derive from the existing iterator kind.
-        let name = match self.heap.iterator(value) {
-            Some(IteratorRecord {
-                kind: IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries,
-                ..
-            }) => "MapIterator",
-            Some(IteratorRecord {
-                kind: IteratorKind::SetValues | IteratorKind::SetEntries,
-                ..
-            }) => "SetIterator",
-            Some(IteratorRecord {
-                kind: IteratorKind::String,
-                ..
-            }) => "StringIterator",
+        let name = match self.heap.iterator(value).map(IteratorRecord::kind) {
+            Some(IteratorKind::MapKeys | IteratorKind::MapValues | IteratorKind::MapEntries) => {
+                "MapIterator"
+            }
+            Some(IteratorKind::SetValues | IteratorKind::SetEntries) => "SetIterator",
+            Some(IteratorKind::String) => "StringIterator",
             _ => return None,
         };
         Some(JsString::from_text(name))

@@ -8,7 +8,7 @@
 //! `build.rs` compiles this file once per shard, each appending
 //! its own slice of the generated instances (one row per kind, places and speculation); the
 //! target's fixed rows (`entry*.rs`) belong to the shard built with `--cfg fixed_rows`.
-//! A shard of generated rows also names its family (`--cfg stencil_family = "js"` or `"wasm"`), and only that
+//! A shard of generated rows also names its family (`--cfg stencil_family`), and only that
 //! family's modules are compiled, so its sources (and its cache key in `build.rs`) are its family's alone.
 #![no_std]
 #![feature(
@@ -67,6 +67,24 @@ macro_rules! row_entry {
     };
 }
 
+/// Every successor takes the row ABI. Destructuring checks both register counts at
+/// compile time and evaluates the outgoing state exactly once, even on helper exits.
+macro_rules! go {
+    ($hole:ident, $state:expr) => {
+        go!(@address &raw const $hole, $state)
+    };
+    (@address $address:expr, $state:expr) => {{
+        let $crate::S {
+            frame,
+            ctx,
+            p: [p0, p1, p2, p3],
+            f: [f0, f1, f2, f3, f4, f5, f6, f7],
+        } = $state;
+        let next: $crate::Row = core::mem::transmute($address);
+        become next(frame, ctx, p0, p1, p2, p3, f0, f1, f2, f3, f4, f5, f6, f7)
+    }};
+}
+
 #[cfg(any(fixed_rows, stencil_family = "call"))]
 mod call_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
@@ -84,50 +102,31 @@ mod entry;
 #[cfg(all(fixed_rows, target_arch = "aarch64"))]
 #[path = "entry_a64.rs"]
 mod entry;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod environment_rows;
 mod facade;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod heap_rows;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod ic_rows;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod key_rows;
 pub mod layout;
+
+/// Keep the shared frame implementations available to every JS step. Only a shard
+/// containing a heap step needs the entry points that run those steps.
+macro_rules! modules {
+    ($($name:ident),+ $(,)?) => { $(mod $name;)+ };
+}
+
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod name_rows;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod numeric;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_call;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_environment;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_guard;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_heap;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_names;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_property;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_proof;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod places_view;
+modules!(
+    numeric, places, places_call, places_environment, places_guard, places_heap, places_names,
+    places_property, places_proof, places_view, stage,
+);
+
+#[cfg(stencil_family = "js")]
+modules!(
+    environment_rows, heap_rows, ic_rows, key_rows, name_rows, site_rows, staged_rows,
+);
+
 #[path = "../../quench-stack/src/projection.rs"]
 pub(crate) mod projection;
 pub mod row_names;
 pub mod site_bits;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod site_rows;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-mod stage;
 mod staged;
-#[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
-#[macro_use]
-mod staged_rows;
 #[cfg(not(any(stencil_family = "wasm", stencil_family = "regexp")))]
 #[path = "../../quench-runtime/src/staged/composition.rs"]
 mod composition;
@@ -202,28 +201,16 @@ unsafe extern "C" {
     static HOLE_EXIT0: u8;
 }
 
-macro_rules! go {
-    ($hole:ident, $s:ident) => {{
-        let next: Row = core::mem::transmute(&raw const $hole);
-        become next(
-            $s.frame, $s.ctx, $s.p[0], $s.p[1], $s.p[2], $s.p[3], $s.f[0], $s.f[1], $s.f[2],
-            $s.f[3], $s.f[4], $s.f[5], $s.f[6], $s.f[7],
-        )
-    }};
-}
-
 /// Exit row `exit_here`: leaves through EXIT0 with every register as it came, so the exit stub writes the live
 /// pinned registers back: the lowering of an instruction whose operation only the interpreter runs.
 #[cfg(fixed_rows)]
 row_entry!(exit_here, s, { go!(HOLE_EXIT0, s) });
 
-/// The pinned register state flows only along NEXT. The planner admits a chain
-/// only when its intermediate writes are dead at the common exit PC and its
-/// hole roles are disjoint. A single row uses the same projection.
-macro_rules! stencil_row {
-    ($name:ident, $($row:path),+ $(,)?) => {
-        row_entry!($name, s, {
-            match specialize_rows!(Out::Next(s) => $($row(s)),+) {
+/// JS and Wasm share the three successors of a staged row.
+macro_rules! out_row {
+    ($name:ident, $s:ident, $out:expr) => {
+        row_entry!($name, $s, {
+            match $out {
                 Out::Next(s) => go!(HOLE_NEXT, s),
                 Out::Taken(s) => go!(HOLE_TAKEN, s),
                 Out::Exit(s) => {
@@ -235,18 +222,22 @@ macro_rules! stencil_row {
     };
 }
 
+/// The pinned register state flows only along NEXT. The planner admits a chain
+/// only when its intermediate writes are dead at the common exit PC and its
+/// hole roles are disjoint. A single row uses the same projection.
+macro_rules! stencil_row {
+    ($name:ident, $($row:path),+ $(,)?) => {
+        out_row!($name, s, specialize_rows!(Out::Next(s) => $($row(s)),+));
+    };
+}
+
 macro_rules! wasm_row {
     ($name:ident, $k:expr, $op:expr, $w:expr, $shape:expr) => {
-        row_entry!($name, s, {
-            match wasm_rows::run::<{ $k }, { $op }, { $w }, { $shape }>(s) {
-                Out::Next(s) => go!(HOLE_NEXT, s),
-                Out::Taken(s) => go!(HOLE_TAKEN, s),
-                Out::Exit(s) => {
-                    core::hint::cold_path();
-                    go!(HOLE_EXIT0, s)
-                }
-            }
-        });
+        out_row!(
+            $name,
+            s,
+            wasm_rows::run::<{ $k }, { $op }, { $w }, { $shape }>(s)
+        );
     };
 }
 
@@ -259,13 +250,7 @@ macro_rules! regexp_row {
                 regexp_stage::Way::Next(s) => go!(HOLE_NEXT, s),
                 regexp_stage::Way::Taken(s) => go!(HOLE_TAKEN, s),
                 regexp_stage::Way::Fail(s) => go!(HOLE_EXIT0, s),
-                regexp_stage::Way::Jump(s, address) => {
-                    let next: Row = core::mem::transmute(address);
-                    become next(
-                        s.frame, s.ctx, s.p[0], s.p[1], s.p[2], s.p[3], s.f[0], s.f[1], s.f[2],
-                        s.f[3], s.f[4], s.f[5], s.f[6], s.f[7],
-                    )
-                }
+                regexp_stage::Way::Jump(s, address) => go!(@address address, s),
             }
         });
     };

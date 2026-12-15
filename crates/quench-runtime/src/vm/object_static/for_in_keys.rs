@@ -3,6 +3,7 @@
 //! skip its key's lookup (`ForInOwnKeys`).
 
 use super::*;
+use crate::heap::ArrayElements;
 use crate::staged::iteration::{
     FOR_IN_CURSOR, FOR_IN_EPOCH, FOR_IN_KEYS, FOR_IN_NO_MEMO, FOR_IN_OBJECT, FOR_IN_SHAPE,
     FOR_IN_SLOTS, FOR_IN_STATE_LEN, concrete_for_in_next,
@@ -179,19 +180,20 @@ impl Vm {
         elements[FOR_IN_SLOTS] = slot_words;
         let epoch = self.heap.collection_epoch();
         if let Some(state) = self.take_spared_state(epoch) {
-            let (target, arena) = self
+            let (backing, arena) = self
                 .heap
-                .array_elements_mut(state)
+                .array_elements_and_arena(state)
                 .expect("spared for-in state");
-            let values = target.make_mut(arena);
-            elements
-                .into_iter()
-                .enumerate()
-                .for_each(|(index, value)| values.set(arena, index, value));
+            let values = backing.make_mut(arena);
+            for (index, value) in elements.into_iter().enumerate() {
+                values.set(arena, index, value);
+            }
             return state;
         }
         // Its own backing, not a young run, which the cursor's first write would copy.
-        self.heap.alloc_fresh_values(self.proto.array, &elements)
+        let backing = ArrayElements::from_slice(&mut self.heap.element_arena, &elements);
+        let object = self.heap.fresh_array(self.proto.array, backing);
+        self.heap.alloc_array(object)
     }
 
     /// Takes the spared state of a finished loop, if its record no collection has passed since
@@ -269,7 +271,12 @@ impl Vm {
     /// object and the last key's exhaustion take.
     #[inline(always)]
     fn for_in_staged_step(&self, state: Value) -> Option<Value> {
-        concrete_for_in_next(&self.heap, state, self.heap.collection_epoch())
+        concrete_for_in_next(
+            self.heap.array_record_base()?,
+            self.heap.object_record_base()?,
+            state,
+            self.heap.collection_epoch(),
+        )
     }
 
     /// The state's object, snapshot, key at the cursor and cursor; `None` past the last key.
@@ -308,7 +315,8 @@ impl Vm {
         cursor: usize,
     ) -> Option<(Value, Value, Value, usize)> {
         let elements = self.heap.array(state)?.elements(self.heap.extras_arena());
-        let (object, keys) = (elements.get(self.heap.element_arena(), FOR_IN_OBJECT)?, elements.get(self.heap.element_arena(), FOR_IN_KEYS)?);
+        let arena = self.heap.element_arena();
+        let (object, keys) = (elements.get(arena, FOR_IN_OBJECT)?, elements.get(arena, FOR_IN_KEYS)?);
         let listed = self.heap.array(keys)?.elements(self.heap.extras_arena());
         let len = listed.len(self.heap.element_arena());
         let key = listed.get(self.heap.element_arena(), cursor)?;
@@ -457,14 +465,8 @@ impl Vm {
 
 impl Vm {
     /// The array of for-in `keys` with `prototype`.
-    pub(super) fn alloc_for_in_key_array(
-        &mut self,
-        keys: impl AsRef<[Value]>,
-        prototype: Value,
-    ) -> Value {
-        self.heap.alloc_new_array(
-            Self::empty_object(prototype),
-            keys,
-        )
+    pub(super) fn alloc_for_in_key_array(&mut self, keys: &[Value], prototype: Value) -> Value {
+        let elements = ArrayElements::from_slice(&mut self.heap.element_arena, keys);
+        self.heap.alloc_new_array(Self::empty_object(prototype), elements)
     }
 }

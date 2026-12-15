@@ -2,7 +2,7 @@
 //! through the body's entry word.
 
 use crate::compiled::lane_types::{LaneStackEntry, LaneStackStorage, LaneStackWords};
-use super::entry_protocol::{self, EntryDescriptor, EntryKind};
+use super::entry_protocol::{self, EntryDescriptor};
 use super::*;
 use quench_runtime::vm::tier_events::Event;
 
@@ -28,7 +28,7 @@ pub struct BodyRun<'a> {
     /// The activations of the running function not pushed yet (`CALLEE_ACTIVATION_PENDING`).
     pub pending: usize,
     /// Whether the frame's heap bases are those a running body of the same run reads
-    /// (`Vm::run_nested_lane_method`): nothing allocated since that body checked them, so the
+    /// (`Vm::run_lane_method`): nothing allocated since that body checked them, so the
     /// entry does not check them again.
     pub bases_stand: bool,
     /// The locals the entry already knows its function reads, bound as they are: a lane call's
@@ -38,6 +38,114 @@ pub struct BodyRun<'a> {
     /// The code offset of the resume stub a frame's entry re-enters the body at (`LaneMethod::resumes`):
     /// `None` enters the body's first record.
     pub resume: Option<usize>,
+}
+
+/// How a lane body is entered: from its caller's lane (`Top`), nested in a body that is running
+/// (`Nested`), or through its entry cell by a call whose activation may not be pushed yet (`Cell`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind {
+    Top,
+    Nested,
+    Cell,
+}
+
+/// The entry words one kind binds the same way, whatever its call (`EntryKind::rules`).
+#[derive(Clone, Copy)]
+pub struct EntryRules {
+    /// Whether the run keeps the entry words of the body running around it (`Vm::run_lane_method`).
+    pub nests: bool,
+    /// Whether the run makes direct calls whatever its caller allows (else the caller's policy).
+    pub always_direct: bool,
+    /// Whether the run's activation is pending (`CALLEE_ACTIVATION_PENDING`) unless its leaf materialized it.
+    pub callee_pending: bool,
+    /// Whether the run's heap bases stand (`BodyRun::bases_stand`).
+    pub bases_stand: bool,
+    /// Whether the run's locals are its method's entry facts, not resolved from the lane context.
+    pub method_locals: bool,
+}
+
+/// The entry words of each kind, indexed by `EntryKind as usize`.
+const ENTRY_RULES: [EntryRules; 3] = [
+    // Top: the caller's own lane, whose bases are checked as any entry checks them.
+    EntryRules {
+        nests: false,
+        always_direct: false,
+        callee_pending: false,
+        bases_stand: false,
+        method_locals: false,
+    },
+    // Nested: entered while a body runs, whose helper left the program's bases standing.
+    EntryRules {
+        nests: true,
+        always_direct: true,
+        callee_pending: false,
+        bases_stand: true,
+        method_locals: false,
+    },
+    // Cell: the callee's own window, whose locals the entry cell knows.
+    EntryRules {
+        nests: false,
+        always_direct: false,
+        callee_pending: true,
+        bases_stand: false,
+        method_locals: true,
+    },
+];
+
+impl EntryKind {
+    pub const fn rules(self) -> EntryRules {
+        ENTRY_RULES[self as usize]
+    }
+}
+
+/// The words every kind of entry takes from its driver: the body, its program and registers.
+pub struct EntrySite<'a> {
+    pub method: &'a LaneMethod,
+    pub program: ProgramId,
+    pub residual: &'a ResidualProgram,
+    pub registers: *mut Value,
+    pub receiver: Value,
+    pub captures: *const usize,
+    pub lane_context: *mut (),
+    pub resume: Option<usize>,
+}
+
+/// What an entry takes from its call beyond its `EntrySite`.
+#[derive(Clone, Copy)]
+pub struct EntryCall {
+    /// The caller's direct-call policy (`direct_calls_in_lane`); a `Nested` entry makes direct calls regardless.
+    pub direct_calls: bool,
+    /// Whether a `Cell` entry's leaf materialized its activation already (`materialize_running_leaf_in_lane`).
+    pub materialized: bool,
+}
+
+impl<'a> BodyRun<'a> {
+    /// The run of a body entered as `kind` at `site`, by `call`: the one constructor of a lane body's run.
+    pub fn enter(kind: EntryKind, site: EntrySite<'a>, call: EntryCall) -> Self {
+        let rules = kind.rules();
+        BodyRun {
+            method: site.method,
+            direct_calls: rules.always_direct || call.direct_calls,
+            program: site.program,
+            residual: site.residual,
+            registers: site.registers,
+            receiver: site.receiver,
+            captures: site.captures,
+            lane_context: site.lane_context,
+            pending: if rules.callee_pending && !call.materialized {
+                CALLEE_ACTIVATION_PENDING
+            } else {
+                NO_PENDING_ACTIVATIONS
+            },
+            bases_stand: rules.bases_stand,
+            locals: if rules.method_locals {
+                site.method.entry_facts.locals()
+            } else {
+                None
+            },
+            resume: site.resume,
+        }
+    }
 }
 
 impl LaneStackEntry {
@@ -131,7 +239,7 @@ unsafe fn body_descriptor(run: &BodyRun, captures: u64) -> EntryDescriptor {
     let registers = run.registers.cast_const().cast();
     let Some(stub) = run.resume else {
         return EntryDescriptor {
-            kind: EntryKind::Body,
+            kind: entry_protocol::EntryKind::Body,
             receiver,
             captures,
             registers,
@@ -159,7 +267,7 @@ unsafe fn body_descriptor(run: &BodyRun, captures: u64) -> EntryDescriptor {
         )
     };
     EntryDescriptor {
-        kind: EntryKind::Body,
+        kind: entry_protocol::EntryKind::Body,
         receiver,
         captures: base as u64 + stub as u64,
         registers,
@@ -201,7 +309,7 @@ impl Vm {
         let (capture_values, capture_len) = view.unwrap_or((std::ptr::null(), 0));
         // SAFETY: the frame lives for the thread and is never moved once made; no reference
         // into it is held across the body's run, which may enter it again
-        // (`run_nested_lane_method`).
+        // (`run_lane_method`).
         let outer_locals = unsafe { saved_locals(frame) };
         let context = unsafe { self.bind_body_entry(frame, run) };
         let captures = entry_cell::capture_word(capture_values, capture_len, stores);
@@ -349,7 +457,7 @@ impl Vm {
         descriptor: &EntryDescriptor,
     ) -> BodyReturn {
         // SAFETY: this entry owns the TLS binding until it returns. Reentrant entries
-        // checkpoint it in `run_nested_lane_method`; the run bound the rest of it.
+        // checkpoint it in `run_lane_method`; the run bound the rest of it.
         context.bind_poll_page(native_poll_page(&self.execution.interrupt));
         // SAFETY: as the caller promises.
         unsafe { entry_protocol::enter(context, descriptor) }

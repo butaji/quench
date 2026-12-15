@@ -91,7 +91,7 @@ impl Vm {
                     .heap
                     .function(initializer)
                     .filter(|function| {
-                        matches!(function.kind, FunctionKind::Native(Native::HostFunction))
+                        function.kind() == FunctionKind::Native(Native::HostFunction)
                     })
                     .and_then(|function| self.host_operation_index(function.env))
                     .is_none_or(|index| self.host.settles_at_rest(index as usize));

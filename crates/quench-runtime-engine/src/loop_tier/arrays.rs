@@ -47,19 +47,8 @@ fn array_read_value(
 fn all_arrays_double(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &LoopEntry) -> bool {
     !region.arrays.is_empty()
         && region.arrays.iter().all(|array| {
-            vm.heap_reads()
-                .record_array(array_read_value(
-                    r,
-                    region,
-                    entry,
-                    (array.register, array.field),
-                ))
-                .is_some_and(|object| {
-                    object
-                        .elements(vm.heap_reads().extras_arena())
-                        .packed_double_values(vm.heap_reads().element_arena())
-                        .is_some()
-                })
+            let value = array_read_value(r, region, entry, (array.register, array.field));
+            vm.heap_reads().array_packed_doubles(value).is_some()
         })
 }
 
@@ -69,18 +58,8 @@ fn all_arrays_double(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &Loo
 /// `Dense` view widens its encoded arrays at entry); a region of double arrays alone takes `Double`.
 fn mixes_double_arrays(vm: &mut Vm, r: Registers, region: &LoopRegion, entry: &LoopEntry) -> bool {
     region.arrays.iter().any(|array| {
-        vm.heap_reads()
-            .record_array(array_read_value(
-                r,
-                region,
-                entry,
-                (array.register, array.field),
-            ))
-            .is_some_and(|object| {
-                object
-                    .elements(vm.heap_reads().extras_arena())
-                    .is_double(vm.heap_reads().element_arena())
-            })
+        let value = array_read_value(r, region, entry, (array.register, array.field));
+        vm.heap_reads().array_is_double(value)
     })
 }
 
@@ -127,12 +106,10 @@ pub(super) fn push_double_array(
     if written && (vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value)) {
         return None;
     }
-    let heap = vm.heap_reads();
-    let elements = heap.record_array(value)?.elements(heap.extras_arena());
-    if written && elements.owner_count(heap.element_arena()) != 1 {
+    if written && vm.heap_reads().array_owner_count(value)? != 1 {
         return None;
     }
-    let words = elements.packed_double_values(heap.element_arena())?;
+    let words = vm.heap_reads().array_packed_doubles(value)?;
     entry.push_slice(words)
 }
 /// Pushes the record array `value`'s elements; a `written` one must be dense, its backing
@@ -148,25 +125,12 @@ pub(super) fn push_dense_array(
     if !written {
         // A region reads the values in place: a narrow backing widens first.
         vm.widen_array_elements(value);
-        let heap = vm.heap_reads();
-        let elements = heap
-            .record_array(value)?
-            .elements(heap.extras_arena())
-            .wide_values(heap.element_arena())?;
+        let elements = vm.heap_reads().array_wide_values(value)?;
         return entry.push_slice(elements);
     }
     if vm.dense_array_length(value).is_none() || !vm.prototypes_hold_no_index(value) {
         return None;
     }
-    // A Number store logs nothing.
-    let (elements, arena) = vm.unlogged_array_elements_mut(value, Value::integer(0))?;
-    if elements.owner_count(arena) != 1 {
-        return None;
-    }
-    let elements = quench_runtime::vm::index::mutable_array_elements(elements, arena);
-    entry.push_array(
-        NonNull::new(elements.as_mut_ptr(arena))?,
-        elements.len(arena),
-        elements.capacity(arena),
-    )
+    let (ptr, len, capacity) = vm.record_array_wide_view(value)?;
+    entry.push_array(NonNull::new(ptr)?, len, capacity)
 }

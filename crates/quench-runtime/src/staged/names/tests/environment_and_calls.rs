@@ -5,9 +5,10 @@ use crate::staged::{GatheredCall, LocalStep};
 
 #[test]
 fn an_environment_local_reads_the_dense_slot_and_leaves_at_a_marker_or_past_the_run() {
-    let slots = EnvironmentSlots::from_values([Value::number(7.0), Value::DELETED].into_iter());
+    // An in-place storage: its run header (two slots, dense, no link), then the slots.
+    let storage = [2u64, 0, 0, Value::number(7.0).to_bits(), Value::DELETED.to_bits()];
     let mut frame = Probe::new(2);
-    frame.storage = Some(&slots as *const EnvironmentSlots as u64);
+    frame.storage = Some(storage.as_ptr() as u64);
     let local = |destination, slot| Row::LoadEnvLocal { destination, slot };
     assert!(matches!(run(&mut frame, local(1, 0)), Step::Value(_)));
     assert_eq!(Value::from_bits(frame.registers[1]), Value::number(7.0));

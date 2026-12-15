@@ -50,6 +50,10 @@ fn renamed_field(
         | FieldLayout::CacheSiteIndex
         | FieldLayout::FieldLookupCacheSiteIndex
         | FieldLayout::RegisterCount => raw,
+        // A counted loop's window: renamed as one block, as a call's.
+        FieldLayout::LoopWindowBase => {
+            renamed_window(raw, crate::bytecode::LOOP_WINDOW_LEN, register)?
+        }
         FieldLayout::ResultRegister
         | FieldLayout::Register
         | FieldLayout::WriteRegister

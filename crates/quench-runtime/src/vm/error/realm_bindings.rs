@@ -315,13 +315,10 @@ impl Vm {
             let Some(value) = self.own_property(source_global, atom) else {
                 continue;
             };
-            let value = match self.heap.function(value) {
+            let value = match self.heap.function(value).map(FunctionRecord::kind) {
                 _ if *name == "Symbol" => value,
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(native),
-                    ..
-                }) => {
-                    let function = self.native_with_realm(*native, Value::NULL, global);
+                Some(FunctionKind::Native(native)) => {
+                    let function = self.native_with_realm(native, Value::NULL, global);
                     self.set_builtin_function_name(function, name)?;
                     function
                 }

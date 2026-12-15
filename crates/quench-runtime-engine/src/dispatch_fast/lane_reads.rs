@@ -129,7 +129,7 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     // The walk is a fact of the activation's environment: proved once, then each read is a compare
     // and a load (the memo), never a walk per read.
     let memo = unsafe { (*cx).walks.outer };
-    let slots = if memo.env == env && memo.depth == depth {
+    let storage = if memo.env == env && memo.depth == depth {
         memo.slots
     } else if let Some(value) = linked_capture(vm, env, depth, slot) {
         // A chain linked once is `depth` hops: activations taking turns keep their links.
@@ -137,15 +137,13 @@ fn capture_slot_read(cx: *mut LaneContext, depth: u16, slot: u16, root: bool) ->
     } else {
         vm.link_capture_chain(env, depth);
         match vm.walked_capture_slots(env, false, depth) {
-            Some((slots, None)) => slots,
+            Some((run, None)) => vm.heap_reads().dense_environment_storage(run)?,
             _ => return linked_capture(vm, env, depth, slot),
         }
     };
     // SAFETY: as `OuterWalk`; no collection runs in the lane.
-    let value = unsafe { &*slots }
-        .dense()
-        .and_then(|dense| dense.dense_plain(usize::from(slot)))?;
-    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots } };
+    let value = unsafe { quench_runtime::tier_surface::EnvironmentRuns::read_storage(storage, slot) }?;
+    unsafe { (*cx).walks.outer = OuterWalk { env, depth, slots: storage } };
     Some(value)
 }
 
@@ -178,17 +176,15 @@ pub(super) fn outer_capture_store(depth: u16, slot: u16, value: Value) -> bool {
         // SAFETY: as `LaneWalks::outer_store`: the slots of a live environment this collection,
         // admitted and barriered; no collection runs in the lane. A slot in its dead zone or shared
         // with an owner declines the dense write, and the direct store decides.
-        Ok(slots)
-            if unsafe { &*slots }
-                .dense_storage()
-                .and_then(|storage| unsafe {
-                    quench_runtime::tier_surface::EnvironmentSlots::write_storage(
-                        storage,
-                        usize::from(slot),
-                        value,
-                    )
-                })
-                .is_some() =>
+        Ok(storage)
+            if unsafe {
+                quench_runtime::tier_surface::EnvironmentRuns::write_storage(
+                    storage,
+                    usize::from(slot),
+                    value,
+                )
+            }
+            .is_some() =>
         {
             return true;
         }
@@ -219,7 +215,7 @@ fn outer_store_slots(
     env: Value,
     captured: bool,
     depth: u16,
-) -> Result<*const quench_runtime::tier_surface::EnvironmentSlots, Option<Value>> {
+) -> Result<*const usize, Option<Value>> {
     let memo = unsafe { (*cx).walks.outer_store };
     if memo.env == env && memo.depth == depth {
         return Ok(memo.slots);
@@ -237,7 +233,7 @@ fn outer_store_slots(
 fn admitted_outer_store(
     cx: *mut LaneContext,
     target: Value,
-) -> Option<*const quench_runtime::tier_surface::EnvironmentSlots> {
+) -> Option<*const usize> {
     let vm = unsafe { vm(cx) };
     // SAFETY: the context's program outlives the lane run.
     let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
@@ -245,7 +241,7 @@ fn admitted_outer_store(
         return None;
     }
     vm.write_barrier(target);
-    Some(&vm.heap_reads().environment(target)?.slots)
+    vm.heap_reads().environment_storage(target)
 }
 
 /// `Vm::direct_store_environment` of the running lane's program.
@@ -257,21 +253,21 @@ fn direct_capture_store(cx: *mut LaneContext, target: Value, slot: u16, value: V
 }
 
 /// The capture `slot` `depth` function environments past `env` (a register's, which the collector
-/// keeps live), by the parent links of their dense
-/// storages (`EnvironmentSlots::link`) in this collection: `depth` hops and an index, as the environment
-/// chain itself is laid out. `None` where a hop has no link of this collection (a root environment, a
-/// sparse storage, a chain not yet linked) or the slot is not an ordinary value: the walk decides.
+/// keeps live), by the parent links of their runs (`EnvironmentRuns::link`) in this collection: `depth`
+/// hops and an index, as the environment chain itself is laid out. `None` where a hop has no link of
+/// this collection (a root environment, a sparse storage, a chain not yet linked) or the slot is not an
+/// ordinary value: the walk decides.
 #[inline(always)]
 fn linked_capture(vm: &Vm, env: Value, depth: u16, slot: u16) -> Option<Value> {
     let heap = vm.heap_reads();
-    let mut storage = heap.reachable_environment(env)?.slots.dense_storage()?;
+    let base = heap.environment_run_base();
+    let mut run = heap.reachable_environment(env)?.slots;
     let epoch = heap.collection_epoch();
     for _ in 0..depth {
-        // SAFETY: a dense storage of a live heap environment; no collection runs in the lane.
-        storage = unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::linked_parent(storage, epoch)
-        }?;
+        // SAFETY: a live heap environment's run; no collection runs in the lane.
+        run = unsafe { quench_runtime::tier_surface::EnvironmentRuns::linked_parent(base, run, epoch) }?;
     }
+    let storage = base.wrapping_add(run.raw() as usize).cast::<usize>();
     // SAFETY: as above; the link names a live environment's storage in this collection.
-    unsafe { quench_runtime::tier_surface::EnvironmentSlots::read_storage(storage, slot) }
+    unsafe { quench_runtime::tier_surface::EnvironmentRuns::read_storage(storage, slot) }
 }

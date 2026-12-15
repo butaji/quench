@@ -2,6 +2,7 @@
 //! and changed with the extras arena beside the object records. The `Object` methods take the
 //! arena; these name the object by its value, so a caller never borrows the arena itself.
 
+use super::super::element_arena::ElementArena;
 use super::super::extras_arena::{ExtrasArena, ExtrasRecord};
 use super::super::{
     DescriptorHooks, Heap, NormalizedKey, Object, StackData, StructuredSerialization,
@@ -10,7 +11,6 @@ use super::widen_narrow_run;
 use crate::bitset::BitSet;
 use crate::bytecode::Atom;
 use crate::host::ModuleSource;
-use crate::heap::element_arena::ElementArena;
 use crate::value::Value;
 use crate::vm::program_store::ProgramId;
 
@@ -32,6 +32,9 @@ impl Heap {
         self.extras_arena.records_base()
     }
 
+    /// Runs `change` on the object `value` and the extras and element arenas, after its narrow
+    /// run widens (an extras record takes a wide run's start only). `None` for a value that is
+    /// no object.
     fn with_object_extras<R>(
         &mut self,
         value: Value,
@@ -73,7 +76,7 @@ impl Heap {
     }
 
     /// Whether the object `value` was used as a prototype (`Object::was_used_as_prototype`).
-    pub(crate) fn object_was_used_as_prototype(&self, value: Value) -> bool {
+    pub fn object_was_used_as_prototype(&self, value: Value) -> bool {
         self.object(value)
             .is_some_and(|object| object.was_used_as_prototype(&self.extras_arena))
     }
@@ -120,6 +123,45 @@ impl Heap {
             .is_some_and(|object| object.prototype_lookup_ready(&self.extras_arena))
     }
 
+    /// Whether the object `value` is an arguments object (`Object::is_arguments_object`); false for a value that is no object.
+    pub fn object_is_arguments(&self, value: Value) -> bool {
+        self.object(value)
+            .is_some_and(|object| object.is_arguments_object(&self.extras_arena))
+    }
+
+    /// Whether the object `value` is a module namespace (`Object::is_module_namespace`); false for a value that is no object.
+    pub fn object_is_module_namespace(&self, value: Value) -> bool {
+        self.object(value)
+            .is_some_and(|object| object.is_module_namespace(&self.extras_arena))
+    }
+
+    /// Whether the object `value` is extensible (`Object::is_extensible`); false for a value that is no object.
+    pub fn object_is_extensible(&self, value: Value) -> bool {
+        self.object(value)
+            .is_some_and(|object| object.is_extensible(&self.extras_arena))
+    }
+
+    /// A copy of the object `value` that a reader may hold while the heap changes: the object's
+    /// `duplicate`, which `release_object_copy` frees. `None` for a value that is no object.
+    pub(crate) fn object_copy(&mut self, value: Value) -> Option<Object> {
+        let (payload, layout) = self.object(value)?.stored_words();
+        let alias = Object::from_stored_words(payload, layout);
+        Some(alias.duplicate(&mut self.extras_arena))
+    }
+
+    /// Releases a copy from `object_copy`: its own extras record and rare slot. The copy does not
+    /// own the values or elements it shares with the object.
+    pub(crate) fn release_object_copy(&mut self, copy: &Object) {
+        if let Some(id) = copy.extras_id() {
+            self.extras_arena.release(id);
+        }
+    }
+
+    /// The subject of the watched object `value` (`Object::watched_subject`).
+    pub fn object_watched_subject(&self, value: Value) -> Option<u32> {
+        self.object(value)?.watched_subject(&self.extras_arena)
+    }
+
     // Writers. Each returns `None` for a value that is no object.
 
     /// Sets the stack data of an error object (`Object::set_stack_data`).
@@ -134,7 +176,7 @@ impl Heap {
 
     /// Drops a metatable's hooks, as a write of one of them does (`Object::drop_descriptor_hooks`).
     pub(crate) fn drop_object_descriptor_hooks(&mut self, value: Value) -> Option<()> {
-        self.with_object_extras(value, |object, extras, _| object.drop_descriptor_hooks(extras))
+        self.with_object_extras(value, |object, extras, _elements| object.drop_descriptor_hooks(extras))
     }
 
     /// Prepares the lookup state of the prototype `value` (`Object::prepare_prototype_lookup`).

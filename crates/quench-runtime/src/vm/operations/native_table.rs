@@ -86,6 +86,13 @@ impl Vm {
                 )
             }
             Native::ReflectInitialize => Some(self.install_reflect(p).map(|()| Value::UNDEFINED)),
+            Native::JsonInitialize => {
+                let global = self.realm.globals;
+                Some(
+                    self.install_json_for_realm(p, global)
+                        .map(|()| Value::UNDEFINED),
+                )
+            }
             _ => None,
         }
     }

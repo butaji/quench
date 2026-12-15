@@ -1,6 +1,7 @@
 //! The lane stack frames: pushing, spilling and reading activations.
 
 use super::*;
+use quench_runtime::staged::call::EntryRoom;
 
 #[quench_macros::ext(LaneStackOps2)]
 impl LaneStack {
@@ -183,19 +184,25 @@ impl LaneStack {
         self.refresh_plain_bound(self.values.top().addr());
     }
 
-    /// The one depth check of a push: whether `more` activations fit under `activation_limit`
-    /// (capacity, the guest-call budget and a due collection, `refresh_activation_limit`).
+    /// The lane's room as the words `room_fits` reads: the values past its top, and the activations
+    /// admitted past its count and `pending` activations (`activation_limit`, capacity, the guest-call
+    /// budget and a due collection, `refresh_activation_limit`), against the demand of the caller.
     #[inline(always)]
-    fn admits_activations(&self, more: usize) -> bool {
-        self.activation_count() + more <= self.activation_limit.get()
-    }
-
-    /// The activations still admitted past `pending` more (`admits_activations`).
-    #[inline(always)]
-    fn activations_left(&self, pending: usize) -> usize {
-        self.activation_limit
-            .get()
-            .saturating_sub(self.activation_count() + pending)
+    pub(super) fn entry_room(
+        &self,
+        need_values: u64,
+        need_activations: u64,
+        pending: usize,
+    ) -> EntryRoom<u64> {
+        EntryRoom {
+            values: self.values.room() as u64,
+            activations: self
+                .activation_limit
+                .get()
+                .saturating_sub(self.activation_count() + pending) as u64,
+            need_values,
+            need_activations,
+        }
     }
 
     /// Records `target` as a callee of the call record whose link is `link`, in the order
@@ -219,17 +226,23 @@ impl LaneStack {
         noted.set(Some((address, target)));
     }
 
-    /// Notes whether the running lane run calls script functions (`LaneContext::script_calls`):
-    /// while it does not, every cached call misses (`Admission::NO_SCRIPT_CALLS`).
+    /// Sets the script-host condition of the running lane run: while it calls no script
+    /// functions, every cached call misses (`Admission::NO_SCRIPT_HOST`).
     #[inline(always)]
-    pub(crate) fn set_script_calls(&mut self, allowed: bool) {
-        self.set_condition(Admission::NO_SCRIPT_CALLS, !allowed);
+    pub(crate) fn set_script_host_condition(&mut self, condition: u64) {
+        self.set_condition(Admission::NO_SCRIPT_HOST, condition != 0);
     }
 
-    /// Whether the lane's admission admits script calls (`set_script_calls`).
+    /// Whether the lane's admission admits script calls, which the running run's frame decides.
     #[inline]
-    pub(crate) fn script_calls_allowed(&self) -> bool {
-        self.refused & Admission::NO_SCRIPT_CALLS == 0
+    pub(crate) fn hosts_script_calls_allowed(&self) -> bool {
+        self.refused & Admission::NO_SCRIPT_HOST == 0
+    }
+
+    /// The script-host condition word the lane's admission holds (`set_script_host_condition`).
+    #[inline(always)]
+    pub(crate) fn script_host_condition(&self) -> u64 {
+        self.refused & Admission::NO_SCRIPT_HOST
     }
 
     /// Whether the lane admits activating a script callee of `program` with no link to prove

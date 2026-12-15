@@ -86,7 +86,6 @@ impl DerefMut for PropertyBuffer {
 }
 
 impl PropertyBuffer {
-
     #[inline]
     pub(super) fn capacity(&self) -> usize {
         self.capacity

@@ -155,7 +155,7 @@ impl Vm {
     /// Whether `object` may gain a private element: always, unless the host applies
     /// non-extensibility to private elements (`Host::nonextensible_applies_to_private`).
     pub fn private_element_addable(&self, object: &Object) -> bool {
-        object.is_extensible(self.heap.extras_arena()) || !self.host.nonextensible_applies_to_private()
+        object.is_extensible(&self.heap.extras_arena) || !self.host.nonextensible_applies_to_private()
     }
 
     /// `initialize_private_field` where it defines the field: an object that may gain a private element

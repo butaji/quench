@@ -28,7 +28,7 @@ pub(crate) fn frame_memory_view(
     view: &LaneView,
     registers: Registers,
 ) -> MemoryView {
-    // A lane run is all JavaScript or all Wasm (`LaneContext::script_calls`, `inline_calls`).
+    // A lane run is all JavaScript or all Wasm (the lane's script-host condition, `inline_calls`).
     // SAFETY: the context's program outlives the lane run.
     if unsafe { (*(*cx).code).kind } != quench_runtime::bytecode::ProgramKind::Wasm {
         return MemoryView::script(cx);
@@ -58,7 +58,7 @@ pub(super) fn safepoint_at(ip: Ip, target: Ip, acc: Slot<Value>) -> Ip {
     {
         // SAFETY: as above.
         unsafe { (*cx).fuel = 0 };
-        return exit(ip);
+        return exit(context_in_lane(), LaneExit::At((ip) as usize));
     }
     // A crediting run counts every backward jump here; any other run takes a batch of
     // jumps before its next visit, and credits the work clock with the batch it spent.
@@ -159,12 +159,14 @@ fn derive_lane_view<'a>(vm: &mut Vm, program: ProgramId, function: u32) -> &'a L
     let image = vm
         .programs
         .residual(program)
-        .is_some_and(|code| vm.programs.ahead_images(program, code).is_some());
+        .is_some_and(|code| vm.holds_ahead_image(program, code));
     let Some(view_in_lane) =
         vm.programs
             .view_in_lane(program, function, |code, constants, kind, live, sites| {
                 crate::ahead_runner::view_in_lane(
                     vm, function, code, constants, kind, live, sites, image,
+                    &|pc| vm.site_placement(program, function, pc),
+                    &|columns| vm.queue_placements(program, function, columns),
                 )
             })
     else {

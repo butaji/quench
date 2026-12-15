@@ -104,14 +104,14 @@ impl Vm {
         new_target: Value,
     ) -> Option<Value> {
         match self.heap.function(new_target) {
-            Some(
-                record @ FunctionRecord {
-                    kind: FunctionKind::Native(target),
-                    ..
-                },
-            ) if *target == native && self.record_realm(record) == self.realm.globals => None,
-            Some(FunctionRecord { kind, .. })
-                if !matches!(kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
+            Some(record)
+                if record.kind() == FunctionKind::Native(native)
+                    && self.record_realm(record) == self.realm.globals =>
+            {
+                None
+            }
+            Some(record)
+                if record.kind() != FunctionKind::Native(Native::FunctionBoundCall) =>
             {
                 Some(new_target)
             }

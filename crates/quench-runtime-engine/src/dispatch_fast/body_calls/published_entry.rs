@@ -1,6 +1,7 @@
 //! The entry of a published body (`enter_published_body`) on the lane's activation, and the start of a
 //! root frame at its first instruction where an AOT image holds its body (`enter_frame_body`).
 use super::*;
+use crate::compiled::{EntryCall, EntryKind, EntrySite};
 
 /// The one entry of `function`'s published body, from a prologue record `ip` or a frame's first instruction
 /// (`enter_frame_body`); an AOT image's body installs at the first entry. The lane continues where the run ends.
@@ -16,9 +17,7 @@ pub(crate) fn enter_published_body(
     // SAFETY: the activation just set the context to its own function's.
     let (program, base, code) = unsafe { ((*cx).program, (*cx).base, &*(*cx).code) };
     // SAFETY: the program's views outlive the lane run; this record is the view's.
-    let own = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)
+    let own = unsafe { own_view_in_lane(cx, function) }
         .expect("a published body's entry runs in its view");
     if image_body_declined(cx, vm, own, function, program, code) {
         own.release_from_tier();
@@ -33,7 +32,10 @@ pub(crate) fn enter_published_body(
     let reaches = frame_reaches_in_lane(cx, method.caller_registers(), method.frame_reach());
     if !reaches || !body_admits_in_lane(cx, method, NO_PENDING_ACTIVATIONS) {
         if reaches && body_prepare_recovery_in_lane(cx, method) {
-            return Resumed::Exit(exit(base));
+            // The lane grew in place: its registers moved, so the entry runs again from them. A second
+            // entry finds the room grown, and does not grow again.
+            // SAFETY: the context is the running lane's, and its registers are the grown window.
+            return Resumed::At(unsafe { (*cx).registers }, base, Carried::script_in(cx, view));
         }
         drop(leased);
         body_refused_in_lane(vm, own);
@@ -75,7 +77,7 @@ fn image_body_declined(
     !own.entry_published()
         && own.body_view_in_lane().is_none()
         && !own.declined_in_lane()
-        && vm.programs.ahead_images(program, code).is_some()
+        && vm.holds_ahead_image(program, code)
         && !specialize_in_lane(cx, own, function, true, &[], None)
 }
 
@@ -93,22 +95,27 @@ fn run_entry_body(
     let receiver = entry_receiver_in_lane(cx, binds_this);
     // SAFETY: the activation just set the context to its own captures.
     let captures = unsafe { (*cx).registers }.capture();
-    // A frame entered while another body runs keeps that body's entry words (`run_nested_lane_method`).
-    if crate::compiled::body_running_in_lane() {
-        vm.run_nested_lane_method(method, program, code, r.0, receiver, captures, cx.cast(), resume)
+    // A frame entered while another body runs keeps that body's entry words (`EntryKind::Nested`).
+    let kind = if crate::compiled::body_running_in_lane() {
+        EntryKind::Nested
     } else {
-        vm.run_lane_method(
-            method,
-            direct_calls_in_lane(cx),
-            program,
-            code,
-            r.0,
-            receiver,
-            captures,
-            cx.cast(),
-            resume,
-        )
-    }
+        EntryKind::Top
+    };
+    let site = EntrySite {
+        method,
+        program,
+        residual: code,
+        registers: r.0,
+        receiver,
+        captures,
+        lane_context: cx.cast(),
+        resume,
+    };
+    let call = EntryCall {
+        direct_calls: direct_calls_in_lane(cx),
+        materialized: false,
+    };
+    vm.run_lane_method(kind, site, call)
 }
 
 /// The one resume lookup: the live lane body of `function` and the resume stub that re-enters it at `pc`
@@ -121,9 +128,7 @@ pub(crate) fn resume_target_in_lane<'a>(
     leased: &'a mut Option<std::rc::Rc<crate::compiled::LaneMethod>>,
 ) -> Option<(&'a LaneView, &'a crate::compiled::LaneMethod, usize)> {
     // SAFETY: the context's views table lives as long as its program entry.
-    let own = unsafe { &*(*cx).views }
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
+    let own = unsafe { own_view_in_lane(cx, function) }?;
     let method = entry_method(own, leased)?;
     let stub = method
         .resumes
@@ -222,9 +227,7 @@ fn enter_stub_in_lane(
     let vm = unsafe { vm(cx) };
     // SAFETY: the frame just became the lane's running activation.
     let (program, code) = unsafe { ((*cx).program, &*(*cx).code) };
-    let binds_this = code
-        .function_get(function as usize)
-        .is_some_and(|body| !body.is_arrow);
+    let binds_this = function_binds_this(code, function);
     let left = run_entry_body(cx, vm, method, (program, code), r, binds_this, Some(stub));
     if matches!(left, crate::compiled::LaneExit::Entry) {
         return body_resumed_in_lane(cx, ip, body_resume_at_in_lane(cx, r, own, pc));
@@ -232,26 +235,28 @@ fn enter_stub_in_lane(
     body_concluded_in_lane(cx, r, ip, own, method, left, function)
 }
 
+/// Whether `function` reads its receiver: every function but an arrow binds `this` (the entry word
+/// `enter_stub_in_lane` and `enter_frame_body` pass).
+fn function_binds_this(code: &ResidualProgram, function: u32) -> bool {
+    code.function_get(function as usize)
+        .is_some_and(|body| !body.is_arrow)
+}
+
 /// A root frame's start at its first instruction where the program has an AOT image: the record or exit
 /// the run continues at after `enter_published_body`; `None` without an image.
 pub(crate) fn enter_frame_body(cx: *mut LaneContext, function: u32) -> Option<Ip> {
     // SAFETY: the context is the root frame's (`context_for_start`); the program's views outlive the lane run.
-    let (program, base, code, registers, views) = unsafe {
+    let (program, base, code, registers) = unsafe {
         (
             (*cx).program,
             (*cx).base,
             &*(*cx).code,
             (*cx).registers,
-            &*(*cx).views,
         )
     };
     unsafe { vm(cx) }.programs.ahead_images(program, code)?;
-    views
-        .get(function as usize)
-        .and_then(quench_runtime::vm::program_store::derived_lane_view)?;
-    let binds_this = code
-        .function_get(function as usize)
-        .is_some_and(|body| !body.is_arrow);
+    unsafe { own_view_in_lane(cx, function) }?;
+    let binds_this = function_binds_this(code, function);
     Some(resumed_start_in_lane(
         cx,
         enter_published_body(cx, base, registers, Carried::script(cx), function, binds_this),

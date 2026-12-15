@@ -443,6 +443,7 @@ impl Model<'_> {
                         | Staged::Nop
                         | Staged::JumpIf { .. }
                         | Staged::CompareJump { .. }
+                        | Staged::CountedLoop { .. }
                         | Staged::Number(quench_runtime::staged::NumberOperation::IncDec(
                             IncDecOperation { .. }
                         ))

@@ -1,6 +1,7 @@
 //! The guard rows of the heap rows: a captured declaration's entry test, a declared parameter, a prototype, a shape, and the
 //! stores' specialization (`heap_rows.rs`).
 
+use crate::stage::bound_stage;
 use super::*;
 
 /// A captured declaration's entry test (`base_region::link::entry_rows`): the depth-0 capture at the slot of holes 0
@@ -11,7 +12,7 @@ use super::*;
 fn capture_identity_row(s: S) -> Out {
     let captures = context_word(s.frame, CONTEXT_BODY);
     let held = step_capture_identity_of(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         (capture_values(captures), capture_len(captures)),
         hole::<0>() as u16,
         hole64::<HOLE_B>(),
@@ -27,7 +28,7 @@ fn declared_row(s: S) -> Out {
     let source = word_at(s.frame, hole::<0>());
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = step_guard_declared_of::<{ op_kind::GUARD_DECLARED }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
         hole64::<HOLE_A>(),
@@ -45,7 +46,7 @@ fn prototype_row(s: S) -> Out {
     let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = step_guard_prototype_of::<{ op_kind::GUARD_PROTOTYPE }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
         records,
@@ -63,7 +64,7 @@ fn shape_row(s: S, form: Form) -> Out {
     let records = word_at(payload(&s), JS_STEP_OBJECT_RECORD_BASE);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = step_guard_shape_of::<{ op_kind::GUARD_SHAPE }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         source,
         records,
@@ -80,7 +81,7 @@ fn stores_row(s: S) -> Out {
     let specialized = word_at(payload(&s), JS_STEP_STORES_SPECIALIZED);
     let mut frame = Places::new::<MEM, MEM, MEM>(s);
     let held = step_guard_stores_of::<{ op_kind::GUARD_STORES }, _, _>(
-        &mut StencilStage::from_hole(0),
+        &mut bound_stage(&s, 0),
         &mut frame,
         specialized,
     );

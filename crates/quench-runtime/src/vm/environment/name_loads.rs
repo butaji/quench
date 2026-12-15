@@ -88,7 +88,7 @@ impl Vm {
             function, scope, ..
         }) = self.heap.environment(env)
             && (*function != super::super::ROOT_FUNCTION_ID
-                || self.root_environment_slot_is_binding(scope.program(), slot))
+                || self.root_environment_slot_is_binding(self.heap.scope_view(*scope).program(), slot))
             && let Some(value) = self.heap.environment_slot(env, usize::from(slot))
             && !value.is_deleted()
         {
@@ -112,7 +112,7 @@ impl Vm {
             .heap
             .environment(env)
             .ok_or_else(|| JsError("invalid capture".into()))?;
-        let program = scope.program();
+        let program = self.heap.scope_view(*scope).program();
         let function = *function;
         let slot = usize::from(slot);
         let owner_id = program

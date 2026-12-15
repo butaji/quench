@@ -175,13 +175,9 @@ impl Vm {
 
     /// The RegExp builtin of the running realm that a protocol method names, if it is one.
     fn regexp_protocol_native(&self, method: Value) -> Option<Native> {
-        match self.heap.function(method) {
-            Some(
-                record @ FunctionRecord {
-                    kind: FunctionKind::Native(native),
-                    ..
-                },
-            ) if self.record_realm(record) == self.realm.globals
+        let record = self.heap.function(method)?;
+        match record.kind() {
+            FunctionKind::Native(native) if self.record_realm(record) == self.realm.globals
                 && matches!(
                     native,
                     Native::RegExpSymbolMatch
@@ -190,7 +186,7 @@ impl Vm {
                         | Native::RegExpSymbolSplit
                 ) =>
             {
-                Some(*native)
+                Some(native)
             }
             _ => None,
         }
@@ -231,11 +227,11 @@ impl Vm {
         }
         let function_prototype = self.realm_function_prototype(realm);
         let function = self.alloc_function_in(
-            FunctionRecord {
-                object: Self::empty_object(function_prototype),
-                kind: FunctionKind::Native(kind),
+            FunctionRecord::new(
+                Self::empty_object(function_prototype),
+                FunctionKind::Native(kind),
                 env,
-            },
+            ),
             realm,
         );
         if let Some(length) = native_length(kind) {
@@ -258,7 +254,7 @@ impl Vm {
     pub(in crate::vm) fn active_native_env(&self) -> Option<Value> {
         let callee = self.active_native_callable()?;
         match self.heap.function(callee) {
-            Some(FunctionRecord { env, .. }) if !env.is_null() => Some(*env),
+            Some(record) if !record.env.is_null() => Some(record.env),
             _ => None,
         }
     }

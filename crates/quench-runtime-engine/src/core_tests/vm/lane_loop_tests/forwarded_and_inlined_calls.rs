@@ -57,7 +57,7 @@ fn an_allocating_loop_runs_natively_with_fused_array_literals() {
         .warmup_taken;
     assert!(osr.sites[0].lane_backedge_count >= u64::from(warmup));
     assert!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         "the allocating loop runs natively: {:?}",
         osr.sites
     );
@@ -107,7 +107,7 @@ fn a_loop_reads_a_megamorphic_layout_family_natively() {
         .and_then(super::program_store::derived_lane_view)
         .expect("loop lane view");
     assert!(
-        view.osr_diagnostics(&vm.specializations().borrow()).native_region_runs > 0,
+        view.osr_diagnostics(&vm.specializations().borrow()).runs > 0,
         "the family read runs natively"
     );
 }
@@ -149,7 +149,7 @@ fn a_loop_inlines_a_method_of_a_receiver_held_outside_it() {
         .expect("run's lane view")
         .osr_diagnostics(&vm.specializations().borrow());
     assert!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         "the call loop runs natively: {:?}",
         osr.sites
     );
@@ -188,7 +188,7 @@ fn a_loop_inlines_an_inherited_method_of_a_captured_receiver() {
         .expect("run's lane view")
         .osr_diagnostics(&vm.specializations().borrow());
     assert!(
-        osr.native_region_runs > 0,
+        osr.runs > 0,
         "the call loop runs natively: {:?}",
         osr.sites
     );

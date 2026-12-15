@@ -69,31 +69,6 @@ macro_rules! resume {
     }};
 }
 
-/// Continue as a comparison jump's `edge` says: the target through `take_jump`, whose backward
-/// poll every jump shares, or the record after it.
-macro_rules! jump_on_edge {
-    ($cx:expr, $r:expr, $ip:expr, $backward:expr, $edge:expr) => {
-        jump_on_edge!($cx, $r, $ip, $backward, $edge, Carried::script($cx))
-    };
-    ($cx:expr, $r:expr, $ip:expr, $backward:expr, $edge:expr, $carried:expr) => {{
-        match $edge {
-            quench_runtime::staged::Edge::Target => {
-                resume!($cx, take_jump($cx, $r, $ip, $backward, $carried, None))
-            }
-            quench_runtime::staged::Edge::Following => next!($cx, $r, following($ip), $carried),
-            quench_runtime::staged::Edge::Entry(_) => {
-                unreachable!("a comparison jump takes no table entry")
-            }
-            quench_runtime::staged::Edge::Leave => {
-                unreachable!("a comparison jump leaves no lane run")
-            }
-            quench_runtime::staged::Edge::Transfer => {
-                unreachable!("a comparison jump transfers no control")
-            }
-        }
-    }};
-}
-
 /// Define a handler with the shared signature. `$i` is the record and
 /// `$view` the current memory view.
 macro_rules! lane_handler {
@@ -233,23 +208,6 @@ macro_rules! return_handler {
     };
 }
 
-/// Write an accumulator producer's result and continue with it carried.
-macro_rules! produce {
-    ($cx:expr, $r:expr, $ip:expr, $register:expr, $value:expr, $view:expr) => {{
-        let value: Value = $value;
-        $r.set($register, value);
-        next!(
-            $cx,
-            $r,
-            following($ip),
-            Carried {
-                acc: Slot::of(value),
-                ..$view
-            }
-        )
-    }};
-}
-
 /// Every generated own-field read: `$each!(site)` for each site, `this` and register alike.
 macro_rules! own_sites {
     ($each:ident) => {
@@ -276,29 +234,3 @@ macro_rules! own_sites {
     };
 }
 
-/// The header record's own handler at `header`, as the interpreter runs it: the one `site`
-/// holds while it holds the record (`loop_header_miss`), which the backward jump thus does
-/// not try again.
-macro_rules! lane_at_header {
-    ($cx:expr, $r:expr, $header:expr, $site:expr) => {{
-        let held = $site.header_row.get();
-        // No row, or a retired site's (`RETIRED_HEADER`): no record to run.
-        if held.kind() == RowKind::NONE || held.kind() == RETIRED_HEADER.kind() {
-            next!($cx, $r, $header, Carried::script($cx))
-        }
-        sibling!(held.dispatch(), $r, $header, Carried::script($cx))
-    }};
-}
-
-/// Continues the lane as a loop site's attempt says, or falls through where it declined.
-macro_rules! lane_attempt {
-    ($cx:expr, $r:expr, $attempt:expr) => {
-        match $attempt {
-            LoopAttempt::Declined => {}
-            LoopAttempt::At(next) => next!($cx, $r, next, Carried::script($cx)),
-            LoopAttempt::Leave(next) => return next,
-            LoopAttempt::Resumed(resumed) => resume!($cx, resumed),
-            LoopAttempt::Carry(registers, next, carried) => next!($cx, registers, next, carried),
-        }
-    };
-}

@@ -88,12 +88,11 @@ pub(super) unsafe fn read_capture_in_lane(vm: &mut Vm, target: &ScriptCallTarget
     if depth == 0 && !slots.is_null() {
         // SAFETY: as `ScriptCallTarget::capture`.
         return unsafe {
-            quench_runtime::tier_surface::EnvironmentSlots::read_storage(slots, slot)
+            quench_runtime::tier_surface::EnvironmentRuns::read_storage(slots, slot)
         };
     }
-    let (slots, root) = vm.walked_capture_slots(target.env, false, depth)?;
-    // SAFETY: as `Vm::walked_capture_slots`; no collection runs in the lane.
-    vm.owned_capture(unsafe { &*slots }, root, slot)
+    let (run, root) = vm.walked_capture_slots(target.env, false, depth)?;
+    vm.owned_capture(run, root, slot)
 }
 
 /// The values a call that a read answers passed (`call_read_in_lane`): parameter `k` is the
@@ -389,7 +388,7 @@ pub(super) fn operation_in_place(
         operand_value_in_lane(cx, r, i.b),
         operand_value_in_lane(cx, r, i.c),
     ) else {
-        return Err(exit(ip));
+        return Err(exit(cx, LaneExit::At((ip) as usize)));
     };
     unwound_in_place(cx, ip, |vm, code| vm.binary(code, operator, left, right))
 }
@@ -398,6 +397,11 @@ pub(super) fn operation_in_place(
 /// `BinaryOperator`'s value) at leaf form `LEAF` (`protocol_misses::returns`): `returning_operator_miss`
 /// of an arithmetic operator, `returning_relation_miss` of a relational one; `None` for any other value.
 pub(super) const fn returning_operator_miss_of<const LEAF: u8>(operator: u8) -> Option<LaneRow> {
+    by_leaf!(operator_leaf_key(LEAF), |KEY| returning_operator_miss_of_key::<KEY>(operator))
+}
+
+/// `returning_operator_miss_of` at the canonical leaf form `LEAF` (`operator_leaf_key`).
+const fn returning_operator_miss_of_key<const LEAF: u8>(operator: u8) -> Option<LaneRow> {
     macro_rules! pick {
         ($op:expr) => {
             lane_row!(returning_operator_miss::<{ $op }, LEAF>; $op, LEAF)

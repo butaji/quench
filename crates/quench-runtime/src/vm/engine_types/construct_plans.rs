@@ -171,23 +171,24 @@ pub struct FieldOperand {
 
 /// The cache tier a single-read `GetField` site's entries call for, to which a miss of its
 /// single-entry handler moves the record (`row_get_field_miss`, `row_returning_field_miss`).
+/// The discriminant indexes the engine's per-tier row table (`TIER_ROWS`), so it is pinned.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum FieldSiteTier {
     /// A nested read whose steps hit primary own entries, or an array's own `length`
     /// (`nested_value_in_lane`).
-    Nested,
+    Nested = 0,
     /// A nested read with another step, which only the general cached read makes.
-    General,
+    General = 1,
     /// A read that met an accessor the site cached (`Vm::field_site_getter`).
-    Getter,
+    Getter = 2,
     /// Past one shape (`Vm::field_site_polymorphic`).
-    Polymorphic,
+    Polymorphic = 3,
     /// A primary entry naming a prototype holder (`Vm::field_site_holder`).
-    Holder,
+    Holder = 4,
     /// An entry beyond the immediate prototype (`Vm::field_site_inherited`).
-    Inherited,
+    Inherited = 5,
     /// The primary own entry, which the record already reads.
-    Own,
+    Own = 6,
 }
 
 /// An own member a constant-marked object holds (`Vm::own_constant_of`): the object a lane body

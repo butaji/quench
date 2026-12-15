@@ -232,24 +232,23 @@ fn declare_build_cfg(manifest: &Path) {
     println!("cargo::rerun-if-env-changed={SHARED_CACHE_VAR}");
 }
 
-/// The shards of the instances: the fixed rows' shard first, then each family's rows cut into codegen units and the
-/// units into shards on their own, so no unit or shard mixes two families.
+/// Pack compatible rows first. Only then select the smallest source family covering every
+/// step in the shard, so adding a heap dependency does not shift the other shards.
 fn shard_parts(instances: &[Instance]) -> Vec<(Family, Vec<&[Instance]>)> {
-    let mut parts: Vec<(Family, Vec<&[Instance]>)> = vec![(Family::Fixed, vec![])];
-    for family in [Family::Js, Family::Wasm, Family::Regexp, Family::Call] {
-        let start = instances.iter().position(|row| row.2 == family);
-        let Some(start) = start else { continue };
-        let end = instances.iter().rposition(|row| row.2 == family).unwrap() + 1;
-        assert!(
-            instances[start..end].iter().all(|row| row.2 == family),
-            "the {family:?} rows are contiguous"
-        );
-        let units = shards::units(&instances[start..end], |(_, (_, unit), _)| *unit);
-        parts.extend(
-            shards::split(&units, |(_, (weight, _), _)| *weight)
-                .into_iter()
-                .map(|part| (family, part)),
-        );
+    let mut parts = vec![(Family::Fixed, vec![])];
+    let mut seen = std::collections::BTreeSet::new();
+    for group in instances.chunk_by(|a, b| a.2.group() == b.2.group()) {
+        assert!(seen.insert(group[0].2.group()), "row groups must be contiguous");
+        let units = shards::units(group, |(_, (_, unit), _)| *unit);
+        for part in shards::split(&units, |(_, (weight, _), _)| *weight) {
+            let family = part
+                .iter()
+                .flat_map(|unit| unit.iter())
+                .map(|row| row.2)
+                .reduce(Family::join)
+                .expect("a generated shard has at least one row");
+            parts.push((family, part));
+        }
     }
     parts
 }

@@ -73,7 +73,7 @@ impl Vm {
                 {
                     return Some(self.chain_slot_read(object, data, slot));
                 }
-                _ if data.has_side_descriptors(self.heap.extras_arena()) || self.needs_meta_index_fallback(data) => {
+                _ if data.has_side_descriptors(&self.heap.extras_arena) || self.needs_meta_index_fallback(data) => {
                     return Some(ChainRead::Exotic(object));
                 }
                 _ => {}
@@ -101,7 +101,7 @@ impl Vm {
             return self.ordinary_chain_read(object, atom);
         }
         // A proof's shape is an ordinary one; side descriptors could name the key off it.
-        let inherits = !data.has_side_descriptors(self.heap.extras_arena()) && !self.needs_meta_index_fallback(data);
+        let inherits = !data.has_side_descriptors(&self.heap.extras_arena) && !self.needs_meta_index_fallback(data);
         if let Some(read) = self.proved_answer(data, key, inherits)? {
             return Some(read);
         }
@@ -201,14 +201,14 @@ impl Vm {
                 .filter(|read| !matches!(read, ChainRead::Exotic(_)));
         }
         if let Some(array) = self.heap.array(target)
-            && !array.is_one_based(self.heap.extras_arena(), self.heap.element_arena())
+            && !array.is_one_based(&self.heap.extras_arena, &self.heap.element_arena)
         {
             let index =
                 super::super::object_static::array_index(self.heap.string(key)?.host_string());
             if let Some(index) = index {
                 // A present dense element is an own data property; any other index is the general read's.
                 let element = array
-                    .element_at(index as usize, self.heap.extras_arena(), self.heap.element_arena())
+                    .element_at(index as usize, &self.heap.extras_arena, &self.heap.element_arena)
                     .filter(|element| !element.is_deleted());
                 return element.map(ChainRead::Value);
             }

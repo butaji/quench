@@ -30,7 +30,7 @@ enum PlainCopyWrite {
 impl Vm {
     pub(super) fn is_host_private_symbol(&self, key: Value) -> bool {
         matches!(self.heap.symbol_data(key), Some(data)
-            if data.kind == crate::heap::SymbolKind::HostPrivate)
+            if data.kind() == crate::heap::SymbolKind::HostPrivate)
     }
 
     /// A new array of `elements`, in a young run where one is free (`Heap::alloc_literal_array_from_parts`).

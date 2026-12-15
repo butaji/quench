@@ -23,20 +23,26 @@ mod rare;
 mod round;
 mod visit;
 
-use super::collection_entries::CollectionArenas;
+use super::box_slab::BoxSlab;
+use super::collection_entries::CollectionReader;
+use crate::vm::activation::GeneratorRecord;
+use super::element_arena::{ElementRead, ElementReader};
+use super::environment_arena::EnvironmentReader;
 use super::records::{ParallelRecordMarks, RecordId};
 use super::{
-    ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentTrace,
-    FunctionRecord, GcTraceKind, Heap, IteratorRecord, MarkBits, Object, PARALLEL_MARK_MAX_THREADS,
+    ArrayObject, AwaitState, Cell, CollectionRecord, EnvironmentRecord, EnvironmentScope,
+    EnvironmentTrace,
+    FunctionRecord, GcTraceKind, Heap, IteratorHelper, IteratorRecord, MarkBits, Object,
+    PARALLEL_MARK_MAX_THREADS,
     PARALLEL_MARK_SPLIT_THRESHOLD, PARALLEL_MARK_STACK_SIZE_BYTES, ParallelObjectRootTrace,
-    PromiseCell, PushedProtos, SlotArena, SmallParts, StringRecord, SymbolData, WasmGcRecord, mark_bits,
-    mark_word_if_new, weak,
+    PromiseCell, PromiseRareTable, PushedProtos, SlotArena, SmallParts, StringRecord, SymbolData,
+    WasmGcRecord,
+    mark_bits, mark_word_if_new, weak,
 };
 use crate::value::{HeapReference, Value};
 use crate::value_vec::ValueArena;
-use super::element_arena::ElementArena;
+use super::extras_arena::{ExtrasRead, ExtrasReader};
 use super::string_parts::StringParts;
-use super::extras_arena::ExtrasArena;
 use rayon::{Scope, ThreadPool, ThreadPoolBuilder};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -68,12 +74,22 @@ macro_rules! parallel_mark_view {
         struct ParallelMarkView<'heap> {
             slots: &'heap SlotArena,
             properties: &'heap ValueArena,
-            extras: &'heap ExtrasArena,
-            element_arena: &'heap ElementArena,
-            collection_arenas: &'heap CollectionArenas,
+            extras: ExtrasReader<'heap>,
+            collection_arenas: CollectionReader,
+            elements: ElementReader,
+            /// The environment runs' slots, which a traced environment's slots are read in (`environment_children`).
+            environments_runs: EnvironmentReader,
             marks: &'heap [AtomicU64],
             /// The parts of the strings of parts (`string_parts`), read by a string's trace.
             string_parts: &'heap StringParts,
+            /// The rare parts of promises, read by a promise's trace.
+            promise_rare: &'heap PromiseRareTable,
+            /// The owned scopes of environments (`Heap::environment_scopes`), read by an environment's trace.
+            environment_scopes: &'heap super::slab::Slab<EnvironmentScope>,
+            /// The helper states and generator records iterators name (`IteratorExt`), read by an
+            /// iterator's trace.
+            iterator_helpers: &'heap BoxSlab<IteratorHelper>,
+            generators: &'heap BoxSlab<GeneratorRecord>,
             $($view: ParallelRecordMarks<'heap, $elem>,)*
             /// The keys weak map values wait for, which change only between rounds.
             ephemerons: &'heap weak::EphemeronWork,
@@ -93,11 +109,16 @@ macro_rules! parallel_mark_view {
                 Self {
                     slots: &heap.slots,
                     properties: &heap.properties,
-                    extras: &heap.extras_arena,
-                    element_arena: &heap.element_arena,
-                    collection_arenas: &heap.collection_arenas,
+                    extras: heap.extras_arena.reader(),
+                    collection_arenas: heap.collection_arenas.reader(),
+                    elements: heap.element_arena.reader(),
+                    environments_runs: heap.environment_runs.reader(),
                     marks: &heap.marks,
                     string_parts: heap.string_parts.get_mut(),
+                    promise_rare: &heap.promise_rare,
+                    environment_scopes: &heap.environment_scopes,
+                    iterator_helpers: &heap.iterator_helpers,
+                    generators: &heap.generators,
                     $($view: heap.$field.parallel_marks(),)*
                     ephemerons,
                     reads_closures,
@@ -192,9 +213,9 @@ impl<'heap> ParallelMarkView<'heap> {
         trace_kind: GcTraceKind,
     ) -> bool {
         array.has_extras()
-            || !array.properties(self.extras).holds_no_values()
-            || !array.holds_only_int32_elements(self.extras, self.element_arena)
-            || array.was_used_as_prototype(self.extras)
+            || !array.properties(&self.extras).holds_no_values()
+            || !array.holds_only_int32_elements(&self.extras, &self.elements)
+            || array.was_used_as_prototype(&self.extras)
             || !roots.adds_nothing(trace_kind, array.shape())
             || self.ephemerons.awaits_key(value)
     }
@@ -277,7 +298,7 @@ impl Heap {
         for id in batch.closures {
             // SAFETY: a worker marked this occupied function record in the round just joined.
             let function = unsafe { self.function_records.get_live(id) };
-            environments.closure(function.env, &function.kind, work);
+            environments.closure(function.env, &function.kind(), work);
         }
         for owner in batch.ephemeron_owners {
             let cell = owner.legacy_heap_index().and_then(|_| self.get(owner));

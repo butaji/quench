@@ -1,3 +1,4 @@
+use super::box_slab::BoxSlab;
 use super::*;
 
 impl Heap {
@@ -12,6 +13,9 @@ impl Heap {
     pub(super) fn reset_storage(&mut self) {
         self.slots.clear();
         self.reset_record_spaces();
+        self.environment_runs = EnvironmentRuns::default();
+        self.promise_rare = Slab::default();
+        self.environment_scopes = Slab::default();
         self.small_views = small_strings::SmallViews::default();
         self.small_templates = small_strings::SmallTemplates::default();
         self.clear_string_atoms();
@@ -20,6 +24,8 @@ impl Heap {
         self.free_by_slab.clear();
         self.free_slabs.clear();
         self.bump_bits = 0;
+        self.iterator_helpers = BoxSlab::default();
+        self.generators = BoxSlab::default();
         buffer_bytes::bump_view_epoch();
     }
     /// Zeroes the byte, pacing and collection counters.

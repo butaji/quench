@@ -122,7 +122,7 @@ fn pair<const FORWARD: bool, const LIVE: bool>(proofs: &ArrayStorageProofs, r: R
 }
 
 fn array(heap: &mut Heap, values: &[Value]) -> Value {
-    heap.alloc_new_array(Object::new(Value::NULL), values)
+    heap.alloc_array_of(Value::NULL, values)
 }
 
 fn compare(proofs: &ArrayStorageProofs, initial: [Value; REGISTER_COUNT]) -> Stop {

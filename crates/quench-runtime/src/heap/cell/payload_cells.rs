@@ -1,6 +1,7 @@
 //! Payloads of cells that box their fields: dates, regular expressions and symbols.
 
 use super::*;
+use crate::staged::string_layout::{KIND_LATIN1, NO_RUN, StringText};
 
 /// A PlainDateTime's ISO year, month and day with its hour-through-nanosecond fields, boxed
 /// together so the cell keeps four words.
@@ -72,14 +73,27 @@ impl RegExpLegacyOwner {
 
 /// Native host-private keys remain symbol primitives, but do not participate in
 /// ordinary property reflection, inheritance, or proxy interception.
+///
+/// The description is text in the string arenas (`StringArenas::store`), so the record holds no
+/// address and is `Relocatable`: a startup image keeps it verbatim. Its run is released when the
+/// symbol is swept (`Heap::sweep_side_records`).
 #[quench_macros::test_visible]
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
 pub struct SymbolData {
-    // Descriptions are immutable; a slice avoids String capacity metadata so
-    // the private-kind tag fits without growing every arena cell.
-    pub(crate) description: Option<Box<str>>,
-    pub(crate) kind: SymbolKind,
+    /// The description's flat text; the run is `NO_RUN` when there is no description text.
+    pub(crate) description: StringText,
+    /// 1 when the symbol has a description (an empty one too), 0 for none.
+    pub(crate) has_description: u8,
+    /// 1 for a host-private symbol, 0 for a public one (`SymbolKind`).
+    pub(crate) host_private: u8,
+    /// Zeroed: explicit, so the struct has no implicit padding bytes.
+    pub(crate) pad: [u8; 2],
 }
+
+// SAFETY: a symbol is its description's `StringText` (integers only) and two flag bytes, with
+// zeroed padding: no address in any field, and every bit pattern is a valid record.
+unsafe impl crate::heap::side_arena::Relocatable for SymbolData {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SymbolKind {
@@ -88,25 +102,36 @@ pub(crate) enum SymbolKind {
 }
 
 impl SymbolData {
+    /// The record of a symbol whose description text is `description`, already stored.
     #[inline]
-    pub fn public(description: Option<String>) -> Self {
+    pub(crate) const fn new(description: Option<StringText>, kind: SymbolKind) -> Self {
+        let (text, has_description) = match description {
+            Some(text) => (text, 1),
+            None => (StringText::flat(KIND_LATIN1, 0, NO_RUN), 0),
+        };
         Self {
-            description: description.map(String::into_boxed_str),
-            kind: SymbolKind::Public,
+            description: text,
+            has_description,
+            host_private: matches!(kind, SymbolKind::HostPrivate) as u8,
+            pad: [0; 2],
         }
     }
-    #[inline]
-    pub(crate) fn host_private(description: Option<String>) -> Self {
-        Self {
-            description: description.map(String::into_boxed_str),
-            kind: SymbolKind::HostPrivate,
-        }
-    }
-}
 
-impl std::ops::Deref for SymbolData {
-    type Target = Option<Box<str>>;
-    fn deref(&self) -> &Self::Target {
-        &self.description
+    /// Whether the symbol is public or host-private.
+    #[inline]
+    pub(crate) const fn kind(&self) -> SymbolKind {
+        if self.host_private == 0 { SymbolKind::Public } else { SymbolKind::HostPrivate }
+    }
+
+    /// Whether the symbol has a description, empty or not.
+    #[inline]
+    pub(crate) const fn has_description(&self) -> bool {
+        self.has_description != 0
+    }
+
+    /// The units of the description text a symbol charges as external bytes.
+    #[inline]
+    pub(crate) const fn description_units(&self) -> usize {
+        if self.has_description() { self.description.len as usize } else { 0 }
     }
 }

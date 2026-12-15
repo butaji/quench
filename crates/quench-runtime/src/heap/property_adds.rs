@@ -119,13 +119,17 @@ impl Heap {
             } = &mut *self;
             // SAFETY: direct-object Values name live records; `&mut self` is exclusive.
             let data = unsafe { object_records.get_live_mut_storing(record_id, value) };
+            let slot = properties.len(data.properties(extras));
             append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
+            slot
         } else {
             let (data, properties, extras, elements) = self
                 .object_arenas_mut(object)
                 .expect("property owner is an object");
+            let slot = properties.len(data.properties(extras));
             append_property(data, properties, extras, elements, slot, value, shape, 0, referent);
-        }
+            slot
+        };
     }
 
     /// The storage length of the property owner `object`: the slot an add to it appends at.

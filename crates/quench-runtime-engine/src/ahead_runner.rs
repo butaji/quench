@@ -34,6 +34,8 @@ pub(crate) fn view_in_lane<'a>(
     live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     sites: &[FieldSite],
     image: bool,
+    placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     let mut view = crate::dispatch_fast::derive_lane_view(
         function,
@@ -47,6 +49,8 @@ pub(crate) fn view_in_lane<'a>(
         vm.programs.js_jit_diagnostics_enabled(),
         vm.execution.proper_tail_calls,
         vm.programs.tiers(),
+        placement,
+        publish,
     );
     // Where an image's bodies are the only code, the lane takes on every record they leave at.
     if image && !vm.execution.interprets() {
@@ -69,6 +73,8 @@ pub(crate) fn view_in_lane<'a>(
     _live: &dyn Fn() -> Option<&'a std::rc::Rc<RegisterMasks>>,
     _sites: &[FieldSite],
     _image: bool,
+    _placement: &dyn Fn(u32) -> quench_runtime::staged::lifetime::Placement,
+    _publish: &dyn Fn(quench_runtime::staged::lifetime::PlacementColumns),
 ) -> LaneView {
     ahead_lane_view(code, constants, vm.programs.tiers())
 }
@@ -104,10 +110,10 @@ fn ahead_lane_view(
         entry: crate::compiled::entry_cell::EntryCell::new(),
         accumulator_registers: vec![crate::dispatch_fast::NO_ACCUMULATOR; count].into_boxed_slice(),
         plain_backward_jump_sites: 0,
-        osr_rejections: None,
         field_records: Box::new([]),
         name_records: Box::new([]),
         int_speculating: Box::new([]),
+        allocations: Box::new([]),
         speculative_registers: Box::new([]),
     }
 }
@@ -190,8 +196,11 @@ impl Vm {
             inline_calls,
             entered.cell,
         );
+        let conditions = start.conditions;
         let mut context = self.context_for_start(start);
-        let ip = self.drive_lane(&mut context, entered, |cx| enter_first_body(cx, view, function));
+        let ip = self.drive_lane(&mut context, entered, conditions, |cx| {
+            enter_first_body(cx, view, function)
+        });
         *frame = context.frame();
         unsafe { ip.offset_from(context.base) as usize }
     }
@@ -229,9 +238,11 @@ fn frame_start<'a>(
         pending,
         executing,
         inline_calls,
-        script_calls: inline_calls
-            && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
-            && frame + 1 == vm.frames.len(),
+        conditions: Admission::script_host_condition(
+            inline_calls
+                && code.kind != quench_runtime::bytecode::ProgramKind::Wasm
+                && frame + 1 == vm.frames.len(),
+        ),
         script_constructs: code
             .function_get(vm.frames[frame].function as usize)
             .is_some_and(|function| {

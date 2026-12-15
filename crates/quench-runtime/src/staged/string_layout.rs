@@ -30,6 +30,8 @@ pub(crate) const NO_RUN: u32 = 0;
 #[repr(C)]
 pub(crate) struct StringText {
     pub(crate) kind: u8,
+    /// Zeroed: explicit, so the struct has no implicit padding bytes.
+    pub(crate) pad: [u8; 3],
     pub(crate) len: u32,
     pub(crate) run: u32,
     pub(crate) left: u32,
@@ -39,12 +41,12 @@ pub(crate) struct StringText {
 impl StringText {
     /// The text of a flat run of `len` units of `kind` at `run`.
     pub(crate) const fn flat(kind: u8, len: u32, run: u32) -> Self {
-        Self { kind, len, run, left: NO_RUN, right: NO_RUN }
+        Self { kind, pad: [0; 3], len, run, left: NO_RUN, right: NO_RUN }
     }
 
     /// The text of a rope of `len` units whose halves are the string records `left` and `right`.
     pub(crate) const fn rope(len: u32, left: u32, right: u32) -> Self {
-        Self { kind: KIND_ROPE, len, run: NO_RUN, left, right }
+        Self { kind: KIND_ROPE, pad: [0; 3], len, run: NO_RUN, left, right }
     }
 
     pub(crate) const fn is_rope(self) -> bool {
@@ -52,17 +54,22 @@ impl StringText {
     }
 }
 
-/// One string record: its text, then whether every unit is ASCII. Plain data, 24 bytes.
+/// One string record: its text, then whether every unit is ASCII (`1` or `0`, a byte any pattern
+/// may hold), then explicit zeroed padding. Plain data, 24 bytes, no implicit padding.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub(crate) struct StringRecordHead {
     pub(crate) text: StringText,
-    pub(crate) ascii: bool,
+    pub(crate) ascii: u8,
+    /// Zeroed: explicit, so the record has no implicit padding bytes.
+    pub(crate) pad: [u8; 3],
 }
 
 /// The stride of a string record.
 pub(crate) const STRING_RECORD_SIZE: usize = size_of::<StringRecordHead>();
-/// The record's stride is held to 24 bytes: the text, the ASCII flag and the padding.
+/// The text is 20 bytes; the ASCII byte follows it, and the padding fills the record to 24 bytes.
+const _: () = assert!(size_of::<StringText>() == 20);
+const _: () = assert!(offset_of!(StringRecordHead, ascii) == size_of::<StringText>());
 const _: () = assert!(STRING_RECORD_SIZE == 24);
 
 /// Where a record keeps its text's kind, length and run, and its ASCII flag.

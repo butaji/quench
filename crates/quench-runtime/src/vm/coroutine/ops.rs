@@ -323,7 +323,7 @@ impl Vm {
         let base_frame = self.frames.len();
         for record in saved_frames {
             let with_base = self.with_stack.len();
-            let mut frame = record.into_frame(with_base);
+            let mut frame = record.into_frame(with_base, self.enter_region());
             self.with_stack.append(&mut frame.with_objects);
             self.frames.push(frame);
         }

@@ -87,7 +87,7 @@ impl Vm {
             let Some(data) = self.object_data(holder) else {
                 return false;
             };
-            if data.is_module_namespace(self.heap.extras_arena()) {
+            if data.is_module_namespace(&self.heap.extras_arena) {
                 return false;
             }
             if !self.object_lacks_own_index(holder, data, index) {

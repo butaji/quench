@@ -264,12 +264,13 @@ fn program_function_of(
     program: ProgramId,
     callee: Value,
 ) -> Option<(ProgramId, u32, Value)> {
-    match vm.function_record(callee) {
-        Some(FunctionRecord {
-            kind: quench_runtime::tier_surface::FunctionKind::User(target_program, function),
-            env,
-            ..
-        }) if *target_program == program => Some((*target_program, *function, *env)),
+    let record = vm.function_record(callee)?;
+    match record.kind() {
+        quench_runtime::tier_surface::FunctionKind::User(target_program, function)
+            if target_program == program =>
+        {
+            Some((target_program, function, record.env))
+        }
         _ => None,
     }
 }

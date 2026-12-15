@@ -42,7 +42,7 @@ impl Vm {
     /// read observing nothing. `None` for an accessor, an absent name or any other object.
     pub fn plain_own_data(&self, object: Value, atom: Atom) -> Option<Value> {
         let data = self.object_data(object)?;
-        if data.has_side_descriptors(self.heap.extras_arena()) || self.shapes[data.shape() as usize].facts.slot_getters() {
+        if data.has_side_descriptors(&self.heap.extras_arena) || self.shapes[data.shape() as usize].facts.slot_getters() {
             return None;
         }
         let slot = self.shape_slot(data.shape(), atom)?;
@@ -67,10 +67,7 @@ impl Vm {
             // method: the call is that function's, with the first argument as its receiver.
             if matches!(
                 self.heap.function(target),
-                Some(FunctionRecord {
-                    kind: FunctionKind::Native(Native::FunctionCall),
-                    ..
-                })
+                Some(record) if matches!(record.kind(), FunctionKind::Native(Native::FunctionCall))
             ) {
                 let this = args.first().copied().unwrap_or(Value::UNDEFINED);
                 return self.call_value(p, receiver, this, args.get(1..).unwrap_or_default());
@@ -96,12 +93,11 @@ impl Vm {
         for depth in 0..CALL_FORWARDING_DEPTH {
             match self.heap.function(callee) {
                 Some(record)
-                    if matches!(record.kind, FunctionKind::Native(Native::FunctionBoundCall)) =>
+                    if record.kind() == FunctionKind::Native(Native::FunctionBoundCall) =>
                 {
                     (callee, receiver) = self.peel_bound_layer(record.env, &mut args)?;
                 }
-                Some(record)
-                    if matches!(record.kind, FunctionKind::Native(Native::FunctionCall)) =>
+                Some(record) if record.kind() == FunctionKind::Native(Native::FunctionCall) =>
                 {
                     through_call |= depth == 0;
                     (callee, receiver) = (receiver, args.shift());
@@ -111,7 +107,7 @@ impl Vm {
                         callee,
                         receiver,
                         args,
-                        kind: record.map(|record| record.kind),
+                        kind: record.map(|record| record.kind()),
                         through_call,
                     });
                 }
@@ -178,7 +174,7 @@ impl Vm {
             .filter(|list| !list.is_undefined())
             .and_then(|list| self.heap.array_elements(list))
             .map_or(std::borrow::Cow::Borrowed(&[][..]), |elements| {
-                elements.values_cow(self.heap.element_arena())
+                elements.values_cow(&self.heap.element_arena)
             });
         Some((target, receiver, arguments))
     }

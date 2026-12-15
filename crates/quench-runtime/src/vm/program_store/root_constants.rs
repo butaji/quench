@@ -4,6 +4,7 @@
 //! is the program's only one.
 use super::{ProgramId, ProgramStore};
 use crate::Value;
+use crate::vm::ROOT_FUNCTION_ID;
 use crate::code_dependencies::{self as deps, DependentCode, space};
 use std::rc::Rc;
 
@@ -15,9 +16,6 @@ pub(super) struct RootConstants {
     /// of those records is built, as a lazily compiled program builds its functions' records
     /// on their first calls, after another site's read derived the slots.
     written_once: std::cell::RefCell<Option<(Box<[u64]>, Box<[u32]>)>>,
-    /// The root closures made for the program (`Vm::note_root_run`), counted up to two: past
-    /// one, no root slot is written-once for reads anymore and no record keeps its value.
-    root_runs: std::cell::Cell<u8>,
     /// The environment of the root's first activation that captured its locals
     /// (`ProgramStore::note_root_environment`): the one a written-once slot is read from, while
     /// the root has run at most once. A GC root (`ProgramStore::extend_roots`).
@@ -25,7 +23,7 @@ pub(super) struct RootConstants {
 }
 
 /// The root runs past which a program has more than one root environment.
-const ONE_ROOT_RUN: u8 = 1;
+const ONE_ROOT_RUN: u32 = 1;
 
 impl ProgramStore {
     /// Whether root `slot` of program `id` holds the binding itself and is written once, while
@@ -35,7 +33,7 @@ impl ProgramStore {
         let Some(entry) = self.entry(id) else {
             return false;
         };
-        if entry.root_constants.root_runs.get() > ONE_ROOT_RUN
+        if self.runs(id, ROOT_FUNCTION_ID) > ONE_ROOT_RUN
             || self.root_slot(id, slot) != crate::bytecode::RootSlotRule::Binding
         {
             return false;
@@ -63,15 +61,9 @@ impl ProgramStore {
 
     /// Notes another run of program `id`'s root (its root closure is made); whether it is its
     /// second. From its second, the code that folded a written-once root slot is retired and
-    /// its readers retire: its root
-    /// environment is no longer the program's only one.
+    /// its readers retire: its root environment is no longer the program's only one.
     pub(crate) fn note_root_run(&self, id: ProgramId) -> bool {
-        let Some(entry) = self.entry(id) else {
-            return false;
-        };
-        let runs = &entry.root_constants.root_runs;
-        runs.set(runs.get().saturating_add(1).min(ONE_ROOT_RUN + 1));
-        if runs.get() > ONE_ROOT_RUN {
+        if self.count_run(id, ROOT_FUNCTION_ID) > ONE_ROOT_RUN {
             deps::retire(space::ROOT_CONSTANT, id.0);
             return true;
         }

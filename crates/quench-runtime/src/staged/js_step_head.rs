@@ -62,8 +62,12 @@ pub struct JsStepHead<V> {
     /// The extras arena's record base, whose records a staged read of an object's extras takes
     /// (`staged::object::extras_record`); zero where absent. Read again after a callout (`refresh_object_bases`).
     pub extras_record_base: usize,
-    /// Stable base of the element arena in this heap.
-    pub element_words: usize,
+    /// The element arena's run base, whose runs an array's header and values are read in
+    /// (`staged::elements::element_run`); zero where absent. Read again after a callout (`refresh_object_bases`).
+    pub element_run_base: usize,
+    /// The environment arena's run base, whose runs an environment's header and slots are read in
+    /// (`staged::environment::run_header`); zero where absent. Read again after a callout (`refresh_object_bases`).
+    pub environment_run_base: usize,
     /// The bases of the Latin-1 and wide string arenas, whose runs a string's units are read in
     /// (`string_layout::StringBases`); refreshed with `string_record_base`.
     pub string_latin1_base: usize,
@@ -141,8 +145,4 @@ pub struct JsStepHead<V> {
     /// entry's room reads less the activation count (`activation_count` and `plain_depth`). The limit
     /// moves as the frames are bound (`refresh_activation_limit`), so it is read at every use, never bound.
     pub activation_limit: usize,
-    /// The address of the running lane context's `script_calls` flag (`LaneContext::script_calls`), which a
-    /// body entry's room reads. The run sets it as it goes (`set_script_calls_in_lane`), so it is read at
-    /// every use, never bound as a value.
-    pub script_calls: usize,
 }

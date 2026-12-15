@@ -49,7 +49,7 @@ impl Vm {
         strict: bool,
     ) -> Result<bool, JsError> {
         if self.heap.array(object).is_some_and(|array| {
-            index < array.origin(self.heap.extras_arena(), self.heap.element_arena())
+            index < array.origin(&self.heap.extras_arena, &self.heap.element_arena)
                 || (self.has_metatable(array)
                     && self
                         .raw_meta_hook(object, super::MetaHook::NewIndex)
@@ -123,7 +123,7 @@ impl Vm {
     /// Whether `object` holds any index key (`Object::holds_index_keys`): its shape then lists
     /// only its other keys, so a walk of the shape alone declines.
     pub(in crate::vm) fn holds_index_keys(&self, object: Value) -> bool {
-        self.heap.object(object).is_some_and(|object| object.holds_index_keys(self.heap.extras_arena(), self.heap.element_arena()))
+        self.heap.object(object).is_some_and(|object| object.holds_index_keys(&self.heap.extras_arena, &self.heap.element_arena))
     }
 
     /// An index the object does not hold but a prototype claims: the store is OrdinarySet's to

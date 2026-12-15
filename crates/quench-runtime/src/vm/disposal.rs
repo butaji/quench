@@ -159,7 +159,7 @@ impl Vm {
         let prototype = self.constructed_stack_prototype(p, native, new_target)?;
         self.alloc_disposal_stack(
             prototype,
-            Vec::new(),
+            crate::heap::ArrayElements::new(),
             native == Native::AsyncDisposableStack,
         )
     }
@@ -202,15 +202,12 @@ impl Vm {
     fn alloc_disposal_stack(
         &mut self,
         prototype: Value,
-        entries: impl AsRef<[Value]>,
+        entries: crate::heap::ArrayElements,
         async_stack: bool,
     ) -> Result<Value, JsError> {
         let stack = self.heap.alloc_object(Self::empty_object(prototype));
         let root = self.heap.root(stack);
-        let entries = self.heap.alloc_new_array(
-            Self::empty_object(self.proto.array),
-            entries,
-        );
+        let entries = self.heap.alloc_fresh_array(self.proto.array, entries);
         let entries_atom = self.intern_atom(ENTRIES);
         let disposed_atom = self.intern_atom(DISPOSED);
         self.set_property(stack, entries_atom, entries)?;

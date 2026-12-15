@@ -33,22 +33,6 @@ pub struct WasmGcHead {
     pub ty: u32,
 }
 
-/// Shared by the arena and every projection. Values follow the aligned header.
-#[repr(C, align(8))]
-#[derive(Clone, Copy, Debug)]
-pub struct ArrayHeaderHead {
-    /// Owners of this backing; zero where no owner counts it.
-    pub(crate) owners: u32,
-    /// The number of values the backing holds.
-    pub(crate) len: u32,
-    /// Room for values after the header, with the allocator's flags in the bits it sets.
-    pub(crate) capacity: u32,
-    /// How many values below `len` are not int32s, holes included (`OTHERS_UNKNOWN` when uncounted).
-    pub(crate) others: u32,
-    /// Number of discarded elements before the first live slot.
-    pub(crate) front: u32,
-}
-
 /// What native code reads of a typed array's view record (`heap::typed_view::NativeView`): the first
 /// element's address, the publication stamp, the element count, the kind, and the three flags.
 #[repr(C)]
@@ -70,8 +54,25 @@ pub struct NativeViewHead {
     pub(crate) home: *mut usize,
 }
 
+/// The code of a user function in `KindWords::code`: the one `u16` no `Native` code takes (natives
+/// number from zero, below the count of natives).
+pub const USER_FUNCTION_CODE: u16 = u16::MAX;
+
+/// A function's kind as its record keeps it: plain words, so every bit pattern is valid. `code` is a
+/// native's code, or `USER_FUNCTION_CODE` for a user function, whose program is `a` and whose function
+/// index is `b`. The runtime decodes it as `FunctionKind`; a restore checks each code decodes.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KindWords {
+    pub code: u16,
+    /// Zero: keeps `a` on a word boundary.
+    pub pad: u16,
+    pub a: u32,
+    pub b: u32,
+}
+
 /// A function record (`heap::cell::FunctionRecord`, which names this with the runtime's own `Object`,
-/// `FunctionKind` and `Value`). Its layout is the declaration's (`repr(C)`), so generated code reads the
+/// `KindWords` and `Value`). Its layout is the declaration's (`repr(C)`), so generated code reads the
 /// object at `offset_of!(FunctionRecord, object)` and the record is `size_of` it. The stencils instantiate
 /// the parameters with words of the same size and alignment (`layout_offsets::NATIVE_FUNCTION_LAYOUT`).
 #[derive(Clone, Debug)]
@@ -81,6 +82,7 @@ pub struct FunctionRecord<O, K, V> {
     pub object: O,
     /// Beside the object, whose 12 bytes it fills to the words after: after them, its 12
     /// bytes and two of padding made the record 48 bytes (jsdom-d3: 114K records at its peak).
+    /// The runtime reads it as a `FunctionKind` through `FunctionRecord::kind`, never by field.
     pub kind: K,
     /// The closure environment.
     pub env: V,

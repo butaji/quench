@@ -210,7 +210,7 @@ impl Vm {
     /// the prototype holds. `None` for a value that is no array.
     fn json_plain_array(&mut self, value: Value, w: &mut JsonWriter) -> Option<bool> {
         let array = self.heap.array(value)?;
-        if array.has_side_descriptors(self.heap.extras_arena()) || self.array_search_elements(value).is_none() {
+        if array.has_side_descriptors(&self.heap.extras_arena) || self.array_search_elements(value).is_none() {
             return Some(false);
         }
         let key = (array.shape(), array.proto());
@@ -276,7 +276,7 @@ impl Vm {
             return self
                 .heap
                 .array(array)
-                .and_then(|array| array.element_at(index, self.heap.extras_arena(), self.heap.element_arena()))
+                .and_then(|array| array.element_at(index, &self.heap.extras_arena, &self.heap.element_arena))
                 .filter(|element| !element.is_deleted());
         }
         self.array_search_elements(array)?
@@ -431,8 +431,8 @@ impl Vm {
         let data = self.heap.object_record(value)?;
         // Shape facts decide the plan; these per-object facts do not. An index key lives in the
         // indexed store, which the plan does not list.
-        if data.is_raw_json(self.heap.extras_arena())
-            || data.has_side_descriptors(self.heap.extras_arena())
+        if data.is_raw_json(&self.heap.extras_arena)
+            || data.has_side_descriptors(&self.heap.extras_arena)
             || self.boxed_primitive_data(value).is_some()
             || self.holds_index_keys(value)
         {

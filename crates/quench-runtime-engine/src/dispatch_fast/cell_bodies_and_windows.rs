@@ -3,6 +3,7 @@
 use super::*;
 use quench_runtime::staged::Concrete;
 use quench_runtime::staged::call_activation::step_entry_of;
+use crate::compiled::{EntryCall, EntryKind, EntrySite};
 
 /// A plain call of `target`, of the running program, passed the `argc` values at `passed` (at
 /// most its parameters) and not completing its caller, whose entry cell holds a published body
@@ -38,42 +39,23 @@ pub(super) fn enter_cell_body_in_lane(
     if materialized {
         super::leaf_calls::materialize_running_leaf_in_lane(cx);
     }
-    let run = cell_body_run(cx, method, window, target, direct_calls, materialized, receiver);
-    let exit = unsafe { vm(cx) }.run_lane_body(&run);
-    let ended = cell_body_ended_in_lane(cx, window, own, target.function, method, exit);
-    Some(ended)
-}
-
-/// The run of `method`'s body over the activation `window` of `target` (`enter_cell_body_in_lane`),
-/// with the receiver `receiver` it was entered with.
-#[allow(clippy::too_many_arguments)]
-fn cell_body_run<'a>(
-    cx: *mut LaneContext,
-    method: &'a crate::compiled::LaneMethod,
-    window: Registers,
-    target: &ScriptCallTarget,
-    direct_calls: bool,
-    materialized: bool,
-    receiver: Value,
-) -> crate::compiled::BodyRun<'a> {
-    crate::compiled::BodyRun {
+    let site = EntrySite {
         method,
-        direct_calls,
         program: unsafe { (*cx).program },
         residual: unsafe { &*(*cx).code },
         registers: window.0,
         receiver,
         captures: capture_reads(target.capture),
         lane_context: cx.cast(),
-        pending: if materialized {
-            crate::compiled::NO_PENDING_ACTIVATIONS
-        } else {
-            CALLEE_ACTIVATION_PENDING
-        },
-        bases_stand: false,
-        locals: method.entry_facts.locals(),
         resume: None,
-    }
+    };
+    let call = EntryCall {
+        direct_calls,
+        materialized,
+    };
+    let exit = unsafe { vm(cx) }.run_lane_method(EntryKind::Cell, site, call);
+    let ended = cell_body_ended_in_lane(cx, window, own, target.function, method, exit);
+    Some(ended)
 }
 
 /// Makes the call of `target` the context's running leaf on `window` (`CONTEXT_LEAF`), which holds what its

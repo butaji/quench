@@ -238,7 +238,7 @@ impl Vm {
         atom: Atom,
     ) -> bool {
         shape_holds_own
-            && !object.is_arguments_object(self.heap.extras_arena())
+            && !object.is_arguments_object(&self.heap.extras_arena)
             && !self.atom_class(atom).contains(AtomClass::ARRAY_INDEX)
             && !self.needs_meta_index_fallback(object)
     }
@@ -356,7 +356,7 @@ impl Vm {
     pub fn holder_data_field(&self, holder: Value, atom: Atom) -> Option<(u32, usize)> {
         self.heap.object_record(holder)?;
         let record = self.shape_property_lookup(holder, atom)?;
-        if record.is_module_namespace(self.heap.extras_arena()) {
+        if record.is_module_namespace(&self.heap.extras_arena) {
             return None;
         }
         let shape = record.shape();
@@ -379,7 +379,7 @@ impl Vm {
         // namespace's shape descends from its own dictionary transition
         // (`DictionaryTrigger::ModuleNamespace`), which no other object takes, so a cached
         // holder shape never matches a namespace (`cached_holder_matches`).
-        if holder.is_module_namespace(self.heap.extras_arena()) {
+        if holder.is_module_namespace(&self.heap.extras_arena) {
             return None;
         }
         let holder_shape = holder.shape();

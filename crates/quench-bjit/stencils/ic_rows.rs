@@ -40,7 +40,6 @@ use crate::codes::{
     IC_KNOWN_SET_INT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ADMITTED_ROW, IC_KNOWN_SET_INT_FLAT_ROW,
     IC_KNOWN_SET_INT_ROW, IC_KNOWN_SET_ROW, IC_PROOF_ROW, IC_SET_INT_ROW, MEM,
 };
-use crate::heap_rows::{payload, word_at};
 use crate::layout::JS_STEP_OBJECT_RECORD_BASE;
 use crate::numeric::{HOLE_A, Out, S, deliver, is_int_bits, number_word};
 use crate::places::deliver_number;
@@ -59,7 +58,7 @@ use crate::staged::slot_store::{proved_flat_store, proved_known_store, store_adm
 use crate::staged::value::direct_object_id;
 use crate::staged::{Stage, Step, op_kind};
 use crate::typed_ir::Representation;
-use crate::words::{hole, hole64};
+use crate::words::{hole, hole64, payload, word_at};
 
 /// The first hole of an entry's own operands: the two before it are the row's frame operands.
 const ENTRY_HOLES: u8 = 2;

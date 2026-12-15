@@ -2,18 +2,23 @@
 //! arenas, `string_arena`), and a rope's record holds its two halves' record ids instead. A string
 //! of parts holds the kind `KIND_PARTS`, and its `Parts` sit in the side table (`string_parts`)
 //! until a first read writes them out. The record is the layout native code reads
-//! (`staged::string_layout`): 24 bytes, with the ASCII flag beside the text.
-use crate::snapshot::{Reader, SnapshotResult, Writer};
+//! (`staged::string_layout`): 24 bytes, with the ASCII flag beside the text. A snapshot keeps the
+//! whole record space as an image (`records::image`), so the record is `Relocatable`.
+use super::side_arena::Relocatable;
 use crate::staged::string_layout::{
     KIND_ASCII, KIND_LATIN1, KIND_PARTS, KIND_ROPE, KIND_WIDE, NO_RUN, StringText,
 };
 
 pub(crate) use crate::staged::string_layout::StringRecordHead as StringRecord;
 
+// SAFETY: a string record is its `StringText` and an ASCII byte, with explicit zeroed padding: integers
+// and bytes only, no address, and every bit pattern is a valid record.
+unsafe impl Relocatable for StringRecord {}
+
 impl StringRecord {
     /// The record of the flat text `text`, ASCII when `ascii` says so.
     pub(crate) const fn flat(text: StringText, ascii: bool) -> Self {
-        Self { text, ascii }
+        Self { text, ascii: ascii as u8, pad: [0; 3] }
     }
 
     /// The record of a rope of `len` units whose halves are the records `left` and `right`.
@@ -59,7 +64,7 @@ impl StringRecord {
 
     /// Whether every unit is ASCII.
     pub(crate) fn ascii(&self) -> bool {
-        self.ascii
+        self.ascii != 0
     }
 
     /// Bytes of flat units the record's text holds, which its payload is charged for. A rope or
@@ -70,30 +75,5 @@ impl StringRecord {
             KIND_WIDE => self.len() * size_of::<u16>(),
             _ => 0,
         }
-    }
-
-    /// Writes the record as a snapshot keeps it: its text's words and its ASCII flag. The runs of
-    /// the text are in the string arenas' sections. A snapshot writes parts out first.
-    pub(crate) fn write_snapshot(&self, writer: &mut Writer) {
-        debug_assert!(!self.is_parts(), "a snapshot writes its parts out first");
-        writer.u8(self.text.kind);
-        writer.u32(self.text.len);
-        writer.u32(self.text.run);
-        writer.u32(self.text.left);
-        writer.u32(self.text.right);
-        writer.bool(self.ascii);
-    }
-
-    /// The record a snapshot wrote (`write_snapshot`).
-    pub(crate) fn read_snapshot(reader: &mut Reader<'_>) -> SnapshotResult<Self> {
-        let text = StringText {
-            kind: reader.u8()?,
-            len: reader.u32()?,
-            run: reader.u32()?,
-            left: reader.u32()?,
-            right: reader.u32()?,
-        };
-        let ascii = reader.bool()?;
-        Ok(Self::flat(text, ascii))
     }
 }

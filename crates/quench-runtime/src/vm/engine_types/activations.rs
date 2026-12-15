@@ -244,7 +244,7 @@ pub const WINDOW_STORAGE: u16 = 3;
 pub struct FrameStorage {
     pub frame: usize,
     pub env: Value,
-    pub slots: *mut crate::heap::EnvironmentSlots,
+    pub slots: *mut usize,
 }
 
 pub const KIND_SCRIPT: u8 = 1;

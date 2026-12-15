@@ -26,6 +26,7 @@ fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_g
         );
         assert!(matches!(stored, Step::Value(word) if word == value));
         assert_eq!(frame.log, [name]);
+        assert_eq!(frame.plan_reads.get(), 1);
     }
 }
 
