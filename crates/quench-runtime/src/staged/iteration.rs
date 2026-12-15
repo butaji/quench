@@ -272,6 +272,8 @@ mod tests {
     fn listed() -> (Heap, Value, Value) {
         let mut heap = Heap::new();
         let object = heap.alloc_object(Object::new(Value::NULL));
+        heap.register_property_shape(1, 1, None);
+        heap.register_property_shape(2, 2, Some((1, 1)));
         heap.property_add(object, Value::integer(1), 1);
         heap.property_add(object, Value::integer(2), 2);
         let snapshot = ArrayElements::from_slice(

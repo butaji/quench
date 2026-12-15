@@ -149,7 +149,7 @@ fn site_values_change_holes_not_the_trace() {
                 rep: Representation::Tagged,
             },
         ];
-        run(&mut trace, &ops, at, None, ()).expect("a load ends the read");
+        run(&mut trace, &ops, at, ()).expect("a load ends the read");
         trace
     };
     let (first, second) = (read(5, 1), read(6, 0));

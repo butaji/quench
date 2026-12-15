@@ -360,3 +360,13 @@ fn field_chain_observes_mutation_and_absence() {
         assert_eq!(actual, b"60000\n100000\n140000\n20000\n220000\n", "{flag:?}");
     }
 }
+
+/// The final expression supplies zero, one nil, several aliased values, or
+/// enough arguments to exceed the inline window. The callee mutates its alias.
+#[test]
+fn trailing_arguments_preserve_count_order_and_identity() {
+    for flag in [Some("--no-jit"), None, Some("--b-jit"), Some("--u-jit")] {
+        let (actual, _) = fixture_events(flag, "trailing_arguments.lua");
+        assert_eq!(actual, b"513500\t1000\n", "{flag:?}");
+    }
+}

@@ -1,5 +1,6 @@
 //! Staged property tests: stores.
 
+use quench_rows::Lattice;
 use super::*;
 
 #[test]
@@ -11,7 +12,7 @@ fn a_store_plan_chooses_the_adding_or_the_vm_store_and_stores_the_value_it_was_g
             store: plan,
         };
         let value = Value::integer(4).to_bits();
-        let mut frame = Host::new(0, &plans, vec![0, Value::integer(1).to_bits(), value]);
+        let mut frame = Host::new(&plans, vec![0, Value::integer(1).to_bits(), value]);
         let mut stage = crate::staged::tests::stage();
         let stored = property::property_step_of::<{ op_kind::SET_FIELD }, _, _>(
             &mut stage,

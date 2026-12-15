@@ -172,7 +172,6 @@ pub use array_proofs::{
 };
 mod cell;
 mod dependencies;
-#[quench_macros::test_visible]
 pub(crate) use dependencies::{
     FactStore, InternedChains, NO_INHERITED_LAYOUT, ProofKind,
 };

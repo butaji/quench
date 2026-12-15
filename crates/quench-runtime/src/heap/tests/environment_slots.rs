@@ -1,5 +1,6 @@
 //! Heap and collector tests: environment slots.
 
+use quench_rows::Lattice;
 use super::*;
 use crate::heap::mutation::Integrity;
 use crate::heap::{EnvironmentRead, EnvironmentRun};

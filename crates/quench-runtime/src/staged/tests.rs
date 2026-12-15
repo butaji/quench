@@ -19,7 +19,11 @@ pub(super) fn stage() -> Concrete {
         environments: crate::heap::EnvironmentRuns,
     }
     thread_local! { static EMPTY: Empty = Empty::default(); }
-    EMPTY.with(|a| Concrete::over(Arenas::of(&a.values, &a.extras, &a.elements, &a.environments)))
+    EMPTY.with(|a| {
+        Concrete::over(Arenas::of(
+            &a.values, 0, 0, &a.extras, &a.elements, &a.environments, 0, (0, 0, 0),
+        ))
+    })
 }
 
 /// The registers an allocation row reads from its window.

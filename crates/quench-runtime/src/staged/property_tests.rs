@@ -306,7 +306,7 @@ fn run(answers: bool, operation: Operation<u64, ()>) -> (Option<u64>, Vec<&'stat
         read: FieldPlan::Host { atom: 1, site: 2 },
         store: StorePlan::Add,
     };
-    let mut frame = Host::new(0, &plans, vec![Value::integer(1).to_bits(); 4]);
+    let mut frame = Host::new(&plans, vec![Value::integer(1).to_bits(); 4]);
     frame.answers = answers;
     let mut stage = crate::staged::tests::stage();
     // Bind the same row family as the decoder before evaluating the host plan.

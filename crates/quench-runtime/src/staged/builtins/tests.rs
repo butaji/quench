@@ -1,8 +1,5 @@
 use super::*;
-use crate::heap::{
-    ArrayElements, ELEMENT_RUN_STRIDE, ElementArena, NATIVE_ARRAY_LAYOUT as ARRAY,
-    NATIVE_OBJECT_LAYOUT as OBJECT,
-};
+use crate::heap::{ArrayElements, ELEMENT_RUN_STRIDE, ElementArena, NATIVE_ARRAY_LAYOUT as ARRAY};
 
 use crate::staged::tests::stage;
 
@@ -18,12 +15,11 @@ fn length_is_an_int32_word_up_to_int32_and_leaves_past_it() {
 }
 
 /// The backing of `elements` with room for `room` more values, and a record of a plain
-/// array whose meta word is `meta`, as `writable_backing` reads one.
+/// array as `writable_backing` reads one.
 fn backing_of(
     arena: &mut ElementArena,
     elements: &mut ArrayElements,
     room: usize,
-    meta: u32,
     record: &mut [u64],
 ) -> (Backing<u64>, u64) {
     let unique = elements.make_mut(arena);
@@ -33,7 +29,7 @@ fn backing_of(
     let header = arena.runs_base() as u64 + u64::from(run.raw()) * ELEMENT_RUN_STRIDE as u64;
     let record_address = record.as_mut_ptr() as u64;
     let mut stage = Concrete::new();
-    store_backing_pointers(&mut stage, record_address, u64::from(run.raw()), meta);
+    store_backing_pointers(&mut stage, record_address, u64::from(run.raw()));
     let values = header + crate::heap::ELEMENT_RUN_HEADER_BYTES as u64;
     let length = stage.load_u32(
         Region::Elements.mutable(),
@@ -61,7 +57,7 @@ fn push_appends_within_room_and_answers_the_new_length() {
     let mut elements =
         ArrayElements::from_slice(&mut arena, &[Value::integer(1), Value::number(0.5)]);
     let (mut record, mut s) = (record(), stage());
-    let (backing, capacity) = backing_of(&mut arena, &mut elements, 2, 0, &mut record);
+    let (backing, capacity) = backing_of(&mut arena, &mut elements, 2, &mut record);
     let pushed = array_push_one(&mut s, backing, capacity, Value::integer(9).to_bits(), ());
     assert_eq!(pushed, Some(Value::integer(3).to_bits()));
     assert_eq!(elements.len(&arena), 3);
@@ -72,24 +68,11 @@ fn push_appends_within_room_and_answers_the_new_length() {
 }
 
 #[test]
-fn push_on_a_frozen_or_full_backing_leaves_for_the_generic_path() {
+fn push_on_a_full_backing_leaves_for_the_generic_path() {
     let mut arena = ElementArena::default();
     let mut elements = ArrayElements::from_slice(&mut arena, &[Value::integer(1)]);
     let (mut record, mut s) = (record(), stage());
-    let (frozen, capacity) = backing_of(
-        &mut arena,
-        &mut elements,
-        2,
-        ARRAY.frozen_mask,
-        &mut record,
-    );
-    assert_eq!(
-        array_push_one(&mut s, frozen, capacity, Value::integer(9).to_bits(), ()),
-        None,
-        "frozen"
-    );
-    assert_eq!(elements.len(&arena), 1, "nothing was written");
-    let (open, _) = backing_of(&mut arena, &mut elements, 0, 0, &mut record);
+    let (open, _) = backing_of(&mut arena, &mut elements, 0, &mut record);
     let full = elements.len(&arena) as u64;
     assert_eq!(
         array_push_one(&mut s, open, full, Value::integer(9).to_bits(), ()),
@@ -108,12 +91,12 @@ fn pop_answers_undefined_when_empty_the_last_value_and_leaves_at_a_hole() {
         &[Value::integer(1), Value::number(0.5), Value::DELETED],
     );
     let mut record = record();
-    let (backing, _) = backing_of(&mut arena, &mut elements, 0, 0, &mut record);
+    let (backing, _) = backing_of(&mut arena, &mut elements, 0, &mut record);
     assert_eq!(array_pop(&mut s, backing, ()), None, "a hole leaves");
     assert_eq!(elements.len(&arena), 3);
     let mut elements =
         ArrayElements::from_slice(&mut arena, &[Value::integer(1), Value::number(0.5)]);
-    let (backing, _) = backing_of(&mut arena, &mut elements, 0, 0, &mut record);
+    let (backing, _) = backing_of(&mut arena, &mut elements, 0, &mut record);
     assert_eq!(
         array_pop(&mut s, backing, ()),
         Some(Value::number(0.5).to_bits())
@@ -125,12 +108,12 @@ fn pop_answers_undefined_when_empty_the_last_value_and_leaves_at_a_hole() {
         crate::staged::elements::from_values(crate::heap::ELEMENT_RUN_OTHERS_OFFSET),
     );
     assert_eq!(others, 0, "the double left the count of others");
-    let (backing, _) = backing_of(&mut arena, &mut elements, 0, 0, &mut record);
+    let (backing, _) = backing_of(&mut arena, &mut elements, 0, &mut record);
     assert_eq!(
         array_pop(&mut s, backing, ()),
         Some(Value::integer(1).to_bits())
     );
-    let (backing, _) = backing_of(&mut arena, &mut elements, 0, 0, &mut record);
+    let (backing, _) = backing_of(&mut arena, &mut elements, 0, &mut record);
     assert_eq!(
         array_pop(&mut s, backing, ()),
         Some(Value::UNDEFINED.to_bits()),
@@ -140,19 +123,29 @@ fn pop_answers_undefined_when_empty_the_last_value_and_leaves_at_a_hole() {
 }
 
 #[test]
-fn pop_on_a_frozen_backing_leaves_it_alone() {
-    let mut arena = ElementArena::default();
-    let mut elements = ArrayElements::from_slice(&mut arena, &[Value::integer(1)]);
-    let mut record = record();
-    let (backing, _) = backing_of(
-        &mut arena,
-        &mut elements,
-        0,
-        ARRAY.frozen_mask,
-        &mut record,
-    );
-    assert_eq!(array_pop(&mut stage(), backing, ()), None);
-    assert_eq!(elements.len(&arena), 1);
+fn frozen_and_non_extensible_arrays_lose_the_push_and_pop_proof() {
+    use crate::heap::mutation::Integrity;
+    use crate::test_host::TestHost;
+    use crate::vm::Vm;
+
+    let mut vm = Vm::new(TestHost::default());
+    for integrity in [Integrity::Frozen(true), Integrity::Extensible(false)] {
+        let mut elements =
+            ArrayElements::from_slice(&mut vm.heap.element_arena, &[Value::integer(1)]);
+        elements
+            .make_mut(&mut vm.heap.element_arena)
+            .reserve(&mut vm.heap.element_arena, 2);
+        let array = vm.heap.alloc_fresh_array(Value::NULL, elements);
+        assert!(vm.heap.holds_ordinary_elements(array));
+        vm.heap
+            .object_mutation(array)
+            .unwrap()
+            .set_integrity(integrity);
+        assert!(!vm.heap.holds_ordinary_elements(array));
+        assert_eq!(vm.array_push_dense(array, &[Value::integer(9)]), None);
+        assert_eq!(vm.array_pop_dense(array), None);
+        assert_eq!(vm.heap.array_values(array), Some(vec![Value::integer(1)]));
+    }
 }
 
 #[test]
@@ -187,32 +180,6 @@ fn a_store_of_a_reference_is_left_to_the_logging_heap() {
 }
 
 #[test]
-fn push_on_a_non_extensible_backing_leaves_for_the_generic_path() {
-    let mut arena = ElementArena::default();
-    let mut elements = ArrayElements::from_slice(&mut arena, &[Value::integer(1)]);
-    let mut record = record();
-    let (backing, capacity) = backing_of(
-        &mut arena,
-        &mut elements,
-        2,
-        crate::value_vec::VALUE_VEC_INTEGRITY_BITS & !ARRAY.frozen_mask,
-        &mut record,
-    );
-    assert_eq!(
-        array_push_one(
-            &mut stage(),
-            backing,
-            capacity,
-            Value::integer(9).to_bits(),
-            ()
-        ),
-        None
-    );
-    assert_eq!(array_pop(&mut stage(), backing, ()), None);
-    assert_eq!(elements.len(&arena), 1, "nothing was written");
-}
-
-#[test]
 fn is_integral_takes_integers_and_leaves_fractions_nan_and_infinities() {
     for (value, expected) in [
         (Value::integer(0), true),
@@ -237,20 +204,12 @@ fn is_integral_takes_integers_and_leaves_fractions_nan_and_infinities() {
     }
 }
 
-/// Without extras, the object's payload word is the backing's run id, and its shape word names
-/// the layout of `meta`.
-fn store_backing_pointers(stage: &mut Concrete, record_address: u64, run: u64, meta: u32) {
+/// Without extras, the object's payload word is the backing's run id.
+fn store_backing_pointers(stage: &mut Concrete, record_address: u64, run: u64) {
     stage.store_u64(
         Region::Payload.mutable(),
         record_address,
         ARRAY.elements_offset as i32,
         run,
-    );
-    let layout = crate::heap::layouts::intern(u64::from(meta) << u32::BITS);
-    stage.store_u32(
-        Region::ShapeWord.mutable(),
-        record_address,
-        (ARRAY.object_offset + OBJECT.layout_offset) as i32,
-        u64::from(layout),
     );
 }

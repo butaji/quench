@@ -131,7 +131,7 @@ fn an_instanceof_with_a_stable_prototype_walks_the_chain_by_words() {
     ] {
         let mut frame = Probe::of(&[value, Value::NULL]);
         frame.prototype = Some(World::link(prototype));
-        let step = run(&mut frame, Comparison::Instanceof, true);
+        let step = run_in(&world.heap, &mut frame, Comparison::Instanceof, true);
         assert!(
             matches!(step, Step::Control(edge) if edge == if holds { Edge::Following } else { Edge::Target }),
             "{value:?} {prototype:?}"
@@ -141,7 +141,7 @@ fn an_instanceof_with_a_stable_prototype_walks_the_chain_by_words() {
     assert_cells_are_the_vms_decision(&world);
     let mut frame = Probe::of(&[leaf, Value::NULL]);
     frame.answer = Some(false);
-    run(&mut frame, Comparison::Instanceof, true);
+    run_in(&world.heap, &mut frame, Comparison::Instanceof, true);
     assert_eq!(frame.calls.len(), 1, "no Stable fact is the VM's decision");
 }
 
@@ -152,7 +152,7 @@ fn assert_cells_are_the_vms_decision(world: &World) {
         let mut frame = Probe::of(&[cell, Value::NULL]);
         frame.prototype = Some(World::link(root));
         frame.answer = Some(answer);
-        let step = run(&mut frame, Comparison::Instanceof, true);
+        let step = run_in(&world.heap, &mut frame, Comparison::Instanceof, true);
         assert!(
             matches!(step, Step::Control(edge) if edge == if answer { Edge::Following } else { Edge::Target })
         );
