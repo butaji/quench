@@ -77,16 +77,6 @@ impl Vm {
         Some((layout, shape))
     }
 
-    /// The operands of prototype hint `index` for a read of `atom` (`IcOp::Held`): its guard
-    /// word and its value's bits; `None` where no hint of that atom is held. A retired hint
-    /// has its value cleared, so the read needs no validity flag.
-    #[inline(always)]
-    pub fn holder_hint_operands(&self, index: u16, atom: Atom) -> Option<(u64, u64)> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.atom == atom).then(|| (hint.guard, hint.value.to_bits()))
-        })
-    }
-
     /// `holder_hint_hit` of the object part `receiver` (`hinted_receiver`).
     #[inline(always)]
     fn holder_hint_hit_in(
@@ -99,50 +89,6 @@ impl Vm {
             (hint.atom == atom)
                 .then(|| crate::staged::holder::concrete_holder_read(receiver, hint.guard, hint.value))
                 .flatten()
-        })
-    }
-
-    /// Keep the primary hint while it is live. Update only the first free or
-    /// invalidated arm, leaving the record unchanged on exhaustion.
-    pub fn hold_holder_arm(
-        &mut self,
-        mode: u64,
-        atom: Atom,
-        object: Value,
-        value: Value,
-    ) -> Option<u64> {
-        let (shift, owned) = holder_arms(mode)
-            .find(|(_, arm)| arm.is_none_or(|index| !self.holder_hint_live(index)))?;
-        let index = self.hold_holder_hint(owned, atom, object, value, u16::MAX - 1)?;
-        let mask = u64::from(u16::MAX) << shift;
-        Some((mode & !mask) | (u64::from(index + 1) << shift))
-    }
-
-    /// Whether the holder hint `index` is still held (its cell has not been emptied).
-    #[inline]
-    pub fn holder_hint_live(&self, index: u16) -> bool {
-        self.field
-            .holder_hints
-            .holder
-            .get(usize::from(index))
-            .is_some_and(|hint| hint.is_held())
-    }
-
-    /// The operand of string hint `index` for a read of `atom` (`IcOp::HeldString`): its value's
-    /// bits; `None` where no `String.prototype` hint of that atom is held.
-    #[inline(always)]
-    pub fn string_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.holder == self.proto.string && hint.atom == atom).then(|| hint.value.to_bits())
-        })
-    }
-
-    /// The operand of number hint `index` for a read of `atom` (`IcOp::HeldNumber`): its value's
-    /// bits; `None` where no `Number.prototype` hint of that atom is held.
-    #[inline(always)]
-    pub fn number_hint_operands(&self, index: u16, atom: Atom) -> Option<u64> {
-        read_hint(&self.field.holder_hints.holder, index, |hint| {
-            (hint.holder == self.proto.number && hint.atom == atom).then(|| hint.value.to_bits())
         })
     }
 

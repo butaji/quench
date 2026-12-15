@@ -135,16 +135,6 @@ impl ProgramStore {
             update_js_jit_counters(counters, parameter_count);
         }
     }
-
-    pub fn record_js_jit_native_entry(&mut self, id: ProgramId, function: u32) {
-        if let Some(counters) = self
-            .js_jit_diagnostics
-            .as_mut()
-            .and_then(|diagnostics| diagnostics.get_mut(&(id.raw(), function)))
-        {
-            counters.native_entries = counters.native_entries.saturating_add(1);
-        }
-    }
 }
 
 fn update_js_jit_counters(counters: &mut JsJitCounters, parameter_count: u16) {
