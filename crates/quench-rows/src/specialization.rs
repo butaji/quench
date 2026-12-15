@@ -3,7 +3,7 @@
 //! forms, its inline caches, the b-jit, the u-jit and AOT all read a site's `Specialization`; none keeps its own
 //! feedback, memo or site table. `observe` is the only constructor: it stamps a fact an edge proved (`prove_site`)
 //! with the registry's current generation, so a specialization is a proof, a snapshot is built from
-//! specializations (`Specialization::proof`), and a change to its dependency retires every entry built on it.
+//! specializations (`Snapshot::single`), and a change to its dependency retires every entry built on it.
 //! The site facts themselves (`SiteFact`, `Observed`) are quench-edge's, re-exported here.
 
 pub use quench_edge::{Observed, SiteFact};
@@ -12,7 +12,6 @@ use crate::binding::{Dep, Proven, Stamp};
 use crate::guard::{Assumes, Discharge};
 use crate::region::Instr;
 use crate::registry::Registry;
-use crate::snapshot::Proof;
 
 /// A site: what a specialization is about. An instruction of a function, or an inline-cache site of a program (the
 /// per-program cache index a field cache and the b-jit's decoder key loads by, shared by every function that runs it).
@@ -37,50 +36,51 @@ impl From<Instr> for Site {
     }
 }
 
-/// A site's proven fact and the stamp it rests on. No public constructor: `observe` makes it.
+/// A site and its one stamped fact. Only an edge observation can project a cacheable specialization.
+/// Copying the cache entry never copies the linear evidence needed for a rewrite.
 ///
 /// ```compile_fail,E0451
 /// use quench_rows::specialization::{SiteFact, Specialization};
-/// let _ = Specialization { site: todo!(), fact: SiteFact::Shape(1), proof: todo!() };
+/// let _ = Specialization { site: todo!(), fact: SiteFact::Shape(1), stamp: todo!() };
 /// ```
-#[derive(Debug, PartialEq, Eq)]
-pub struct Specialization {
+///
+/// ```compile_fail,E0599
+/// use quench_rows::{Specialization, guard::{Cons, Nil, Shape}};
+/// fn rewrite(cached: Specialization) { cached.discharge::<Cons<Shape, Nil>>(); }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Specialization<F = SiteFact> {
     site: Site,
-    fact: SiteFact,
-    proof: Proof,
+    fact: F,
+    stamp: Stamp,
 }
 
-impl Specialization {
+impl<F> Specialization<F> {
     pub const fn site(&self) -> Site {
         self.site
     }
+    pub const fn stamp(&self) -> Stamp {
+        self.stamp
+    }
+}
+
+impl Specialization {
     pub const fn fact(&self) -> SiteFact {
         self.fact
     }
-    /// The proof a snapshot carries: the fact and the stamp `install` checks.
-    pub const fn proof(&self) -> &Proof {
-        &self.proof
-    }
-    pub fn stamp(&self) -> Stamp {
-        self.proof.stamp()
-    }
 }
 
-/// A site's observation: its specialization and the proof the fact rests on. The rewrites the fact licenses take
-/// their token from that proof (`discharge`), so the edge's check is read once and never re-derived.
-pub struct Observation {
-    specialization: Specialization,
-    proof: Proven<SiteFact>,
-}
+/// A checked site before projection. Its edge proof retains the subject for guard discharge.
+pub type Observation = Specialization<Proven<SiteFact>>;
 
 impl Observation {
-    pub const fn specialization(&self) -> &Specialization {
-        &self.specialization
+    pub fn specialization(&self) -> Specialization {
+        Specialization { site: self.site, fact: *self.fact.fact(), stamp: self.stamp }
     }
 
     /// The token of a rewrite that assumes the facts `N`, where the observed proof discharges them (`Discharge`).
     pub fn discharge<N: Discharge>(&self) -> Option<Assumes<N>> {
-        N::discharge(std::slice::from_ref(&self.proof))
+        N::discharge(std::slice::from_ref(&self.fact))
     }
 }
 
@@ -92,17 +92,12 @@ pub fn observe(
     dependency: Dep,
     proven: Proven<SiteFact>,
 ) -> Option<Observation> {
-    let fact = *proven.fact();
-    // A fact its image cannot name (`SiteFact::id`) is not proven: no specialization is made of it.
-    fact.id()?;
-    let stamp = Stamp {
-        dependency,
-        generation: registry.generation(dependency),
-    };
-    let proof = Proof::new(&proven, stamp);
+    // Only facts the residual image can name are eligible.
+    proven.fact().id()?;
     Some(Observation {
-        specialization: Specialization { site: site.into(), fact, proof },
-        proof: proven,
+        site: site.into(),
+        fact: proven,
+        stamp: Stamp::at(dependency, registry),
     })
 }
 

@@ -228,12 +228,12 @@ impl Stamp {
     }
 }
 
-/// Keys and live entries keep one dependency inline. Group storage preserves the
+/// Keys, entries and snapshots keep one stamp or proof inline. Group storage preserves the
 /// producer's order, since only key construction requests canonical set order.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub(crate) enum Evidence {
-    One(Stamp),
-    Group(Box<[Stamp]>),
+pub(crate) enum Evidence<T = Stamp> {
+    One(T),
+    Group(Box<[T]>),
 }
 
 impl Evidence {
@@ -243,11 +243,13 @@ impl Evidence {
             _ => Self::Group(stamps.into_owned().into_boxed_slice()),
         }
     }
+}
 
-    pub(crate) fn stamps(&self) -> &[Stamp] {
+impl<T> Evidence<T> {
+    pub(crate) fn as_slice(&self) -> &[T] {
         match self {
-            Self::One(stamp) => std::slice::from_ref(stamp),
-            Self::Group(stamps) => stamps,
+            Self::One(item) => std::slice::from_ref(item),
+            Self::Group(items) => items,
         }
     }
 }

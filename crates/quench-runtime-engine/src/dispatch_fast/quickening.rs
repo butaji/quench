@@ -72,7 +72,7 @@ impl<'s> SiteEdge<'s> {
         observation: &Observation,
     ) -> Option<LaneRow> {
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
-        self.specializations.borrow_mut().install(observation.specialization(), leaf, |request, snapshot| {
+        self.specializations.borrow_mut().install(&observation.specialization(), leaf, |request, snapshot| {
             specialize(request, snapshot, &mut Quickening { candidate, claim: None })
         })
     }
@@ -90,7 +90,7 @@ impl<'s> SiteEdge<'s> {
         let fact = SiteFact::Decoded.id()?;
         let leaf = RowRef::new(op, u16::from(acc) << ACC_SHIFT | u16::from(operand));
         let claim = GuardedLeaf { fact, leaf };
-        self.specializations.borrow_mut().install(observation.specialization(), leaf, |request, snapshot| {
+        self.specializations.borrow_mut().install(&observation.specialization(), leaf, |request, snapshot| {
             specialize(request, snapshot, &mut Quickening { candidate, claim: Some(claim) })
         })
     }
@@ -249,7 +249,7 @@ impl FieldSite {
         let Some(observation) = edge.observe(self.pc, dependency, fact, seen) else {
             return false;
         };
-        vm.specializations().borrow_mut().publish_fact(observation.specialization())
+        vm.specializations().borrow_mut().publish_fact(&observation.specialization())
     }
 }
 

@@ -269,7 +269,7 @@ impl Vm {
                 Dep::shape(shape),
                 (SiteFact::Shape(shape), Observed::Shape(shape)),
             )
-            .map(|observation| *observation.specialization())
+            .map(|observation| observation.specialization())
     }
 
     /// The type `slot` of `shape` holds where a reader may take its words as tagged values, which
