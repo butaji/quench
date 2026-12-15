@@ -61,22 +61,6 @@ impl Heap {
         }
     }
 
-    /// Marks a symbol, which holds no edges, and tells the ephemerons it keys that it is marked.
-    pub(super) fn mark_symbol<R>(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        // A symbol holds no edges: marking it is the whole visit, and a weak key's ephemeron
-        // is told that it is marked.
-        if self.symbol_records.mark(record_id) {
-            self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-        }
-    }
-
     /// Marks an await state and its roots.
     pub(super) fn mark_await<R>(&mut self, record_id: RecordId, ctx: &mut MarkCtx<'_, '_, R>)
     where

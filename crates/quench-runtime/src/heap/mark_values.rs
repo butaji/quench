@@ -139,12 +139,12 @@ impl Heap {
         R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
     {
         match reference {
-            HeapReference::IteratorRecord(id) => self.mark_iterator(value, id, ctx),
+            HeapReference::IteratorRecord(_)
+            | HeapReference::V128Record(_)
+            | HeapReference::SymbolRecord(_) => trace_walk::trace_kind(self, value, reference, ctx),
             HeapReference::CollectionRecord(id) => self.mark_collection(value, id, ctx),
-            HeapReference::V128Record(id) => self.mark_vector(id),
             HeapReference::EnvironmentRecord(id) => self.mark_environment(value, id, ctx),
             HeapReference::WasmGcRecord(id) => self.mark_wasm_gc(value, id, ctx),
-            HeapReference::SymbolRecord(id) => self.mark_symbol(value, id, ctx),
             HeapReference::AwaitRecord(id) => self.mark_await(id, ctx),
             HeapReference::PromiseRecord(id) => self.mark_promise(value, id, ctx),
             HeapReference::LegacySlot(index) => self.mark_legacy_cell(value, index, ctx),
@@ -155,35 +155,6 @@ impl Heap {
                 unreachable!("mark_value visits objects, arrays, functions and strings inline")
             }
         }
-    }
-
-    /// Marks a direct iterator, with its object children and edges (`mark_rare_value`).
-    pub(super) fn mark_iterator<R>(
-        &mut self,
-        value: Value,
-        record_id: RecordId,
-        ctx: &mut MarkCtx<'_, '_, R>,
-    ) where
-        R: FnMut(GcTraceKind, Value, u32, bool, &mut Vec<Value>),
-    {
-        if !self.iterator_records.mark(record_id) {
-            return;
-        }
-        // SAFETY: a direct iterator Value names an initialized record.
-        let iterator = unsafe { self.iterator_records.get_live(record_id) };
-        Self::object_children(
-            value,
-            &iterator.object,
-            &self.properties,
-            &self.extras_arena,
-            &self.element_arena,
-            ctx.work,
-            ctx.object_roots,
-            ctx.trace_kind,
-            &mut ctx.last_proto,
-        );
-        Self::iterator_edges(iterator, &self.iterator_helpers, &self.generators, ctx.work);
-        self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
     }
 
     /// Marks a direct collection, with its object children and entries (`mark_rare_value`).
@@ -213,11 +184,5 @@ impl Heap {
         );
         Self::collection_edges(self.collection_arenas.reader(), collection, ctx.work);
         self.notify_ephemerons_marked(value, None, ctx.ephemerons, ctx.work);
-    }
-
-    /// Marks a direct vector: it holds no heap edges, so marking it is the whole visit.
-    pub(super) fn mark_vector(&mut self, record_id: RecordId) {
-        // A vector holds no heap edges: marking it is the whole visit.
-        if self.v128_records.mark(record_id) {}
     }
 }

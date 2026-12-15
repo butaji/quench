@@ -147,6 +147,7 @@ mod maintenance;
 mod reset;
 mod sparse;
 mod sweep;
+mod trace_walk;
 mod tracing_children;
 pub(crate) use dense_growth::dense_write_gap_limit;
 mod store_gate;
