@@ -1,5 +1,6 @@
 //! The default controller: its queue, its pulls and close, enqueue and error, and the stream algorithms it runs.
 
+use super::queue_sizes::{desired, dequeue, enqueue_with_size, queue_length, reset_queue};
 use super::*;
 
 /// `setupReadableStreamDefaultController`: `start` runs the start algorithm on the
@@ -98,7 +99,7 @@ pub(crate) fn desired_size(
         State::Errored => None,
         State::Closed => Some(0.0),
         State::Readable => {
-            Some(num(c, controller, HIGH_WATER_MARK)? - num(c, controller, QUEUE_SIZE)?)
+            Some(desired(c, controller)?)
         }
     })
 }
@@ -115,54 +116,6 @@ fn clear_algorithms(c: &mut Context<'_>, controller: RootId) -> Done {
         put(c, controller, name, undefined)?;
     }
     Ok(())
-}
-
-/// `resetQueue(controller)`.
-pub(crate) fn reset_queue(c: &mut Context<'_>, controller: RootId) -> Done {
-    let queue = list::new(c)?;
-    put(c, controller, QUEUE, queue)?;
-    put_num(c, controller, QUEUE_SIZE, 0.0)
-}
-
-/// `enqueueValueWithSize(controller, value, size)`.
-pub(crate) fn enqueue_with_size(
-    c: &mut Context<'_>,
-    controller: RootId,
-    value: RootId,
-    size: RootId,
-) -> Done {
-    let number = c.to_number(size)?;
-    if number.is_nan() || number < 0.0 || number == f64::INFINITY {
-        let size = c.number(number);
-        return Err(throw(c, WebError::ArgValueRange("size", size)));
-    }
-    let size = c.number(number);
-    let entry = record(c, &[VALUE, SIZE], &[value, size])?;
-    let queue = get(c, controller, QUEUE)?;
-    list::push(c, queue, entry)?;
-    let total = num(c, controller, QUEUE_SIZE)?;
-    put_num(c, controller, QUEUE_SIZE, total + number)
-}
-
-/// `dequeueValue(controller)`.
-pub(crate) fn dequeue(c: &mut Context<'_>, controller: RootId) -> Outcome {
-    let queue = get(c, controller, QUEUE)?;
-    let entry = list::shift(c, queue)?;
-    let size = num(c, entry, SIZE)?;
-    let total = num(c, controller, QUEUE_SIZE)?;
-    put_num(c, controller, QUEUE_SIZE, (total - size).max(0.0))?;
-    get(c, entry, VALUE)
-}
-
-pub(crate) fn peek(c: &mut Context<'_>, controller: RootId) -> Outcome {
-    let queue = get(c, controller, QUEUE)?;
-    let entry = list::peek(c, queue)?;
-    get(c, entry, VALUE)
-}
-
-pub(crate) fn queue_length(c: &mut Context<'_>, controller: RootId) -> Result<usize, RootedError> {
-    let queue = get(c, controller, QUEUE)?;
-    list::len(c, queue)
 }
 
 /// `readableStreamDefaultControllerClose(controller)`.

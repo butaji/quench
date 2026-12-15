@@ -328,7 +328,7 @@ pub(super) fn writer_desired_size(c: &mut Context<'_>, writer: RootId) -> Outcom
         State::Closed => Ok(c.number(0.0)),
         State::Writable => {
             let controller = get(c, stream, CONTROLLER)?;
-            let size = desired_size(c, controller)?;
+            let size = desired(c, controller)?;
             Ok(c.number(size))
         }
     }
