@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::modules::event_target_shared_vm::{
-    Accessor, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown, install_members,
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown,
+    install_members,
 };
 
 /// `Channel.prototype` members in Node's order; `hasSubscribers` answers the captured
@@ -45,6 +46,7 @@ const CHANNEL_MEMBERS: [Member; 7] = [
         getter: marked_operation!("diagnosticsChannelHasSubscribers"),
         setter: None,
         data: MethodData::Capture(0),
+        naming: AccessorName::Keyed,
     }),
     Member::Method(
         Method::named(
@@ -102,6 +104,7 @@ const ACTIVE_CHANNEL_MEMBERS: [Member; 7] = [
         getter: marked_operation!("diagnosticsChannelHasSubscribers"),
         setter: None,
         data: MethodData::Capture(0),
+        naming: AccessorName::Keyed,
     }),
     Member::Method(
         Method::named(
@@ -128,6 +131,7 @@ const TRACING_MEMBERS: [Member; 6] = [
         getter: marked_operation!("diagnosticsTracingHasSubscribers"),
         setter: None,
         data: MethodData::Capture(0),
+        naming: AccessorName::Keyed,
     }),
     Member::Method(
         Method::named(
@@ -344,13 +348,11 @@ fn channel_classes(c: &mut Context<'_>, api: RootId) -> Result<RootId, RootedErr
     install_members(
         c,
         channel_class,
-        &[Member::Method(
-            Method::keyed(
-                Key::Symbol(WellKnown::HasInstance),
-                crate::host::shared_vm::marked_operation!("diagnosticsChannelHasInstance"),
-                MethodData::Plain,
-            ),
-        )],
+        &[Member::Method(Method::keyed(
+            Key::Symbol(WellKnown::HasInstance),
+            crate::host::shared_vm::marked_operation!("diagnosticsChannelHasInstance"),
+            MethodData::Plain,
+        ))],
         Attrs::HIDDEN,
         &[],
     )?;
@@ -375,7 +377,13 @@ fn tracing_class(c: &mut Context<'_>, api: RootId) -> Result<(), RootedError> {
     )?;
     let tracing_prototype = get(c, tracing_class, "prototype")?;
     let undefined = c.undefined();
-    install_members(c, tracing_prototype, &TRACING_MEMBERS, Attrs::HIDDEN, &[undefined])?;
+    install_members(
+        c,
+        tracing_prototype,
+        &TRACING_MEMBERS,
+        Attrs::HIDDEN,
+        &[undefined],
+    )?;
     put(c, api, api::TRACING_CLASS, tracing_class)
 }
 

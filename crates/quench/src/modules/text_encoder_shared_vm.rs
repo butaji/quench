@@ -1,7 +1,8 @@
 //! WHATWG TextEncoder over the runtime's UTF-16 strings and byte views.
 
 use crate::modules::event_target_shared_vm::{
-    Accessor, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown, install_members,
+    Accessor, AccessorName, Attrs, DataValue, Key, Member, Method, MethodData, WellKnown,
+    install_members,
 };
 use crate::modules::js::Context;
 use quench_runtime::{BuiltinBrand, RootId, RootedError, ValueType};
@@ -40,6 +41,7 @@ const ENCODING_MEMBERS: [Member; 3] = [
         getter: crate::host::shared_vm::marked_operation!("textEncoderEncoding"),
         setter: None,
         data: MethodData::Capture(0),
+        naming: AccessorName::Keyed,
     }),
     Member::Method(Method::named(
         "encode",

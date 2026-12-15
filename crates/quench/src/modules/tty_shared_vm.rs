@@ -3,6 +3,10 @@
 //! cursor helpers.
 
 use super::stream_shared_vm::{inherit, put_bool};
+use crate::host::shared_vm::MarkedOperation;
+use crate::modules::event_target_shared_vm::{
+    Attrs, DataValue, FunctionName, Key, Member, Method, MethodData, install_members,
+};
 use crate::modules::js::node_state;
 use crate::modules::js::{Context, Outcome, arg, call_method, get, is_undefined, put};
 use quench_runtime::{NativeContext, RootId, RootedError, Value};
@@ -154,8 +158,7 @@ fn init_failed(c: &mut Context<'_>) -> RootedError {
             crate::modules::codes::TTY_INIT_FAILED,
         )?;
         let name = c.string_rooted("SystemError");
-        let key = c.string_rooted("name");
-        c.define_data_property_rooted(error, key, name, true, false, true)?;
+        install_members(c, error, &ERROR_NAME, Attrs::HIDDEN, &[name])?;
         let info = c.object_rooted()?;
         let errno = c.number(f64::from(errno));
         put(c, info, "errno", errno)?;
@@ -247,20 +250,9 @@ pub(crate) fn write_stream(c: &mut Context<'_>, this: RootId, args: &[RootId]) -
 /// The cursor helpers, each `readline`'s function of that name.
 const CURSOR_HELPERS: [&str; 4] = ["cursorTo", "moveCursor", "clearLine", "clearScreenDown"];
 
-fn method(
-    c: &mut Context<'_>,
-    target: RootId,
-    name: &str,
-    operation: quench_runtime::HostFunctionId,
-    data: Option<RootId>,
-) -> Result<(), RootedError> {
-    let function = match data {
-        Some(data) => c.host_function_named_with_data(operation, "", data)?,
-        None => c.host_function_named(operation, "")?,
-    };
-    let key = c.string_rooted(name);
-    c.define_data_property_rooted(target, key, function, true, true, true)?;
-    Ok(())
+/// A method named by the empty string, as these terminal methods are named.
+const fn nameless(name: &'static str, op: MarkedOperation, data: MethodData) -> Member {
+    Member::Method(Method::named(name, op, data).with_function_name(FunctionName::Empty))
 }
 
 fn class(
@@ -276,76 +268,93 @@ fn class(
     Ok(constructor)
 }
 
+/// The `name` a `SystemError` carries: writable and configurable, not enumerable.
+const ERROR_NAME: [Member; 1] = [Member::Data(Key::Name("name"), DataValue::Capture(0))];
+
+/// `ReadStream.prototype.setRawMode`.
+const READ_METHODS: [Member; 1] = [nameless(
+    "setRawMode",
+    crate::host::shared_vm::marked_operation!("ttySetRawMode"),
+    MethodData::Plain,
+)];
+
+/// `ReadStream.prototype._read`, the pump, which is not enumerable.
+const READ_PUMP: [Member; 1] = [Member::method(
+    "_read",
+    crate::host::shared_vm::marked_operation!("ttyRead"),
+    MethodData::Plain,
+)];
+
+/// `WriteStream.prototype`'s `isTTY` and color depth and color count helpers.
+const WRITE_FLAG_AND_COLORS: [Member; 4] = [
+    Member::Data(Key::Name("isTTY"), DataValue::Boolean(true)),
+    nameless(
+        "getColorDepth",
+        crate::host::shared_vm::marked_operation!("ttyGetColorDepth"),
+        MethodData::Plain,
+    ),
+    nameless(
+        "hasColors",
+        crate::host::shared_vm::marked_operation!("ttyHasColors"),
+        MethodData::Plain,
+    ),
+    nameless(
+        "_refreshSize",
+        crate::host::shared_vm::marked_operation!("ttyRefreshSize"),
+        MethodData::Plain,
+    ),
+];
+
+/// `WriteStream.prototype.getWindowSize`.
+const WINDOW_SIZE: [Member; 1] = [nameless(
+    "getWindowSize",
+    crate::host::shared_vm::marked_operation!("ttyGetWindowSize"),
+    MethodData::Plain,
+)];
+
+/// `WriteStream.prototype._write`, the pump, which is not enumerable.
+const WRITE_PUMP: [Member; 1] = [Member::method(
+    "_write",
+    crate::host::shared_vm::marked_operation!("ttyWrite"),
+    MethodData::Plain,
+)];
+
 /// The `ReadStream` prototype: `setRawMode` and the `_read` pump.
 fn install_read_prototype(c: &mut Context<'_>, read_class: RootId) -> Result<(), RootedError> {
     let read_prototype = get(c, read_class, "prototype")?;
-    method(
-        c,
-        read_prototype,
-        "setRawMode",
-        crate::host::shared_vm::operation!("ttySetRawMode"),
-        None,
-    )?;
-    let key = c.string_rooted("_read");
-    let reader = c.host_function_named(crate::host::shared_vm::operation!("ttyRead"), "_read")?;
-    c.define_data_property_rooted(read_prototype, key, reader, true, false, true)?;
-    Ok(())
+    install_members(c, read_prototype, &READ_METHODS, Attrs::ENUMERABLE, &[])?;
+    install_members(c, read_prototype, &READ_PUMP, Attrs::HIDDEN, &[])
 }
 
-/// Each cursor helper, bound to its name, on the `WriteStream` prototype.
+/// Each cursor helper, named by the empty string and bound to its own name, on the
+/// `WriteStream` prototype.
 fn install_cursor_helpers(c: &mut Context<'_>, target: RootId) -> Result<(), RootedError> {
-    for name in CURSOR_HELPERS {
-        let data = c.string_rooted(name);
-        method(
-            c,
-            target,
-            name,
-            crate::host::shared_vm::operation!("ttyCursorHelper"),
-            Some(data),
-        )?;
-    }
-    Ok(())
+    let helpers: Vec<Member> = CURSOR_HELPERS
+        .into_iter()
+        .map(|name| {
+            nameless(
+                name,
+                crate::host::shared_vm::marked_operation!("ttyCursorHelper"),
+                MethodData::Text(name),
+            )
+        })
+        .collect();
+    install_members(c, target, &helpers, Attrs::ENUMERABLE, &[])
 }
 
 /// The `WriteStream` prototype: `isTTY`, the color, size and cursor helpers, and `_write`.
 fn install_write_prototype(c: &mut Context<'_>, write_class: RootId) -> Result<(), RootedError> {
     let write_prototype = get(c, write_class, "prototype")?;
-    let yes = c.boolean(true);
-    let key = c.string_rooted("isTTY");
-    c.define_data_property_rooted(write_prototype, key, yes, true, true, true)?;
-    method(
+    install_members(
         c,
         write_prototype,
-        "getColorDepth",
-        crate::host::shared_vm::operation!("ttyGetColorDepth"),
-        None,
-    )?;
-    method(
-        c,
-        write_prototype,
-        "hasColors",
-        crate::host::shared_vm::operation!("ttyHasColors"),
-        None,
-    )?;
-    method(
-        c,
-        write_prototype,
-        "_refreshSize",
-        crate::host::shared_vm::operation!("ttyRefreshSize"),
-        None,
+        &WRITE_FLAG_AND_COLORS,
+        Attrs::ENUMERABLE,
+        &[],
     )?;
     install_cursor_helpers(c, write_prototype)?;
-    method(
-        c,
-        write_prototype,
-        "getWindowSize",
-        crate::host::shared_vm::operation!("ttyGetWindowSize"),
-        None,
-    )?;
-    let key = c.string_rooted("_write");
-    let writer = c.host_function_named(crate::host::shared_vm::operation!("ttyWrite"), "_write")?;
-    c.define_data_property_rooted(write_prototype, key, writer, true, false, true)?;
-    Ok(())
+    install_members(c, write_prototype, &WINDOW_SIZE, Attrs::ENUMERABLE, &[])?;
+    install_members(c, write_prototype, &WRITE_PUMP, Attrs::HIDDEN, &[])
 }
 
 /// Creates the `ReadStream` and `WriteStream` classes over `Duplex`, with their prototypes installed.
@@ -368,6 +377,17 @@ fn stream_classes(c: &mut Context<'_>) -> Result<(RootId, RootId), RootedError> 
     Ok((read_class, write_class))
 }
 
+/// `tty`'s exports in Node's order: `isatty`, then the classes, which are the captured values.
+const MODULE_MEMBERS: [Member; 3] = [
+    Member::method(
+        "isatty",
+        crate::host::shared_vm::marked_operation!("ttyIsatty"),
+        MethodData::Plain,
+    ),
+    Member::Data(Key::Name("ReadStream"), DataValue::Capture(0)),
+    Member::Data(Key::Name("WriteStream"), DataValue::Capture(1)),
+];
+
 pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     let shared = node_state(c);
     if let Some(module) = shared
@@ -381,16 +401,13 @@ pub(crate) fn module(c: &mut Context<'_>) -> Outcome {
     }
     let (read_class, write_class) = stream_classes(c)?;
     let module = c.object_rooted()?;
-    let isatty =
-        c.host_function_named(crate::host::shared_vm::operation!("ttyIsatty"), "isatty")?;
-    for (name, value) in [
-        ("isatty", isatty),
-        ("ReadStream", read_class),
-        ("WriteStream", write_class),
-    ] {
-        let key = c.string_rooted(name);
-        c.define_data_property_rooted(module, key, value, true, true, true)?;
-    }
+    install_members(
+        c,
+        module,
+        &MODULE_MEMBERS,
+        Attrs::ENUMERABLE,
+        &[read_class, write_class],
+    )?;
     let retained = c.retain(module)?;
     shared
         .borrow_mut()

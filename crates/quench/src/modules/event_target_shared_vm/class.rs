@@ -81,21 +81,49 @@ impl WellKnown {
     }
 }
 
-/// The key of a member: a string name or a well-known symbol.
+/// The key of a member: a string name, a well-known symbol, or a property key the installer
+/// holds as a value.
 #[derive(Clone, Copy)]
 pub(in crate::modules) enum Key {
     Name(&'static str),
     Symbol(WellKnown),
+    /// A rooted key, such as one of another object's own keys. Its function name is its text.
+    Rooted(RootId),
 }
 
 impl Key {
     /// The name a function defined under this key carries.
-    fn function_name(self) -> String {
+    fn function_name(self, c: &mut Context<'_>) -> Result<String, RootedError> {
         match self {
-            Self::Name(name) => name.to_owned(),
-            Self::Symbol(symbol) => symbol.function_name().to_owned(),
+            Self::Name(name) => Ok(name.to_owned()),
+            Self::Symbol(symbol) => Ok(symbol.function_name().to_owned()),
+            Self::Rooted(key) => c
+                .string_text(key)?
+                .ok_or_else(|| RootedError::host("a method key is not a string")),
         }
     }
+}
+
+/// The name a method's function carries.
+#[derive(Clone, Copy)]
+pub(in crate::modules) enum FunctionName {
+    /// The name of the member's key.
+    Key,
+    /// The empty name.
+    Empty,
+    /// This name, whatever the key is.
+    Exact(&'static str),
+}
+
+/// The names an accessor's getter and setter carry.
+#[derive(Clone, Copy)]
+pub(in crate::modules) enum AccessorName {
+    /// `get key` and `set key`, as class accessors are named.
+    Keyed,
+    /// `get` and `set`, with no key.
+    Bare,
+    /// This name for both the getter and the setter.
+    Exact(&'static str),
 }
 
 /// The function data of a method member.
@@ -111,11 +139,12 @@ pub(in crate::modules) enum MethodData {
     Capture(usize),
 }
 
-/// A method member: its key, name, operation, function data and, when given, the `length`
-/// its function reports in place of the operation's own.
+/// A method member: its key, function name, operation, function data and, when given, the
+/// `length` its function reports in place of the operation's own.
 #[derive(Clone, Copy)]
 pub(in crate::modules) struct Method {
     key: Key,
+    name: FunctionName,
     op: MarkedOperation,
     data: MethodData,
     length: Option<u8>,
@@ -126,6 +155,7 @@ impl Method {
     pub(in crate::modules) const fn keyed(key: Key, op: MarkedOperation, data: MethodData) -> Self {
         Self {
             key,
+            name: FunctionName::Key,
             op,
             data,
             length: None,
@@ -148,6 +178,11 @@ impl Method {
             ..self
         }
     }
+
+    /// The same method with its function named by `name`.
+    pub(in crate::modules) const fn with_function_name(self, name: FunctionName) -> Self {
+        Self { name, ..self }
+    }
 }
 
 /// An accessor member: its key, getter operation, optional setter operation and function data.
@@ -157,6 +192,7 @@ pub(in crate::modules) struct Accessor {
     pub(in crate::modules) getter: MarkedOperation,
     pub(in crate::modules) setter: Option<MarkedOperation>,
     pub(in crate::modules) data: MethodData,
+    pub(in crate::modules) naming: AccessorName,
 }
 
 /// The value of a data member, computed when the installer runs.
@@ -166,6 +202,8 @@ pub(in crate::modules) enum DataValue {
     Number(f64),
     /// A string constant.
     Text(&'static str),
+    /// A boolean constant.
+    Boolean(bool),
     /// A value the installer builds.
     Computed(fn(&mut Context<'_>) -> Result<RootId, RootedError>),
     /// The value at this position of the `captures` the installer is given.
@@ -208,6 +246,7 @@ impl Member {
             getter,
             setter,
             data: MethodData::Index(index),
+            naming: AccessorName::Keyed,
         })
     }
 }
@@ -243,6 +282,7 @@ pub(in crate::modules) fn install_members(
                 let value = match value {
                     DataValue::Number(number) => c.number(number),
                     DataValue::Text(text) => c.string_rooted(text),
+                    DataValue::Boolean(boolean) => c.boolean(boolean),
                     DataValue::Computed(build) => build(c)?,
                     DataValue::Capture(slot) => *captures
                         .get(slot)
@@ -281,6 +321,7 @@ fn key_value(c: &mut Context<'_>, key: Key) -> Result<RootId, RootedError> {
     match key {
         Key::Name(name) => Ok(c.string_rooted(name)),
         Key::Symbol(symbol) => well_known(c, symbol),
+        Key::Rooted(key) => Ok(key),
     }
 }
 
@@ -307,7 +348,11 @@ fn install_method(
     attrs: Attrs,
     captures: &[RootId],
 ) -> Result<RootId, RootedError> {
-    let name = method.key.function_name();
+    let name = match method.name {
+        FunctionName::Key => method.key.function_name(c)?,
+        FunctionName::Empty => String::new(),
+        FunctionName::Exact(name) => name.to_owned(),
+    };
     let function = function_with_data(c, method.op, &name, method.data, captures)?;
     if let Some(length) = method.length {
         let key = c.string_rooted("length");
@@ -354,18 +399,17 @@ fn install_accessor(
     attrs: Attrs,
     captures: &[RootId],
 ) -> Result<(), RootedError> {
-    let name = accessor.key.function_name();
-    let get_fn = function_with_data(
-        c,
-        accessor.getter,
-        &format!("get {name}"),
-        accessor.data,
-        captures,
-    )?;
-    let set_fn = match accessor.setter {
-        Some(setter) => {
-            function_with_data(c, setter, &format!("set {name}"), accessor.data, captures)?
+    let (get_name, set_name) = match accessor.naming {
+        AccessorName::Keyed => {
+            let name = accessor.key.function_name(c)?;
+            (format!("get {name}"), format!("set {name}"))
         }
+        AccessorName::Bare => ("get".to_owned(), "set".to_owned()),
+        AccessorName::Exact(name) => (name.to_owned(), name.to_owned()),
+    };
+    let get_fn = function_with_data(c, accessor.getter, &get_name, accessor.data, captures)?;
+    let set_fn = match accessor.setter {
+        Some(setter) => function_with_data(c, setter, &set_name, accessor.data, captures)?,
         None => c.undefined(),
     };
     let key = key_value(c, accessor.key)?;
@@ -568,7 +612,9 @@ fn install_custom_event(
             None,
             0.0,
         )],
-        Attrs::ENUMERABLE, &[])?;
+        Attrs::ENUMERABLE,
+        &[],
+    )?;
     install_tag_and_inspect(c, custom_prototype, "CustomEvent", None)?;
     put(c, data, "customEventCtor", custom)
 }
