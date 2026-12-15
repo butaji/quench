@@ -171,7 +171,7 @@ impl Vm {
         if let Some(atom) = self.heap.string_atom(key) {
             return Some(atom);
         }
-        let name = self.heap.string(key)?.clone();
+        let name = self.heap.string(key)?;
         let atom = self.intern_js_atom(&name);
         self.heap.record_string_atom(key, atom);
         Some(atom)

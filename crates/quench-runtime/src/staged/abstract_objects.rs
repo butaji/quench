@@ -384,7 +384,7 @@ impl AbstractFrame {
             Allocation::ConstArray { .. } | Allocation::Template { .. } => {
                 stage.store_property(record, ELEMENTS, Slot::ANY, true);
             }
-            Allocation::Empty { .. } |
+            Allocation::Empty |
             Allocation::Array { .. } |
             Allocation::RegExp { .. } |
             Allocation::Closure { .. } |
@@ -451,7 +451,7 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> supe
                 Type::language(ValueType::Function)
             }
             Allocation::Concat { .. } => Type::language(ValueType::String),
-            Allocation::Empty { .. } |
+            Allocation::Empty |
             Allocation::Array { .. } |
             Allocation::ArrayOf { .. } |
             Allocation::RegExp { .. } |

@@ -287,7 +287,7 @@ impl<T: Relocatable> SideArena<T> {
     pub(crate) fn map_image(&mut self, pages: ImagePages<'_>, free: Vec<Vec<u32>>) -> Option<()> {
         const { assert!(!std::mem::needs_drop::<T>()) };
         let count = pages.len() / size_of::<T>();
-        let whole = pages.len() % size_of::<T>() == 0 && count >= 1;
+        let whole = pages.len().is_multiple_of(size_of::<T>()) && count >= 1;
         if !whole || !free_lists_fit(&free, count) {
             return None;
         }

@@ -40,7 +40,7 @@ impl Vm {
         if !flags.contains(RegExpFlags::GLOBAL) {
             return self.steady_regexp_call(p, Native::RegExpExec, search, this, result_used);
         }
-        let input = self.heap.string(this)?.clone();
+        let input = self.heap.string(this)?;
         Some(self.with_call_roots([this, search], |vm| {
             vm.regexp_symbol_match_builtin(p, search, this, input, &matcher, flags)
         }))
@@ -254,8 +254,8 @@ impl Vm {
         {
             return Some(replaced);
         }
-        let input = self.heap.string(this)?.clone();
-        let template = self.heap.string(replacement)?.clone();
+        let input = self.heap.string(this)?;
+        let template = self.heap.string(replacement)?;
         Some(self.with_call_roots([this, search, replacement], |vm| {
             vm.regexp_symbol_replace_fast(
                 p,
@@ -324,7 +324,7 @@ impl Vm {
                 build.unchanged(this, self.heap.string(this)?.units().len())
             ));
         };
-        let input = self.heap.string(this)?.clone();
+        let input = self.heap.string(this)?;
         Some(self.ascii_replace_value(p, (receiver, input, matcher), last.start, build, plan))
     }
 

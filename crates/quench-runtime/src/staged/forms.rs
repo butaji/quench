@@ -277,8 +277,8 @@ impl Invocation {
         };
         let receiver = match self.receiver {
             Receiver::Register(register) => Some(register),
-            Receiver::This { .. } | Receiver::Undefined { .. } | Receiver::Allocated { .. } |
-            Receiver::Base { .. } => None,
+            Receiver::This { .. } | Receiver::Undefined | Receiver::Allocated |
+            Receiver::Base => None,
         };
         held(callee) && held(receiver) && facts.holds(self.result)
     }

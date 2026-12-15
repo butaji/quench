@@ -91,7 +91,7 @@ use crate::staged::add_plan::{
 };
 use crate::value::number_to_u32;
 pub use activation::{CallCompletion, CallOrigin, ConstructionTarget};
-use atomics::Test262AgentState;
+use atomics::HostAgentState;
 use rustc_hash::{FxHashMap, FxHashSet};
 use std::cell::OnceCell;
 use std::hash::{Hash, Hasher};

@@ -234,7 +234,7 @@ impl Abstract {
             }
             Some(Global::Constructor(None, _)) if prototype => Some(Slot::ANY),
             None |
-            Some(Global::Namespace { .. }) |
+            Some(Global::Namespace) |
             Some(Global::Constructor { .. }) => None,
         }
     }
@@ -421,7 +421,7 @@ impl Abstract {
                     Position::Intrinsic(holder) => match holder.global() {
                         Some(Global::Constructor(_, made)) => Some(made),
                         None |
-                        Some(Global::Namespace { .. }) => None,
+                        Some(Global::Namespace) => None,
                     },
                     Position::Allocation { .. } |
                     Position::View(..) | Position::Backing(_) |

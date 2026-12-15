@@ -53,9 +53,7 @@ impl Vm {
     }
 
     fn resolve_host_intrinsic(&self, callee: Value) -> Option<HostIntrinsic> {
-        let Some(record) = self.function_record(callee) else {
-            return None;
-        };
+        let record = self.function_record(callee)?;
         let FunctionKind::Native(Native::HostFunction) = record.kind() else {
             return None;
         };

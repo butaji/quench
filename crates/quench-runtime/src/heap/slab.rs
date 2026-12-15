@@ -114,7 +114,7 @@ pub(crate) fn read_slab<T>(
     }
     let free = reader.u32s()?;
     Slab::restore(slots, free)
-        .ok_or_else(|| SnapshotError(format!("snapshot {what} do not fit").into()))
+        .ok_or_else(|| SnapshotError(format!("snapshot {what} do not fit")))
 }
 
 #[test]

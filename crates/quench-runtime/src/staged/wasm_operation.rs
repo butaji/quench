@@ -163,7 +163,7 @@ impl WasmOperation {
             Class::WasmI32AddJump => Some(Self::AddBranch),
             Class::WasmJumpI32NonZero => Some(Self::Test { nonzero: true }),
             Class::WasmJumpI32Zero => Some(Self::Test { nonzero: false }),
-            Class::IteratorCall { .. } | Class::CloseScope { .. } | Class::CountedLoop { .. }
+            Class::IteratorCall | Class::CloseScope | Class::CountedLoop
                 | inert_classes!() => None,
         }
     }

@@ -304,8 +304,8 @@ fn by_vm_operator_code(comparison: Comparison, both_registers: bool) -> Option<u
         Comparison::Bitwise(operation) => operation.code(),
         Comparison::Nullish { .. } |
         Comparison::Boolean { .. } |
-        Comparison::Instanceof { .. } |
-        Comparison::Membership { .. } |
+        Comparison::Instanceof |
+        Comparison::Membership |
         Comparison::Decided { .. } => return None,
     })
 }

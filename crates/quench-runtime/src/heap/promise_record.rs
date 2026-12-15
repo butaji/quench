@@ -408,10 +408,10 @@ impl PromiseRecord {
         if self.has_first() {
             reactions.push(self.first_reaction(table));
         }
-        if let Some(rare) = self.rare.and_then(|id| table.get_mut(id.get())) {
-            if let Some(more) = rare.more.as_mut() {
-                reactions.extend(more.drain(..));
-            }
+        if let Some(rare) = self.rare.and_then(|id| table.get_mut(id.get()))
+            && let Some(more) = rare.more.as_mut()
+        {
+            reactions.extend(more.drain(..));
         }
         let host_context = self.host_context(table);
         if let Some(id) = self.rare {

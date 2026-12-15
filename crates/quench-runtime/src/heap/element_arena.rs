@@ -267,7 +267,7 @@ impl ElementArena {
     /// `value_bytes`, writable.
     pub(in crate::heap) fn value_bytes_mut(&mut self, run: ElementRun) -> &mut [u8] {
         let words = self.elements_mut(run);
-        let (ptr, len) = (words.as_mut_ptr().cast::<u8>(), words.len() * size_of::<u64>());
+        let (ptr, len) = (words.as_mut_ptr().cast::<u8>(), size_of_val(words));
         // SAFETY: as in `value_bytes`, and `&mut self` makes the borrow unique.
         unsafe { std::slice::from_raw_parts_mut(ptr, len) }
     }
@@ -422,7 +422,7 @@ pub(crate) trait ElementRead {
         let words = self.elements(run);
         // SAFETY: the element words are initialized `u64`s, viewed here as their bytes.
         unsafe {
-            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), words.len() * size_of::<u64>())
+            std::slice::from_raw_parts(words.as_ptr().cast::<u8>(), size_of_val(words))
         }
     }
 }

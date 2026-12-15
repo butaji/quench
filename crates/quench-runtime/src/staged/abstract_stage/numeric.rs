@@ -417,8 +417,8 @@ fn shifted(shift: NumberBitwise, a: AbstractWord, count: AbstractWord) -> Abstra
     match shift {
         NumberBitwise::ShiftRight => a.sar32(count),
         NumberBitwise::ShiftRightUnsigned => a >> AbstractWord::constant(u64::from(count)),
-        NumberBitwise::And { .. } | NumberBitwise::Or { .. } | NumberBitwise::Xor { .. } |
-        NumberBitwise::ShiftLeft { .. } => a.shift_left(count).low32(),
+        NumberBitwise::And | NumberBitwise::Or | NumberBitwise::Xor |
+        NumberBitwise::ShiftLeft => a.shift_left(count).low32(),
     }
 }
 

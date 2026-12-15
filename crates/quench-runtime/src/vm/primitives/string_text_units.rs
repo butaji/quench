@@ -9,7 +9,7 @@ impl Vm {
         value: Value,
     ) -> Result<super::super::wtf16::JsString, JsError> {
         match self.heap.get(value) {
-            _ if let Some(text) = self.heap.string(value) => Ok(text.clone()),
+            _ if let Some(text) = self.heap.string(value) => Ok(text),
             _ => Err(JsError("string method receiver is not a string".into())),
         }
     }

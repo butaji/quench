@@ -71,8 +71,7 @@ impl Object {
     pub(crate) fn new(proto: Value) -> Self {
         // `with_property_storage` of empty inline storage, written out as `with_inline_values`
         // does: one header word, one intern.
-        let object = Self::with_inline_values(proto, quench_edge::ShapeId::from_raw(0), &[]).expect("undefined is narrow");
-        object
+        Self::with_inline_values(proto, quench_edge::ShapeId::from_raw(0), &[]).expect("undefined is narrow")
     }
 
 }

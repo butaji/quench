@@ -120,8 +120,8 @@ pub fn step_local_field_miss_of<S: LocalFieldMiss>(stage: &mut S) -> Option<S::V
         }
         FieldSiteTier::Holder => stage.hit_holder(object),
         FieldSiteTier::Inherited => stage.hit_inherited(object),
-        FieldSiteTier::Nested { .. } | FieldSiteTier::General { .. } |
-        FieldSiteTier::Getter { .. } | FieldSiteTier::Polymorphic { .. } => None,
+        FieldSiteTier::Nested | FieldSiteTier::General |
+        FieldSiteTier::Getter | FieldSiteTier::Polymorphic => None,
     };
     cached.or_else(|| stage.plain(object))
 }

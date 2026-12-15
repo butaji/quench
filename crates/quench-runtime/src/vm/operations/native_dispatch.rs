@@ -52,7 +52,7 @@ pub(super) const FAMILY_ROUTES: &[Route] = &[
     family!(|vm, p, native, this, args| native.is_typed_array_constructor()
         => Err(vm.expected_error(p, Expected::TypedArrayConstructorRequiresNew))),
     family!(|vm, p, native, this, args| native.is_atomics_native() => vm.atomics_native(p, native, args)),
-    family!(|vm, p, native, this, args| native == Native::Test262Agent => vm.call_test262_agent(p, args)),
+    family!(|vm, p, native, this, args| native == Native::HostAgent => vm.call_host_agent(p, args)),
     family!(|vm, p, native, this, args| native.is_bigint_native() => vm.bigint_native(p, native, this, args)),
     family!(|vm, p, native, this, args| native.is_promise_native()
         => vm.call_promise_native(p, native, this, args)),

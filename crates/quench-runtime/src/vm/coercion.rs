@@ -197,7 +197,7 @@ impl Vm {
             value
         };
         if let Some(text) = self.heap.string(primitive) {
-            return Ok(text.clone());
+            return Ok(text);
         }
         match primitive.as_number() {
             Some(number) => Ok(JsString::from_number(number)),

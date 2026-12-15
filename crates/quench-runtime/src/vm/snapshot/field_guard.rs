@@ -32,7 +32,7 @@ macro_rules! vm_field_guard {
                 queue_chains: _,
                 chainable: _,
                 kept_alive: _,
-                test262_agent: _,
+                host_agent: _,
                 shared_async_waiters: _,
             },
             call: CallState {

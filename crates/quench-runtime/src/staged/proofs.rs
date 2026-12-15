@@ -447,9 +447,7 @@ impl<'a> Proofs<'a> {
     /// The absent word register `register` holds whole before row `pc` of `function`: `undefined`'s or `null`'s.
     pub fn held_absent(&self, function: u32, pc: usize, register: Register) -> Option<Absent> {
         let slot = self.slot(function, pc, register)?;
-        if slot.value.word.as_constant().is_none() {
-            return None;
-        }
+        slot.value.word.as_constant()?;
         if slot.ty == Type::language(ValueType::Undefined) {
             Some(Absent::Undefined)
         } else if slot.ty == Type::language(ValueType::Null) {

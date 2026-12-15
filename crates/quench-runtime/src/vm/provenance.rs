@@ -157,7 +157,7 @@ impl Vm {
         let Some(name) = self.heap.string(name) else {
             return;
         };
-        let name = name.clone();
+        let name = name;
         let name = self.intern_js_atom(&name);
         self.capture_function_name_for_atom(function, name);
     }
@@ -460,7 +460,7 @@ impl Vm {
                 .diagnostic_data_property(function, PropertyKey::string(name_key))
                 .and_then(|value| self.heap.string(value))
         {
-            return Some(name.clone());
+            return Some(name);
         }
         self.original_debug_name(function)
     }

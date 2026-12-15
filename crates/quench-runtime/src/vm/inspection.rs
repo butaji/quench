@@ -139,7 +139,7 @@ impl Vm {
                     self.diagnostic_own_property(current, PropertyKey::symbol(tag))
                 && let Some(name) = self.heap.string(tag)
             {
-                return Some(name.clone());
+                return Some(name);
             }
             if current != value
                 && let Some(key) = constructor

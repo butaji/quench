@@ -164,7 +164,7 @@ impl Vm {
                 ]
             },
         ));
-        roots.extend(self.job.test262_agent.roots());
+        roots.extend(self.job.host_agent.roots());
         roots.extend(self.job.shared_async_waiters.iter().map(|w| w.promise));
         self.host_frame_roots(roots);
     }

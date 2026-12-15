@@ -325,7 +325,7 @@ impl Flow<'_> {
                 }
                 Some(Effect::Pack(None)) => Effect::Callee(Slot::UNSET),
                 None | Some(Effect::Direct { .. } | Effect::Callee { .. } | Effect::ReturnWindow { .. } |
-                    Effect::Virtual { .. } | Effect::Alias { .. } | Effect::Constant { .. } | Effect::Choice { .. } |
+                    Effect::Virtual | Effect::Alias { .. } | Effect::Constant { .. } | Effect::Choice { .. } |
                     Effect::Recognize { .. } | Effect::Literal { .. } | plain_effects!()) => return original,
             }
         } else if let Some(effect) = self.take_first(pc, frame, site) {

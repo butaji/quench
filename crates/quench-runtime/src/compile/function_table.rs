@@ -208,10 +208,10 @@ impl<'a> FunctionTable<'a> {
 
     /// Releases a finished function, keeping its header.
     pub(super) fn release(&mut self, id: u32, function: crate::bytecode::Function) {
-        if self.reserved(id) {
-            if let Self::Entries { entries, .. } = self {
-                entries.insert(id, FunctionEntry::Released(ReleasedFunction::of(function)));
-            }
+        if self.reserved(id)
+            && let Self::Entries { entries, .. } = self
+        {
+            entries.insert(id, FunctionEntry::Released(ReleasedFunction::of(function)));
         }
     }
 

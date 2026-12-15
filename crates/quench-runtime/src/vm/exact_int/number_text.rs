@@ -28,7 +28,7 @@ fn general(value: f64) -> String {
     let scientific = format!("{:.*e}", (SIGNIFICANT - 1) as usize, value);
     let (mantissa, exponent) = scientific.split_once('e').expect("`{:e}` writes an exponent");
     let exponent: i32 = exponent.parse().expect("`{:e}` writes a decimal exponent");
-    if exponent < FIXED_FROM || exponent >= SIGNIFICANT {
+    if !(FIXED_FROM..SIGNIFICANT).contains(&exponent) {
         let sign = if exponent < 0 { '-' } else { '+' };
         let digits = exponent.unsigned_abs();
         return format!("{}e{sign}{digits:0EXPONENT_DIGITS$}", trimmed(mantissa));

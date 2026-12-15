@@ -43,21 +43,21 @@ pub(super) const fn writes(region: Region) -> Effects {
 const fn heap_flag(region: Region, flag: Effects) -> Effects {
     match region {
         Region::Frame => Effects::PURE,
-        Region::ObjectSlots { .. } |
-        Region::ShapeWord { .. } |
-        Region::Elements { .. } |
-        Region::HeapMeta { .. } |
-        Region::MissCounters { .. } |
-        Region::Records { .. } |
-        Region::Payload { .. } |
-        Region::Cells { .. } |
-        Region::EntryCell { .. } |
-        Region::LoopEntry { .. } |
-        Region::Dispatch { .. } |
-        Region::Constants { .. } |
-        Region::Invalidation { .. } |
-        Region::RecordBases { .. } |
-        Region::Fields { .. } => flag,
+        Region::ObjectSlots |
+        Region::ShapeWord |
+        Region::Elements |
+        Region::HeapMeta |
+        Region::MissCounters |
+        Region::Records |
+        Region::Payload |
+        Region::Cells |
+        Region::EntryCell |
+        Region::LoopEntry |
+        Region::Dispatch |
+        Region::Constants |
+        Region::Invalidation |
+        Region::RecordBases |
+        Region::Fields => flag,
     }
 }
 

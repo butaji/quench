@@ -109,10 +109,10 @@ const LOCAL_KINDS: [RowKind; 6] = [
 unsafe fn facts(record: LaneRecord, current: RowKind, to: RowKind) -> u8 {
     // SAFETY: the function's contract.
     let flagged = current == GENERAL_KIND && unsafe { (*record.ip).a } & !REGISTER_MASK != 0;
-    u8::from(current == LOOP_HEADER_KIND) * LOOP_HEADER
-        | u8::from(flagged) * FLAGGED_GENERAL
-        | u8::from(LOCAL_KINDS.contains(&current)) * LOCAL_FROM
-        | u8::from(LOCAL_KINDS.contains(&to)) * LOCAL_TO
+    (u8::from(current == LOOP_HEADER_KIND) * LOOP_HEADER)
+        | (u8::from(flagged) * FLAGGED_GENERAL)
+        | (u8::from(LOCAL_KINDS.contains(&current)) * LOCAL_FROM)
+        | (u8::from(LOCAL_KINDS.contains(&to)) * LOCAL_TO)
 }
 
 /// The outcome of the first case whose mask and value the facts `facts` match.

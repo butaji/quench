@@ -154,7 +154,7 @@ impl Vm {
         timeout: Option<f64>,
         state: &str,
     ) -> Result<Value, JsError> {
-        if !self.job.test262_agent.active_callback {
+        if !self.job.host_agent.active_callback {
             self.atomic_wait_main_agent_checks(p, equal, timeout)?;
             return Ok(self.heap.alloc_string(state.into()));
         }
@@ -164,10 +164,10 @@ impl Vm {
             return Ok(self.heap.alloc_string(state.into()));
         }
         let buffer = self.typed_array_buffer(view).unwrap_or(Value::UNDEFINED);
-        let id = self.job.test262_agent.next_waiter;
-        self.job.test262_agent.next_waiter += 1;
+        let id = self.job.host_agent.next_waiter;
+        self.job.host_agent.next_waiter += 1;
         let deadline = Self::atomic_wait_deadline(timeout);
-        self.job.test262_agent.waiters.push(AgentWaiter {
+        self.job.host_agent.waiters.push(AgentWaiter {
             id,
             buffer,
             index,
@@ -178,7 +178,7 @@ impl Vm {
             woken: false,
             async_promise: None,
         });
-        self.job.test262_agent.current_waiter = Some(id);
+        self.job.host_agent.current_waiter = Some(id);
         Ok(self.heap.alloc_string("ok".into()))
     }
 
@@ -198,8 +198,8 @@ impl Vm {
         } else {
             let buffer = self.typed_array_buffer(view).unwrap_or(Value::UNDEFINED);
             let deadline = Self::atomic_wait_deadline(timeout);
-            self.job.test262_agent.waiters.push(AgentWaiter {
-                id: self.job.test262_agent.next_waiter,
+            self.job.host_agent.waiters.push(AgentWaiter {
+                id: self.job.host_agent.next_waiter,
                 buffer,
                 index,
                 report: None,
@@ -209,7 +209,7 @@ impl Vm {
                 woken: false,
                 async_promise: Some(promise),
             });
-            self.job.test262_agent.next_waiter += 1;
+            self.job.host_agent.next_waiter += 1;
         }
         Ok(promise)
     }
@@ -268,7 +268,7 @@ impl Vm {
     ) -> Result<usize, JsError> {
         let mut woken = 0;
         let mut promises = Vec::new();
-        for waiter in &mut self.job.test262_agent.waiters {
+        for waiter in &mut self.job.host_agent.waiters {
             if woken < limit && waiter.index == index && waiter.buffer == buffer && !waiter.woken {
                 woken += 1;
                 waiter.woken = true;
@@ -286,7 +286,7 @@ impl Vm {
     }
 
     pub(super) fn agent_spin_escape(&mut self) -> bool {
-        self.job.test262_agent.spin_count = self.job.test262_agent.spin_count.saturating_add(1);
-        self.job.test262_agent.spin_count > AGENT_SPIN_LIMIT
+        self.job.host_agent.spin_count = self.job.host_agent.spin_count.saturating_add(1);
+        self.job.host_agent.spin_count > AGENT_SPIN_LIMIT
     }
 }

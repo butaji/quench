@@ -175,21 +175,21 @@ impl HostRow {
             HostIntrinsic::ReturnMultiIfFirstHolds => Self::ReturnMultiIfFirstHolds,
             HostIntrinsic::PackTrailingReturns => Self::PackTrailingReturns,
             HostIntrinsic::TakeFirstExtraReturn => Self::TakeFirstExtraReturn,
-            HostIntrinsic::FloatSqrt { .. } | HostIntrinsic::ExactFloor { .. } |
-            HostIntrinsic::ExactCeil { .. } | HostIntrinsic::ExactAbs { .. } |
-            HostIntrinsic::TakeExtraReturns { .. } | HostIntrinsic::RawNext { .. } |
-            HostIntrinsic::SequenceConcatOneBased { .. } |
-            HostIntrinsic::SequenceAppendOneBased { .. } |
-            HostIntrinsic::SequenceRemoveOneBased { .. } |
-            HostIntrinsic::SequenceUnpackOneBased { .. } |
-            HostIntrinsic::StringSliceOneBased { .. } |
-            HostIntrinsic::FloatRemainderTruncated { .. } | HostIntrinsic::FloatSplit { .. } |
-            HostIntrinsic::RestCount { .. } | HostIntrinsic::RestFrom { .. } |
+            HostIntrinsic::FloatSqrt | HostIntrinsic::ExactFloor |
+            HostIntrinsic::ExactCeil | HostIntrinsic::ExactAbs |
+            HostIntrinsic::TakeExtraReturns | HostIntrinsic::RawNext |
+            HostIntrinsic::SequenceConcatOneBased |
+            HostIntrinsic::SequenceAppendOneBased |
+            HostIntrinsic::SequenceRemoveOneBased |
+            HostIntrinsic::SequenceUnpackOneBased |
+            HostIntrinsic::StringSliceOneBased |
+            HostIntrinsic::FloatRemainderTruncated | HostIntrinsic::FloatSplit |
+            HostIntrinsic::RestCount | HostIntrinsic::RestFrom |
             HostIntrinsic::StringLen | HostIntrinsic::StringFind |
             HostIntrinsic::StringByte | HostIntrinsic::StringChar | HostIntrinsic::StringRep |
             HostIntrinsic::StringMatch | HostIntrinsic::StringGmatch | HostIntrinsic::StringGsub |
             HostIntrinsic::StringFormat |
-            HostIntrinsic::SetMetaDescriptor { .. } => return None,
+            HostIntrinsic::SetMetaDescriptor => return None,
         })
     }
 

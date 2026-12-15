@@ -50,11 +50,11 @@ impl<S: Stage> Stage for Guided<S> {
     }
     fn heap_read(&mut self) {
         self.inner().heap_read();
-        self.abstract_op(|f| Stage::heap_read(f));
+        self.abstract_op(Stage::heap_read);
     }
     fn heap_write(&mut self) {
         self.inner().heap_write();
-        self.abstract_op(|f| Stage::heap_write(f));
+        self.abstract_op(Stage::heap_write);
     }
 
     fn site(&mut self, v: u64) -> Self::Imm {

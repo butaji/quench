@@ -43,7 +43,6 @@ mod frames;
 mod number_shortest;
 /// The value encoding, the rows' own (`staged::value_encoding::ValueLayout`). It reads `crate::float_layout` below.
 #[path = "../../../quench-layout/src/value_encoding.rs"]
-#[allow(dead_code)]
 mod value_encoding;
 /// Standard input's lines, which only a residual image reads (`aot::residual`, bare targets alone).
 #[cfg(all(

@@ -21,7 +21,7 @@ impl<'a> ImagePages<'a> {
     /// The section of `file` at `offset`, or `None` where `offset` is not page aligned.
     pub(crate) fn new(file: File, offset: u64, len: usize) -> Option<Self> {
         let page = super::budget::page_bytes() as u64;
-        (offset % page == 0).then_some(Self::Mapped { file, offset, len })
+        offset.is_multiple_of(page).then_some(Self::Mapped { file, offset, len })
     }
 
     /// The section held in memory as `bytes`.
@@ -35,7 +35,7 @@ impl<'a> ImagePages<'a> {
         let bytes = snapshot.get(position..position.checked_add(len)?)?;
         let mapped = crate::proc_maps::file_section(bytes.as_ptr() as usize, len)
             .and_then(|(file, offset)| Self::new(file, offset, len));
-        Some(mapped.unwrap_or(Self::copied(bytes)))
+        Some(mapped.unwrap_or_else(|| Self::copied(bytes)))
     }
 
     /// The section's length in bytes.

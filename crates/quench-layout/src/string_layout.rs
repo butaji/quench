@@ -146,6 +146,11 @@ impl StringRecordHead {
         self.text.len as usize
     }
 
+    /// Whether the string has no units.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
     /// Whether every unit is ASCII.
     pub fn ascii(&self) -> bool {
         self.ascii != 0

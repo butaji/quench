@@ -135,7 +135,7 @@ pub(crate) fn math_call<S: NumericStage>(
         &[left, right] => match call {
             MathCall::Extreme(maximum) => extreme_pair(stage, maximum, (left, right), miss),
             MathCall::Imul => imul_pair(stage, (left, right), miss),
-            MathCall::Unary { .. } | MathCall::LeadingZeros { .. } | MathCall::Libm { .. } | MathCall::Binary { .. } => {
+            MathCall::Unary { .. } | MathCall::LeadingZeros | MathCall::Libm { .. } | MathCall::Binary { .. } => {
                 None
             }
         },
@@ -149,7 +149,7 @@ pub(crate) fn math_call<S: NumericStage>(
                 let zero = stage.i32_constant(0);
                 Some(int_value(stage, zero))
             }
-            MathCall::Unary { .. } | MathCall::LeadingZeros { .. } | MathCall::Libm { .. } | MathCall::Binary { .. } => {
+            MathCall::Unary { .. } | MathCall::LeadingZeros | MathCall::Libm { .. } | MathCall::Binary { .. } => {
                 None
             }
         },
@@ -178,7 +178,7 @@ fn math_call_of_one<S: NumericStage>(
     // ToUint32 and ToInt32 share their low 32 bits, which `Math.clz32` reads.
     let operand = match math_operands(call) {
         Domain::Int32 => stage.to_int32(number, miss)?,
-        Domain::Float64 { .. } => number,
+        Domain::Float64 => number,
     };
     math_value(stage, call, &[operand])
 }
@@ -213,7 +213,7 @@ pub fn math_of_operands<S: NumericStage>(
                 Domain::Float64,
                 super::math::extreme(stage, maximum, left, right),
             ),
-            MathCall::Unary { .. } | MathCall::LeadingZeros { .. } | MathCall::Libm { .. } | MathCall::Binary { .. } => {
+            MathCall::Unary { .. } | MathCall::LeadingZeros | MathCall::Libm { .. } | MathCall::Binary { .. } => {
                 return None;
             }
         },

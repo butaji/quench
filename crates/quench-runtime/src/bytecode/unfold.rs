@@ -333,7 +333,7 @@ impl Unfolding {
         self.aliases
             .iter()
             .find(|(home, _)| *home == register)
-            .map_or(self.base.offset(register.raw()), |(_, argument)| *argument)
+            .map_or_else(|| self.base.offset(register.raw()), |(_, argument)| *argument)
     }
 
     /// Whether control reaches a callee instruction after `pc`.

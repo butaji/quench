@@ -230,7 +230,7 @@ impl Vm {
         let running = [
             (
                 "an Atomics waiter",
-                self.job.shared_async_waiters.is_empty() && !self.job.test262_agent.installed,
+                self.job.shared_async_waiters.is_empty() && !self.job.host_agent.installed,
             ),
             (
                 "an eval or construction",

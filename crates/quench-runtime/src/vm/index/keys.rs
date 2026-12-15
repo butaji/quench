@@ -40,7 +40,7 @@ impl Vm {
         if let Some(index) = key.as_int() {
             return u32::try_from(index).ok();
         }
-        let key = self.heap.string(key).filter(|text| may_name_index(text))?;
+        let key = self.heap.string(key).filter(may_name_index)?;
         super::object_static::array_index(key.host_string())
     }
 }

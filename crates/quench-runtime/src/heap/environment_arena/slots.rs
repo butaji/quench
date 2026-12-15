@@ -52,7 +52,7 @@ pub(crate) trait EnvironmentRead {
 
     /// The logical length of the run's environment.
     fn len(&self, run: EnvironmentRun) -> usize {
-        self.sparse(run).map_or(self.run_body(run).len(), |(length, _)| length)
+        self.sparse(run).map_or_else(|| self.run_body(run).len(), |(length, _)| length)
     }
 
     fn is_empty(&self, run: EnvironmentRun) -> bool {

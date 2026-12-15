@@ -236,7 +236,7 @@ impl<T: AbstractHalf + super::ArenaStage> super::ElementFrame<T> for AbstractFra
         let (read, named) = stage.read_key(base, key, &self.stored);
         self.effect = match named {
             Some(atom) => Some(stage.field_read(base, atom, destination, read)),
-            None => stage.argument_read(base, key, index).or(Some(Effect::Element {
+            None => stage.argument_read(base, key, index).or_else(|| Some(Effect::Element {
                 base,
                 bounded: stage.within_elements(base, key),
                 write: None,

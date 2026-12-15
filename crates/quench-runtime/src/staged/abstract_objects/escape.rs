@@ -159,6 +159,7 @@ impl Abstract {
     ///    the activation can then hold an instance of `site`, and only the creation writes one.
     /// 4. No code the solve does not see can have moved a value of `site`: no unseen step may have
     ///    run (`escaped`), and `site` is not released (`Objects::released`).
+    ///
     /// Under these, a register naming `site` at a call holds this activation's own closure, or
     /// nothing on a path before its creation, so the caller's stores before the call are the
     /// stores its environment holds.

@@ -277,13 +277,13 @@ impl Abstract {
                     })
             }),
             None |
-            Some(HostObject::Globals { .. }) |
+            Some(HostObject::Globals) |
             Some(HostObject::Library { .. }) |
-            Some(HostObject::Console { .. }) |
-            Some(HostObject::Process { .. }) |
-            Some(HostObject::Arguments { .. }) |
+            Some(HostObject::Console) |
+            Some(HostObject::Process) |
+            Some(HostObject::Arguments) |
             Some(HostObject::ArgumentSlice { .. }) |
-            Some(HostObject::ScriptArguments { .. }) => false,
+            Some(HostObject::ScriptArguments) => false,
         }
     }
 
@@ -298,14 +298,14 @@ impl Abstract {
                 self.release(arguments);
                 Some(super::abstract_objects::undefined())
             }
-            HostObject::Globals { .. } |
+            HostObject::Globals |
             HostObject::Operation { .. } |
             HostObject::Library { .. } |
-            HostObject::Console { .. } |
-            HostObject::Process { .. } |
-            HostObject::Arguments { .. } |
+            HostObject::Console |
+            HostObject::Process |
+            HostObject::Arguments |
             HostObject::ArgumentSlice { .. } |
-            HostObject::ScriptArguments { .. } => None,
+            HostObject::ScriptArguments => None,
         }
     }
 
@@ -386,13 +386,13 @@ impl Abstract {
                 }
                 Input::FixedArgument(index.checked_add(1)?)
             }
-            HostObject::Globals { .. } |
+            HostObject::Globals |
             HostObject::Operation { .. } |
             HostObject::Library { .. } |
-            HostObject::Console { .. } |
-            HostObject::ConsoleLog { .. } |
-            HostObject::Process { .. } |
-            HostObject::Arguments { .. } => return None,
+            HostObject::Console |
+            HostObject::ConsoleLog |
+            HostObject::Process |
+            HostObject::Arguments => return None,
         };
         Some(Effect::Input(input))
     }

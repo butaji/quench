@@ -157,7 +157,7 @@ impl SmallParts {
     /// Names `slot` as the latest view of a written record, a hint (`view_slot`).
     #[inline(always)]
     pub(super) fn set_view_slot(&mut self, slot: u32) {
-        self.extra = slot.min(NO_VIEW);
+        self.extra = slot;
     }
 
     /// Whether its text has been made.

@@ -68,7 +68,7 @@ fn main() {
 
     let mut out = String::from("pub const MEASURED: &[quench_rows::cost::Measured] = &[\n");
     for b in &benches {
-        let aot = b.aot.map_or("None".to_string(), |a| format!("Some({})", cost(a)));
+        let aot = b.aot.map_or_else(|| "None".to_string(), |a| format!("Some({})", cost(a)));
         writeln!(
             out,
             "    quench_rows::cost::Measured {{ bench: \"{}\", interp: {}, bjit: {}, ujit: {}, aot: {aot}, default: {} }},",

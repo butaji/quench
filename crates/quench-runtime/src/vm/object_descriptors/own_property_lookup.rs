@@ -243,7 +243,7 @@ impl Vm {
                 }
             }
         }
-        let text = self.heap.string(key)?.clone();
+        let text = self.heap.string(key)?;
         let atom = self.string_key_atom(key)?;
         let found = self
             .ordinary_own_string_property(p, object, &text, atom)

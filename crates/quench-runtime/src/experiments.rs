@@ -68,13 +68,13 @@ impl Experiments {
             return None;
         }
         let applied = match (name, value) {
-            ("--compile", Some("inline")) => Ok(self.compile = CompileSchedule::Inline),
-            ("--compile", Some("background")) => Ok(self.compile = CompileSchedule::Background),
-            ("--virtual-clock", None) => Ok(self.clock = Clock::Virtual),
-            ("--ir-mark", None) => Ok(self.ir_mark = true),
-            ("--wasm-selective", None) => Ok(self.wasm.selective = true),
-            ("--wasm-root-only", None) => Ok(self.wasm.root_only = true),
-            ("--wasm-root-first", None) => Ok(self.wasm.root_first = true),
+            ("--compile", Some("inline")) => { self.compile = CompileSchedule::Inline; Ok(()) },
+            ("--compile", Some("background")) => { self.compile = CompileSchedule::Background; Ok(()) },
+            ("--virtual-clock", None) => { self.clock = Clock::Virtual; Ok(()) },
+            ("--ir-mark", None) => { self.ir_mark = true; Ok(()) },
+            ("--wasm-selective", None) => { self.wasm.selective = true; Ok(()) },
+            ("--wasm-root-only", None) => { self.wasm.root_only = true; Ok(()) },
+            ("--wasm-root-first", None) => { self.wasm.root_first = true; Ok(()) },
             ("--wasm-root", Some(index)) => index
                 .parse()
                 .map(|index| self.wasm.root = Some(index))

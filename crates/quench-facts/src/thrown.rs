@@ -18,8 +18,6 @@ const OTHER_BIT: u8 = 1 << 3;
 /// Every kind's bit: the set of a value whose kind is unknown.
 const ALL_BITS: u8 = NUMBER_BIT | TEXT_BIT | ERROR_RECORD_BIT | OTHER_BIT;
 
-/// Whether a value of `ty` may be a Number, which some of the languages `ty` keeps may be (`retain_languages`).
-
 /// The kind of a thrown value: a Number, a string, or an Error record the solve types (every site it may hold is an
 /// Error class's), else `Other`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

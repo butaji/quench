@@ -61,6 +61,12 @@ pub struct Writer<'h> {
     heap: Option<&'h crate::heap::Heap>,
 }
 
+impl Default for Writer<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<'h> Writer<'h> {
     /// A writer for a snapshot with no roots.
     pub fn new() -> Self {

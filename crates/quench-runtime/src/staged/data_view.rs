@@ -175,12 +175,12 @@ pub fn data_view_read<S: NumericStage>(
             let single = stage.load_f32(Region::Elements.mutable(), address, 0);
             Some(stage.f32_to_f64(single))
         }
-        DataViewElement::Int8 { .. } |
-        DataViewElement::Uint8 { .. } |
-        DataViewElement::Int16 { .. } |
-        DataViewElement::Uint16 { .. } |
-        DataViewElement::Int32 { .. } |
-        DataViewElement::Uint32 { .. } => Some(read_integer(stage, address, element, little)),
+        DataViewElement::Int8 |
+        DataViewElement::Uint8 |
+        DataViewElement::Int16 |
+        DataViewElement::Uint16 |
+        DataViewElement::Int32 |
+        DataViewElement::Uint32 => Some(read_integer(stage, address, element, little)),
     }
 }
 
@@ -202,22 +202,22 @@ fn read_integer<S: NumericStage>(
     };
     let int = match element {
         DataViewElement::Int8 | DataViewElement::Int16 => sign_extend(stage, word, width),
-        DataViewElement::Uint8 { .. } |
-        DataViewElement::Uint16 { .. } |
-        DataViewElement::Int32 { .. } |
-        DataViewElement::Uint32 { .. } |
-        DataViewElement::Float32 { .. } |
-        DataViewElement::Float64 { .. } => word,
+        DataViewElement::Uint8 |
+        DataViewElement::Uint16 |
+        DataViewElement::Int32 |
+        DataViewElement::Uint32 |
+        DataViewElement::Float32 |
+        DataViewElement::Float64 => word,
     };
     match element {
         DataViewElement::Uint32 => stage.u32_to_f64(int),
-        DataViewElement::Int8 { .. } |
-        DataViewElement::Uint8 { .. } |
-        DataViewElement::Int16 { .. } |
-        DataViewElement::Uint16 { .. } |
-        DataViewElement::Int32 { .. } |
-        DataViewElement::Float32 { .. } |
-        DataViewElement::Float64 { .. } => stage.i32_to_f64(int),
+        DataViewElement::Int8 |
+        DataViewElement::Uint8 |
+        DataViewElement::Int16 |
+        DataViewElement::Uint16 |
+        DataViewElement::Int32 |
+        DataViewElement::Float32 |
+        DataViewElement::Float64 => stage.i32_to_f64(int),
     }
 }
 
@@ -245,12 +245,12 @@ pub fn data_view_write<S: NumericStage>(
             let single = stage.f64_to_f32(number);
             stage.store_f32(Region::Elements.mutable(), address, 0, single);
         }
-        DataViewElement::Int8 { .. } |
-        DataViewElement::Uint8 { .. } |
-        DataViewElement::Int16 { .. } |
-        DataViewElement::Uint16 { .. } |
-        DataViewElement::Int32 { .. } |
-        DataViewElement::Uint32 { .. } => write_integer(stage, address, width, little, number, miss)?,
+        DataViewElement::Int8 |
+        DataViewElement::Uint8 |
+        DataViewElement::Int16 |
+        DataViewElement::Uint16 |
+        DataViewElement::Int32 |
+        DataViewElement::Uint32 => write_integer(stage, address, width, little, number, miss)?,
     }
     Some(())
 }

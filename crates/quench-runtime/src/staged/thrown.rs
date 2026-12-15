@@ -8,6 +8,7 @@ use crate::typed_ir::Type;
 use quench_facts::host_edges::{CLOCK, INPUT, LINE, TEXT};
 use quench_facts::thrown::{Caught, Thrown};
 
+/// Whether a value of `ty` may be a Number, which some of the languages `ty` keeps may be (`retain_languages`).
 fn may_be_number(ty: Type) -> bool {
     let number = Type::NUMBER.language_bits().unwrap_or(0);
     !ty.retain_languages(number).is_subtype(Type::NEVER)

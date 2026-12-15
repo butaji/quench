@@ -194,9 +194,9 @@ impl WideInstruction {
         match field {
             InstructionField::B if layout.is_operand_field() => self.operand_b().register_index(),
             InstructionField::C if layout.is_operand_field() => self.operand_c().register_index(),
-            InstructionField::A { .. } |
-            InstructionField::B { .. } |
-            InstructionField::C { .. } => layout.reads_register().then(|| Register::from_raw(self.field_value(field))),
+            InstructionField::A |
+            InstructionField::B |
+            InstructionField::C => layout.reads_register().then(|| Register::from_raw(self.field_value(field))),
         }
     }
 

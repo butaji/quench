@@ -16,7 +16,7 @@ mod atomic_validation;
 mod atomic_values;
 mod wait_notify;
 
-pub struct Test262AgentState {
+pub struct HostAgentState {
     /// Whether `$262.agent` is installed. Its agents run cooperatively on this runtime's
     /// heap and thread, so this scheduler, not the shared backing, owns blocking.
     pub(super) installed: bool,
@@ -32,7 +32,7 @@ pub struct Test262AgentState {
     pub(super) started_at: Instant,
 }
 
-impl Test262AgentState {
+impl HostAgentState {
     /// Whether agents run inside this VM, sharing its heap and its emulated waiter list.
     pub(super) fn emulates_agents(&self) -> bool {
         self.active_callback || !self.callbacks.is_empty()
@@ -56,7 +56,7 @@ pub(super) struct AgentTimer {
     pub(super) deadline: Instant,
 }
 
-impl Default for Test262AgentState {
+impl Default for HostAgentState {
     fn default() -> Self {
         Self {
             installed: false,
@@ -74,7 +74,7 @@ impl Default for Test262AgentState {
     }
 }
 
-impl Test262AgentState {
+impl HostAgentState {
     pub(super) fn roots(&self) -> impl Iterator<Item = Value> + '_ {
         self.callbacks
             .iter()
@@ -104,9 +104,9 @@ impl Vm {
     /// or run while this thread blocks, so their scheduler serves every wait and notify. Once
     /// agents are started it also serves every access: they make progress only when an access
     /// yields to them.
-    fn test262_agent_owns_atomic(&self, native: Native) -> bool {
-        self.job.test262_agent.installed
-            && (self.job.test262_agent.emulates_agents() || waits_or_notifies(native))
+    fn host_agent_owns_atomic(&self, native: Native) -> bool {
+        self.job.host_agent.installed
+            && (self.job.host_agent.emulates_agents() || waits_or_notifies(native))
     }
 
     fn atomic_shared_backing(

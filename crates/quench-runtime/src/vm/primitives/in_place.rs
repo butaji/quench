@@ -74,10 +74,10 @@ impl Vm {
         let limit = split_limit(args.get(1))?;
         let input = self.heap.string(receiver)?;
         input.existing_flat()?;
-        let input = input.clone();
+        let input = input;
         let separator = self.heap.string(*separator)?;
         separator.existing_flat()?;
-        let separator = separator.clone();
+        let separator = separator;
         let mut parts = SplitParts::<Value>::new();
         string_split::runs(input.units(), separator.units(), limit, |run| {
             parts.push(self.split_piece(run))
@@ -169,7 +169,7 @@ impl Vm {
     fn flat_string(&self, value: Value) -> Option<JsString> {
         let string = self.heap.string(value)?;
         string.existing_flat()?;
-        Some(string.clone())
+        Some(string)
     }
 
     /// The replacement text of one match at `index`: `template` itself, or its substitution

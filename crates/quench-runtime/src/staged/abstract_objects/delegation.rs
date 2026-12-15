@@ -95,7 +95,7 @@ impl Abstract {
         let allocation = self.allocation(site);
         match allocation {
             Allocation::ObjectLiteral { .. } | Allocation::ObjectPair { .. } => Some(site),
-            Allocation::Empty { .. } |
+            Allocation::Empty |
             Allocation::Array { .. } |
             Allocation::ArrayOf { .. } |
             Allocation::RegExp { .. } |

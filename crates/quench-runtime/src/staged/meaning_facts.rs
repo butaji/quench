@@ -254,8 +254,8 @@ pub fn frame_effect<W, P>(operation: &Operation<W, P>) -> FrameEffect {
         Operation::GlobalLexicalStore { .. } | Operation::Protocol { .. } |
         Operation::ForInNext { .. } | Operation::EnumeratedGet { .. } |
         Operation::FieldStoreMiss { .. } | Operation::IteratorCleanupPush { .. } |
-        Operation::IteratorCleanupPop { .. } | Operation::StringCaseIndex { .. } |
-        Operation::Suspend { .. } | Operation::Nop { .. } | Operation::StoreField { .. } |
+        Operation::IteratorCleanupPop | Operation::StringCaseIndex { .. } |
+        Operation::Suspend { .. } | Operation::Nop | Operation::StoreField { .. } |
         Operation::FieldGetHost { .. } | Operation::FieldAdd { .. } | Operation::Delete { .. } |
         Operation::IndexGetHost { .. } | Operation::Call { .. } | Operation::SpreadCall { .. } |
         Operation::SuperCall { .. } | Operation::ElementReadOperand { .. } |
@@ -311,7 +311,7 @@ pub fn is_global_typeof_operation<W, P>(operation: Option<&Operation<W, P>>) -> 
 
 /// Whether the decoded `operation` does nothing (`Nop`).
 pub fn is_nop_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    operation.is_some_and(|op| matches!(op, Operation::Nop { .. }))
+    operation.is_some_and(|op| matches!(op, Operation::Nop))
 }
 
 /// Whether the decoded `operation` is a by-name read of a call's receiver (`LoadName` with a receiver).

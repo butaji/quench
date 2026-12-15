@@ -32,7 +32,7 @@ impl Vm {
 
     /// Whether an access runs on the shared backing of its array rather than on the heap.
     fn atomic_uses_shared_backing(&self, native: Native, args: &[Value]) -> bool {
-        !self.test262_agent_owns_atomic(native)
+        !self.host_agent_owns_atomic(native)
             && self
                 .atomic_shared_backing(args.first().copied().unwrap_or(Value::UNDEFINED))
                 .is_some()
@@ -84,10 +84,10 @@ impl Vm {
         current: Value,
     ) -> bool {
         native == Native::AtomicsLoad
-            && self.job.test262_agent.active_callback
+            && self.job.host_agent.active_callback
             && kind.is_waitable()
             && self.atomic_is_zero(kind, current)
-            && (!self.job.test262_agent.waiters.is_empty() || self.agent_spin_escape())
+            && (!self.job.host_agent.waiters.is_empty() || self.agent_spin_escape())
     }
 
     pub(in crate::vm) fn atomics_native(

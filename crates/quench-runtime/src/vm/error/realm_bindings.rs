@@ -135,7 +135,7 @@ impl Vm {
                 CapabilityId::Done => Native::HostDone,
                 CapabilityId::CreateRealm => {
                     let realm = self.install_realm_host_api(program, self.realm.globals)?;
-                    self.install_test262_agent(program, realm)?;
+                    self.install_host_agent(program, realm)?;
                     self.global(program, global.name, realm)?;
                     continue;
                 }
@@ -143,7 +143,7 @@ impl Vm {
                     let realm_atom = self.intern_atom(global.name);
                     let realm = self
                         .own_property(self.realm.globals, realm_atom)
-                        .ok_or_else(|| JsError("IsHTMLDDA capability requires $262".into()))?;
+                        .ok_or_else(|| JsError("IsHTMLDDA capability requires its host global".into()))?;
                     let native_is_h_t_m_l_d_d_a = self.native_value(Native::IsHTMLDDA);
                     self.set_named(program, realm, "IsHTMLDDA", native_is_h_t_m_l_d_d_a)?;
                     continue;

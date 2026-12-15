@@ -398,7 +398,7 @@ impl Vm {
 
     fn value_to_concat_string(&mut self, value: Value) -> Option<JsString> {
         if let Some(text) = self.heap.string(value) {
-            return Some(text.clone());
+            return Some(text);
         }
         if let Some(exact) = self.as_exact_int64(value) {
             return Some(JsString::from(exact.to_string()));

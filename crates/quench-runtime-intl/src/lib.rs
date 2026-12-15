@@ -146,7 +146,7 @@ pub(crate) mod intl_prelude {
         CallCompletion, CallOrigin, ConstructionTarget, TrapAccess, TrapCheck,
     };
     pub use quench_runtime::vm::atom_set::{AtomSet, IndexAtoms};
-    pub use quench_runtime::vm::atomics::Test262AgentState;
+    pub use quench_runtime::vm::atomics::HostAgentState;
     pub use quench_runtime::vm::call_arguments::CallArguments;
     pub use quench_runtime::vm::call_printer::{freeze_call_sites, freeze_source_call_sites};
     pub use quench_runtime::vm::engine_types::AHEAD_BUILD_ID_PREFIX;

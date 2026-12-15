@@ -272,7 +272,7 @@ fn define(
         bits: seed.to_vec(),
     };
     let mut seeds = vec![zeroed(seed.len(), false); graph.count()];
-    seeds[0] = entered.clone();
+    seeds[0] = entered;
     let mut spread = Spread {
         count: graph.count,
         transfer,

@@ -124,7 +124,7 @@ pub fn load_const_parts<W, P>(
         Operation::LoadConst {
             destination,
             constant,
-        } => Some((*destination, constant.clone())),
+        } => Some((*destination, *constant)),
         _ => None,
     }
 }

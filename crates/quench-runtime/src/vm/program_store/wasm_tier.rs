@@ -3,17 +3,12 @@ use std::rc::Rc;
 /// A Wasm function's selective tier: counting its runs (`Vm::runs`) toward its one compile
 /// attempt, the attempt claimed, or its artifact. Retiring the artifact leaves it `Attempted`.
 #[quench_macros::test_visible]
-#[derive(Clone)]
+#[derive(Clone, Default)]
 pub(in crate::vm) enum WasmTierState {
+    #[default]
     Counting,
     Attempted,
     Compiled(Rc<crate::vm::engine_types::CompiledProgram>),
-}
-
-impl Default for WasmTierState {
-    fn default() -> Self {
-        Self::Counting
-    }
 }
 
 impl WasmTierState {

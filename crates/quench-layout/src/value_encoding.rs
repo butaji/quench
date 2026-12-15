@@ -281,7 +281,7 @@ pub fn number_bits(value: f64, integer: i32) -> u64 {
     let back = integer as f64;
     // Ordered and unequal (`fcmp one`): a non-integral double, never NaN. `!=` would be unordered-or-unequal
     // (`fcmp une`) and store a NaN's own bits, which may be a tag word.
-    if back < value || back > value {
+    if value.partial_cmp(&back).is_some_and(core::cmp::Ordering::is_ne) {
         return value.to_bits();
     }
     if value.is_nan() {

@@ -99,7 +99,7 @@ natives! {
     IteratorPrototypeToStringTagSetter, IteratorNext, StringIteratorNext, RegExpStringIteratorNext, IteratorClose,
     IteratorSelf, AsyncIteratorSelf, IteratorReturn, IteratorThrow, GeneratorNext, GeneratorReturn, GeneratorThrow,
     AsyncGeneratorNext, AsyncGeneratorReturn, AsyncGeneratorThrow, AsyncGeneratorReturnFulfilled, AsyncGeneratorReturnRejected,
-    AsyncIteratorDispose, AsyncIteratorDisposeFulfilled, Test262Agent, WeakMap, WeakMapGet, WeakMapSet,
+    AsyncIteratorDispose, AsyncIteratorDisposeFulfilled, HostAgent, WeakMap, WeakMapGet, WeakMapSet,
     WeakMapHas, WeakMapDelete, WeakMapGetOrInsert, WeakMapGetOrInsertComputed, WeakSet, WeakSetAdd, WeakSetHas,
     WeakSetDelete, WeakRef, WeakRefDeref, FinalizationRegistry, FinalizationRegistryRegister, FinalizationRegistryUnregister,
     DisposableStack, AsyncDisposableStack, AsyncDisposableStackUse, AsyncDisposableStackAdopt, AsyncDisposableStackDefer,

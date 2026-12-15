@@ -334,7 +334,7 @@ pub struct JobState {
     /// The roots `keep_alive` holds until the job ends, by the kept value's bits: one lookup per
     /// `new WeakRef`, where a scan of the list made N of them in one job cost O(N²).
     pub(super) kept_alive: rustc_hash::FxHashMap<u64, RootId>,
-    pub(super) test262_agent: Test262AgentState,
+    pub(super) host_agent: HostAgentState,
     pub(super) shared_async_waiters: Vec<atomics::SharedAsyncWaiter>,
 }
 
@@ -348,7 +348,7 @@ impl JobState {
             queue_chains: false,
             chainable: false,
             kept_alive: rustc_hash::FxHashMap::default(),
-            test262_agent: Default::default(),
+            host_agent: Default::default(),
             shared_async_waiters: Vec::new(),
         }
     }

@@ -62,9 +62,9 @@ impl<T: AbstractHalf<Word = AbstractValue, Cond = AbstractCond, Miss = ()>> Host
         match step {
             super::super::Protocol::Class(class) => self.class_protocol(stage.abstract_half(), class, operands),
             super::super::Protocol::Literal(literal) => self.literal_protocol(stage.abstract_half(), literal, operands),
-            super::super::Protocol::GetIterator { .. }
-            | super::super::Protocol::ForInStart { .. }
-            | super::super::Protocol::IteratorClose { .. }
+            super::super::Protocol::GetIterator
+            | super::super::Protocol::ForInStart
+            | super::super::Protocol::IteratorClose
             | super::super::Protocol::AppendArray { .. }
             | super::super::Protocol::RestView { .. }
             | super::super::Protocol::ConstantFieldsHeld { .. }
@@ -174,11 +174,11 @@ impl AbstractFrame {
             | super::super::protocol_classes::ClassStep::SetFunctionName { .. }
             | super::super::protocol_classes::ClassStep::SetFunctionNameKey { .. }
             | super::super::protocol_classes::ClassStep::SetFunctionDebugName { .. }
-            | super::super::protocol_classes::ClassStep::ValidateClassHeritage { .. }
-            | super::super::protocol_classes::ClassStep::SuperCallCheck { .. }
-            | super::super::protocol_classes::ClassStep::InitializeThis { .. }
-            | super::super::protocol_classes::ClassStep::LoadCallee { .. }
-            | super::super::protocol_classes::ClassStep::LoadImportMeta { .. } => None,
+            | super::super::protocol_classes::ClassStep::ValidateClassHeritage
+            | super::super::protocol_classes::ClassStep::SuperCallCheck
+            | super::super::protocol_classes::ClassStep::InitializeThis
+            | super::super::protocol_classes::ClassStep::LoadCallee
+            | super::super::protocol_classes::ClassStep::LoadImportMeta => None,
         }
     }
 
@@ -196,7 +196,7 @@ impl AbstractFrame {
                 self.effect = Some(Effect::Virtual);
                 answer(Slot::ANY)
             }
-            super::super::protocol_literals::LiteralStep::Object { .. }
+            super::super::protocol_literals::LiteralStep::Object
             | super::super::protocol_literals::LiteralStep::Array { .. }
             | super::super::protocol_literals::LiteralStep::ConstArray { .. }
             | super::super::protocol_literals::LiteralStep::ObjectPair { .. }

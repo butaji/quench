@@ -406,7 +406,7 @@ impl Vm {
             return None;
         }
         let tables = self.field.tables.borrow();
-        let found = tables.add_sets[set as usize]
+        tables.add_sets[set as usize]
             .entries()
             .filter(|cache| cache.atom == atom)
             .filter(|cache| !chained || cache.proved.is_some())
@@ -415,8 +415,7 @@ impl Vm {
                 link: chained.then_some(cache.proved).flatten().map(ProtoLink::bits),
                 depth: cache.prototype_depth,
             })
-            .next();
-        found
+            .next()
     }
 
     /// Whether the site has recorded a cached property add (`try_cached_field_add`).

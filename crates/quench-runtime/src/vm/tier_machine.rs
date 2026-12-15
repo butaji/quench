@@ -89,6 +89,12 @@ pub struct Residuals<K, R> {
 /// The one space of a residual memo's registry: every dependency in it is an owner.
 const OWNER_SPACE: Space = Space::from_raw(0);
 
+impl<K: Hash + Eq + Clone, R> Default for Residuals<K, R> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl<K: Hash + Eq + Clone, R> Residuals<K, R> {
     /// An empty residual memo.
     pub fn new() -> Self {
