@@ -268,7 +268,7 @@ fn equality_operators_decode_to_equality_comparisons() {
         (BinaryOperator::StrictEquality, true, false),
         (BinaryOperator::StrictInequality, true, true),
     ] {
-        let Some(Operation::CompareJump { comparison, .. }) = decode_comparison_jump(operator)
+        let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) = decode_comparison_jump(operator).and_then(Operation::as_compare_jump)
         else {
             panic!("a comparison jump decodes")
         };
@@ -282,8 +282,8 @@ fn equality_operators_decode_to_equality_comparisons() {
 }
 
 fn instanceof_and_in_decode_to_the_vm_comparisons() {
-    let Some(Operation::CompareJump { comparison, .. }) =
-        decode_comparison_jump(BinaryOperator::Instanceof)
+    let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+        decode_comparison_jump(BinaryOperator::Instanceof).and_then(Operation::as_compare_jump)
     else {
         panic!("a comparison jump decodes")
     };
@@ -294,8 +294,8 @@ fn instanceof_and_in_decode_to_the_vm_comparisons() {
             Some(BinaryOperator::Instanceof as u32)
         )
     );
-    let Some(Operation::CompareJump { comparison, .. }) =
-        decode_comparison_jump(BinaryOperator::In)
+    let Some(crate::staged::op_kind::kind_types::CompareJumpFields { comparison, .. }) =
+        decode_comparison_jump(BinaryOperator::In).and_then(Operation::as_compare_jump)
     else {
         panic!("a comparison jump decodes")
     };
