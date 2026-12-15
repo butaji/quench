@@ -240,47 +240,42 @@ pub(crate) use fuses::{FuseKey, Fuses, IntactFuse};
 pub(crate) mod readers;
 pub(crate) use readers::{memory_bytes, readers, reset, retire, retire_codes, subscribe};
 
-/// The owner spaces of the thread's readers. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of
-/// a shape use, so a shape is one dependency whoever holds it; the others follow quench-rows' fixed spaces, from 3.
+/// The owner spaces of the thread's readers, named once in quench-rows (`Space`): this module keeps the runtime's
+/// names for them. Shape departures use quench-rows' `Space::SHAPE`, the space its stamps of a shape use, so a shape
+/// is one dependency whoever holds it.
 pub(crate) mod space {
     use quench_rows::Space;
-    /// A shape's departure (`ValueArena::subscribe_shape`), the space quench-rows' shape stamps use.
+    /// A shape's departure (`ValueArena::subscribe_shape`).
     pub(crate) const SHAPE: Space = Space::SHAPE;
     /// A slot owner's type (`ValueArena::slot_owner`), retired by a write that widens it.
-    pub(crate) const SLOT: Space = Space(3);
+    pub(crate) const SLOT: Space = Space::SLOT;
     /// A heap subject's layout (`heap::Dependencies`), retired by a change of the subject.
-    pub(crate) const LAYOUT: Space = Space(4);
+    pub(crate) const LAYOUT: Space = Space::LAYOUT;
     /// A program's written-once root constants (`ProgramStore::subscribe_root_constant`), by program.
-    pub(crate) const ROOT_CONSTANT: Space = Space(5);
+    pub(crate) const ROOT_CONSTANT: Space = Space::ROOT_CONSTANT;
     /// A global table's cell, by index (`heap::cell::global_values`): a slot, and a binding apart.
-    pub(crate) const GLOBAL_SLOT: Space = Space(6);
-    pub(crate) const GLOBAL_BINDING: Space = Space(7);
+    pub(crate) const GLOBAL_SLOT: Space = Space::GLOBAL_SLOT;
+    pub(crate) const GLOBAL_BINDING: Space = Space::GLOBAL_BINDING;
     /// A global table's object layout, by table.
-    pub(crate) const GLOBAL_LAYOUT: Space = Space(8);
+    pub(crate) const GLOBAL_LAYOUT: Space = Space::GLOBAL_LAYOUT;
     /// The lane's trusted `this` (`heap::this_holders`): one owner.
-    pub(crate) const THIS_HOLDER: Space = Space(9);
+    pub(crate) const THIS_HOLDER: Space = Space::THIS_HOLDER;
     /// The typed views held (`heap::view_holders`): one owner.
-    pub(crate) const VIEW_HOLDER: Space = Space(10);
+    pub(crate) const VIEW_HOLDER: Space = Space::VIEW_HOLDER;
     /// A prototype's values, by holder shape (`heap::cell::prototype_values`).
-    pub(crate) const PROTOTYPE_VALUE: Space = Space(11);
+    pub(crate) const PROTOTYPE_VALUE: Space = Space::PROTOTYPE_VALUE;
     /// Code whose prototype chain names no subject: one owner (`prototype_values`).
-    pub(crate) const PROTOTYPE_LAYOUT: Space = Space(12);
-    /// A site's operand feedback, by the site's owner (`SpecializedRegion::site_owner`), unique across the thread's
-    /// views: a feedback byte gaining a bit retires the code that read it (`retire_site_feedback`).
-    pub(crate) const SITE_FEEDBACK: Space = Space(13);
-    /// A field cache site's shape set (`Vm::field_cache_index`, unique across the VM), by its lattice step: the code that
-    /// read the site's set retires when the set steps up a rung (`retire_field_cache`).
-    pub(crate) const FIELD_CACHE: Space = Space(14);
-    /// An element store row's proof that its records keep ordinary elements (`Heap::holds_ordinary_elements`): one
-    /// owner, retired by every edge that breaks the fact (`retire_integrity`). Spaces 15 and 16 are the fuse and for-in
-    /// spaces of the interpreter's branch; the ids match it so the two branches name one space.
-    pub(crate) const INTEGRITY: Space = Space(17);
-    /// The heap's finished collections, one owner (`retire_collection`): every cache that was valid for the collection
-    /// count it read at its fill retires here.
-    pub(crate) const COLLECTION: Space = Space(18);
-    /// The field cache table's mapping, one owner (`retire_field_table`): every pointer into it retires when the table
-    /// grows or is replaced.
-    pub(crate) const FIELD_TABLE: Space = Space(19);
+    pub(crate) const PROTOTYPE_LAYOUT: Space = Space::PROTOTYPE_LAYOUT;
+    /// A site's operand feedback (`retire_site_feedback`).
+    pub(crate) const SITE_FEEDBACK: Space = Space::SITE_FEEDBACK;
+    /// A field cache site's shape set (`retire_field_cache`).
+    pub(crate) const FIELD_CACHE: Space = Space::FIELD_CACHE;
+    /// An element store row's ordinary-elements fact (`retire_integrity`).
+    pub(crate) const INTEGRITY: Space = Space::INTEGRITY;
+    /// The heap's finished collections (`retire_collection`).
+    pub(crate) const COLLECTION: Space = Space::COLLECTION;
+    /// The field cache table's mapping (`retire_field_table`).
+    pub(crate) const FIELD_TABLE: Space = Space::FIELD_TABLE;
 }
 
 /// The sole owner of `space::COLLECTION` and of `space::FIELD_TABLE`: each space has one owner, so every subscriber of
@@ -305,10 +300,27 @@ pub struct Validity {
     reader_id: std::cell::Cell<u64>,
 }
 
+thread_local! {
+    /// This thread's collection watch: the one `Validity` subscribed to `space::COLLECTION`, kept until a collection
+    /// retires it (`until_collection`).
+    static COLLECTION_WATCH: std::cell::RefCell<Option<Rc<Validity>>> = const { std::cell::RefCell::new(None) };
+}
+
 impl Validity {
-    /// Valid until the next finished collection.
+    /// Valid until the next finished collection. The thread subscribes one such fact per collection and hands out
+    /// its `Rc`: a hot path pays a clone and a flag read, and only the first call after a collection subscribes again.
     pub fn until_collection() -> Rc<Self> {
-        Self::until(space::COLLECTION, SOLE_OWNER)
+        COLLECTION_WATCH.with(|watch| {
+            let mut watch = watch.borrow_mut();
+            match watch.as_ref() {
+                Some(valid) if valid.is_valid() => Rc::clone(valid),
+                _ => {
+                    let valid = Self::until(space::COLLECTION, SOLE_OWNER);
+                    *watch = Some(Rc::clone(&valid));
+                    valid
+                }
+            }
+        })
     }
 
     /// Valid until the field cache table next moves.

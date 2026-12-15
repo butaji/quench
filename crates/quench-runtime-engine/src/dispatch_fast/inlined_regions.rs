@@ -38,7 +38,7 @@ pub(super) fn inlined_continuation_in_lane(
     (frame, pc): (usize, u32),
 ) -> LoopContinuation {
     if region.inlining.is_some() {
-        return LoopContinuation::Inlined { frame, pc };
+        return LoopContinuation::Exit(crate::compiled::LaneExit::Inlined { frame, pc });
     }
     // SAFETY: the context's records are the activation's, which the region ran on.
     let base = unsafe { (*cx).base };

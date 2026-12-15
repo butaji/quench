@@ -96,7 +96,7 @@ pub(crate) fn resume_residual(
     let Entered { site, region, code, mut entry } = entered;
     let run = loop_native_run_in_lane(cx, r, site, &region, &mut entry, &code, (pc, held));
     let continuation = loop_run_left_in_lane(cx, r, site, &region, &mut entry, &code, run);
-    count_continuation(cx, &continuation);
+    count_continuation(cx, &region, &continuation);
     if matches!(continuation, LoopContinuation::Jump) {
         site.note_decline();
     }
@@ -114,26 +114,44 @@ fn continuation_left(
 ) -> LaneBodyLeft {
     // SAFETY: the running activation's records start at the context's base, and the region's PCs are the function's.
     let at = |pc: u32| unsafe { (*cx).base.add(pc as usize) };
-    let script = |next| LaneBodyLeft::Resume(r, next, Carried::script(cx));
     match continuation {
         // A run whose entry guards missed continues in the interpreter at `pc` (`loop_entry_missed_in_lane`).
-        LoopContinuation::Jump | LoopContinuation::Compiling => script(at(pc)),
-        LoopContinuation::Resume(next) | LoopContinuation::Exit(next) => script(at(next)),
+        LoopContinuation::Jump | LoopContinuation::Compiling => script_left(r, cx, at(pc)),
         // The backward jump's own record polls the interrupt.
-        LoopContinuation::Safepoint => script(at(region.backedge)),
-        LoopContinuation::Completed(next, value) => LaneBodyLeft::Completed(at(next), value),
+        LoopContinuation::Safepoint => script_left(r, cx, at(region.backedge)),
         LoopContinuation::Recovered(left) => left,
-        LoopContinuation::Threw(next) => LaneBodyLeft::Raised(at(next)),
-        LoopContinuation::Retired { pc: call, value } => retired_left_in_lane(cx, r, call as usize, value),
-        LoopContinuation::Callee => {
+        LoopContinuation::Exit(exit) => exit_left(cx, r, exit),
+    }
+}
+
+/// The body's leave for a native run that left at `exit`: a resume at a record, the completed or raised activation, or
+/// a retired caller's return.
+fn exit_left(cx: *mut LaneContext, r: Registers, exit: crate::compiled::LaneExit) -> LaneBodyLeft {
+    use crate::compiled::LaneExit;
+    // SAFETY: as `continuation_left`'s records.
+    let at = |pc: usize| unsafe { (*cx).base.add(pc) };
+    match exit {
+        LaneExit::At(next) => script_left(r, cx, at(next)),
+        LaneExit::Returned { pc, value } => LaneBodyLeft::Completed(at(pc), value),
+        LaneExit::Threw { pc } => LaneBodyLeft::Raised(at(pc)),
+        LaneExit::Retired { pc, value } => retired_left_in_lane(cx, r, pc, value),
+        LaneExit::Callee => {
             let mut carried = Carried::script(cx);
             // SAFETY: `body_call_helper` set both before the region left.
             let (registers, resume) = unsafe { ((*cx).registers, (*cx).callee.callee_resume) };
             carried.acc = Slot::of(unsafe { (*cx).callee.callee_acc });
             LaneBodyLeft::Resume(registers, resume, carried)
         }
-        LoopContinuation::Inlined { .. } => {
+        LaneExit::Inlined { .. } => {
             unreachable!("a region without inlining makes no inlined leave")
         }
+        LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
+            unreachable!("handled before the run paid")
+        }
     }
+}
+
+/// The body resumes the interpreter at record `next`, with its registers and the carried state.
+fn script_left(r: Registers, cx: *mut LaneContext, next: Ip) -> LaneBodyLeft {
+    LaneBodyLeft::Resume(r, next, Carried::script(cx))
 }

@@ -134,13 +134,34 @@ impl LaneExit {
             _ => true,
         }
     }
+
+    /// Whether this is a guard's exit of `region`: a leave at one of the loop's own PCs, which the general path
+    /// executes, rather than the jump past the loop the lane resumes at. An inlining region's loop ends at the
+    /// caller's latch, not at the region's last instruction.
+    pub fn is_guard_of(self, region: &LoopRegion) -> bool {
+        let latch = region
+            .inlining
+            .as_ref()
+            .map_or(region.backedge, |inlining| inlining.latch);
+        matches!(self, Self::At(_)) && self.inside(region.header..=latch)
+    }
+
+    /// Whether the lane resumes the general path past `region` at this leave: a jump past the loop, or the completed
+    /// activation the region's call returned from. A guard's exit is not a resume.
+    pub fn resumes_past(self, region: &LoopRegion) -> bool {
+        match self {
+            Self::At(_) => !self.is_guard_of(region),
+            Self::Returned { .. } => true,
+            _ => false,
+        }
+    }
 }
 
 /// How a loop region's run ended: its exit, in the one vocabulary every tier's leave word
 /// decodes to, and whether it ended inside the native frames a callee's entry pushed on the lane
 /// stack, where the lane reads and continues it (`dispatch_fast::region_left_in_lane`). Whether a
 /// leave at a caller PC is a guard inside the loop or the loop's normal continuation is a
-/// function of the region (`LoopRegion::holds_exit`), not a second exit vocabulary.
+/// function of the region (`LaneExit::is_guard_of`), not a second exit vocabulary.
 #[derive(Clone, Copy, Debug)]
 pub struct RegionRun {
     pub exit: LaneExit,
@@ -171,21 +192,7 @@ impl RegionRun {
                 self.exit,
                 LaneExit::Inlined { .. } | LaneExit::Callee | LaneExit::Retired { .. }
             )
-            || region.holds_exit(self.exit)
-    }
-}
-
-#[quench_macros::ext(LoopRegionOps3)]
-impl LoopRegion {
-    /// Whether `exit` is a leave at one of the loop's own PCs: a guard's exit, which the general
-    /// path executes, rather than the jump past the loop the lane resumes at. An inlining
-    /// region's loop ends at the caller's latch, not at the region's last instruction.
-    pub fn holds_exit(&self, exit: LaneExit) -> bool {
-        let latch = self
-            .inlining
-            .as_ref()
-            .map_or(self.backedge, |inlining| inlining.latch);
-        matches!(exit, LaneExit::At(_)) && exit.inside(self.header..=latch)
+            || self.exit.is_guard_of(region)
     }
 }
 

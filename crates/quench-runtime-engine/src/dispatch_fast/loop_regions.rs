@@ -204,19 +204,14 @@ fn loop_exit_in_lane(
 ) -> LoopContinuation {
     use crate::compiled::LaneExit;
     match exit {
-        LaneExit::At(pc) if region.holds_exit(exit) => LoopContinuation::Exit(pc as u32),
-        LaneExit::At(pc) => LoopContinuation::Resume(pc as u32),
         LaneExit::Inlined { frame, pc } => {
             inlined_continuation_in_lane(cx, r, (region, code), (frame, pc))
         }
-        // The call made the callee's activation, whose own records the lane runs next.
-        LaneExit::Callee => LoopContinuation::Callee,
-        LaneExit::Returned { pc, value } => LoopContinuation::Completed(pc as u32, value),
-        LaneExit::Threw { pc } => LoopContinuation::Threw(pc as u32),
-        LaneExit::Retired { pc, value } => LoopContinuation::Retired { pc: pc as u32, value },
         LaneExit::Entry | LaneExit::Stub | LaneExit::Terminated => {
             unreachable!("handled before the run paid")
         }
+        // A callee's activation is run next by the lane, and a guard or a completed activation is the run's exit.
+        exit => LoopContinuation::Exit(exit),
     }
 }
 
@@ -245,7 +240,7 @@ pub(super) fn loop_diagnose_in_lane(
         }
         // A guard's exit inside the loop; the poll's leave for a published body is a handover, not one.
         LaneExit::At(pc)
-            if region.holds_exit(run.exit) && !loop_body::left_for_tier_up(cx, site, pc as u32) =>
+            if run.exit.is_guard_of(region) && !loop_body::left_for_tier_up(cx, site, pc as u32) =>
         {
             bump(&site.counters.native_region_runs);
             bump(&site.counters.native_exits);

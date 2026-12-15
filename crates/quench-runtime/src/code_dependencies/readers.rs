@@ -92,12 +92,12 @@ impl CodeReaders {
     #[inline(always)]
     pub(crate) fn retire(&mut self, space: Space, owner: u32) -> Vec<Rc<dyn DependentCode>> {
         let dependency = Dep::owner(space, owner);
-        if self.registry.rests(dependency) { self.invalidate(dependency) } else { Vec::new() }
+        if self.registry.rests(dependency) { self.change(dependency).1 } else { Vec::new() }
     }
 
     /// Unlinks `owner` of `space`'s readers and gives the code still alive among them, to retire as `retire` does.
     pub(crate) fn take(&mut self, space: Space, owner: u32) -> Vec<Rc<dyn DependentCode>> {
-        self.invalidate(Dep::owner(space, owner))
+        self.change(Dep::owner(space, owner)).1
     }
 
     /// `take` of every owner of `space`.
@@ -107,12 +107,7 @@ impl CodeReaders {
 
     fn take_matching(&mut self, matches: impl Fn(Dep) -> bool) -> Vec<Rc<dyn DependentCode>> {
         let rested: Vec<Dep> = self.registry.rested().filter(|dependency| matches(*dependency)).collect();
-        rested.into_iter().flat_map(|dependency| self.invalidate(dependency)).collect()
-    }
-
-    /// Advances `dependency` and takes the code of each reader it retires, alive ones only.
-    fn invalidate(&mut self, dependency: Dep) -> Vec<Rc<dyn DependentCode>> {
-        self.change(dependency).1
+        rested.into_iter().flat_map(|dependency| self.change(dependency).1).collect()
     }
 
     /// Advances `dependency` once in the one registry, takes its readers' live code, and gives what the change
@@ -182,34 +177,21 @@ pub(crate) fn retire(space: Space, owner: u32) -> bool {
     retire_codes(codes)
 }
 
-/// The class of the dependencies of each owner space, by its number (the `space` consts): a shape, slot, layout,
-/// integrity or field cache step is `Shape`, a site's feedback `Feedback`, the rest `Callee`.
-const SPACE_CLASSES: [DependencyClass; 20] = [
-    DependencyClass::Callee,
-    DependencyClass::Shape,
-    DependencyClass::Callee,
-    DependencyClass::Shape,
-    DependencyClass::Shape,
-    DependencyClass::Callee,
-    DependencyClass::Callee,
-    DependencyClass::Callee,
-    DependencyClass::Shape,
-    DependencyClass::Callee,
-    DependencyClass::Callee,
-    DependencyClass::Callee,
-    DependencyClass::Shape,
-    DependencyClass::Feedback,
-    DependencyClass::Shape,
-    DependencyClass::Callee,
-    DependencyClass::Callee,
-    DependencyClass::Shape,
-    DependencyClass::Callee,
-    DependencyClass::Shape,
-];
-
-/// The class of `space`'s dependencies: `Callee` for a space the table does not name.
+/// The class of `space`'s dependencies: a shape, slot, layout, integrity, field cache or table is `Shape`, a site's
+/// feedback `Feedback`, the rest `Callee`.
 fn class_of(space: Space) -> DependencyClass {
-    SPACE_CLASSES.get(usize::from(space.0)).copied().unwrap_or(DependencyClass::Callee)
+    match space {
+        Space::SHAPE
+        | Space::SLOT
+        | Space::LAYOUT
+        | Space::GLOBAL_LAYOUT
+        | Space::PROTOTYPE_LAYOUT
+        | Space::FIELD_CACHE
+        | Space::INTEGRITY
+        | Space::FIELD_TABLE => DependencyClass::Shape,
+        Space::SITE_FEEDBACK => DependencyClass::Feedback,
+        _ => DependencyClass::Callee,
+    }
 }
 
 /// Retires every reader of `space` on this thread: a holder that dies or resets calls this for its own space. Once
