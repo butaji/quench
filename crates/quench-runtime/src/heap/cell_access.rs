@@ -1,13 +1,6 @@
 use super::cell::{Cell, Object};
 
 impl Cell {
-    pub(crate) fn typed_array_backing(&self) -> Option<(&Object, crate::Value)> {
-        match self {
-            Self::TypedArray { object, buffer, .. } => Some((object, *buffer)),
-            _ => None,
-        }
-    }
-
     #[inline]
     pub(crate) fn object(&self) -> Option<&Object> {
         match self {
