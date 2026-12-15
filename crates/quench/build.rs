@@ -23,6 +23,7 @@ mod build_mode;
 mod dep_info;
 #[path = "../link_layout.rs"]
 mod link_layout;
+use link_layout::on_path;
 #[path = "build/unwind_tables.rs"]
 mod unwind_tables;
 
@@ -474,9 +475,3 @@ fn split_command(line: &str) -> Vec<String> {
     words
 }
 
-/// The program `name` on this machine's path.
-fn on_path(name: &str) -> Option<PathBuf> {
-    env::split_paths(&env::var_os("PATH")?)
-        .map(|directory| directory.join(name))
-        .find(|path| path.is_file())
-}
