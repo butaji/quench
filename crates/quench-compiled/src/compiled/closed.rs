@@ -394,7 +394,7 @@ fn miss_block(builder: &mut Builder<'_>) -> (ir::Block, usize) {
 fn has_predecessor(builder: &Builder<'_>, (block, since): (ir::Block, usize)) -> bool {
     let func = &builder.func();
     (since..func.dfg.num_insts())
-        .map(<ir::Inst as cranelift_codegen::entity::EntityRef>::new)
+        .map(<ir::Inst as quench_emit::codegen::entity::EntityRef>::new)
         .any(|inst| {
             func.layout.inst_block(inst).is_some()
                 && func.dfg.insts[inst]

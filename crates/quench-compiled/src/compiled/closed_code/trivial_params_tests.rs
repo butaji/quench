@@ -1,18 +1,18 @@
 use cranelift_frontend::FunctionBuilder;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{FunctionBuilderContext, Variable};
 use std::rc::Rc;
-use cranelift_codegen::entity::SecondaryMap;
-use cranelift_codegen::ir::BlockArg;
+use quench_emit::codegen::entity::SecondaryMap;
+use quench_emit::codegen::ir::BlockArg;
 
 use crate::compiled::closed_code::trivial_params::*;
-use cranelift_codegen::ir::{AbiParam, InstBuilder};
+use quench_emit::codegen::ir::{AbiParam, InstBuilder};
 
 /// `f(x, y)`: a loop whose header takes `x` on entry and, on its back edge, itself or (where `changes`) `y`;
 /// it returns what the header holds.
 fn looping(changes: bool) -> ir::Function {
-    let mut signature = ir::Signature::new(cranelift_codegen::isa::CallConv::SystemV);
+    let mut signature = ir::Signature::new(quench_emit::codegen::isa::CallConv::SystemV);
     signature
         .params
         .extend([AbiParam::new(types::I64), AbiParam::new(types::I64)]);

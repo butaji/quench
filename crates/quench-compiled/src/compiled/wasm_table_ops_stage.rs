@@ -8,7 +8,7 @@
 
 use super::{CallContext, Emitter, Kind, Slot, Vm, finish_callout};
 use crate::compiled::wasm_stitch::{REQUEST_IMM_SHIFT, REQUEST_SECOND_SHIFT};
-use cranelift_codegen::ir::{self, MemFlagsData};
+use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;

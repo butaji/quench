@@ -5,7 +5,7 @@
 //! trap, a link failure and a termination are never caught, as `Vm::exception_handler_target` does.
 
 use super::{AnalysisState, CallContext, Emitter, JsError, Kind, RAISED_STATUS, Raised, Slot, Vm};
-use cranelift_codegen::ir::{self, MemFlagsData};
+use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Handler, Register, ThrownValueSlot};
 use quench_runtime::staged::emitted_words;
 use quench_runtime::staged::wasm::Width;

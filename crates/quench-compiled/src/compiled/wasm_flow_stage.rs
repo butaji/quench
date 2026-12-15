@@ -4,7 +4,7 @@
 
 use super::wasm_instance_stage::value_kind;
 use super::{Analysis, AnalysisState, Emitter, Kind, Slot, eager_unreachable_admitted};
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::MachineStage;

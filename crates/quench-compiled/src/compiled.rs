@@ -27,8 +27,8 @@ use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled_prelude::*;
 #[allow(unused_imports)]
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
+use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+use quench_emit::codegen::ir::{self, MemFlagsData, Signature, UserFuncName, types};
 use quench_emit::{Builder, Variable};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,

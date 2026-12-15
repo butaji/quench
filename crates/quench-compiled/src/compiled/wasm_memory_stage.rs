@@ -8,7 +8,7 @@ use super::{
     Analysis, AnalysisState, CONTEXT_MEMORY_LENGTH, CallContext, Emitter, Kind, Region, Slot, Vm,
     refresh_memory_length,
 };
-use cranelift_codegen::ir::{self, MemFlagsData};
+use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, WideInstruction};
 use quench_runtime::staged::machine::{Lane, Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;

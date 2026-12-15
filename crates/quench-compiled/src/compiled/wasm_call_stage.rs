@@ -18,7 +18,7 @@ use super::{
     Analysis, AnalysisState, BODY_CALL_CONV, Emitter, Kind, Plan, Slot, function_name,
     internal_signature,
 };
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::WasmSignature;
 use quench_runtime::bytecode::Register;
 use quench_runtime::bytecode::{Function, WideInstruction};

@@ -4,7 +4,7 @@ use super::*;
 use super::cases::Case;
 
 /// The signature of a harness over operands of `kinds` and a result pointer.
-fn harness_signature(isa: &dyn cranelift_codegen::isa::TargetIsa, kinds: [Domain; 2]) -> Signature {
+fn harness_signature(isa: &dyn quench_emit::codegen::isa::TargetIsa, kinds: [Domain; 2]) -> Signature {
     let home = |kind: Domain| {
         if kind == Domain::Int32 {
             types::I32
@@ -50,7 +50,7 @@ fn defined(
 
 /// The code of `operation` (`None`: the harness, defining its first operand) on operands of `kinds`.
 fn compiled(
-    isa: &dyn cranelift_codegen::isa::TargetIsa,
+    isa: &dyn quench_emit::codegen::isa::TargetIsa,
     operation: Option<NumberOperation>,
     kinds: [Domain; 2],
 ) -> Result<Vec<u8>, String> {
@@ -129,7 +129,7 @@ fn fast_path(code: &[u8]) -> Option<usize> {
 }
 
 /// The predicted fast-path instructions of `case`, the harness on the same operands subtracted.
-pub(super) fn predicted(isa: &dyn cranelift_codegen::isa::TargetIsa, case: &Case) -> Result<usize, String> {
+pub(super) fn predicted(isa: &dyn quench_emit::codegen::isa::TargetIsa, case: &Case) -> Result<usize, String> {
     let path = |operation| {
         fast_path(&compiled(isa, operation, case.kinds)?)
             .ok_or_else(|| "no decodable path to its return".to_owned())

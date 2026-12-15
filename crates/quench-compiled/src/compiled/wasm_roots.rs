@@ -18,7 +18,7 @@ use super::instance_context::NativeRoots;
 use super::wasm_stage::infallible;
 use super::{CONTEXT_NATIVE_ROOTS, Emitter, Kind, invariant};
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, MemFlagsData};
+use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::staged::wasm::Width;
 use quench_runtime::staged::wasm_gc_rules as rules;
 use quench_runtime::staged::wasm_roots::{WasmRoots, push, restore};

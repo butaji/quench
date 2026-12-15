@@ -19,7 +19,7 @@ use super::{
     Analysis, AnalysisState, CallContext, Emitter, JsError, Kind, ProgramId, Slot, Value, Vm,
     finish_callout, refresh_wasm_gc_records,
 };
-use cranelift_codegen::ir::{self, MemFlagsData};
+use quench_emit::codegen::ir::{self, MemFlagsData};
 use quench_runtime::bytecode::{Function, Op, Register, WideInstruction};
 use quench_runtime::staged::frame::WASM_HEADER_WORDS;
 use quench_runtime::staged::machine::{Machine, MachineStage};

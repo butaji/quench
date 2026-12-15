@@ -2,7 +2,7 @@ use crate::compiled::diagnostics::{DumpSite, dump_native_code, native_dump_direc
 use quench_emit::jit_backend::NativeCompileRejection;
 use crate::compiled::lane_method_ext::publish_body;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::base_region::function::{Body, BodySpec, build_region};

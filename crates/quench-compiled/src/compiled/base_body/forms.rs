@@ -2,7 +2,7 @@
 //! that holds it runs as the interpreter does, with the interpreter's step behind a fast arm.
 
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::base_region::callees::{Callees, InlineBody};
@@ -19,8 +19,8 @@ use crate::compiled::base_body::lane_methods::{CompiledBaseBodyVm, LaneMethodOps
 use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled_prelude::*;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{MemFlagsData, Signature, UserFuncName};
+use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+use quench_emit::codegen::ir::{MemFlagsData, Signature, UserFuncName};
 use quench_runtime::bytecode::{
     ControlFlowLayout, Function, Operand, ResidualProgram, };
 use quench_runtime::staged::ConcreteWasm;

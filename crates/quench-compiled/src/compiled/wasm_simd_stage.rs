@@ -9,7 +9,7 @@ use super::{
     Analysis, AnalysisState, Emitter, Kind, SIMD_KERNEL_LEFT, SIMD_KERNEL_RESULT,
     SIMD_KERNEL_RIGHT, SIMD_KERNEL_WORDS, Slot, VECTOR_IR,
 };
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::Variable;
 use quench_runtime::WasmType;
 use quench_runtime::bytecode::{Function, WideInstruction};

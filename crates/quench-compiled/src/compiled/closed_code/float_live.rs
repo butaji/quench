@@ -5,8 +5,8 @@
 //! clobbers takes the keeping callee.
 //! Liveness is the classic backward dataflow (live-in = uses + live-out - defs, live-out = the successors' live-in),
 //! over the float values only, iterated to its fixpoint.
-use cranelift_codegen::flowgraph::ControlFlowGraph;
-use cranelift_codegen::ir;
+use quench_emit::codegen::flowgraph::ControlFlowGraph;
+use quench_emit::codegen::ir;
 use quench_rows::Lattice;
 use quench_runtime::bitset::BitSet;
 use quench_runtime::bytecode::{Analysis, Backward, Cfg, ControlEdge, fold_cfg};

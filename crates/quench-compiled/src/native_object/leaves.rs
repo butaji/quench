@@ -1,4 +1,4 @@
-//! Splicing a module's leaf functions into their callers (Cranelift's inliner, `cranelift_codegen::inline`): a defined
+//! Splicing a module's leaf functions into their callers (Cranelift's inliner, `quench_emit::codegen::inline`): a defined
 //! function that calls nothing, cannot trap and is a few instructions long is the composition of its caller's call with its body,
 //! so the caller holds the body itself, and the call's argument moves, frame and return fold away. A leaf raises
 //! nothing and needs no site of its own, so the splice changes no table the image reads. The leaf stays defined for
@@ -6,12 +6,12 @@
 //! (2026-12-08), splicing bodies that call the allocation's slow way grew each image 0.5-1.7 KB for 1.5% of deltablue's
 //! instructions.
 use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction};
-use cranelift_codegen::control::ControlPlane;
-use cranelift_codegen::entity::EntitySet;
-use cranelift_codegen::flowgraph::ControlFlowGraph;
-use cranelift_codegen::inline::{Inline, InlineCommand};
-use cranelift_codegen::isa::TargetIsa;
-use cranelift_codegen::{Context, ir};
+use quench_emit::codegen::control::ControlPlane;
+use quench_emit::codegen::entity::EntitySet;
+use quench_emit::codegen::flowgraph::ControlFlowGraph;
+use quench_emit::codegen::inline::{Inline, InlineCommand};
+use quench_emit::codegen::isa::TargetIsa;
+use quench_emit::codegen::{Context, ir};
 use std::borrow::Cow;
 
 /// The most instructions a leaf's optimized body spliced into its callers has. Measured on deltablue's image

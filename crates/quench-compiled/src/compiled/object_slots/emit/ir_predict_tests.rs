@@ -14,7 +14,7 @@
 //! path counts as one instruction: the callee is not followed.
 
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::object_slots::*;
@@ -37,8 +37,8 @@ use crate::compiled::object_slots::emit::Emit;
 use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled_prelude::*;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{MemFlagsData, Signature, UserFuncName};
+use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+use quench_emit::codegen::ir::{MemFlagsData, Signature, UserFuncName};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
 };
@@ -161,8 +161,8 @@ use crate::compiled::tier_entry_api::*;
 
 use crate::compiled_unit_tests::compiled_object_slots_emit_tier_homomorphism_tests::EmitNumberFrame;
 use crate::compiled::object_slots::emit::*;
-use cranelift_codegen::ir::AbiParam;
-use cranelift_codegen::ir::InstBuilder;
+use quench_emit::codegen::ir::AbiParam;
+use quench_emit::codegen::ir::InstBuilder;
 use iced_x86::{Decoder, DecoderOptions, FlowControl, Instruction};
 use quench_runtime::bytecode::Register;
 use quench_runtime::staged::numeric::{
@@ -201,7 +201,7 @@ const HEADER: &str = "# Static u-jit instruction prediction per staged Number ro
 const DESTINATION: Register = Register::from_raw(2);
 
 /// The predictions file's text on `isa`.
-fn render(isa: &dyn cranelift_codegen::isa::TargetIsa) -> String {
+fn render(isa: &dyn quench_emit::codegen::isa::TargetIsa) -> String {
     let flags: Vec<&str> = isa
         .isa_flags()
         .iter()

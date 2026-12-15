@@ -290,13 +290,6 @@ fn capture_offsets(input: &[Unit], range: Range<usize>, match_end: usize) -> Ran
     start..end
 }
 
-/// The names of the capture groups of `body`, in order: an empty name for each unnamed group.
-fn capture_names(body: &ast::Disjunction<'_>) -> Vec<String> {
-    let mut names = Vec::new();
-    collect_names(body, &mut names);
-    names
-}
-
 /// The compiled matcher of `parsed`, held in a cell that is set once, here.
 fn lowered_cell(
     parsed: &ast::Pattern<'_>,

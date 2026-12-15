@@ -2,7 +2,7 @@
 //! scalar operations a stage's rules bound with `MachineScalar` run on the builder (`quench_emit`).
 
 use super::Emit;
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use quench_runtime::staged::machine::{Binary, Lane, MachineScalar, Relation, Staged, Unary};
 
 impl MachineScalar for Emit<'_, '_> {

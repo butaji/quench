@@ -14,7 +14,7 @@ use super::{
     Analysis, CONTEXT_CALL_REFERENCE, CONTEXT_CALL_REFERENCE_DIAGNOSTIC, CONTEXT_TABLE_WORDS,
     CallContext, Emitter, Kind, Slot, Vm, invariant,
 };
-use cranelift_codegen::ir::{self, MemFlagsData, types};
+use quench_emit::codegen::ir::{self, MemFlagsData, types};
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::machine::{Machine, MachineStage};
 use quench_runtime::staged::wasm::Width;

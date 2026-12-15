@@ -6,7 +6,7 @@
 //! splits a class wherever its members' callees fall in different classes, until no class splits (Hopcroft-style
 //! refinement), so mutually recursive copies fold together.
 use super::{NATIVE_FUNCTION_NAMESPACE, NativeFunction, Temperature};
-use cranelift_codegen::ir;
+use quench_emit::codegen::ir;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 

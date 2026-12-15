@@ -1,7 +1,7 @@
 //! Tests of the Cranelift emission of the staged operations.
 
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::object_slots::*;
@@ -23,8 +23,8 @@ use crate::compiled::object_slots::emit::Emit;
 use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled_prelude::*;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{MemFlagsData, Signature, UserFuncName};
+use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+use quench_emit::codegen::ir::{MemFlagsData, Signature, UserFuncName};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
 };

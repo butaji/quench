@@ -25,8 +25,8 @@ mod records;
 mod transfer;
 pub use transfer::{field_kind, field_registers, structure_access};
 
-use cranelift_codegen::ir;
-use cranelift_codegen::ir::MemFlagsData;
+use quench_emit::codegen::ir;
+use quench_emit::codegen::ir::MemFlagsData;
 use quench_runtime::WasmTypes;
 use quench_runtime::bytecode::WideInstruction;
 use quench_runtime::staged::layout_offsets::NATIVE_WASM_GC_LAYOUT;

@@ -14,7 +14,7 @@ use quench_edge::{Held, Pinned};
 use quench_runtime::staged::{NumericStage as _, Stage as _};
 use quench_runtime::staged::machine::MachineScalar as _;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::object_slots::*;
@@ -37,8 +37,8 @@ use crate::compiled::object_slots::emit::Emit;
 use crate::compiled::lane_words::{frame_word, set_frame_word};
 use crate::compiled_prelude::*;
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{MemFlagsData, Signature, UserFuncName};
+use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+use quench_emit::codegen::ir::{MemFlagsData, Signature, UserFuncName};
 use quench_runtime::bytecode::{
     ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
 };
@@ -159,9 +159,9 @@ use crate::compiled::guard_setup::*;
 use crate::compiled::js_tier_methods::*;
 use crate::compiled::tier_entry_api::*;
 
-use cranelift_codegen::ir::InstBuilder;
+use quench_emit::codegen::ir::InstBuilder;
 use crate::compiled::object_slots::emit::*;
-use cranelift_codegen::ir::AbiParam;
+use quench_emit::codegen::ir::AbiParam;
 use quench_runtime::bytecode::Register;
 use quench_runtime::staged::{
     self as staged, Edge, Float64, Int32, NumberOperation,

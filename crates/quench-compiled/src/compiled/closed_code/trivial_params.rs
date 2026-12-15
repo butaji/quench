@@ -5,8 +5,8 @@
 //! changes back and forth. A pointer so passed is a fresh root on every pass, spilled at the header and reloaded in
 //! each arm. A parameter whose arguments are all itself or one other value is that value; dropping one can make
 //! another trivial, so the removal runs to its fixpoint (Braun et al.'s `tryRemoveTrivialPhi` recursion).
-use cranelift_codegen::entity::SecondaryMap;
-use cranelift_codegen::ir::{self, BlockArg};
+use quench_emit::codegen::entity::SecondaryMap;
+use quench_emit::codegen::ir::{self, BlockArg};
 
 /// A branch into a block: the instruction, and which of its destinations it is.
 type Incoming = (ir::Inst, usize);

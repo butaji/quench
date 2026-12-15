@@ -1,5 +1,5 @@
 use crate::compiled_ext_traits::*;
-use cranelift_codegen::ir::{self, types};
+use quench_emit::codegen::ir::{self, types};
 use quench_emit::{Builder, FunctionBuilderContext, Variable};
 use std::rc::Rc;
 use crate::compiled::tier_policy::PRIOR_BYTECODES;
@@ -95,8 +95,8 @@ use crate::compiled::wasm_threading::*;
 use crate::compiled::wasm_views::*;
 use crate::compiled_ext_traits::*;
 use crate::compiled_prelude::*;
-use cranelift_codegen::entity::{SecondaryMap, packed_option::PackedOption};
-use cranelift_codegen::ir::{MemFlagsData, Signature, UserFuncName};
+use quench_emit::codegen::entity::{SecondaryMap, packed_option::PackedOption};
+use quench_emit::codegen::ir::{MemFlagsData, Signature, UserFuncName};
 use quench_bjit::call_record::NATIVE_JS_STOPPED;
 use quench_runtime::bytecode::{
         ControlFlowLayout, FieldLookup, Function, Operand, ResidualProgram, WideInstruction,
