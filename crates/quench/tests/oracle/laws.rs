@@ -60,7 +60,7 @@ pub const LAWS: &[(Law, Check)] = &[
 
 /// The trace records the laws read, all under `QUENCH_TRACE=jones,laws`. `QUENCH_BJIT_EXITS` is printed once per
 /// installed body or region (`compiled/checks_certificate.rs`); `QUENCH_RETIRE` once per retirement, after its
-/// generation bump (`code_dependencies/readers.rs`); `QUENCH_INSTALL` once per optimizing install (`tier_model.rs`).
+/// generation bump (`code_dependencies/readers.rs`); `QUENCH_INSTALL` once per optimizing install (`tier_machine.rs`).
 const INSTALL: &str = "QUENCH_BJIT_EXITS";
 const RETIRE_RECORD: &str = "QUENCH_RETIRE";
 const INSTALL_RECORD: &str = "QUENCH_INSTALL";

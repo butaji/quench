@@ -1,6 +1,6 @@
 //! When code moves between tiers: every threshold the tier controllers read, in one table.
 //!
-//! The controllers (`LoopTier` and `LoopSite`, `LaneBody`, `JsTierState`, `WasmTierState`)
+//! The controllers (`LoopTier` and `LoopSite`, `LaneBody`, the JavaScript memo `MemoEntry`, `WasmTierState`)
 //! own their states and transitions; this module owns the numbers those transitions compare
 //! against, and what each memory policy lets compile. A tuning experiment changes a row here,
 //! never a controller.
@@ -115,7 +115,7 @@ pub struct LaneBodyTunables {
     /// costs code and compile time at every call site, and short bodies (accessors, field updates)
     /// are where a call costs most relative to its work.
     pub max_inlined_instructions: usize,
-    /// The most entries between looks for a compiling loop region's code (`LoopTier::wait`),
+    /// The most entries between looks for a compiling loop region's code (`LoopPending::wait`),
     /// which start one entry apart and double. A look costs a channel poll
     /// and the specialization's bookkeeping, some 300 instructions, at each backward jump of
     /// a hot loop while the code compiles (Richards' first body: 300 ms); the code waits at

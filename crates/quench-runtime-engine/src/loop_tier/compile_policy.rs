@@ -57,7 +57,8 @@ pub(crate) fn loop_compile_in_lane(
     tier: &mut LoopTier,
 ) {
     if !cfg!(feature = "jit") {
-        return; // no run-time compile without the JIT: the loop stays on its image body or the lane
+        tier.abandon(); // no run-time compile without the JIT: the loop stays on its image body or the lane
+        return;
     }
     count_compilation(tier, site);
     // SAFETY: the lane's VM is live, and nothing borrows it across the call.

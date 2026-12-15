@@ -94,8 +94,6 @@ pub const MAX_UNROLL_FACTOR: usize = 4;
 pub const WASM_COMPILE_INSTRUCTIONS_IN_FLIGHT: [Option<usize>; crate::MemoryPolicy::ALL.len()] =
     [None, Some(50_000)];
 
-/// `compiled`'s body run directly on `arguments`, its parameters, when each is a Number
-/// its guards admit: the call a known callee makes without a frame (`js_jit_compiled_call`).
 /// The lane records a loop-free body runs below which a frameless activation is cheaper than
 /// the JavaScript tier's native entry of it. A direct native entry (the tier prologue row (`PrologueFrame::tier_prologue`),
 /// `direct_call`, the shared entry) costs about 380 machine instructions past the
@@ -106,11 +104,6 @@ pub const JS_TIER_LANE_ENTRY_RECORDS: usize = 20;
 
 // Program JIT admission and clocks (program_store): artifact and mapped-byte budgets, Wasm module compiles
 pub(crate) const JS_JIT_MAX_FUNCTIONS: usize = 64;
-
-// Executable mappings were once page-rounded. A 64 KiB cap then admitted only
-// sixteen tiny JS artifacts on 4 KiB systems, starving later high-frequency
-// helpers; the function-count cap still bounds artifact proliferation.
-pub(crate) const JS_JIT_MAX_MAPPED_BYTES: usize = 512 * 1024;
 
 pub(crate) const WASM_JIT_MAX_TIER_ROOTS: usize = 32;
 

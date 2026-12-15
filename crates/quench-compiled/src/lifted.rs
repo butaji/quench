@@ -67,10 +67,10 @@ impl LaneView {
         for site in &self.loops {
             let tier = site.tier.borrow();
             // A compile under way names shape ids, which the compaction renumbers.
-            if let Some(pending) = &tier.pending {
-                crate::compiled::pending_osr_ref(&**pending).retire_named_shapes();
+            if let Some(compile) = &tier.compile {
+                crate::compiled::pending_osr_ref(&*compile.pending).retire_named_shapes();
             }
-            if let Some(publication) = &tier.code
+            if let Some(publication) = tier.code()
                 && publication
                     .lease()
                     .is_some_and(|code| !code.facts.shape_dependencies.is_empty())

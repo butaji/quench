@@ -391,7 +391,6 @@ impl<'a, 'live> Lane<'a, 'live> {
             target_body: std::cell::OnceCell::new(),
             _string_case_filters: string_case_filters,
             prologue: SpecializedRegion::fresh_prologue(),
-            tier_direct: std::cell::Cell::new(None),
             tier: std::cell::OnceCell::new(),
             entry: crate::compiled::entry_cell::EntryCell::new(),
             accumulator_registers: self.scanned.accumulator_registers.into_boxed_slice(),

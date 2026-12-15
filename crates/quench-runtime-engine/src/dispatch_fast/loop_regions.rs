@@ -41,8 +41,7 @@ pub(super) fn loop_ready_in_lane(
             return Err(site.declined(RegionDecline::Views));
         }
         loop_tier_ready_in_lane(cx, r, site, region, &mut tier)?;
-        tier.code
-            .as_ref()
+        tier.code()
             .and_then(|publication| publication.lease())
             .expect("compiled above")
     };
@@ -76,7 +75,7 @@ fn declined_entry(site: &LoopSite, reason: RegionDecline) -> LoopContinuation {
     site.declined(reason)
 }
 
-/// Compiles the region of `site` into `tier` when it has no published code.
+/// Compiles the region of `site` into `tier` when it has no published code and its memo decides the compile.
 /// Returns `Compiling` where the code it starts has not published yet.
 fn loop_tier_ready_in_lane(
     cx: *mut LaneContext,
@@ -88,6 +87,10 @@ fn loop_tier_ready_in_lane(
     if !tier.is_published() {
         // SAFETY: the lane's VM is live, and nothing borrows it across the read.
         if !tier.may_run(site.tiers, unsafe { vm(cx) }.heap_reads().memory_policy()) {
+            return Err(site.declined(RegionDecline::NoCompile));
+        }
+        tier.decide(site);
+        if !tier.compiling() {
             return Err(site.declined(RegionDecline::NoCompile));
         }
         loop_compile_in_lane(cx, r, site, region, tier);

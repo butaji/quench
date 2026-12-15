@@ -8,10 +8,26 @@ use super::tier_policy::{Loops, Priors, Tiers};
 use crate::compiled::admission::{Tier, tier_runs};
 use quench_rows::cost::{DependencyClass, Unit, repays_entry, threshold};
 use quench_rows::depth::Depth;
+use quench_rows::depth_state::{BJit, Capped};
+use quench_runtime::vm::engine_types::{LoopMemo, LoopResidual};
 use quench_runtime::vm::tier_policy::ASSUMED_LOOP_TRIP;
 
 /// The depth a loop region's code runs at: the stencil stage (b-jit).
 const REGION_DEPTH: Depth = Depth::Stencil;
+
+/// Moves a loop's memo by its region's cost decision after `entries` entries whose measured mean trip is `measured`
+/// (`MemoEntry::decide`). The cap is the b-jit stencil, the depth a region's code runs at.
+pub fn decide(tiers: &Tiers, memo: LoopMemo, span: u64, entries: u64, measured: Option<u64>) -> LoopMemo {
+    let (table, prices) = pricing(&tiers.priors);
+    let unit = Unit::region(span, measured.unwrap_or(ASSUMED_LOOP_TRIP));
+    memo.decide(&table, &prices, unit, entries, Capped::<BJit>::new())
+}
+
+/// Installs a loop region's code as the stencil its compile decided (`MemoEntry::install_stencil`). Where nothing was
+/// decided, the code is handed back.
+pub fn install(memo: LoopMemo, code: LoopResidual) -> Result<LoopMemo, (LoopMemo, LoopResidual)> {
+    memo.install_stencil(code, Capped::<BJit>::new())
+}
 
 /// The entries a region of `span` ops, each running `trips` iterations, must run before its compile pays: the
 /// threshold from the interpreter to its depth.

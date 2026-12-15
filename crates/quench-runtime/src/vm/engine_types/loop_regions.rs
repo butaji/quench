@@ -1,6 +1,8 @@
 //! Loop regions: loop sites, the regions compiled from them and the loop tier.
 
 use super::*;
+use crate::vm::memo_entry::{DepthState, MemoEntry};
+use std::convert::Infallible;
 
 /// The row a loop site's header record holds. Written only through `rewrite::loop_header` and
 /// `rewrite::loop_header_take`; read through `get`.
@@ -196,17 +198,26 @@ pub enum LoopBody {
     Declined,
 }
 
-/// A loop site's compilations: the current code, if any, the compile under way, the element
-/// views both assume (those the latest entry found), and the values earlier code found were
-/// no `i32`, which the next compilation holds as `f64`s.
-#[derive(Default)] // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
-pub struct LoopTier {
-    pub views: ElementViews,
-    pub code: Option<Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>>,
-    /// The compile under way, and the entries left before the next look for its code
-    /// (`Tiers::lane_body`'s `compile_poll_interval`).
-    pub pending: Option<Box<dyn std::any::Any>>,
+/// The published code of a loop region: the residual a loop's memo installs.
+pub type LoopResidual = Rc<crate::code_dependencies::PublishedCode<CompiledOsrRegion>>;
+
+/// A loop's memo: no code (`Zero`), a compile decided (`Compiling`), or the region's code installed (`Stencil`). A
+/// loop's region runs at stencil depth only, so no full residual exists.
+pub type LoopMemo = MemoEntry<LoopResidual, Infallible>;
+
+/// A loop region's compile under way: its handle, and the entries left before the next look for its code
+/// (`Tiers::lane_body`'s `compile_poll_interval`). Held exactly while the memo is `Compiling`.
+pub struct LoopPending {
+    pub pending: Box<dyn std::any::Any>,
     pub wait: u16,
+}
+
+/// A loop site's compilations: its memo (`LoopMemo`), the compile under way, the element views both assume (those the
+/// latest entry found), and the values earlier code found were no `i32`, which the next compilation holds as `f64`s.
+pub struct LoopTier { // AUDIT(TOD-2542 #64) open work order (do it, then delete this comment; never delete it unfixed): fold this struct into LoopSite's variants.
+    pub views: ElementViews,
+    pub memo: LoopMemo,
+    pub compile: Option<LoopPending>,
     pub compilations: u32,
     /// Native runs of the region and the iterations they took: the loop's mean trip count.
     pub runs: u32,
@@ -271,8 +282,32 @@ impl LoopSite {
 }
 
 impl LoopTier {
+    /// A loop with no code, no compile under way and no counts.
+    pub fn start() -> Self {
+        Self {
+            views: ElementViews::default(),
+            memo: LoopMemo::start(),
+            compile: None,
+            compilations: 0,
+            runs: 0,
+            iterations: 0,
+            declined: 0,
+            unbounded: false,
+            settle_at: 0,
+        }
+    }
+
+    /// The installed code, published or not.
+    pub fn code(&self) -> Option<&LoopResidual> {
+        match self.memo.state() {
+            DepthState::Stencil(live) => Some(live.residual()),
+            DepthState::Full(layered) => match *layered.residual() {},
+            DepthState::Zero(_) | DepthState::Compiling(_) => None,
+        }
+    }
+
     #[inline]
     pub fn is_published(&self) -> bool {
-        self.code.as_ref().is_some_and(|code| code.is_published())
+        self.code().is_some_and(|code| code.is_published())
     }
 }

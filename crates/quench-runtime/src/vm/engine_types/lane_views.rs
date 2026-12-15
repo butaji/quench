@@ -56,9 +56,6 @@ pub struct LaneView {
     /// The tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)), outside the records so the function's PCs
     /// stay its records'; written when the tier may claim the function.
     pub prologue: std::cell::UnsafeCell<LaneInstruction>,
-    /// The prologue's direct run of the compiled body, once the tier compiled it
-    /// (`Vm::direct_tier_entry`).
-    pub tier_direct: std::cell::Cell<Option<DirectTierEntry>>,
     /// The lane-body tier's state of this function (`LaneTier`), made when the tier first
     /// looks at it: a view the tier never touches (every view under `--no-jit`, most views
     /// otherwise) keeps one word instead of about 540 bytes.

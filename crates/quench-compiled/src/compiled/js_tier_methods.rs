@@ -59,12 +59,11 @@ impl Vm {
         let Some(facts) = self.programs.js_entry_facts(id, function) else {
             return false;
         };
-        let state = self.programs.js_tier_ref(id, function);
         // Lane bodies claim only bodies that can amortize an entry (`amortizes_entry`): a claim
         // costs a short call-free one its leaf calls. A function the numeric tier cannot take
         // is still theirs to claim.
         let lane_claims = self.lane_body_claims(program, function);
-        if matches!(state, Some(quench_runtime::vm::program_store::JsTierState::Unsupported)) {
+        if self.programs.js_tier_ref(id, function).is_some_and(quench_runtime::vm::program_store::JsMemo::is_refused) {
             return lane_claims;
         }
         // Inlining may erase a short body's calls; a call-free candidate still has
@@ -111,52 +110,6 @@ impl Vm {
                     })
                     .is_none())
         })
-    }
-
-    /// The JavaScript tier at the entry of a frameless lane activation of `function`, as
-    /// `js_tier_frame_entry` is at a frame's: with the native result, the PC of the
-    /// instruction the activation continues at, its register and the value to write there;
-    /// else `None`, and the activation runs from its entry. `parameters` are the
-    /// activation's parameter registers.
-    pub fn js_tier_activation_entry(
-        &mut self,
-        program: &ResidualProgram,
-        id: ProgramId,
-        function: u32,
-        parameters: &[Value],
-    ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-        #[cfg(feature = "jit")]
-        {
-            self.js_tier_activation_entry_compiled(program, id, function, parameters)
-        }
-        #[cfg(not(feature = "jit"))]
-        {
-            let _ = (program, id, function, parameters);
-            None
-        }
-    }
-
-    /// An execution-only build (no `jit`) compiles no function at an activation's entry.
-    #[cfg(feature = "jit")]
-    pub(super) fn js_tier_activation_entry_compiled(
-        &mut self,
-        program: &ResidualProgram,
-        id: ProgramId,
-        function: u32,
-        parameters: &[Value],
-    ) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-        // A compiled body that reads only its parameters runs as a direct call does
-        // (`js_jit_compiled_call`); the activation completes at its `Return` with the result.
-        if let Some(value) = self.js_jit_compiled_call(program, (id, function), false, parameters) {
-            let body = program.function_get(function as usize)?;
-            if let Some((last_pc, terminal)) = super::js_entry_calls::final_return(body) {
-                return Some((last_pc, terminal.register_a(), value));
-            }
-        }
-        // No entry compiles at an activation: the entry is an interpreter fallback.
-        self.programs.js_entry_facts(id, function)?;
-        self.programs.record_js_jit_fallback_entry(id, function);
-        None
     }
 
     /// The callee's depth-0 capture under the same environment binding as the lane.

@@ -42,9 +42,8 @@ pub(super) fn leaf_window_argc(vm: &Vm, target: &ScriptCallTarget, argc: u16) ->
     activation_room_in_lane(vm, target).then_some(copied)
 }
 
-/// Where the lane continues after a frameless activation's tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)): at the record
-/// a compiled body's result completes (`Vm::js_tier_activation_entry`), result in its register, else at its first
-/// record. Shared by the prologue's staged row (`EntryHost`) and its hand body.
+/// Where the lane continues after a frameless activation's tier prologue (the tier prologue row (`PrologueFrame::tier_prologue`)):
+/// at the activation's first record. Shared by the prologue's staged row (`EntryHost`) and its hand body.
 #[inline(always)]
 pub(super) fn tier_prologue_resumed(
     cx: *mut LaneContext,
@@ -69,7 +68,7 @@ pub(super) fn tier_prologue_resumed(
 }
 
 /// `tier_prologue_resumed` past its counted hit: a function of a program with a loaded AOT image enters the
-/// image's body at its first entry; any other enters its tier (`tier_direct_in_lane`, `tier_enter_in_lane`).
+/// image's body at its first entry; any other enters its tier (`tier_enter_in_lane`).
 #[cold]
 #[inline(never)]
 fn tier_prologue_entry(
@@ -91,14 +90,7 @@ fn tier_prologue_entry(
     }
     // SAFETY: the activation's registers hold its parameters from its first.
     let parameters = unsafe { std::slice::from_raw_parts(r.0, params) };
-    let entered = own
-        .and_then(|own| tier_direct_in_lane(vm, own, parameters))
-        .or_else(|| tier_enter_in_lane(cx, function, own, parameters));
-    if let Some((pc, register, value)) = entered {
-        r.set(register, value);
-        // SAFETY: the tier returns a PC of the function, whose records are contiguous.
-        return Resumed::At(r, unsafe { base.add(pc) }, Carried::script_in(cx, view));
-    }
+    tier_enter_in_lane(cx, function, own, parameters);
     Resumed::At(r, base, Carried::script_in(cx, view))
 }
 
@@ -217,35 +209,13 @@ pub(super) fn returned_in_lane(cx: *mut LaneContext, record: Ip, value: Value) -
         .unwrap_or_else(|| return_value_general_in_lane(cx, record, value))
 }
 
-/// The tier prologue's run of the compiled body `own` keeps for a body that reads only its
-/// parameters (`LaneView::tier_direct`): the `Return` to continue at, its register and the result.
-#[inline(always)]
-pub(super) fn tier_direct_in_lane(
-    vm: &mut Vm,
-    own: &LaneView,
-    parameters: &[Value],
-) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
-    let direct = own.tier_direct.take()?;
-    let entered = vm.run_direct_tier_entry(&direct, parameters);
-    if !direct.retired() {
-        own.tier_direct.set(Some(direct));
-    }
-    entered
-}
-
-/// The tier prologue's entry where no direct run completes the activation (`Vm::js_tier_activation_entry`).
-/// A completed entry keeps the direct run the compiled body admits; once the tier declines the
-/// function, its activations start at the first record again (`LaneView::release_from_tier`).
-/// A lane body runs on the activation itself, so it takes the function from the frame-entering
-/// tier; a program with a loaded AOT image entered its body already (`tier_prologue_resumed`).
+/// The tier prologue's entry for a frame-entering activation: a lane body runs on the activation itself, so it
+/// takes the function from the frame-entering tier (`specialize_in_lane`); a body the lane does not run is released
+/// from the tier when the JavaScript tier does not claim it. A function only lane bodies claimed (`claim_for_tier`)
+/// has no JavaScript-tier entry to try. Its activation starts at the first record.
 #[cold]
 #[inline(never)]
-pub(super) fn tier_enter_in_lane(
-    cx: *mut LaneContext,
-    function: u32,
-    own: Option<&LaneView>,
-    parameters: &[Value],
-) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
+fn tier_enter_in_lane(cx: *mut LaneContext, function: u32, own: Option<&LaneView>, parameters: &[Value]) {
     let vm = unsafe { vm(cx) };
     if vm.programs.js_jit_lane_methods_enabled()
         && let Some(own) = own
@@ -253,40 +223,22 @@ pub(super) fn tier_enter_in_lane(
         if !specialize_in_lane(cx, own, function, false, parameters, None) {
             own.release_from_tier();
         }
-        return None;
+        return;
     }
-    js_tier_enter_in_lane(cx, own, function, parameters)
+    js_tier_enter_in_lane(cx, own, function);
 }
 
-/// The JS tier's entry of `function` for a frame-entering activation (`js_tier_activation_entry`), its direct run kept
-/// on the view, else the function released from the tier. A function only lane bodies claimed (`claim_for_tier`) has
-/// no JS-tier entry to try.
-fn js_tier_enter_in_lane(
-    cx: *mut LaneContext,
-    own: Option<&LaneView>,
-    function: u32,
-    parameters: &[Value],
-) -> Option<(usize, quench_runtime::bytecode::Register, Value)> {
+/// The JavaScript tier's claim of `function` for a frame-entering activation: a function it does not claim is
+/// released from the tier.
+fn js_tier_enter_in_lane(cx: *mut LaneContext, own: Option<&LaneView>, function: u32) {
     let vm = unsafe { vm(cx) };
     // SAFETY: the activation just set the context to its own function's.
     let (code, program) = unsafe { (&*(*cx).code, (*cx).program) };
-    let may_claim = vm.js_tier_may_claim(code, program, function);
-    if may_claim
-        && let Some(entered) = vm.js_tier_activation_entry(code, program, function, parameters)
-    {
-        if let Some(own) = own
-            && let Some(direct) = vm.direct_tier_entry(code, program, function)
-        {
-            own.tier_direct.set(Some(direct));
-        }
-        return Some(entered);
-    }
-    if let Some(own) = own
-        && !may_claim
+    if !vm.js_tier_may_claim(code, program, function)
+        && let Some(own) = own
     {
         own.release_from_tier();
     }
-    None
 }
 
 /// The room `room` names past `pending` activations, as the lane stack's words (`room_admits_in_lane`).

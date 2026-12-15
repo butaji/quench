@@ -69,16 +69,6 @@ impl EngineVm for Vm {
         quench_engine_vm_run_offered(self, compiled, caller, id, window)
     }
     #[inline(always)]
-    fn js_jit_compiled_call(
-        &mut self,
-        program: &ResidualProgram,
-        arg1: (ProgramId, u32),
-        returns: bool,
-        arguments: &[Value],
-    ) -> Option<Value> {
-        quench_engine_vm_js_jit_compiled_call(self, program, arg1, returns, arguments)
-    }
-    #[inline(always)]
     fn admits_in_lane(&self, program: ProgramId, code: &ResidualProgram) -> bool {
         quench_engine_vm_admits_in_lane(self, program, code)
     }

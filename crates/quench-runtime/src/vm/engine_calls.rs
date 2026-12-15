@@ -70,13 +70,6 @@ crate::vm::layer_hooks::engine_hooks! {
         id: u32,
         window: crate::bytecode::RegisterWindow,
     ) -> Option<Result<Value, JsError>>;
-    safe fn quench_engine_vm_js_jit_compiled_call(
-        this: &mut Vm,
-        program: &ResidualProgram,
-        arg1: (ProgramId, u32),
-        returns: bool,
-        arguments: &[Value],
-    ) -> Option<Value>;
     safe fn quench_engine_vm_admits_in_lane(
         this: &Vm,
         program: ProgramId,

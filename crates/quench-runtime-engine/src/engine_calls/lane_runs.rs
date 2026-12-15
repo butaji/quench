@@ -78,18 +78,6 @@ fn quench_engine_vm_run_offered(
 const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_run_offered =
     quench_engine_vm_run_offered;
 #[unsafe(no_mangle)]
-fn quench_engine_vm_js_jit_compiled_call(
-    this: &mut Vm,
-    program: &ResidualProgram,
-    arg1: (ProgramId, u32),
-    returns: bool,
-    arguments: &[Value],
-) -> Option<Value> {
-    <Vm as CompiledVm4>::js_jit_compiled_call(this, program, arg1, returns, arguments)
-}
-const _: quench_runtime::vm::engine_calls::signatures::quench_engine_vm_js_jit_compiled_call =
-    quench_engine_vm_js_jit_compiled_call;
-#[unsafe(no_mangle)]
 fn quench_engine_vm_admits_in_lane(this: &Vm, program: ProgramId, code: &ResidualProgram) -> bool {
     <Vm as DispatchFastVm2>::admits_in_lane(this, program, code)
 }

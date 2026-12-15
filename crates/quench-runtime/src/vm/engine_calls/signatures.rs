@@ -40,9 +40,6 @@ pub type quench_engine_vm_run_offered = fn(
     crate::bytecode::RegisterWindow,
 ) -> Option<Result<Value, JsError>>;
 #[allow(non_camel_case_types)]
-pub type quench_engine_vm_js_jit_compiled_call =
-    fn(&mut Vm, &ResidualProgram, (ProgramId, u32), bool, &[Value]) -> Option<Value>;
-#[allow(non_camel_case_types)]
 pub type quench_engine_vm_admits_in_lane = fn(&Vm, ProgramId, &ResidualProgram) -> bool;
 #[allow(non_camel_case_types)]
 pub type quench_engine_vm_may_run_in_lane = fn(&Vm, ProgramId, &ResidualProgram) -> bool;
@@ -217,7 +214,6 @@ const _: signatures::quench_engine_vm_wasm_instance_address =
 const _: signatures::quench_engine_vm_running_owner = quench_engine_vm_running_owner;
 const _: signatures::quench_engine_vm_offer_compiled = quench_engine_vm_offer_compiled;
 const _: signatures::quench_engine_vm_run_offered = quench_engine_vm_run_offered;
-const _: signatures::quench_engine_vm_js_jit_compiled_call = quench_engine_vm_js_jit_compiled_call;
 const _: signatures::quench_engine_vm_admits_in_lane = quench_engine_vm_admits_in_lane;
 const _: signatures::quench_engine_vm_may_run_in_lane = quench_engine_vm_may_run_in_lane;
 const _: signatures::quench_engine_vm_entry_lane_view = quench_engine_vm_entry_lane_view;

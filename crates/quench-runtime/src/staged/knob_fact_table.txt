@@ -76,7 +76,6 @@ tier JIT_MAX_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,
 tier JS_COMPILED_MAX_INSTRUCTIONS readers=crates/quench-compiled/src/js_compiled.rs,crates/quench/src/aot/projection.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_COMPILED_MAX_REGISTERS readers=crates/quench-compiled/src/js_compiled.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_JIT_MAX_FUNCTIONS readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs,crates/quench-runtime/src/vm/tier_policy/limits.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
-tier JS_JIT_MAX_MAPPED_BYTES readers=crates/quench-runtime/src/vm/program_store.rs,crates/quench-runtime/src/vm/program_store/code_budget.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier JS_TIER_LANE_ENTRY_RECORDS readers=crates/quench-compiled/src/compiled.rs,crates/quench-compiled/src/compiled/base_body/forms.rs,crates/quench-compiled/src/compiled/lane_compile/ahead.rs,crates/quench-compiled/src/compiled/tier_entry_api.rs writers=crates/quench-runtime/src/vm/tier_policy/limits.rs
 tier LANE_BODY_CODE_BYTES_PER_INSTRUCTION readers=crates/quench-runtime/src/vm/tier_policy.rs writers=crates/quench-runtime/src/vm/tier_policy.rs
 tier LANE_BODY_MAX_CODE_BYTES readers=crates/quench-compiled/src/compiled/admission.rs,crates/quench-runtime/src/vm/tier_policy.rs writers=crates/quench-runtime/src/vm/tier_policy.rs

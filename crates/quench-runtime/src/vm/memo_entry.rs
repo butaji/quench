@@ -76,6 +76,20 @@ impl<S, F> MemoEntry<S, F> {
         Self { pays: Pays::No { threshold: u64::MAX }, ..self }
     }
 
+    /// Gives up the compile the function began (`Compiling`), where its outcome publishes no residual: the function
+    /// is at zero facts, or, for a full compile over a kept stencil, at that stencil, which stays installed. Any other
+    /// depth is returned as is.
+    pub fn abandon(self) -> Self {
+        let Self { state, pays } = self;
+        let state = match state {
+            DepthState::Compiling(Compiling::Stencil(_)) => DepthState::Zero(At::start()),
+            DepthState::Compiling(Compiling::Full(_, Some(stencil))) => DepthState::Stencil(stencil),
+            DepthState::Compiling(Compiling::Full(_, None)) => DepthState::Zero(At::start()),
+            settled => settled,
+        };
+        Self { state, pays }
+    }
+
     /// The one decision from the function's depth after `runs` entries, under cap `C`, priced as `unit`. A refused
     /// function, or one whose depth is compiling or full, does not move.
     pub fn decide<C: CapLevel>(

@@ -15,19 +15,43 @@
 
 use super::engine_types::{EntryCell, LaneMemo, LaneResidual};
 use super::memo_entry::{Compiling, DepthState, Residual};
-use quench_rows::cost::{CostTable, Prices, Unit};
+use crate::trace::Channel;
+use quench_rows::cost::{CostTable, Prices, Unit, entry_saving, threshold};
+use quench_rows::depth::Depth;
 use quench_rows::depth_state::CapFor;
 
 /// Moves the body's memo by the cost layer's decision after `runs` entries, priced as `unit`, under `cap`
-/// (`MemoEntry::decide`). The memo is taken out of its slot for the move.
+/// (`MemoEntry::decide`). The memo is taken out of its slot for the move. A decision that newly compiles the body at
+/// full depth is reported (`report_install`).
 pub fn decide(slot: &mut LaneMemo, table: &CostTable, prices: &Prices, unit: Unit, runs: u64, cap: CapFor) {
     let memo = std::mem::replace(slot, LaneMemo::start());
-    *slot = match cap {
+    let was_optimizing = optimizing(&memo);
+    let memo = match cap {
         CapFor::NoJit(cap) => memo.decide(table, prices, unit, runs, cap),
         CapFor::BJit(cap) => memo.decide(table, prices, unit, runs, cap),
         CapFor::UJit(cap) => memo.decide(table, prices, unit, runs, cap),
         CapFor::Compile(cap) => memo.decide(table, prices, unit, runs, cap),
     };
+    if !was_optimizing && optimizing(&memo) {
+        report_install(table, prices, unit, runs);
+    }
+    *slot = memo;
+}
+
+/// `QUENCH_TRACE=laws`: an optimizing install the decision admitted, on `runs` entries. Its threshold is the Ir the
+/// promotion must repay: the entries `cost::threshold` names, at the saving an entry makes (`cost::entry_saving`).
+#[cold]
+#[inline(never)]
+fn report_install(table: &CostTable, prices: &Prices, unit: Unit, runs: u64) {
+    if !Channel::Laws.on() {
+        return;
+    }
+    let saving = u64::try_from(entry_saving(table, unit, Depth::Stencil, Depth::Full)).unwrap_or(0);
+    let repaid = match threshold(table, prices, unit, Depth::Stencil, Depth::Full) {
+        u64::MAX => "never".to_owned(),
+        entries => entries.saturating_mul(saving).to_string(),
+    };
+    eprintln!("QUENCH_INSTALL unit={} runs={runs} saving={saving} threshold={repaid}", unit.ops);
 }
 
 /// Installs `residual` as the depth the memo's compile decided (`MemoEntry::install_stencil`, `install_full`), where
@@ -84,17 +108,8 @@ pub fn withdraw(slot: &mut LaneMemo, cell: &EntryCell) -> Option<LaneResidual> {
     }
 }
 
-/// The residual the memo installs, at any depth: a stencil's, or a full one's over the stencil it kept.
-pub fn live(memo: &LaneMemo) -> Option<&LaneResidual> {
-    match memo.state() {
-        DepthState::Stencil(live) => Some(live.residual()),
-        DepthState::Full(layered) => Some(layered.residual()),
-        DepthState::Zero(_) | DepthState::Compiling(_) => None,
-    }
-}
-
 /// Gives up the compile the memo began, where its outcome publishes no body (`MemoEntry::abandon`): the body is at
-/// zero facts again, and the next decision is made from there.
+/// the depth it held before, zero facts or the stencil a full compile kept, and the next decision is made from there.
 pub fn abandon(slot: &mut LaneMemo) {
     let memo = std::mem::replace(slot, LaneMemo::start());
     *slot = memo.abandon();

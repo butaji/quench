@@ -1,4 +1,4 @@
-//! The public entry points of the compiled tiers: the amortization predicates, the void-result constant and the direct tier entry types.
+//! The public entry points of the compiled tiers: the amortization predicates and the void-result constant.
 
 use super::*;
 
@@ -34,14 +34,4 @@ pub fn body_may_amortize(
 /// overhead (`JS_TIER_LANE_ENTRY_RECORDS`) runs cheaper in the interpreter at each entry.
 pub fn pays_native_entry(body: &quench_runtime::bytecode::Function) -> bool {
     body.code.len() >= JS_TIER_LANE_ENTRY_RECORDS || body.loops()
-}
-
-pub use quench_runtime::vm::engine_types::DirectTierEntry;
-
-#[quench_macros::ext(DirectTierEntryOps1)]
-impl DirectTierEntry {
-    /// Whether the tier retired the artifact.
-    pub fn retired(&self) -> bool {
-        self.compiled.strong_count() == 0
-    }
 }

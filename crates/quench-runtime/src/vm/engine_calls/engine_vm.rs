@@ -36,13 +36,6 @@ pub trait EngineVm {
         id: u32,
         window: crate::bytecode::RegisterWindow,
     ) -> Option<Result<Value, JsError>>;
-    fn js_jit_compiled_call(
-        &mut self,
-        program: &ResidualProgram,
-        arg1: (ProgramId, u32),
-        returns: bool,
-        arguments: &[Value],
-    ) -> Option<Value>;
     fn admits_in_lane(&self, program: ProgramId, code: &ResidualProgram) -> bool;
     fn may_run_in_lane(&self, program: ProgramId, code: &ResidualProgram) -> bool;
     fn entry_lane_view(&self, program: ProgramId, function: u32) -> *const LaneView;
