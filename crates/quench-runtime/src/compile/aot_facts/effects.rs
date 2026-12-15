@@ -183,12 +183,11 @@ pub(super) fn field_owner(
             }
         };
     }
-    match decoded(instruction) {
-        Some(Operation::SetField {
-            base: Some(base), ..
-        }) => state.get(usize::from(base)).copied(),
-        Some(Operation::SetField { base: None, .. }) if !ctx.is_root => Some(this_fact(ctx)),
-        _ => None,
+    let set = decoded(instruction).and_then(Operation::as_set_field)?;
+    match set.base {
+        Some(base) => state.get(usize::from(base)).copied(),
+        None if !ctx.is_root => Some(this_fact(ctx)),
+        None => None,
     }
 }
 

@@ -145,12 +145,13 @@ pub fn compare_jump_with<W, P>(
 ) -> Option<Operation<W, P>> {
     let fields = operation?.as_compare_jump()?;
     let (comparison, left, right) = rewrite(fields.comparison, fields.left, fields.right);
-    Some(Operation::CompareJump {
+    let jump = Operation::CompareJump {
         comparison,
         left,
         right,
         negate: fields.negate,
-    })
+    };
+    Some(jump)
 }
 
 /// The element access a decoded operation makes: a read of `base[key]` into `destination`, or a store of `value`.

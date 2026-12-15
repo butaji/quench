@@ -48,31 +48,38 @@ fn effect(program: &ResidualProgram, instruction: WideInstruction, context: Deco
     if instruction.split_return().1 {
         return Effect::Observes;
     }
-    match Operation::<(), ()>::decode(instruction, context) {
-        Some(Operation::GetField {
+    let Some(op) = Operation::<(), ()>::decode(instruction, context) else {
+        return undecoded_effect(program, instruction);
+    };
+    match op {
+        Operation::GetField {
             lookup: FieldLookup::Atom { base, atom, .. },
             ..
-        }) => {
-            Effect::field_read(base, atom)
-        }
-        Some(Operation::SetField { base: None, atom, .. }) => Effect::Store(atom),
-        Some(
-            Operation::Move { .. }
-            | Operation::LoadConst { .. }
-            | Operation::LoadLocalPlain { .. }
-            | Operation::StoreLocalPlain { .. }
-            | Operation::InitializeLocal { .. }
-            | Operation::LoadCallee { .. }
-            | Operation::LoadCapture { .. }
-            | Operation::LoadEnvLocal { .. }
-            | Operation::Number(_)
-            | Operation::Jump
-            | Operation::JumpIf { .. }
-            | Operation::CompareJump { .. }
-            | Operation::TypeofTest { .. },
-        ) => Effect::Quiet,
-        _ if detached(program, instruction) => Effect::Quiet,
-        _ => Effect::Observes,
+        } => Effect::field_read(base, atom),
+        Operation::SetField { base: None, atom, .. } => Effect::Store(atom),
+        Operation::Move { .. }
+        | Operation::LoadConst { .. }
+        | Operation::LoadLocalPlain { .. }
+        | Operation::StoreLocalPlain { .. }
+        | Operation::InitializeLocal { .. }
+        | Operation::LoadCallee { .. }
+        | Operation::LoadCapture { .. }
+        | Operation::LoadEnvLocal { .. }
+        | Operation::Number(_)
+        | Operation::Jump
+        | Operation::JumpIf { .. }
+        | Operation::CompareJump { .. }
+        | Operation::TypeofTest { .. } => Effect::Quiet,
+        _ => undecoded_effect(program, instruction),
+    }
+}
+
+/// The effect of an instruction that decodes to no operation the effect names: quiet where it is detached.
+fn undecoded_effect(program: &ResidualProgram, instruction: WideInstruction) -> Effect {
+    if detached(program, instruction) {
+        Effect::Quiet
+    } else {
+        Effect::Observes
     }
 }
 

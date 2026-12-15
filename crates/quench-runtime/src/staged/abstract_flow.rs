@@ -459,10 +459,11 @@ fn decoded(
     let staged = Operation::decode_projected(instruction, context, ((), ()), discard);
     staged.or_else(|| {
         let (destination, allocation) = super::Allocation::decode(instruction, following)?;
-        Some(Operation::Allocate {
+        let allocate = Operation::Allocate {
             destination,
             allocation,
             proof: (),
-        })
+        };
+        Some(allocate)
     })
 }

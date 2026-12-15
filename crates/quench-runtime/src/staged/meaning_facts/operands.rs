@@ -232,11 +232,9 @@ pub fn compare_jump_target(instruction: WideInstruction) -> Option<usize> {
 /// The register a decoded increment or decrement reads (`IncDec`, into a register or a numeric
 /// local), where `operation` is one.
 pub fn inc_dec_source<W, P>(operation: Option<&Operation<W, P>>) -> Option<Register> {
-    match operation {
-        Some(
-            Operation::Number(NumberOperation::IncDec(IncDecOperation { source, .. }))
-            | Operation::IncDecLocal { source, .. },
-        ) => Some(*source),
+    match operation? {
+        Operation::Number(NumberOperation::IncDec(IncDecOperation { source, .. }))
+        | Operation::IncDecLocal { source, .. } => Some(*source),
         _ => None,
     }
 }
@@ -285,9 +283,9 @@ pub fn jump_tested_register<W, P>(operation: Option<&Operation<W, P>>) -> Option
 pub fn element_read_operands<W, P>(
     operation: Option<&Operation<W, P>>,
 ) -> Option<(Operand, Operand)> {
-    match operation {
-        Some(Operation::ElementRead { base, key, .. }) => Some((Operand::register(*base), *key)),
-        Some(Operation::ElementReadOperand { base, key, .. }) => Some((*base, *key)),
+    match operation? {
+        Operation::ElementRead { base, key, .. } => Some((Operand::register(*base), *key)),
+        Operation::ElementReadOperand { base, key, .. } => Some((*base, *key)),
         _ => None,
     }
 }

@@ -180,16 +180,16 @@ pub enum HeapRow {
 
 /// The heap row kind the decoded `operation` takes, where it is one.
 pub fn heap_row_kind<W, P>(operation: Option<&Operation<W, P>>) -> Option<HeapRow> {
-    match operation {
-        Some(Operation::LoadCapture { .. }) => Some(HeapRow::Capture),
-        Some(Operation::StoreCapture { .. }) => Some(HeapRow::CaptureStore),
-        Some(Operation::ElementRead { .. }) => Some(HeapRow::ElementRead),
-        Some(Operation::ElementWrite { .. }) => Some(HeapRow::ElementWrite),
-        Some(Operation::LoadThis { .. }) => Some(HeapRow::This),
-        Some(Operation::LoadLocalPlain { .. }) => Some(HeapRow::LocalLoad),
-        Some(Operation::StoreLocalPlain { result: None, .. }) => Some(HeapRow::LocalStore),
-        _ => None,
-    }
+    Some(match operation? {
+        Operation::LoadCapture { .. } => HeapRow::Capture,
+        Operation::StoreCapture { .. } => HeapRow::CaptureStore,
+        Operation::ElementRead { .. } => HeapRow::ElementRead,
+        Operation::ElementWrite { .. } => HeapRow::ElementWrite,
+        Operation::LoadThis { .. } => HeapRow::This,
+        Operation::LoadLocalPlain { .. } => HeapRow::LocalLoad,
+        Operation::StoreLocalPlain { result: None, .. } => HeapRow::LocalStore,
+        _ => return None,
+    })
 }
 
 /// The fast heap arm a decoded operation takes, where its kind names one.
@@ -215,9 +215,9 @@ pub enum FastArm {
 
 /// The fast arm the decoded `operation` takes, where its kind names one.
 pub fn fast_arm_kind<W, P>(operation: Option<&Operation<W, P>>) -> Option<FastArm> {
-    match operation {
-        Some(Operation::PropertyKey { .. }) => Some(FastArm::Key),
-        Some(Operation::Protocol {
+    Some(match operation? {
+        Operation::PropertyKey { .. } => FastArm::Key,
+        Operation::Protocol {
             step:
                 Protocol::AppendArray {
                     length: 0,
@@ -225,15 +225,13 @@ pub fn fast_arm_kind<W, P>(operation: Option<&Operation<W, P>>) -> Option<FastAr
                 },
             operands: [_, Some(_)],
             ..
-        }) => Some(FastArm::Append),
-        Some(Operation::ForInNext { .. }) => Some(FastArm::ForIn),
-        Some(Operation::TypeofIndex { .. }) => Some(FastArm::TypeofIndex),
-        Some(Operation::RequireIteratorResult { .. }) => Some(FastArm::Object),
-        Some(Operation::RequireObjectCoercible { .. }) => Some(FastArm::Coercible),
-        Some(Operation::Unary { .. }) => Some(FastArm::Unary),
-        Some(Operation::TypeofString { .. } | Operation::TypeofTest { .. }) => {
-            Some(FastArm::TypeofWord)
-        }
-        _ => None,
-    }
+        } => FastArm::Append,
+        Operation::ForInNext { .. } => FastArm::ForIn,
+        Operation::TypeofIndex { .. } => FastArm::TypeofIndex,
+        Operation::RequireIteratorResult { .. } => FastArm::Object,
+        Operation::RequireObjectCoercible { .. } => FastArm::Coercible,
+        Operation::Unary { .. } => FastArm::Unary,
+        Operation::TypeofString { .. } | Operation::TypeofTest { .. } => FastArm::TypeofWord,
+        _ => return None,
+    })
 }

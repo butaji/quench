@@ -25,7 +25,7 @@ fn staged_encoders_round_trip_through_their_decode_arms() {
 fn round_trip_moves_and_jumps(a: u16, b: u16, imm: u32) {
     let record = Row::encode_move(a, b);
     assert!(
-        matches!(Row::of(record), Some(Operation::Move { destination, source }) if destination == a && source == b),
+        Row::of(record).and_then(Row::as_move).is_some_and(|m| m.destination == a && m.source == b),
         "move {a} {b}"
     );
     let record = Row::encode_jump(imm);
@@ -39,7 +39,7 @@ fn round_trip_moves_and_jumps(a: u16, b: u16, imm: u32) {
 fn round_trip_fields(a: u16, b: u16, c: u16, imm: u32) {
     let record = Row::encode_get_field(a, b, c, imm);
     assert!(
-        matches!(Row::of(record), Some(Operation::GetField { destination, .. }) if destination == a),
+        Row::of(record).and_then(Row::as_get_field).is_some_and(|g| g.destination == a),
         "get_field {a} {b} {c} {imm}: {:?}",
         Row::of(record).is_some()
     );
@@ -48,8 +48,9 @@ fn round_trip_fields(a: u16, b: u16, c: u16, imm: u32) {
         Row::encode_set_this_field(a, b, c, imm),
     ] {
         assert!(
-            matches!(Row::of(record), Some(Operation::SetField { value, atom, site, .. })
-            if value == a && atom == record.atom_index() && site == record.cache_site_index()),
+            Row::of(record).and_then(Row::as_set_field).is_some_and(|s| s.value == a
+                && s.atom == record.atom_index()
+                && s.site == record.cache_site_index()),
             "set_field {a} {b} {c} {imm}"
         );
     }
@@ -59,8 +60,9 @@ fn round_trip_fields(a: u16, b: u16, c: u16, imm: u32) {
 fn round_trip_loads_and_calls(a: u16, b: u16, c: u16, imm: u32) {
     let record = Row::encode_load_capture(a, b, c, imm);
     assert!(
-        matches!(Row::of(record), Some(Operation::LoadCapture { destination, depth, slot, .. })
-        if destination == a && depth == record.capture_depth() && slot == record.capture_slot()),
+        Row::of(record).and_then(Row::as_load_capture).is_some_and(|l| l.destination == a
+            && l.depth == record.capture_depth()
+            && l.slot == record.capture_slot()),
         "load_capture {a} {imm}"
     );
     assert!(

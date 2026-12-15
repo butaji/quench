@@ -8,7 +8,6 @@ pub use super::meaning_parts::*;
 use super::protocol_classes::ClassStep;
 use super::{NumberOperation, Operation, Passing, Protocol};
 use crate::bytecode::{Register, WideInstruction};
-use crate::staged::numeric::{IncDecOperation, ToNumericOperation};
 
 mod operands;
 mod value_body;
@@ -37,22 +36,16 @@ pub fn is_move_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
 
 /// Whether the decoded `operation` is a Number increment or decrement (`IncDec`).
 pub fn is_number_inc_dec_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Number(NumberOperation::IncDec(
-            IncDecOperation { .. }
-        )))
-    )
+    operation
+        .and_then(|op| op.as_number())
+        .is_some_and(|number| matches!(number.0, NumberOperation::IncDec(_)))
 }
 
 /// Whether the decoded `operation` is a Number conversion to a numeric value (`ToNumeric`).
 pub fn is_to_numeric_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(Operation::Number(NumberOperation::ToNumeric(
-            ToNumericOperation { .. }
-        )))
-    )
+    operation
+        .and_then(|op| op.as_number())
+        .is_some_and(|number| matches!(number.0, NumberOperation::ToNumeric(_)))
 }
 
 /// Whether the decoded `operation` throws its operand (`Throw`).
@@ -256,16 +249,10 @@ pub fn is_bare_load_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool
 
 /// Whether the decoded `operation` stores a binding: a capture store, or a global write that does not initialize.
 pub fn is_binding_store_operation<W, P>(operation: Option<&Operation<W, P>>) -> bool {
-    matches!(
-        operation,
-        Some(
-            Operation::StoreCapture { .. }
-                | Operation::GlobalWrite {
-                    initialize: false,
-                    ..
-                }
-        )
-    )
+    operation.is_some_and(|op| {
+        op.as_store_capture().is_some()
+            || op.as_global_write().is_some_and(|write| !write.initialize)
+    })
 }
 
 /// Whether the decoded `operation` reads or writes a capture (`LoadCapture`, `StoreCapture`).

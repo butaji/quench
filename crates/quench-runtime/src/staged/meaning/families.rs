@@ -3,9 +3,7 @@
 
 use super::{Meaning, decoded, means, performed};
 use crate::bytecode::{Op, Register, Traits, WideInstruction};
-use crate::staged::numeric::{
-    ArithmeticOperation, BitwiseNotOperation, IncDecOperation, ToNumericOperation,
-};
+use crate::staged::numeric::ArithmeticOperation;
 use crate::staged::{NumberOperation, Operation};
 use crate::vm::operations::NumberArithmetic;
 
@@ -36,8 +34,7 @@ pub(crate) fn is_binary(instruction: WideInstruction) -> bool {
     // A record that also completes the frame (`return a * b`) has no plain decode; it is a binary
     // record by the staged meaning, whatever operation its plain form decodes to.
     match decoded(instruction) {
-        Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
-        Some(_) => false,
+        Some(op) => matches!(op, Operation::Equality { .. } | Operation::Binary { .. }),
         None => means(instruction, Meaning::Binary),
     }
 }
@@ -47,49 +44,48 @@ pub(crate) fn is_binary(instruction: WideInstruction) -> bool {
 pub(crate) fn is_binary_arithmetic(instruction: WideInstruction) -> bool {
     // As `is_binary`: a completing record is one by the staged meaning (`Meaning::NumericBinary`), and so is
     // a plain one that decodes to its Number operation (`numeric::binary_operation`): `a * b`, `x | 0`.
-    match decoded(instruction) {
-        Some(Operation::Equality { .. } | Operation::Binary { .. }) => true,
-        Some(Operation::Number(_)) => means(instruction, Meaning::NumericBinary),
-        Some(_) => false,
-        None => means(instruction, Meaning::NumericBinary),
+    let Some(op) = decoded(instruction) else {
+        return means(instruction, Meaning::NumericBinary);
+    };
+    match op {
+        Operation::Equality { .. } | Operation::Binary { .. } => true,
+        Operation::Number(_) => means(instruction, Meaning::NumericBinary),
+        _ => false,
     }
 }
 
 /// A unary operation (`Unary`): a logical not, a `typeof` index, `void` or a bitwise not.
 pub(crate) fn is_unary(instruction: WideInstruction) -> bool {
-    matches!(
-        performed(instruction),
-        Some(
+    performed(instruction).is_some_and(|op| {
+        matches!(
+            op,
             Operation::LogicalNot { .. }
                 | Operation::TypeofIndex { .. }
                 | Operation::Void { .. }
                 | Operation::Unary { .. }
-                | Operation::Number(NumberOperation::BitwiseNot(BitwiseNotOperation { .. })),
-        )
-    )
+        ) || op
+            .as_number()
+            .is_some_and(|number| matches!(number.0, NumberOperation::BitwiseNot(_)))
+    })
 }
 
 /// A numeric increment or decrement (`IncDec`), into a register or a numeric local.
 #[inline]
 pub fn is_inc_dec(instruction: WideInstruction) -> bool {
-    matches!(
-        performed(instruction),
-        Some(
-            Operation::Number(NumberOperation::IncDec(IncDecOperation { .. }))
-                | Operation::IncDecLocal { .. },
-        )
-    )
+    performed(instruction).is_some_and(|op| {
+        matches!(op, Operation::IncDecLocal { .. })
+            || op
+                .as_number()
+                .is_some_and(|number| matches!(number.0, NumberOperation::IncDec(_)))
+    })
 }
 
 /// A conversion to a numeric value (`ToNumeric`).
 #[inline]
 pub fn is_to_numeric(instruction: WideInstruction) -> bool {
-    matches!(
-        performed(instruction),
-        Some(Operation::Number(NumberOperation::ToNumeric(
-            ToNumericOperation { .. }
-        )))
-    )
+    performed(instruction)
+        .and_then(Operation::as_number)
+        .is_some_and(|number| matches!(number.0, NumberOperation::ToNumeric(_)))
 }
 
 /// A named property read (`GetField`).
@@ -217,11 +213,11 @@ pub fn is_call_record(instruction: WideInstruction) -> bool {
 /// A Number addition (`NumericAdd`): the Number `+` the record's operator field names.
 #[inline]
 pub fn is_numeric_add(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
+    match performed(instruction).and_then(Operation::as_number).map(|number| number.0) {
+        Some(NumberOperation::Arithmetic(ArithmeticOperation {
             operation: NumberArithmetic::Add,
             ..
-        }))) => means(instruction, Meaning::NumericArithmetic),
+        })) => means(instruction, Meaning::NumericArithmetic),
         _ => false,
     }
 }
@@ -229,11 +225,11 @@ pub fn is_numeric_add(instruction: WideInstruction) -> bool {
 /// A Number multiplication (`NumericMultiply`): the Number `*` the record's operator field names.
 #[inline]
 pub fn is_numeric_multiply(instruction: WideInstruction) -> bool {
-    match performed(instruction) {
-        Some(Operation::Number(NumberOperation::Arithmetic(ArithmeticOperation {
+    match performed(instruction).and_then(Operation::as_number).map(|number| number.0) {
+        Some(NumberOperation::Arithmetic(ArithmeticOperation {
             operation: NumberArithmetic::Multiply,
             ..
-        }))) => means(instruction, Meaning::NumericArithmetic),
+        })) => means(instruction, Meaning::NumericArithmetic),
         _ => false,
     }
 }

@@ -195,29 +195,34 @@ fn operation_value(
     operation: Decoded,
     state: &[Fact],
 ) -> Fact {
-    match operation {
-        Some(
-            Operation::Move { source, .. }
-            | Operation::StoreEnvLocal { source, .. }
-            | Operation::StoreLocalPlain { source, .. },
-        ) => state[usize::from(source)],
-        Some(Operation::LoadEnvLocal { slot, .. } | Operation::LoadLocalPlain { slot, .. }) => {
+    operation
+        .and_then(|op| moved_value(ctx, op, state))
+        .unwrap_or_else(|| computed_value(ctx, instruction, operation, state))
+}
+
+/// The fact of an operation that moves or loads a value, where it does; else `None`.
+fn moved_value(ctx: &Ctx<'_>, op: Operation<(), ()>, state: &[Fact]) -> Option<Fact> {
+    Some(match op {
+        Operation::Move { source, .. }
+        | Operation::StoreEnvLocal { source, .. }
+        | Operation::StoreLocalPlain { source, .. } => state[usize::from(source)],
+        Operation::LoadEnvLocal { slot, .. } | Operation::LoadLocalPlain { slot, .. } => {
             resolved(ctx, ctx.scope.binding(ctx.id, slot))
         }
-        Some(Operation::LoadCapture { depth, slot, .. }) => ctx
+        Operation::LoadCapture { depth, slot, .. } => ctx
             .scope
             .owner(ctx.id, depth)
             .map_or(Fact::UNKNOWN, |owner| {
                 resolved(ctx, ctx.scope.binding(owner, slot))
             }),
-        Some(Operation::Allocate {
+        Operation::Allocate {
             allocation: Allocation::Closure { function },
             ..
-        }) => Fact::closure(function),
+        } => Fact::closure(function),
         // A function's `this` is the join of the receivers its calls pass (`types::Types::this`).
-        Some(Operation::LoadThis { .. }) if !ctx.is_root => this_fact(ctx),
-        _ => computed_value(ctx, instruction, operation, state),
-    }
+        Operation::LoadThis { .. } if !ctx.is_root => this_fact(ctx),
+        _ => return None,
+    })
 }
 
 /// The fact of an operation that computes its value: a Number, a Boolean, `undefined`, an element read or
@@ -228,31 +233,36 @@ fn computed_value(
     operation: Decoded,
     state: &[Fact],
 ) -> Fact {
-    match operation {
-        Some(Operation::Number(number)) => number_value(ctx.scope, state, number),
+    // An indexed read of the array a field holds: the field's element type, or `undefined` for a hole or an
+    // index past its length. Its base is an operand (a register or a constant), not a register.
+    if ctx.types.is_some() && instruction.op() == crate::bytecode::Op::GetIndex {
+        return element_value(ctx, operand_fact(ctx.scope, state, instruction.operand_b()));
+    }
+    operation
+        .and_then(|op| computed_operation(ctx, op, state))
+        .unwrap_or(Fact::UNKNOWN)
+}
+
+/// The fact of an operation that computes its value, where it does; else `None`.
+fn computed_operation(ctx: &Ctx<'_>, op: Operation<(), ()>, state: &[Fact]) -> Option<Fact> {
+    Some(match op {
+        Operation::Number(number) => number_value(ctx.scope, state, number),
         // The operations whose result is a Boolean, whatever their operands: an equality, a negation, a
         // `typeof` test or an `instanceof`.
-        Some(
-            Operation::Equality { .. }
-            | Operation::LogicalNot { .. }
-            | Operation::TypeofTest { .. }
-            | Operation::InstanceOf { .. },
-        ) => Fact::of(Type::language(crate::ValueType::Boolean)),
-        Some(Operation::Void { .. }) => Fact::of(Type::language(crate::ValueType::Undefined)),
-        // An indexed read of the array a field holds: the field's element type, or `undefined` for a hole or an
-        // index past its length. Its base is an operand (a register or a constant), not a register.
-        _ if ctx.types.is_some() && instruction.op() == crate::bytecode::Op::GetIndex => {
-            element_value(ctx, operand_fact(ctx.scope, state, instruction.operand_b()))
-        }
-        Some(Operation::ElementRead { base, .. }) => element_value(ctx, state[usize::from(base)]),
-        Some(Operation::Binary {
+        Operation::Equality { .. }
+        | Operation::LogicalNot { .. }
+        | Operation::TypeofTest { .. }
+        | Operation::InstanceOf { .. } => Fact::of(Type::language(crate::ValueType::Boolean)),
+        Operation::Void { .. } => Fact::of(Type::language(crate::ValueType::Undefined)),
+        Operation::ElementRead { base, .. } => element_value(ctx, state[usize::from(base)]),
+        Operation::Binary {
             left,
             right,
             operator,
             ..
-        }) => binary_value(ctx.scope, state, (left, right), operator),
-        _ => Fact::UNKNOWN,
-    }
+        } => binary_value(ctx.scope, state, (left, right), operator),
+        _ => return None,
+    })
 }
 
 /// The fact of an indexed read of `base`: the element type of the field it was read from (`Key::Element`) or

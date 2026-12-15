@@ -311,27 +311,16 @@ mod tests {
             WideInstruction::new(Op::LoadCapture, 2, 0, 0, imm),
             crate::staged::DecodeContext::EMPTY,
         );
-        assert!(matches!(
-            load,
-            Some(Operation::LoadCapture {
-                destination: 2,
-                depth: 1,
-                slot: 4,
-                root: false
-            })
-        ));
+        assert!(load.and_then(Operation::as_load_capture).is_some_and(|l| {
+            l.destination == 2 && l.depth == 1 && l.slot == 4 && !l.root
+        }));
         let store = Operation::<u64, ()>::decode(
             WideInstruction::new(Op::StoreCapture, 3, 0, 0, imm),
             crate::staged::DecodeContext::EMPTY,
         );
-        assert!(matches!(
-            store,
-            Some(Operation::StoreCapture {
-                source: 3,
-                depth: 1,
-                slot: 4
-            })
-        ));
+        assert!(store.and_then(Operation::as_store_capture).is_some_and(|s| {
+            s.source == 3 && s.depth == 1 && s.slot == 4
+        }));
         let returning = WideInstruction::new(
             Op::LoadCapture,
             2 | crate::bytecode::RETURN_REGISTER,

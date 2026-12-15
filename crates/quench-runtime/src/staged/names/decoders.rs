@@ -127,11 +127,12 @@ fn decode_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<W, P>
         Op::RestGet => rest_get_parts(instruction),
         _ => return decode_host_protocol(instruction),
     };
-    Some(Operation::Protocol {
+    let protocol = Operation::Protocol {
         step,
         destination,
         operands,
-    })
+    };
+    Some(protocol)
 }
 
 /// `IteratorCall`: the next, state and control of the window from register A, its results written from A+4.
@@ -217,11 +218,12 @@ fn decode_host_protocol<W, P>(instruction: WideInstruction) -> Option<Operation<
         } else {
             return spread::decode(instruction);
         };
-    Some(Operation::Protocol {
+    let protocol = Operation::Protocol {
         step,
         destination,
         operands,
-    })
+    };
+    Some(protocol)
 }
 
 impl<W, P> Operation<W, P> {

@@ -93,8 +93,10 @@ pub fn delegated_iterator_registers(instruction: WideInstruction) -> Option<(Reg
 /// Whether `instruction` reads or writes a frame local that capture layout may move into the
 /// environment: a checked local load or store (`LoadLocal`, `StoreLocal`).
 pub fn is_relocatable_local_access(instruction: WideInstruction) -> bool {
-    matches!(
-        Operation::<u64, ()>::of(instruction),
-        Some(Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. })
-    )
+    Operation::<u64, ()>::of(instruction).is_some_and(|op| {
+        matches!(
+            op,
+            Operation::LoadLocalChecked { .. } | Operation::StoreLocalChecked { .. }
+        )
+    })
 }

@@ -46,8 +46,9 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_move(a: Register, b: Register) -> WideInstruction {
         let record = WideInstruction::new(Op::Move, a, b, 0, 0);
-        debug_assert!(matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::Move { destination, source }) if destination == record.result_register() && source == b));
+        debug_assert!(Operation::<u64, ()>::of(record)
+            .and_then(Operation::as_move)
+            .is_some_and(|m| m.destination == record.result_register() && m.source == b));
         record
     }
 
@@ -58,7 +59,7 @@ impl<W, P> Operation<W, P> {
     pub fn encode_jump(target: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Jump, 0, 0, 0, target);
         debug_assert!(
-            matches!(Operation::<u64, ()>::of(record), Some(Operation::Jump))
+            Operation::<u64, ()>::of(record).and_then(Operation::as_jump).is_some()
                 && record.imm() == target
         );
         record
@@ -70,10 +71,7 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_nop() -> WideInstruction {
         let record = WideInstruction::new(Op::Nop, 0, 0, 0, 0);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Nop)
-        ));
+        debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_nop).is_some());
         record
     }
 
@@ -97,10 +95,7 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_call(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Call, a, b, c, imm);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Call(_))
-        ));
+        debug_assert!(Operation::<u64, ()>::of(record).and_then(Operation::as_call).is_some());
         record
     }
 
@@ -109,10 +104,8 @@ impl<W, P> Operation<W, P> {
     #[inline(always)]
     pub fn encode_construct(a: Register, b: u16, c: u16, imm: u32) -> WideInstruction {
         let record = WideInstruction::new(Op::Construct, a, b, c, imm);
-        debug_assert!(matches!(
-            Operation::<u64, ()>::of(record),
-            Some(Operation::Call(_) | Operation::SuperCall { .. })
-        ));
+        debug_assert!(Operation::<u64, ()>::of(record)
+            .is_some_and(|op| op.as_call().is_some() || op.as_super_call().is_some()));
         record
     }
 
@@ -133,8 +126,9 @@ impl<W, P> Operation<W, P> {
         debug_assert!(
             record.result_flags() != 0
                 || record.field_lookup().is_none()
-                || matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::GetField { destination, .. }) if destination == record.result_register())
+                || Operation::<u64, ()>::of(record)
+                    .and_then(Operation::as_get_field)
+                    .is_some_and(|g| g.destination == record.result_register())
         );
         record
     }
@@ -162,8 +156,11 @@ impl<W, P> Operation<W, P> {
     /// Whether `record` decodes as the field store of `value` with the atom and site it holds.
     #[cfg(not(stencil_build))]
     fn stores_field(record: WideInstruction, value: Register) -> bool {
-        matches!(Operation::<u64, ()>::of(record), Some(Operation::SetField { value: stored, atom, site, .. })
-            if stored == value && atom == record.atom_index() && site == record.cache_site_index())
+        Operation::<u64, ()>::of(record)
+            .and_then(Operation::as_set_field)
+            .is_some_and(|s| s.value == value
+                && s.atom == record.atom_index()
+                && s.site == record.cache_site_index())
     }
 
     /// The record the `Op::LoadCapture` arm of `decode_value` reads as `LoadCapture` into `a` at the
@@ -174,9 +171,11 @@ impl<W, P> Operation<W, P> {
         let record = WideInstruction::new(Op::LoadCapture, a, b, c, imm);
         debug_assert!(
             record.result_flags() != 0
-                || matches!(Operation::<u64, ()>::of(record),
-            Some(Operation::LoadCapture { destination, depth, slot, .. })
-                if destination == record.result_register() && depth == record.capture_depth() && slot == record.capture_slot())
+                || Operation::<u64, ()>::of(record)
+                    .and_then(Operation::as_load_capture)
+                    .is_some_and(|l| l.destination == record.result_register()
+                        && l.depth == record.capture_depth()
+                        && l.slot == record.capture_slot())
         );
         record
     }

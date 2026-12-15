@@ -44,13 +44,9 @@ fn decodes_call_and_compare_rows() {
 /// The move and return rows decode to their operations.
 fn decodes_move_and_return_rows() {
     assert!(
-        matches!(
-            decoded(quench_runtime::bytecode::index::MOVE, 1, 2, 0, 0),
-            Some(Operation::Move {
-                destination: 1,
-                source: 2
-            })
-        ),
+        decoded(quench_runtime::bytecode::index::MOVE, 1, 2, 0, 0)
+            .and_then(Row::as_move)
+            .is_some_and(|m| m.destination == 1 && m.source == 2),
         "quench_runtime::bytecode::index::MOVE"
     );
     // The return selector belongs to the opcode catalog. It must identify
@@ -58,10 +54,9 @@ fn decodes_move_and_return_rows() {
     let returns = (0..Op::COUNT).filter_map(Op::from_index).filter(|op| op.is_return());
     assert!(returns.eq([quench_runtime::bytecode::RETURN_ROW]));
     assert!(
-        matches!(
-            decoded(quench_runtime::bytecode::RETURN_ROW as u16, 1, 0, 0, 0),
-            Some(Operation::Return { source: 1 })
-        ),
+        decoded(quench_runtime::bytecode::RETURN_ROW as u16, 1, 0, 0, 0)
+            .and_then(Row::as_return)
+            .is_some_and(|r| r.source == 1),
         "RETURN_ROW"
     );
 }
@@ -69,14 +64,11 @@ fn decodes_move_and_return_rows() {
 /// The argument row decodes to an argument read for some slot.
 fn decodes_argument_row() {
     assert!(
-        (0..8).any(|slot| matches!(
-            decoded(quench_runtime::bytecode::index::ARGUMENT_GET, 1, 2, 0, slot),
-            Some(Operation::ArgumentGet {
-                destination: 1,
-                index: 2,
-                ..
-            })
-        )),
+        (0..8).any(|slot| {
+            decoded(quench_runtime::bytecode::index::ARGUMENT_GET, 1, 2, 0, slot)
+                .and_then(Row::as_argument_get)
+                .is_some_and(|a| a.destination == 1 && a.index == 2)
+        }),
         "quench_runtime::bytecode::index::ARGUMENT_GET"
     );
 }
@@ -98,14 +90,9 @@ fn decodes_method_call_row() {
 /// An element definition is a literal row: its decoder reads it under the tier's allocation proof.
 fn decodes_define_element_row() {
     assert!(
-        matches!(
-            Row::decode_literal_with(record(Row::DEFINE_ELEMENT_OP as u16, 1, 2, 0, 3), None, ()),
-            Some(Operation::DefineElement {
-                array: 2,
-                index: 3,
-                value: 1
-            })
-        ),
+        Row::decode_literal_with(record(Row::DEFINE_ELEMENT_OP as u16, 1, 2, 0, 3), None, ())
+            .and_then(Row::as_define_element)
+            .is_some_and(|d| d.array == 2 && d.index == 3 && d.value == 1),
         "DEFINE_ELEMENT_OP"
     );
 }
@@ -119,10 +106,9 @@ fn decodes_load_const_row() {
         method_sites: &[],
     };
     assert!(
-        matches!(
-            Row::decode(record(quench_runtime::bytecode::index::LOAD_CONST, 1, 0, 0, 0), context),
-            Some(Operation::LoadConst { destination: 1, .. })
-        ),
+        Row::decode(record(quench_runtime::bytecode::index::LOAD_CONST, 1, 0, 0, 0), context)
+            .and_then(Row::as_load_const)
+            .is_some_and(|l| l.destination == 1),
         "quench_runtime::bytecode::index::LOAD_CONST"
     );
 }

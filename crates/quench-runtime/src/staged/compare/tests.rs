@@ -237,15 +237,12 @@ fn decode_comparison_jump(operator: BinaryOperator) -> Option<Operation<u64, ()>
 
 #[test]
 fn jump_binary_false_decodes_to_a_jump_where_the_comparison_fails() {
-    let Some(Operation::CompareJump {
-        comparison,
-        left,
-        right,
-        negate,
-    }) = decode_comparison_jump(BinaryOperator::LessThan)
+    let Some(jump) =
+        decode_comparison_jump(BinaryOperator::LessThan).and_then(Operation::as_compare_jump)
     else {
         panic!("a comparison jump decodes")
     };
+    let (comparison, left, right, negate) = (jump.comparison, jump.left, jump.right, jump.negate);
     assert_eq!(
         comparison,
         Comparison::Relation {

@@ -56,14 +56,13 @@ fn unfollowed_writes(
         events.wild_global = true;
         events.wild_owner = true;
     }
-    match operation {
-        Some(
-            Operation::ElementWrite { .. }
-            | Operation::IndexWrite { .. }
-            | Operation::IndexSetHelper { .. }
-            | Operation::Delete { .. },
-        ) => events.wild_global = true,
-        Some(Operation::LoadThis { .. }) if ctx.is_root => events.wild_global = true,
+    let Some(op) = operation else { return };
+    match op {
+        Operation::ElementWrite { .. }
+        | Operation::IndexWrite { .. }
+        | Operation::IndexSetHelper { .. }
+        | Operation::Delete { .. } => events.wild_global = true,
+        Operation::LoadThis { .. } if ctx.is_root => events.wild_global = true,
         _ => {}
     }
 }
@@ -71,10 +70,11 @@ fn unfollowed_writes(
 /// Records the stores into a frame or environment slot, or a capture, that `operation` makes, with the facts
 /// they store.
 fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[Fact], events: &mut Events) {
-    match operation {
+    let Some(op) = operation else { return };
+    match op {
         // A captured or global binding is no parameter: a store of it stays as the flow proves
         // it even in the prologue, where a register store may be overwritten by an argument.
-        Some(Operation::StoreEnvLocal { source, slot, .. }) => write(
+        Operation::StoreEnvLocal { source, slot, .. } => write(
             ctx,
             pc,
             true,
@@ -82,7 +82,7 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[Fact], eve
             ctx.scope.binding(ctx.id, slot),
             state[usize::from(source)],
         ),
-        Some(Operation::StoreLocalPlain { source, slot, .. }) => write(
+        Operation::StoreLocalPlain { source, slot, .. } => write(
             ctx,
             pc,
             false,
@@ -90,12 +90,12 @@ fn slot_stores(ctx: &Ctx<'_>, pc: usize, operation: Decoded, state: &[Fact], eve
             ctx.scope.binding(ctx.id, slot),
             state[usize::from(source)],
         ),
-        Some(Operation::StoreCapture {
+        Operation::StoreCapture {
             source,
             depth,
             slot,
-        }) => capture_store(ctx, pc, (source, depth, slot), state, events),
-        Some(Operation::IncDecLocal { local, .. }) => write(
+        } => capture_store(ctx, pc, (source, depth, slot), state, events),
+        Operation::IncDecLocal { local, .. } => write(
             ctx,
             pc,
             true,
@@ -140,8 +140,9 @@ fn global_stores(
     state: &[Fact],
     events: &mut Events,
 ) {
-    match operation {
-        Some(Operation::GlobalWrite { source, atom, .. }) => write(
+    let Some(op) = operation else { return };
+    match op {
+        Operation::GlobalWrite { source, atom, .. } => write(
             ctx,
             pc,
             true,
@@ -149,12 +150,12 @@ fn global_stores(
             Key::Global(atom),
             state[usize::from(source)],
         ),
-        Some(
-            Operation::SetField { atom, .. }
-            | Operation::StoreField { atom, .. }
-            | Operation::FieldStoreMiss { atom, .. }
-            | Operation::FieldAdd { atom, .. },
-        ) => write(ctx, pc, true, events, Key::Global(atom), Fact::UNKNOWN),
+        Operation::SetField { atom, .. }
+        | Operation::StoreField { atom, .. }
+        | Operation::FieldStoreMiss { atom, .. }
+        | Operation::FieldAdd { atom, .. } => {
+            write(ctx, pc, true, events, Key::Global(atom), Fact::UNKNOWN)
+        }
         _ => {}
     }
 }
@@ -171,30 +172,43 @@ fn member_stores(
     class_definition_store(instruction, operation, state, events);
     element_store(instruction, state, events);
     match operation {
-        Some(Operation::SetField {
+        Some(op) => operation_member_stores(ctx, instruction, op, state, events),
+        None => unnamed_member_store(instruction, events),
+    }
+}
+
+/// The named property stores of an operation that decodes to one (`member_stores`).
+fn operation_member_stores(
+    ctx: &Ctx<'_>,
+    instruction: WideInstruction,
+    op: Operation<(), ()>,
+    state: &[Fact],
+    events: &mut Events,
+) {
+    match op {
+        Operation::SetField {
             value, base, atom, ..
-        }) => set_field_store(ctx, value, base, atom, state, events),
-        Some(
-            Operation::StoreField { atom, .. }
-            | Operation::FieldStoreMiss { atom, .. }
-            | Operation::FieldAdd { atom, .. },
-        ) => events.writes.push((Key::Member(atom), Fact::UNKNOWN)),
-        Some(Operation::ElementWrite { key, .. }) if !state[usize::from(key)].is_number() => {
+        } => set_field_store(ctx, value, base, atom, state, events),
+        Operation::StoreField { atom, .. }
+        | Operation::FieldStoreMiss { atom, .. }
+        | Operation::FieldAdd { atom, .. } => events.writes.push((Key::Member(atom), Fact::UNKNOWN)),
+        Operation::ElementWrite { key, .. } if !state[usize::from(key)].is_number() => {
             events.wild_member = true
         }
-        Some(
-            Operation::IndexWrite { .. }
-            | Operation::IndexSetHelper { .. }
-            | Operation::Delete { .. },
-        ) => events.wild_member = true,
-        _ if instruction.op().is_field_store()
-            && !operation.is_some_and(|op| op.as_set_field().is_some()) =>
-        {
-            events
-                .writes
-                .push((Key::Member(instruction.atom_index()), Fact::UNKNOWN));
+        Operation::IndexWrite { .. } | Operation::IndexSetHelper { .. } | Operation::Delete { .. } => {
+            events.wild_member = true
         }
-        _ => {}
+        _ => unnamed_member_store(instruction, events),
+    }
+}
+
+/// The store a field-store instruction makes when it decodes to no operation that names its property:
+/// a write of the atom it holds (`Key::Member`).
+fn unnamed_member_store(instruction: WideInstruction, events: &mut Events) {
+    if instruction.op().is_field_store() {
+        events
+            .writes
+            .push((Key::Member(instruction.atom_index()), Fact::UNKNOWN));
     }
 }
 
@@ -206,10 +220,8 @@ fn class_definition_store(
     state: &[Fact],
     events: &mut Events,
 ) {
-    if let Some(Operation::Protocol {
-        step: Protocol::Literal(LiteralStep::DefinePropertyRecord { value, .. }),
-        ..
-    }) = operation
+    if let Some(Protocol::Literal(LiteralStep::DefinePropertyRecord { value, .. })) =
+        operation.and_then(Operation::as_protocol).map(|protocol| protocol.step)
     {
         let target = state[usize::from(instruction.register_b())];
         let key = state[usize::from(instruction.register_c())];
