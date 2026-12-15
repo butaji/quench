@@ -1,14 +1,9 @@
 use super::*;
 use crate::dispatch_fast::proof::Why;
 use crate::dispatch_fast::rewrite;
-use crate::dispatch_fast::rewrite;
-use crate::dispatch_fast::rewrite;
-use crate::dispatch_fast::rewrite;
-use crate::dispatch_fast::rewrite;
 use crate::test_oracle::{Form, assert_output};
 use quench_runtime::test_host::TestHost;
 use std::{cell::RefCell, rc::Rc};
-use crate::dispatch_fast::rewrite;
 
 const LEAF_ENTRY_SOURCE: &str = r#"
       function plain(x) { return (x + 1) | 0; }
