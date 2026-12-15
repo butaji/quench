@@ -8,21 +8,12 @@ pub(super) fn template_object_value(
     step: LiteralStep,
     first: Option<Value>,
 ) -> Value {
-    let (program, function) = (vm.frames[frame].program, vm.frames[frame].function);
     match step {
         LiteralStep::CacheTemplate { site } => {
             let first = first.expect("CacheTemplateObject names its template object");
-            *vm.realm
-                .template_objects
-                .entry((program, function, site))
-                .or_insert(first)
+            vm.cache_template_object(frame, site, first)
         }
-        LiteralStep::LoadTemplate { site } => vm
-            .realm
-            .template_objects
-            .get(&(program, function, site))
-            .copied()
-            .unwrap_or(Value::UNDEFINED),
+        LiteralStep::LoadTemplate { site } => vm.load_template_object(frame, site),
         _ => unreachable!("{step:?} is no template object step"),
     }
 }

@@ -181,7 +181,7 @@ impl Vm {
     /// the cached one (`CacheTemplateObject`). No guest code runs.
     pub fn cache_template_object(&mut self, frame: usize, site: u32, value: Value) -> Value {
         let key = self.template_key(frame, site);
-        *self.realm.template_objects.entry(key).or_insert(value)
+        *self.realm.template_objects.get_or_insert_with(key, || value)
     }
 
     /// The template object `site` cached for the function running in `frame`, or `undefined` before its

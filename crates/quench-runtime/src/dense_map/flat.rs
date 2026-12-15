@@ -118,6 +118,10 @@ impl<K: Ord, V> FlatMap<K, V> {
         }
     }
 
+    pub fn retain(&mut self, mut keep: impl FnMut(&K, &mut V) -> bool) {
+        self.entries.retain_mut(|(k, v)| keep(k, v));
+    }
+
     pub fn try_reserve(
         &mut self,
         additional: usize,

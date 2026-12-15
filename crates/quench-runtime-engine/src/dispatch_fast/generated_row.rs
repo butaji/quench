@@ -21,7 +21,7 @@ view_handler! {
         }
         if LaneFields::<OP, FLAG>::FLAG_ROLE && FLAG == FLAG_UNREAD {
             let (flagged, proof) = crate::dispatch_fast::proof::sites::prove_flag_row(
-                i,
+                i.imm(),
                 lane_row!(generated_row; OP, ACC, FLAG_SET, TYPED),
                 lane_row!(generated_row; OP, ACC, FLAG_CLEAR, TYPED),
             );

@@ -120,6 +120,21 @@ macro_rules! row_jump_body {
             let header = unsafe { ip.byte_offset(site.jump) };
             next!(cx, r, header, Carried::script_in(cx, view))
         }
+        // Field B fixes the truth rule for the record's lifetime. Leave an invalid field to
+        // the ordinary decoder, which owns its default.
+        if const { LaneFields::<OP>::OPCODE.is_truthiness_jump() && FLAG == FLAG_UNREAD }
+            && let Some(flag) = quench_runtime::staged::Fields::boolean_field(
+                LaneFields::<OP>(i), quench_runtime::bytecode::InstructionField::B,
+            )
+        {
+            let (row, proof) = proof::sites::prove_flag_row(
+                u32::from(flag),
+                lane_row!(row_jump; OP, BACKWARD, FLAG_SET),
+                lane_row!(row_jump; OP, BACKWARD, FLAG_CLEAR),
+            );
+            requicken(cx, ip, row, Why::quicken(proof));
+            sibling!(row.dispatch(), r, ip, view)
+        }
         // A comparison jump's operator is a constant of its record: its first run moves the record to
         // the instance whose `FLAG` names the operator (`compare_jump_row`), where the comparison is a
         // constant and its row folds to that operator's test rather than matching every comparison.
@@ -190,7 +205,7 @@ macro_rules! row_jump_body {
                 step
             })
         } else {
-            let Some(operation) = LaneFields::<OP>(i).decode() else {
+            let Some(operation) = LaneFields::<OP, FLAG>(i).decode() else {
                 sibling!(general_step_in_lane, r, ip, view)
             };
             project_jump::<OP>(cx, r, ip, BACKWARD, view, || {
