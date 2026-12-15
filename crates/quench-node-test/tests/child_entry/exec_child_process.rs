@@ -45,34 +45,10 @@ child.on('error',error=>{throw error});child.on('close',(code,signal)=>{assert.s
 }
 regression!(worker_exec_argv_flag_validation_matches_node);
 
-#[test]
-fn child_process_original_sdk_mocktracker_intercepts_real_native_spawn() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-child-process-sdk-mocktracker-native-spawn.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { child_process_original_sdk_mocktracker_intercepts_real_native_spawn, "test-child-process-sdk-mocktracker-native-spawn.js", &["--no-warnings", "--expose-internals"] }
 
-#[test]
-fn child_process_original_sdk_mocktracker_null_stdio_error_lifecycle() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-child-process-sdk-mocktracker-null-stdio-errors.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { child_process_original_sdk_mocktracker_null_stdio_error_lifecycle, "test-child-process-sdk-mocktracker-null-stdio-errors.js", &["--no-warnings", "--expose-internals"] }
 
-#[test]
-fn child_process_original_sdk_mocktracker_null_stdio_timeout_lifecycle() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-child-process-sdk-mocktracker-null-stdio-timeout.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { child_process_original_sdk_mocktracker_null_stdio_timeout_lifecycle, "test-child-process-sdk-mocktracker-null-stdio-timeout.js", &["--no-warnings", "--expose-internals"] }
 
-#[test]
-fn child_process_direct_spawn_validates_in_sdk_order_and_closes_with_errno() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-child-process-direct-spawn-validation-errors.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { child_process_direct_spawn_validates_in_sdk_order_and_closes_with_errno, "test-child-process-direct-spawn-validation-errors.js", &["--no-warnings", "--expose-internals"] }

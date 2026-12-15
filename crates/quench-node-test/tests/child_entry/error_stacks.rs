@@ -82,29 +82,11 @@ regression!(callsites_share_native_prototypes_and_supported_methods_preserve_des
 regression!(callsite_function_identity_obeys_strict_frame_visibility_and_ignores_name_getters);
 regression!(callsite_method_names_follow_receiver_descriptors_without_getters_or_proxy_traps);
 
-#[test]
-fn callsite_type_names_and_constructor_flags_follow_actual_activation_and_receiver_identity() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-callsite-type-construction.js"),
-        &[],
-    );
-}
+node_test! { callsite_type_names_and_constructor_flags_follow_actual_activation_and_receiver_identity, "test-callsite-type-construction.js" }
 
-#[test]
-fn default_node_stack_policy_uses_real_coded_brands_and_system_errors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-node-error-stack-policy.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { default_node_stack_policy_uses_real_coded_brands_and_system_errors, "test-node-error-stack-policy.js", &["--no-warnings", "--expose-internals"] }
 
-#[test]
-fn callsite_columns_follow_member_parenthesized_and_constructor_call_syntax() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-callsite-call-columns.js"),
-        &[],
-    );
-}
+node_test! { callsite_columns_follow_member_parenthesized_and_constructor_call_syntax, "test-callsite-call-columns.js" }
 
 #[test]
 fn optional_private_and_complex_call_columns_follow_actual_syntax_tokens() {
@@ -128,34 +110,10 @@ fn property_reads_and_writes_capture_their_own_operation_positions() {
     }
 }
 
-#[test]
-fn callsite_eval_classification_follows_compilation_origin_and_survives_escaped_closures() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-callsite-eval-origin.js"),
-        &["--expose-gc"],
-    );
-}
+node_test! { callsite_eval_classification_follows_compilation_origin_and_survives_escaped_closures, "test-callsite-eval-origin.js", &["--expose-gc"] }
 
-#[test]
-fn eval_uses_parsed_program_completion_grammar_and_original_source_positions() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-compiled-eval-source.js"),
-        &[],
-    );
-}
+node_test! { eval_uses_parsed_program_completion_grammar_and_original_source_positions, "test-compiled-eval-source.js" }
 
-#[test]
-fn eval_call_sites_capture_original_compiling_callers_and_hide_absent_script_names() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-callsite-eval-origins.js"),
-        &["--expose-gc"],
-    );
-}
+node_test! { eval_call_sites_capture_original_compiling_callers_and_hide_absent_script_names, "test-callsite-eval-origins.js", &["--expose-gc"] }
 
-#[test]
-fn errors_reserve_native_stack_before_fields_and_capture_after_observable_conversions() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-error-stack-layout.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { errors_reserve_native_stack_before_fields_and_capture_after_observable_conversions, "test-error-stack-layout.js", &["--no-warnings", "--expose-internals"] }

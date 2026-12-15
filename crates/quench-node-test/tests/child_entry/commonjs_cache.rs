@@ -340,19 +340,7 @@ fn ambiguous_commonjs_sources_detect_esm_syntax_await_and_wrapper_bindings() {
     );
 }
 
-#[test]
-fn cli_version_aliases_use_the_configured_sdk_and_short_circuit_before_guest_execution() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-cli-version-order.js"),
-        &[],
-    );
-}
+node_test! { cli_version_aliases_use_the_configured_sdk_and_short_circuit_before_guest_execution, "test-cli-version-order.js" }
 
-#[test]
-fn module_cache_protocol_types_come_from_configured_sdk_and_preserve_native_descriptors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-module-cache-protocol.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { module_cache_protocol_types_come_from_configured_sdk_and_preserve_native_descriptors, "test-module-cache-protocol.js", &["--expose-internals", "--no-warnings"] }
 regression!(require_resolve_options_paths_resolve_paths_and_global_paths_match_node);

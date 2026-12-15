@@ -81,18 +81,6 @@ fn headers_and_host_clone_markers_match_the_node_oracle() {
 regression!(native_http_status_reasons_preserve_mutable_map_coercion_errors_and_wire_bytes);
 regression!(http_transfer_codings_match_node_default_error_order_and_wire_bytes);
 
-#[test]
-fn native_protocol_constants_derive_from_configured_sdk_headers_and_preserve_descriptors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-protocol-constants.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { native_protocol_constants_derive_from_configured_sdk_headers_and_preserve_descriptors, "test-native-protocol-constants.js", &["--expose-internals", "--no-warnings"] }
 
-#[test]
-fn http_listening_derives_from_the_handle_and_close_cancels_pending_notification() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-http-listening-handle.js"),
-        &[],
-    );
-}
+node_test! { http_listening_derives_from_the_handle_and_close_cancels_pending_notification, "test-http-listening-handle.js" }

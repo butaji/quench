@@ -142,21 +142,11 @@ console.log(JSON.stringify({result,calls}));
 regression!(inspect_shallow_null_prototype_records_preserve_empty_hidden_and_symbol_keys);
 regression!(native_util_extend_preserves_reverse_copy_effects_metadata_errors_and_deprecation);
 
-#[test]
-fn util_parse_args_preserves_defaults_getter_order_tokens_and_strict_writes() {
-    compare_node_stream_source(include_str!(
-        "../../node-tests/test-util-parse-args-contract.js"
-    ));
-}
+node_test! { util_parse_args_preserves_defaults_getter_order_tokens_and_strict_writes, "test-util-parse-args-contract.js" }
 regression!(util_parse_args_uses_captured_intrinsics_after_nonconfigurable_guest_replacement);
 regression!(worker_message_port_transfer_validation_and_inspection_match_node);
 
-#[test]
-fn canonical_assertions_validate_rejections_and_share_success_results() {
-    compare_node_stream_source(include_str!(
-        "../../node-tests/test-canonical-assertions.js"
-    ));
-}
+node_test! { canonical_assertions_validate_rejections_and_share_success_results, "test-canonical-assertions.js" }
 
 #[cfg(unix)]
 regression!(os_memory_functions_report_native_values_names_and_primitive_conversion);
@@ -167,27 +157,9 @@ regression!(canonical_inspection_preserves_inherited_getter_receivers_cycles_and
 regression!(canonical_inspection_unwraps_proxies_without_traps_and_keeps_binding_identity);
 regression!(native_inspection_class_fallback_uses_slots_and_data_tags_without_public_getters);
 
-#[test]
-fn native_proxy_details_preserve_slot_identity_revocation_and_trap_isolation() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-proxy-details.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { native_proxy_details_preserve_slot_identity_revocation_and_trap_isolation, "test-native-proxy-details.js", &["--no-warnings", "--expose-internals"] }
 
-#[test]
-fn native_collection_previews_keep_iterator_positions_live_slots_and_return_conventions() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-collection-preview.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { native_collection_previews_keep_iterator_positions_live_slots_and_return_conventions, "test-native-collection-preview.js", &["--no-warnings", "--expose-internals"] }
 regression!(canonical_util_types_preserve_native_sources_javascript_sources_export_order_and_identity);
 
-#[test]
-fn boxed_primitive_brands_use_internal_values_and_reject_forged_properties_and_proxies() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-boxed-primitive-slots.js"),
-        &[],
-    );
-}
+node_test! { boxed_primitive_brands_use_internal_values_and_reject_forged_properties_and_proxies, "test-boxed-primitive-slots.js" }

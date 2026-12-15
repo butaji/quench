@@ -25,10 +25,7 @@ console.log(JSON.stringify([typeof globalThis.crypto,descriptor.enumerable,descr
 }
 regression!(native_builtin_setup_preserves_regexp_and_crypto_uses_canonical_streams);
 
-#[test]
-fn native_key_slots_preserve_material_comparison_and_reject_spoofed_brands() {
-    compare_node_stream_source(include_str!("../../node-tests/test-native-key-slots.js"));
-}
+node_test! { native_key_slots_preserve_material_comparison_and_reject_spoofed_brands, "test-native-key-slots.js" }
 regression!(crypto_hash_handle_symbols_are_private_canonical_and_not_public_registry_keys);
 
 #[test]

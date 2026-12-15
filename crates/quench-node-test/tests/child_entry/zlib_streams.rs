@@ -7,26 +7,6 @@ regression!(zlib_callback_exceptions_escape_once_after_initial_jobs);
 regression!(zlib_options_match_node_ranges_parameters_and_getter_order);
 regression!(zlib_info_returns_captured_engines_and_preserves_handle_lifecycle);
 
-#[test]
-fn native_brotli_streaming_bytes_dictionaries_and_errors_match_node() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-brotli-streaming.js"),
-        &[
-            "--no-warnings",
-            "--expose-internals",
-            "--experimental-stream-iter",
-        ],
-    );
-}
+node_test! { native_brotli_streaming_bytes_dictionaries_and_errors_match_node, "test-native-brotli-streaming.js", &["--no-warnings", "--expose-internals", "--experimental-stream-iter"] }
 
-#[test]
-fn native_zstd_streaming_frames_dictionaries_pledges_and_errors_match_node() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-zstd-streaming.js"),
-        &[
-            "--no-warnings",
-            "--expose-internals",
-            "--experimental-stream-iter",
-        ],
-    );
-}
+node_test! { native_zstd_streaming_frames_dictionaries_pledges_and_errors_match_node, "test-native-zstd-streaming.js", &["--no-warnings", "--expose-internals", "--experimental-stream-iter"] }

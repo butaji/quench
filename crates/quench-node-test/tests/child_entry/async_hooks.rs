@@ -34,143 +34,39 @@ regression!(native_internal_microtask_queue_keeps_original_identity_and_job_orde
 regression!(native_promise_inspection_preserves_slots_identity_and_rejection_handling);
 regression!(canonical_inspection_previews_collection_iterators_without_consuming_or_public_hooks);
 
-#[test]
-fn async_iterator_protocol_and_secondary_realm_inheritance_match_node() {
-    compare_node_stream_source(include_str!(
-        "../../node-tests/test-async-iterator-protocol.js"
-    ));
-}
+node_test! { async_iterator_protocol_and_secondary_realm_inheritance_match_node, "test-async-iterator-protocol.js" }
 
-#[test]
-fn generator_loop_return_preserves_cleanup_order_rejections_and_finally() {
-    compare_node_stream_source(include_str!(
-        "../../node-tests/test-generator-loop-return.js"
-    ));
-}
+node_test! { generator_loop_return_preserves_cleanup_order_rejections_and_finally, "test-generator-loop-return.js" }
 
-#[test]
-fn async_delegated_return_unwinds_original_generator_finally() {
-    compare_node_stream_source(include_str!(
-        "../../node-tests/test-async-delegate-return.js"
-    ));
-}
+node_test! { async_delegated_return_unwinds_original_generator_finally, "test-async-delegate-return.js" }
 
-#[test]
-fn util_call_sites_capture_actual_metadata_without_error_hooks_and_use_node_validation() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-util-real-call-sites.js"),
-        &[],
-    );
-}
+node_test! { util_call_sites_capture_actual_metadata_without_error_hooks_and_use_node_validation, "test-util-real-call-sites.js" }
 
-#[test]
-fn shadow_realms_own_original_node_error_policy_default_hooks_and_private_fallbacks() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-shadow-stack-policy-isolation.js"),
-        &[
-            "--no-warnings",
-            "--expose-internals",
-            "--experimental-shadow-realm",
-            "--expose-gc",
-        ],
-    );
-}
+node_test! { shadow_realms_own_original_node_error_policy_default_hooks_and_private_fallbacks, "test-shadow-stack-policy-isolation.js", &["--no-warnings", "--expose-internals", "--experimental-shadow-realm", "--expose-gc"] }
 
-#[test]
-fn getter_operation_columns_remain_distinct_from_call_continuations() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-getter-call-columns.js"),
-        &[],
-    );
-}
+node_test! { getter_operation_columns_remain_distinct_from_call_continuations, "test-getter-call-columns.js" }
 
-#[test]
-fn error_source_positions_preserve_captured_compiler_metadata_without_guest_hooks() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-error-source-positions.js"),
-        &["--expose-gc", "--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { error_source_positions_preserve_captured_compiler_metadata_without_guest_hooks, "test-error-source-positions.js", &["--expose-gc", "--expose-internals", "--no-warnings"] }
 
-#[test]
-fn native_caller_location_uses_original_activations_independently_of_error_hooks() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-caller-location.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { native_caller_location_uses_original_activations_independently_of_error_hooks, "test-native-caller-location.js", &["--expose-internals", "--no-warnings"] }
 
-#[test]
-fn utility_sdk_projection_preserves_mime_diff_timing_promise_state_and_uv_protocol_metadata() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-util-sdk-projection.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { utility_sdk_projection_preserves_mime_diff_timing_promise_state_and_uv_protocol_metadata, "test-util-sdk-projection.js", &["--expose-internals", "--no-warnings"] }
 
-#[test]
-fn original_sdk_test_harness_runs_hooks_subtests_contexts_and_mock_cleanup() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-sdk-test-harness.js"),
-        &["--no-warnings", "--test-reporter=dot"],
-    );
-}
+node_test! { original_sdk_test_harness_runs_hooks_subtests_contexts_and_mock_cleanup, "test-sdk-test-harness.js", &["--no-warnings", "--test-reporter=dot"] }
 
-#[test]
-fn promise_async_hooks_observe_real_resources_trigger_identity_and_job_order() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-promise-async-hooks-lifecycle.js"),
-        &[],
-    );
-}
+node_test! { promise_async_hooks_observe_real_resources_trigger_identity_and_job_order, "test-promise-async-hooks-lifecycle.js" }
 
-#[test]
-fn promise_hooks_keep_suspended_continuations_and_reactions_live_during_gc() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-promise-hooks-gc-roots.js"),
-        &["--expose-gc"],
-    );
-}
+node_test! { promise_hooks_keep_suspended_continuations_and_reactions_live_during_gc, "test-promise-hooks-gc-roots.js", &["--expose-gc"] }
 
-#[test]
-fn promise_init_hooks_can_settle_await_sources_reentrantly() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-promise-init-reentry.js"),
-        &[],
-    );
-}
+node_test! { promise_init_hooks_can_settle_await_sources_reentrantly, "test-promise-init-reentry.js" }
 
-#[test]
-fn sdk_test_context_survives_native_ticks_timers_and_immediate_callbacks() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-sdk-test-context-callbacks.js"),
-        &["--no-warnings", "--test-reporter=dot"],
-    );
-}
+node_test! { sdk_test_context_survives_native_ticks_timers_and_immediate_callbacks, "test-sdk-test-context-callbacks.js", &["--no-warnings", "--test-reporter=dot"] }
 
-#[test]
-fn native_tick_resources_own_mutable_callback_slots_and_complete_actual_hook_lifecycle() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-tick-resource-canonical-slots.js"),
-        &[],
-    );
-}
+node_test! { native_tick_resources_own_mutable_callback_slots_and_complete_actual_hook_lifecycle, "test-tick-resource-canonical-slots.js" }
 
-#[test]
-fn awaited_primitives_use_enclosing_async_promise_parent_for_real_hook_resources() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-await-primitive-promise-parent.js"),
-        &[],
-    );
-}
+node_test! { awaited_primitives_use_enclosing_async_promise_parent_for_real_hook_resources, "test-await-primitive-promise-parent.js" }
 
-#[test]
-fn private_promise_job_snapshots_preserve_public_async_ids_and_isolated_stores() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-async-private-job-identities.js"),
-        &["--no-warnings"],
-    );
-}
+node_test! { private_promise_job_snapshots_preserve_public_async_ids_and_isolated_stores, "test-async-private-job-identities.js", &["--no-warnings"] }
 
 #[test]
 fn native_secret_key_job_preserves_hook_order_and_async_local_context() {

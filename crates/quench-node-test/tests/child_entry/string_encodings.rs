@@ -55,13 +55,7 @@ regression!(native_buffer_write_preserves_overloads_encodings_bounds_backing_and
 regression!(native_buffer_string_conversion_preserves_bounds_metadata_encodings_and_original_hooks);
 regression!(native_buffer_string_slices_preserve_detached_views_and_original_conversion_errors);
 
-#[test]
-fn native_encoding_and_array_buffer_copy_match_stable_slots_and_byte_ranges() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-encoding-bytes.js"),
-        &["--no-warnings", "--expose-internals"],
-    );
-}
+node_test! { native_encoding_and_array_buffer_copy_match_stable_slots_and_byte_ranges, "test-native-encoding-bytes.js", &["--no-warnings", "--expose-internals"] }
 regression!(uri_globals_preserve_node_error_messages_and_utf16);
 regression!(write_sync_raw_views_positions_encoding_fallbacks_and_native_errors_match_node);
 
@@ -70,10 +64,4 @@ regression!(os_user_info_reads_account_records_and_native_encodings_without_publ
 regression!(stack_function_names_follow_mutation_after_capture_and_preserve_utf16_without_getters);
 regression!(errors_and_stack_rendering_preserve_utf16_and_capture_targets_observe_original_getters);
 
-#[test]
-fn source_positions_use_javascript_line_terminators_and_utf16_columns() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-source-line-terminators.js"),
-        &[],
-    );
-}
+node_test! { source_positions_use_javascript_line_terminators_and_utf16_columns, "test-source-line-terminators.js" }

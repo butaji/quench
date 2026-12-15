@@ -2,37 +2,13 @@
 
 use super::*;
 
-#[test]
-fn process_warning_policy_preserves_default_listener_removal_suppression_and_startup_descriptors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-process-warning-policy.js"),
-        &[],
-    );
-}
+node_test! { process_warning_policy_preserves_default_listener_removal_suppression_and_startup_descriptors, "test-process-warning-policy.js" }
 
-#[test]
-fn process_warning_uses_sdk_identity_and_only_public_option_getters() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-process-warning-sdk-authority.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { process_warning_uses_sdk_identity_and_only_public_option_getters, "test-process-warning-sdk-authority.js", &["--expose-internals", "--no-warnings"] }
 
-#[test]
-fn process_rejection_warnings_pass_public_arguments_and_preserve_original_stack() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-process-rejection-warning-arguments.js"),
-        &["--unhandled-rejections=warn", "--no-warnings"],
-    );
-}
+node_test! { process_rejection_warnings_pass_public_arguments_and_preserve_original_stack, "test-process-rejection-warning-arguments.js", &["--unhandled-rejections=warn", "--no-warnings"] }
 
-#[test]
-fn process_default_warning_listener_preserves_sdk_source_without_internal_exposure() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-process-warning-listener-source.js"),
-        &[],
-    );
-}
+node_test! { process_default_warning_listener_preserves_sdk_source_without_internal_exposure, "test-process-warning-listener-source.js" }
 
 #[test]
 fn process_binding_pending_warnings_follow_sdk_wrapper_native_once_state_and_flag_precedence() {

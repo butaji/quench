@@ -131,34 +131,10 @@ console.log(JSON.stringify({{out,firstId:first.id,firstLive:first.live}}));
     )
 }
 
-#[test]
-fn fs_glob_uses_original_policy_and_real_dirent_types_across_all_three_apis() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-fs-original-glob-policy.js"),
-        &[],
-    );
-}
+node_test! { fs_glob_uses_original_policy_and_real_dirent_types_across_all_three_apis, "test-fs-original-glob-policy.js" }
 
-#[test]
-fn filesystem_glob_policy_defers_promises_dependencies_and_preserves_data_descriptors() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-fs-promises-glob-lazy-policy.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { filesystem_glob_policy_defers_promises_dependencies_and_preserves_data_descriptors, "test-fs-promises-glob-lazy-policy.js", &["--expose-internals", "--no-warnings"] }
 
-#[test]
-fn filesystem_readdir_sync_uses_sdk_policy_with_raw_names_and_recursive_native_layout() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-fs-readdir-sdk-policy.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { filesystem_readdir_sync_uses_sdk_policy_with_raw_names_and_recursive_native_layout, "test-fs-readdir-sdk-policy.js", &["--expose-internals", "--no-warnings"] }
 
-#[test]
-fn fs_internal_module_stat_follows_links_returns_errno_and_resolves_node_cwd() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-fs-internal-module-stat.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { fs_internal_module_stat_follows_links_returns_errno_and_resolves_node_cwd, "test-fs-internal-module-stat.js", &["--expose-internals", "--no-warnings"] }

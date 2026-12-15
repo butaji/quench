@@ -2,13 +2,7 @@
 
 use super::*;
 
-#[test]
-fn native_vfs_descriptors_share_live_positions_registry_identity_and_close_ownership() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-native-vfs-descriptors.js"),
-        &["--no-warnings", "--experimental-vfs", "--expose-internals"],
-    );
-}
+node_test! { native_vfs_descriptors_share_live_positions_registry_identity_and_close_ownership, "test-native-vfs-descriptors.js", &["--no-warnings", "--experimental-vfs", "--expose-internals"] }
 
 #[test]
 fn sdk_vfs_mount_lifecycle_and_native_reads_use_canonical_handler_state() {

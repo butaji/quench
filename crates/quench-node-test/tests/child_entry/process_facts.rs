@@ -102,10 +102,4 @@ fn os_priority_changes_are_visible_to_the_kernel_on_the_child_process_pid() {
 }
 
 #[cfg(target_os = "linux")]
-#[test]
-fn process_native_cpu_resource_and_rss_facts_use_sdk_validation_and_live_os_data() {
-    compare_node_source_with_args(
-        include_str!("../../node-tests/test-process-native-metrics.js"),
-        &["--expose-internals", "--no-warnings"],
-    );
-}
+node_test! { process_native_cpu_resource_and_rss_facts_use_sdk_validation_and_live_os_data, "test-process-native-metrics.js", &["--expose-internals", "--no-warnings"] }

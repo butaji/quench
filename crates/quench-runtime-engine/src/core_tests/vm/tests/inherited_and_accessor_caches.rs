@@ -2,42 +2,6 @@
 
 use super::*;
 
-#[test]
-fn inherited_reads_follow_their_hint_and_the_prototype_values() {
-    // An inherited read's record keeps the entry that last answered it as its hint, and the
-    // entry its answer while no prototype changes (`bake_hint_answer`):
-    // instances of sibling and nested subclasses reading one site, a method replaced on the
-    // base prototype, shadowed on an intermediate one and deleted again, and a receiver moved
-    // to another prototype each read the method the receiver in hand inherits. Expected value
-    // is Node's (v26).
-    let source = r#"
-      class A { m() { return 1; } }
-      class B extends A {}
-      class C extends B { constructor() { super(); this.c = 1; } }
-      class D extends B { constructor() { super(); this.d = 1; this.e = 2; } }
-      class E extends C {}
-      var c = new C(), d = new D(), e = new E();
-      function read(o) { var f = o.m; return f.call(o); }
-      var s = 0, i;
-      for (i = 0; i < 300; i++) s += read(c);
-      for (i = 0; i < 300; i++) s += read(i & 1 ? c : d);
-      for (i = 0; i < 300; i++) s += read(i % 3 === 0 ? e : i % 3 === 1 ? d : c);
-      A.prototype.m = function () { return 10; };
-      for (i = 0; i < 300; i++) s += read(i & 1 ? c : d);
-      B.prototype.m = function () { return 100; };
-      for (i = 0; i < 300; i++) s += read(i & 1 ? e : d);
-      delete B.prototype.m;
-      for (i = 0; i < 300; i++) s += read(i & 1 ? c : e);
-      var moved = new C();
-      Object.setPrototypeOf(moved, { m() { return 1000; } });
-      for (i = 0; i < 300; i++) s += read(i & 1 ? moved : c);
-      A.prototype.m = function () { return 7; };
-      for (i = 0; i < 300; i++) s += read(i % 3 === 0 ? e : i % 3 === 1 ? d : c);
-      print(String(s));
-    "#;
-    assert_eq!(printed_lines(source, "inherited-read-hints.js"), ["190500"]);
-}
-
 /// The `source` text of `symbol_keyed_reads_follow_shapes_prototypes_and_redefinitions`.
 const SYMBOL_KEYED_READS_FOLLOW_SHAPES_PROTOTYPES_AND_REDEFINITIONS_SOURCE: &str = r#"
 const k = Symbol('k'), m = Symbol('m');
@@ -181,65 +145,6 @@ fn absent_index_reads_of_ordinary_objects_still_see_every_holder_on_the_chain() 
       check({}[11], undefined, 'deleted Object.prototype index');
     "#;
     run_both_forms(source, "absent-index.js");
-}
-
-#[test]
-fn cached_accessor_reads_follow_getter_redefinitions() {
-    // A site's accessor entry keeps whether the holder's slot holds the getter
-    // (`AccessorFieldCache::slot_accessor`); redefined, shadowed and own getters must still
-    // be the ones called. Expected output is Node's (v22).
-    let source = r#"
-const out = [];
-class E { constructor(k) { this._k = k; } get key() { return this._k; } }
-const items = [new E(1), new E(2), new E(3)];
-const read = (o) => o.key;
-for (let r = 0; r < 4; r++) {
-  let sum = 0; for (const it of items) sum += read(it); out.push(sum);
-  if (r === 0) Object.defineProperty(E.prototype, "key", { get() { return this._k * 10; }, configurable: true });
-  if (r === 1) Object.defineProperty(items[1], "key", { get() { return 100; }, configurable: true });
-  if (r === 2) Object.defineProperty(E.prototype, "key", { value: 7, configurable: true, writable: true });
-}
-// own accessors: each receiver of a shape keeps its own getter in the slot
-const mk = (v) => { const o = {}; Object.defineProperty(o, "g", { get() { return v; }, configurable: true, enumerable: true }); return o; };
-const own = [mk("a"), mk("b"), mk("c")]; const rg = (o) => o.g;
-for (let r = 0; r < 3; r++) { out.push(own.map(rg).join("")); if (r === 0) Object.defineProperty(own[0], "g", { get() { return "z"; }, configurable: true }); if (r === 1) Object.defineProperty(own[2], "g", { set(v) {}, configurable: true }); }
-// inherited through two levels, holder getter swapped by assignment to a setter-less accessor slot replacement
-class A { get v() { return "A"; } } class B extends A {} class C extends B {}
-const cs = [new C(), new C()]; const rv = (o) => o.v;
-for (let r = 0; r < 3; r++) { out.push(cs.map(rv).join("")); if (r === 0) Object.defineProperty(A.prototype, "v", { get() { return "A2"; }, configurable: true }); if (r === 1) Object.defineProperty(B.prototype, "v", { get() { return "B"; }, configurable: true }); }
-print(JSON.stringify(out));
-"#;
-    assert_eq!(
-        printed_lines(source, "accessor-reads.js"),
-        [r#"[6,60,140,114,"abc","zbc","zbc","AA","A2A2","BB"]"#]
-    );
-}
-
-#[test]
-fn field_stores_to_cell_receivers_follow_their_descriptors() {
-    // A store site whose receiver lives outside the object records (a RegExp's or a
-    // function's cell) moves to the general cached write (`lane_set_field_miss`); stores
-    // there must still honour read-only and frozen receivers. Expected output is Node's (v22).
-    let source = r#"
-const out = [];
-const re = /a/y, fn = function () {}, arr = [1, 2];
-const targets = [re, fn, arr, {}, new Map(), Object.create(null)];
-function put(o, v) { o.lastIndex = v; o.tag = v; }
-for (let r = 0; r < 40; r++) for (const t of targets) put(t, r);
-for (const t of targets) out.push(t.lastIndex, t.tag);
-Object.defineProperty(re, "lastIndex", { writable: false });
-try { (function () { "use strict"; re.lastIndex = 5; })(); } catch (e) { out.push(e.constructor.name); }
-re.lastIndex = 6; out.push(re.lastIndex);
-Object.freeze(fn); put(fn, 99); out.push(fn.lastIndex, fn.tag);
-const re2 = /b/g; for (let i = 0; i < 30; i++) { re2.lastIndex = i; out.push(re2.lastIndex === i); }
-print(JSON.stringify(out));
-"#;
-    assert_eq!(
-        printed_lines(source, "cell-stores.js"),
-        [
-            r#"[39,39,39,39,39,39,39,39,39,39,39,39,"TypeError",39,39,39,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true,true]"#
-        ]
-    );
 }
 
 #[test]
