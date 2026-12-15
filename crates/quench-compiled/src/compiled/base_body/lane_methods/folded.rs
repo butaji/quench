@@ -156,7 +156,8 @@ impl Vm {
             function,
             pcs.clone(),
         );
-        let observed = crate::compiled::lane_interface::call_argument_observations(self, function, pcs.clone());
+        let observations = self.specializations().borrow();
+        let observed = observations.observed_calls(function, pcs.clone());
         let spec = BodySpec {
             function,
             registers,

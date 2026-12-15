@@ -190,7 +190,7 @@ pub struct BodySpec<'a> {
     /// (`Observation::typed_rows`); empty where nothing was recorded.
     pub typed: &'a [Option<quench_runtime::tier_surface::TypedArrayKind>],
     /// The argument observations of the function's call sites, by PC, read through the registry (`Vm::observed_calls`).
-    pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
+    pub observed_args: &'a [(u32, &'a quench_rows::specialization::Specialization)],
     /// The frame register each parameter enters in, by parameter index (`parameter_register`); the argument `k` of a
     /// call is the parameter `k`'s, so `ArgFacts`' positions name these registers.
     pub param_registers: &'a [quench_runtime::bytecode::Register],

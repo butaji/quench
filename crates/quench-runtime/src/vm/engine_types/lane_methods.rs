@@ -178,6 +178,9 @@ pub struct LaneTier {
     /// The views whose bodies compiled a call of this function (`LaneView::note_caller`):
     /// they specialize again when its body publishes, to call it by its entry.
     pub callers: std::cell::RefCell<Vec<*const LaneView>>,
+    /// The loop edges whose body compile was refused while the body warmed (`refuse_warming_loop`), relinked when the
+    /// body's state moves (`relink_refused_jumps`), so a refused edge costs no per-edge check.
+    pub refused_jumps: std::cell::RefCell<Vec<(super::lane_instructions::Ip, super::lane_instructions::Ip)>>,
 }
 
 /// What a lane body's code relies on beyond its guards, its direct callees' included, once
@@ -358,6 +361,7 @@ impl Default for LaneTier {
             resident: std::cell::UnsafeCell::new(None),
             tier_lane: std::cell::UnsafeCell::new(LaneBody::fresh(0, LaneLeaves::NONE)),
             body_epoch: std::cell::Cell::new(0),
+            refused_jumps: std::cell::RefCell::default(),
             pinned: std::cell::RefCell::default(),
             history: Default::default(),
             body_stats: LaneBodyStats::default(),

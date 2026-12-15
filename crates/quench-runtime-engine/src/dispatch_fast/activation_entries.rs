@@ -66,7 +66,7 @@ pub(crate) fn native_complete_in_lane(
 pub(crate) fn loop_edge_step(cx: *mut LaneContext, frame: &mut lane_frame::LaneFrame<ACC_NONE>) -> bool {
     let stage = &mut read_stage(cx);
     matches!(
-        step_back_edge_of::<BackEdge_, _, _>(stage, frame, ()),
+        step_back_edge_of::<quench_runtime::staged::op_kind::kind_types::BackEdge_, _, _>(stage, frame, ()),
         Step::Value(_)
     )
 }

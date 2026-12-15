@@ -55,29 +55,6 @@ macro_rules! value_frame_steps {
     };
 }
 
-/// `value`, an object a row of `FLAG` allocated, under the lifetime its form names: the activation's region or
-/// static data. The form is the row's constant, so the placement is chosen here, and a row of any other
-/// form places nothing.
-///
-/// # Safety
-/// `cx` is the running lane's context.
-#[inline(always)]
-unsafe fn placed_allocation<const FLAG: u8>(cx: *mut LaneContext, value: Value) -> Value {
-    // SAFETY: the context's VM outlives the lane run.
-    let vm = unsafe { vm(cx) };
-    match FLAG {
-        FLAG_ACTIVATION_FRAME => {
-            vm.record_region(value);
-            value
-        }
-        FLAG_STATIC_DATA => {
-            vm.pin_static_allocation(value);
-            value
-        }
-        _ => value,
-    }
-}
-
 /// The frame a literal row steps over (`literal_step`): the allocation capability the literal step names
 /// (`AllocationFrame`) and the register reads and writes beneath it. A closure made in a window whose names
 /// resolve through its scope (`FLAG`, `scope_reads`) is made over that scope, at the record `ip`.
@@ -151,8 +128,6 @@ impl<const ACC: u8, const FLAG: u8> AllocationFrame<Concrete<Arenas>> for Litera
         let scope = scope_reads::<FLAG>(self.cx, self.ip, unsafe { &*self.ip });
         // SAFETY: the lane context is the running row's, and the scope was read for its record.
         let value = unsafe { allocation_value(scope, self.cx, self.registers, allocation) }?;
-        // SAFETY: the lane context is the running row's.
-        let value = unsafe { placed_allocation::<FLAG>(self.cx, value) };
         self.registers.set(destination, value);
         Some(value.to_bits())
     }

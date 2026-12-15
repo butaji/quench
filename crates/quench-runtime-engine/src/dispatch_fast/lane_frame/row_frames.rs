@@ -97,7 +97,7 @@ pub(super) fn accumulated_register<const OP: u16, const ACC: u8>(i: &LaneInstruc
         L::FieldBase => quench_runtime::bytecode::FieldBase(i.b).register_index(),
         _ => Some(Register::from_raw(i.b)),
     }
-    .unwrap_or(NO_ACCUMULATOR)
+    .map_or(NO_ACCUMULATOR, Register::raw)
 }
 
 /// A generic row's pure binary (`binary_values`), out of line: inlined, it grew the frame of a fused loop test's hot path.

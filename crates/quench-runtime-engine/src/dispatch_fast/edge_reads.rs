@@ -66,8 +66,8 @@ impl Reads for EdgeReads<'_> {
         self.0.arguments_object_length(receiver).is_some() || self.0.plain_function_length(receiver).is_some()
     }
 
-    fn is_narrow_layout(&self, layout: LayoutId) -> bool {
-        let form = quench_runtime::tier_surface::layouts::auxiliary(layout) & quench_runtime::value_vec::STORAGE_FORM;
+    fn is_narrow_layout(&self, layout: u32) -> bool {
+        let form = quench_runtime::tier_surface::layouts::auxiliary(LayoutId::from_raw(layout)) & quench_runtime::value_vec::STORAGE_FORM;
         form == quench_runtime::value_vec::NARROW_FORM
     }
 }

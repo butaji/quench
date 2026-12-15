@@ -132,7 +132,7 @@ impl<'a> Exec<'a> {
         let bytes = self.vm.heap_reads().v128(self.r.get(register));
         match bytes {
             Some(bytes) => {
-                self.write_bank(register, u128::from_le_bytes(bytes));
+                self.write_bank(register.raw(), u128::from_le_bytes(bytes));
                 Ok(())
             }
             None => self.leave(leave, at),

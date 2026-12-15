@@ -197,7 +197,7 @@ fn own_hint_resumed<const THIS: bool>(cx: *mut LaneContext, r: Registers, ip: Ip
     // The hit is the read's value: the record only moves to the receiver's layout, with no
     // step (receivers of one shape under two prototypes alternate layouts at one site).
     crate::dispatch_fast::proof::sites::bind_field_hint(cx, ip, hint);
-    requicken(cx, ip, own_formed_handler::<THIS>(Some(hint.receiver)), crate::dispatch_fast::rewrite::Why::INSTALL);
+    requicken(cx, ip, own_formed_handler::<THIS>(Some(quench_edge::LayoutId::from_raw(hint.receiver))), crate::dispatch_fast::rewrite::Why::INSTALL);
     general_step(cx, r, ip, Carried::script_in(cx, view))
 }
 

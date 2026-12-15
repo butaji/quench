@@ -446,5 +446,10 @@ pub fn subscribe_field_cache(site: u32, code: &Rc<dyn DependentCode>) -> bool {
     subscribe(space::FIELD_CACHE, site, code)
 }
 
+/// Subscribes `code` to the ordinary-elements fact (`integrity_stamp`): an edge that breaks it retires `code`.
+pub fn subscribe_integrity(code: &Rc<dyn DependentCode>) -> bool {
+    subscribe(space::INTEGRITY, ANY_ORDINARY_ELEMENTS, code)
+}
+
 #[cfg(test)]
 mod tests;

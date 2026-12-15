@@ -65,7 +65,7 @@ pub struct Layout<'a> {
     /// The argument facts the body's callers prove, which its entry need not test (`entry_rows`).
     pub arguments: ArgFacts,
     /// The argument observations of the region's call sites, by PC (`BodySpec::observed_args`).
-    pub observed_args: &'a [(u32, quench_rows::specialization::Specialization)],
+    pub observed_args: &'a [(u32, &'a quench_rows::specialization::Specialization)],
     /// The frame register each parameter enters in, by parameter index (`BodySpec::param_registers`).
     pub param_registers: &'a [quench_runtime::bytecode::Register],
 }
@@ -76,7 +76,7 @@ impl Layout<'_> {
         self.observed_args
             .iter()
             .find(|(site, _)| *site == pc)
-            .map(|(_, observation)| observation)
+            .map(|(_, observation)| *observation)
     }
 
     /// What the call at caller PC `pc` recorded of each callee it reached, latest first.
