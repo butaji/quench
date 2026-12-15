@@ -26,7 +26,7 @@ pub fn require_iterator_result_operand(instruction: WideInstruction) -> Option<R
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::LogicalNot { .. } |
         Operation::TypeofIndex { .. } | Operation::TypeofTest { .. } |
@@ -93,6 +93,10 @@ pub fn direct_feedback<W, P>(
             lookup: FieldLookup::Atom { cache_site, .. },
             ..
         } => Some(DirectFeedback::FieldSite(*cache_site)),
+        Operation::GetField {
+            lookup: FieldLookup::Site(_),
+            ..
+        } => None,
         Operation::SetField { .. } => {
             Some(DirectFeedback::FieldSite(instruction.cache_site_index()))
         }
@@ -102,7 +106,7 @@ pub fn direct_feedback<W, P>(
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
@@ -179,6 +183,10 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
                 },
             ..
         } => arms.get_field(*atom, *base, *cache_site),
+        Operation::GetField {
+            lookup: FieldLookup::Site(_),
+            ..
+        } => false,
         Operation::LogicalNot {
             destination,
             source,
@@ -191,7 +199,7 @@ pub fn run_direct<W, P>(operation: &Operation<W, P>, arms: &mut impl DirectArms)
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::TypeofTest { .. } | Operation::TypeofString { .. } |
@@ -244,7 +252,7 @@ pub fn set_field_store<W, P>(
         None | Some(Operation::Move { .. }) | Some(Operation::LoadConst { .. }) |
         Some(Operation::LoadLocalPlain { .. }) | Some(Operation::StoreLocalPlain { .. }) |
         Some(Operation::LoadLocalChecked { .. }) | Some(Operation::StoreLocalChecked { .. }) |
-        Some(Operation::InitializeLocal { .. }) | Some(Operation::Jump { .. }) |
+        Some(Operation::InitializeLocal { .. }) | Some(Operation::Jump { .. }) | Some(Operation::CountedLoop { .. }) |
         Some(Operation::JumpIf { .. }) | Some(Operation::LoadThis { .. }) |
         Some(Operation::LoadCallee { .. }) | Some(Operation::Number { .. }) |
         Some(Operation::RequireObjectCoercible { .. }) |
@@ -292,9 +300,11 @@ pub fn set_field_store<W, P>(
 
 /// Whether the decoded `operation` is a comparison jump whose comparison is the one `operator` names (`Comparison::of_operator`).
 pub fn is_compare_jump_of<W, P>(operation: Option<&Operation<W, P>>, operator: u32) -> bool {
-    operation
-        .and_then(|op| op.as_compare_jump())
-        .is_some_and(|fields| fields.comparison == Comparison::of_operator(operator))
+    matches!(
+        operation,
+        Some(Operation::CompareJump { comparison, .. })
+            if *comparison == Comparison::of_operator(operator)
+    )
 }
 
 /// The comparison jump `operation` decodes to, its comparison and operands rewritten by `rewrite`; `None` for any
@@ -324,7 +334,7 @@ pub fn compare_jump_with<W, P>(
         None | Some(Operation::Move { .. }) | Some(Operation::LoadConst { .. }) |
         Some(Operation::LoadLocalPlain { .. }) | Some(Operation::StoreLocalPlain { .. }) |
         Some(Operation::LoadLocalChecked { .. }) | Some(Operation::StoreLocalChecked { .. }) |
-        Some(Operation::InitializeLocal { .. }) | Some(Operation::Jump { .. }) |
+        Some(Operation::InitializeLocal { .. }) | Some(Operation::Jump { .. }) | Some(Operation::CountedLoop { .. }) |
         Some(Operation::JumpIf { .. }) | Some(Operation::LoadThis { .. }) |
         Some(Operation::LoadCallee { .. }) | Some(Operation::Number { .. }) |
         Some(Operation::RequireObjectCoercible { .. }) |
@@ -413,7 +423,7 @@ pub fn element_access<W, P>(operation: Operation<W, P>) -> Option<ElementAccess>
         Operation::Move { .. } | Operation::LoadConst { .. } | Operation::LoadLocalPlain { .. } |
         Operation::StoreLocalPlain { .. } | Operation::LoadLocalChecked { .. } |
         Operation::StoreLocalChecked { .. } | Operation::InitializeLocal { .. } |
-        Operation::Jump { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
+        Operation::Jump { .. } | Operation::CountedLoop { .. } | Operation::JumpIf { .. } | Operation::LoadThis { .. } |
         Operation::LoadCallee { .. } | Operation::Number { .. } |
         Operation::RequireObjectCoercible { .. } | Operation::RequireIteratorResult { .. } |
         Operation::LogicalNot { .. } | Operation::TypeofIndex { .. } |

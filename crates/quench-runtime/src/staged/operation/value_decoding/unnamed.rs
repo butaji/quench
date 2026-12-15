@@ -16,7 +16,7 @@ macro_rules! unnamed_ops {
          Op::GetAsyncIterator { .. } | Op::GetEnumerated { .. } | Op::GetField { .. } | Op::GetIndex { .. } |
          Op::GetIterator { .. } | Op::InitializeThis { .. } | Op::IntCaseIndex { .. } |
          Op::IteratorCleanupPop { .. } | Op::IteratorCleanupPush { .. } | Op::IteratorClose { .. } |
-         Op::Jump { .. } | Op::JumpBinaryFalse { .. } | Op::JumpFalse { .. } | Op::JumpTrue { .. } |
+         Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpBinaryFalse { .. } | Op::JumpFalse { .. } | Op::JumpTrue { .. } |
          Op::LoadCachedTemplateObject { .. } | Op::LoadCapture { .. } | Op::LoadConst { .. } |
          Op::LoadEnvLocal { .. } | Op::LoadGlobalLexical { .. } | Op::LoadImportMeta { .. } |
          Op::LoadName { .. } | Op::LoadNameCall { .. } | Op::LoadNameTypeof { .. } |

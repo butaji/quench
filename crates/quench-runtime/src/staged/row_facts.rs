@@ -121,7 +121,7 @@ fn reads_of(instruction: WideInstruction) -> Reads {
         None | Some(Operation::Move { .. }) | Some(Operation::LoadConst { .. }) |
         Some(Operation::LoadLocalPlain { .. }) | Some(Operation::StoreLocalPlain { .. }) |
         Some(Operation::LoadLocalChecked { .. }) | Some(Operation::StoreLocalChecked { .. }) |
-        Some(Operation::InitializeLocal { .. }) | Some(Operation::Jump { .. }) |
+        Some(Operation::InitializeLocal { .. }) | Some(Operation::Jump { .. }) | Some(Operation::CountedLoop { .. }) |
         Some(Operation::JumpIf { .. }) | Some(Operation::LoadThis { .. }) |
         Some(Operation::LoadCallee { .. }) | Some(Operation::Number { .. }) |
         Some(Operation::RequireIteratorResult { .. }) | Some(Operation::LogicalNot { .. }) |

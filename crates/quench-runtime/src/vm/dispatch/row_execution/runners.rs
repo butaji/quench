@@ -37,11 +37,8 @@ impl Vm {
         pc: &mut usize,
         allow_inline_calls: bool,
     ) -> Result<StepResult, JsError> {
-        if matches!(
-            i.op(),
-            crate::bytecode::Op::CountedLoopPrep | crate::bytecode::Op::CountedLoopStep
-        ) {
-            self.run_declined_counted_loop(p, f, i, pc)?;
+        if let Some(edge) = crate::staged::CountedLoop::decode(i) {
+            self.run_declined_counted_loop(p, f, edge, pc)?;
             return Ok(StepResult::Continue);
         }
         // A unary's row leaves where its words decide nothing the frame proves (an immediate no tag class
@@ -74,15 +71,16 @@ impl Vm {
         &mut self,
         p: &ResidualProgram,
         f: usize,
-        i: WideInstruction,
+        edge: crate::staged::CountedLoop,
         pc: &mut usize,
     ) -> Result<(), JsError> {
-        let jump = match i.op() {
-            crate::bytecode::Op::CountedLoopPrep => self.counted_loop_prepare(p, f, i.a())?,
-            _ => self.counted_loop_advance(f, i.a(), i.b()),
+        use crate::staged::LoopPhase;
+        let jump = match edge.phase {
+            LoopPhase::Prep { .. } => self.counted_loop_prepare(p, f, edge.window)?,
+            LoopPhase::Step { register } => self.counted_loop_advance(f, register, edge.window),
         };
         if jump {
-            *pc = i.jump_target() as usize;
+            *pc = edge.target as usize;
             self.frames[f].pc = *pc;
             self.frames[f].pc_is_resume = false;
             self.maybe_collect(p);

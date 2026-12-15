@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::staged::op_kind::KindGroup;
-use op_kind::{admitted, kind_types::*};
+use op_kind::{admitted, route, kind_types::*};
 
 #[path = "heap/arrays.rs"]
 mod arrays;
@@ -132,9 +132,7 @@ fn helper_step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(fields) = admitted::<KIND, IndexSetHelper_, _, _>(operation) {
-        return index_set_helper_step(stage, frame, fields);
-    }
+    route!(KIND, operation, IndexSetHelper_, fields => index_set_helper_step(stage, frame, fields));
     match admitted::<KIND, FieldStoreMiss_, _, _>(operation) {
         Some(fields) => field_store_miss_step(stage, frame, fields),
         None => Step::Unresolved,

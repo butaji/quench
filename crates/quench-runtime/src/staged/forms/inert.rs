@@ -25,7 +25,7 @@ macro_rules! inert_ops {
         Op::SetField { .. } | Op::DefineComputedField { .. } | Op::SetThisField { .. } | Op::SetIndex { .. } |
         Op::DefineArrayElement { .. } | Op::Binary { .. } | Op::IncDec { .. } | Op::Unary { .. } |
         Op::StringConcat { .. } | Op::Delete { .. } | Op::CheckPrivate { .. } | Op::PrivateIn { .. } |
-        Op::Move { .. } | Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
+        Op::Move { .. } | Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
         Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } | Op::NumericMultiply { .. } |
         Op::InitializeThis { .. } | Op::CacheTemplateObject { .. } | Op::LoadCachedTemplateObject { .. } |
         Op::DefineField { .. } | Op::ValidateClassHeritage { .. } | Op::SetFieldStrict { .. } |

@@ -4,7 +4,7 @@
 //! source once and a read defines its destination once. A binding the frame's own access does
 //! not take (an uninitialized `let`, a `const`, a shared slot) is the interpreter's exact path.
 
-use super::op_kind::{KindGroup, admitted, kind_group, kind_types::*};
+use super::op_kind::{KindGroup, admitted, route, kind_group, kind_types::*};
 use super::{ArenaStage, NumericFrame, NumericStage, Operation, Step};
 
 kind_group!(CaptureKinds_ = LoadCapture_, StoreCapture_);
@@ -16,16 +16,14 @@ pub(super) fn step_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericF
     frame: &mut F,
     operation: Operation<S::Word, S::Proof>,
 ) -> Step<S::Word, F::Control> {
-    if let Some(LoadCaptureFields { destination, depth, slot, root }) =
-        admitted::<KIND, LoadCapture_, _, _>(operation)
-    {
+    route!(KIND, operation, LoadCapture_, LoadCaptureFields { destination, depth, slot, root } => {
         stage.heap_read();
         let Some((value, fact)) = frame.capture_slot(stage, depth, slot, root) else {
             return Step::Unresolved;
         };
         frame.write(stage, destination, value, fact);
-        return Step::Value(value);
-    }
+        Step::Value(value)
+    });
     let Some(StoreCaptureFields { source, depth, slot }) =
         admitted::<KIND, StoreCapture_, _, _>(operation)
     else {

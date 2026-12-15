@@ -1,7 +1,7 @@
 //! The tier guards and the taken back edge of `step`: each proves a fact where it holds, and leaves
 //! the row at its miss edge where it does not.
 use super::*;
-use crate::staged::op_kind::{KindGroup, admitted, kind_types::*};
+use crate::staged::op_kind::{KindGroup, admitted, route, kind_types::*};
 
 /// `BackEdge` under `proof`: polls the interrupt flag, then counts the taken edge, run as its step. The
 /// b-jit's jump stencils and the interpreter's loop edges (`dispatch_fast::loop_edge_step`) run it.
@@ -37,39 +37,20 @@ fn guard_held_of<KIND: KindGroup, S: NumericStage + ArenaStage, F: NumericFrame<
     operation: Operation<S::Word, S::Proof>,
     miss: S::Miss,
 ) -> Option<()> {
-    if let Some(GuardIdentityFields { source, expected }) =
-        admitted::<KIND, GuardIdentity_, _, _>(operation)
-    {
-        return super::guard::identity(stage, source, expected, miss);
-    }
-    if let Some(GuardRealmFields { expected }) = admitted::<KIND, GuardRealm_, _, _>(operation) {
-        return super::guard::realm(stage, frame, expected, miss);
-    }
-    if let Some(GuardDeclaredFields { source, mask }) =
-        admitted::<KIND, GuardDeclared_, _, _>(operation)
-    {
-        return super::guard::declared(stage, source, mask, miss);
-    }
-    if let Some(GuardPrototypeFields {
+    route!(KIND, operation, GuardIdentity_, GuardIdentityFields { source, expected } => super::guard::identity(stage, source, expected, miss));
+    route!(KIND, operation, GuardRealm_, GuardRealmFields { expected } => super::guard::realm(stage, frame, expected, miss));
+    route!(KIND, operation, GuardDeclared_, GuardDeclaredFields { source, mask } => super::guard::declared(stage, source, mask, miss));
+    route!(KIND, operation, GuardPrototype_, GuardPrototypeFields {
         source,
         shape,
         link,
-    }) = admitted::<KIND, GuardPrototype_, _, _>(operation)
-    {
-        return super::guard::prototype(stage, source, (shape, link), miss).map(drop);
-    }
-    if let Some(GuardShapeFields {
+    } => super::guard::prototype(stage, source, (shape, link), miss).map(drop));
+    route!(KIND, operation, GuardShape_, GuardShapeFields {
         source,
         shape,
         form,
-    }) = admitted::<KIND, GuardShape_, _, _>(operation)
-    {
-        return super::guard::shape(stage, source, (shape, form), miss).map(drop);
-    }
-    if let Some(GuardStoresFields { specialized }) = admitted::<KIND, GuardStores_, _, _>(operation)
-    {
-        return super::guard::stores(stage, specialized, miss);
-    }
+    } => super::guard::shape(stage, source, (shape, form), miss).map(drop));
+    route!(KIND, operation, GuardStores_, GuardStoresFields { specialized } => super::guard::stores(stage, specialized, miss));
     let BackEdgeFields { proof } = admitted::<KIND, BackEdge_, _, _>(operation)?;
     super::guard::back_edge(stage, frame, proof)
 }

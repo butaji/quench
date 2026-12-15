@@ -225,7 +225,7 @@ impl Operation<u64, ()> {
             Self::Number(operation) => Some(operation),
             Self::Move { .. } | Self::LoadConst { .. } | Self::LoadLocalPlain { .. } |
             Self::StoreLocalPlain { .. } | Self::LoadLocalChecked { .. } |
-            Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } | Self::Jump { .. } |
+            Self::StoreLocalChecked { .. } | Self::InitializeLocal { .. } | Self::Jump { .. } | Self::CountedLoop { .. } |
             Self::JumpIf { .. } | Self::LoadThis { .. } | Self::LoadCallee { .. } |
             Self::RequireObjectCoercible { .. } | Self::RequireIteratorResult { .. } |
             Self::LogicalNot { .. } | Self::TypeofIndex { .. } | Self::TypeofTest { .. } |
@@ -305,7 +305,7 @@ impl Operation<u64, ()> {
             Op::CheckPrivate { .. } | Op::PrivateIn { .. } | Op::Move { .. } | Op::Call { .. } |
             Op::CallArray { .. } | Op::CallSpread { .. } | Op::CallKnown { .. } |
             Op::CallMethod { .. } | Op::CallThisMethod { .. } | Op::Construct { .. } |
-            Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
+            Op::CountedLoopPrep | Op::CountedLoopStep | Op::Jump { .. } | Op::JumpFalse { .. } | Op::JumpBinaryFalse { .. } |
             Op::Return { .. } | Op::Throw { .. } | Op::NumericAdd { .. } |
             Op::NumericMultiply { .. } | Op::InitializeThis { .. } |
             Op::CacheTemplateObject { .. } | Op::LoadCachedTemplateObject { .. } |
