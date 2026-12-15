@@ -1,6 +1,6 @@
 use std::sync::{Arc, Mutex};
 
-use quench_test262::{HarnessCache, Test262Host, Test262Runner, TestMetadata, TestOutcome};
+use quench_test262::{HarnessCache, Test262Host, Test262Runner, TestMetadata, Verdict};
 
 struct Probe;
 
@@ -158,10 +158,10 @@ impl Test262Host for CaptureHost {
 #[test]
 fn runner_maps_engine_result_to_test_outcome() {
     let mut runner = Test262Runner::new(Probe);
-    assert_eq!(runner.run_script("pass"), TestOutcome::Pass);
+    assert_eq!(runner.run_script("pass"), Verdict::Pass);
     assert_eq!(
         runner.run_script("fail"),
-        TestOutcome::Fail {
+        Verdict::Fail {
             reason: "probe failure".into()
         }
     );
@@ -200,14 +200,14 @@ includes: [assert.js, sta.js]
 fn runner_uses_frontmatter_to_select_module_dispatch() {
     let source = "/*---\nflags: [module]\n---*/\nexport default 1;";
     let mut runner = Test262Runner::new(Probe);
-    assert_eq!(runner.run_test(source).unwrap(), TestOutcome::Pass);
+    assert_eq!(runner.run_test(source).unwrap(), Verdict::Pass);
 }
 
 #[test]
 fn runner_accepts_expected_negative_error() {
     let source = "/*---\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/\ninvalid";
     let mut runner = Test262Runner::new(NegativeProbe);
-    assert_eq!(runner.run_test(source).unwrap(), TestOutcome::Pass);
+    assert_eq!(runner.run_test(source).unwrap(), Verdict::Pass);
 }
 
 #[test]
@@ -216,14 +216,14 @@ fn runner_rejects_missing_or_wrong_negative_error() {
     let mut passing_runner = Test262Runner::new(Probe);
     assert!(matches!(
         passing_runner.run_test(missing).unwrap(),
-        TestOutcome::Fail { .. }
+        Verdict::Fail { .. }
     ));
 
     let wrong = "/*---\nflags: [module]\nnegative:\n  phase: parse\n  type: SyntaxError\n---*/\nexport default 1;";
     let mut wrong_runner = Test262Runner::new(NegativeProbe);
     assert!(matches!(
         wrong_runner.run_test(wrong).unwrap(),
-        TestOutcome::Fail { .. }
+        Verdict::Fail { .. }
     ));
 }
 
@@ -234,7 +234,7 @@ fn runner_composes_includes_and_only_strict_before_dispatch() {
     let outcome = runner
         .run_test_with_harness(source, |name| Ok(format!("// {name} harness")))
         .unwrap();
-    assert_eq!(outcome, TestOutcome::Pass);
+    assert_eq!(outcome, Verdict::Pass);
 }
 
 #[test]
@@ -247,7 +247,7 @@ fn runner_composes_async_harness_before_declared_includes() {
         .run_test_with_harness(source, |name| Ok(format!("// {name} harness")))
         .unwrap();
 
-    assert_eq!(outcome, TestOutcome::Pass);
+    assert_eq!(outcome, Verdict::Pass);
     let composed = seen.lock().unwrap().pop().unwrap();
     assert!(
         composed.find("// assert.js harness").unwrap()
@@ -289,7 +289,7 @@ fn runner_keeps_raw_async_tests_unmodified() {
         })
         .unwrap();
 
-    assert_eq!(outcome, TestOutcome::Pass);
+    assert_eq!(outcome, Verdict::Pass);
     assert_eq!(*load_count.lock().unwrap(), 0);
     assert_eq!(seen.lock().unwrap().pop().unwrap(), source);
 }
@@ -300,7 +300,7 @@ fn runner_loads_test_source_from_a_path() {
     let path = dir.path().join("case.js");
     std::fs::write(&path, "pass").unwrap();
     let mut runner = Test262Runner::new(SourceProbe);
-    assert_eq!(runner.run_file(&path).unwrap(), TestOutcome::Pass);
+    assert_eq!(runner.run_file(&path).unwrap(), Verdict::Pass);
 }
 
 #[test]
@@ -316,7 +316,7 @@ fn runner_loads_file_and_composes_its_harness() {
     let outcome = runner
         .run_file_with_harness(&path, |name| Ok(format!("// {name} harness")))
         .unwrap();
-    assert_eq!(outcome, TestOutcome::Pass);
+    assert_eq!(outcome, Verdict::Pass);
 }
 
 #[test]
@@ -334,7 +334,7 @@ fn cached_harness_preserves_declared_composition_order() {
 
     assert_eq!(
         runner.run_test_with_cache(source, &mut cache).unwrap(),
-        TestOutcome::Pass
+        Verdict::Pass
     );
 
     let composed = seen.lock().unwrap().pop().unwrap();
@@ -448,7 +448,7 @@ fn discovers_js_files_recursively_in_sorted_order() {
 #[test]
 fn standalone_runner_exposes_only_host_facing_execution() {
     let mut runner = Test262Runner::new(Probe);
-    assert_eq!(runner.run_script("pass"), TestOutcome::Pass);
+    assert_eq!(runner.run_script("pass"), Verdict::Pass);
 }
 
 #[test]
@@ -471,5 +471,5 @@ fn selected_variant_rejects_undeclared_modes_before_harness_or_guest_execution()
         .run_file_variant_with_cache(&path, &mut cache, TestVariant::Strict)
         .unwrap();
     assert_eq!(result.variant, TestVariant::Strict);
-    assert_eq!(result.outcome, TestOutcome::Pass);
+    assert_eq!(result.outcome, Verdict::Pass);
 }

@@ -69,17 +69,17 @@ impl<H: Test262Host> Test262Runner<H> {
     }
 
     /// Run one script test source.
-    pub fn run_script(&mut self, source: &str) -> TestOutcome {
+    pub fn run_script(&mut self, source: &str) -> Verdict {
         runner_support::outcome(self.host.run_script(source))
     }
 
     /// Run one module test source.
-    pub fn run_module_script(&mut self, source: &str) -> TestOutcome {
+    pub fn run_module_script(&mut self, source: &str) -> Verdict {
         runner_support::outcome(self.host.run_module_script(source))
     }
 
     /// Parse dispatch metadata and run one complete test source.
-    pub fn run_test(&mut self, source: &str) -> Result<TestOutcome, String> {
+    pub fn run_test(&mut self, source: &str) -> Result<Verdict, String> {
         let metadata = TestMetadata::parse(source)?;
         Ok(runner_support::negative(
             self.dispatch_test(&[], source, &metadata),
@@ -92,7 +92,7 @@ impl<H: Test262Host> Test262Runner<H> {
         &mut self,
         source: &str,
         mut load: F,
-    ) -> Result<TestOutcome, String>
+    ) -> Result<Verdict, String>
     where
         F: FnMut(&str) -> Result<String, String>,
     {
@@ -110,7 +110,7 @@ impl<H: Test262Host> Test262Runner<H> {
         &mut self,
         source: &str,
         cache: &mut HarnessCache,
-    ) -> Result<TestOutcome, String> {
+    ) -> Result<Verdict, String> {
         let metadata = TestMetadata::parse(source)?;
         let harness = runner_support::cached_harness(&metadata, cache)?;
         Ok(runner_support::negative(
@@ -127,7 +127,7 @@ impl<H: Test262Host> Test262Runner<H> {
         metadata: &TestMetadata,
         path: &Path,
         cache: &mut HarnessCache,
-    ) -> Result<TestOutcome, String> {
+    ) -> Result<Verdict, String> {
         let harness = runner_support::cached_harness(metadata, cache)?;
         Ok(runner_support::negative(
             self.dispatch_test_at(&harness, source, metadata, Some(path)),
@@ -136,7 +136,7 @@ impl<H: Test262Host> Test262Runner<H> {
     }
 
     /// Read and execute one test262 source file.
-    pub fn run_file<P: AsRef<Path>>(&mut self, path: P) -> Result<TestOutcome, String> {
+    pub fn run_file<P: AsRef<Path>>(&mut self, path: P) -> Result<Verdict, String> {
         let source = std::fs::read_to_string(path.as_ref())
             .map_err(|error| format!("test262 read failed: {error}"))?;
         self.run_test(&source)
@@ -147,7 +147,7 @@ impl<H: Test262Host> Test262Runner<H> {
         &mut self,
         path: P,
         mut load: F,
-    ) -> Result<TestOutcome, String>
+    ) -> Result<Verdict, String>
     where
         P: AsRef<Path>,
         F: FnMut(&str) -> Result<String, String>,
@@ -169,7 +169,7 @@ impl<H: Test262Host> Test262Runner<H> {
         &mut self,
         path: P,
         cache: &mut HarnessCache,
-    ) -> Result<TestOutcome, String>
+    ) -> Result<Verdict, String>
     where
         P: AsRef<Path>,
     {
@@ -183,7 +183,7 @@ impl<H: Test262Host> Test262Runner<H> {
         source: &str,
         path: &Path,
         cache: &mut HarnessCache,
-    ) -> Result<TestOutcome, String> {
+    ) -> Result<Verdict, String> {
         let metadata = TestMetadata::parse(source)?;
         let harness = runner_support::cached_harness(&metadata, cache)?;
         Ok(runner_support::negative(
@@ -204,7 +204,7 @@ impl<H: Test262Host> Test262Runner<H> {
             report.total += 1;
             let outcome = match self.run_file(&path) {
                 Ok(outcome) => outcome,
-                Err(reason) => TestOutcome::Fail { reason },
+                Err(reason) => Verdict::Fail { reason },
             };
             runner_support::record(&mut report, path, outcome);
         }
@@ -228,7 +228,7 @@ impl<H: Test262Host> Test262Runner<H> {
             report.total += 1;
             let outcome = match self.run_file_with_harness(&path, &mut load) {
                 Ok(outcome) => outcome,
-                Err(reason) => TestOutcome::Fail { reason },
+                Err(reason) => Verdict::Fail { reason },
             };
             runner_support::record(&mut report, path, outcome);
         }
@@ -265,7 +265,7 @@ impl<H: Test262Host> Test262Runner<H> {
             report.total += 1;
             let outcome = match self.run_file_with_cache(&path, cache) {
                 Ok(outcome) => outcome,
-                Err(reason) => TestOutcome::Fail { reason },
+                Err(reason) => Verdict::Fail { reason },
             };
             let keep_failures = match max_failures {
                 Some(max) => report.failures.len() < max,
@@ -285,7 +285,7 @@ impl<H: Test262Host> Test262Runner<H> {
         harness: &[&str],
         source: &str,
         metadata: &TestMetadata,
-    ) -> TestOutcome {
+    ) -> Verdict {
         self.dispatch_test_at(harness, source, metadata, None)
     }
 
@@ -295,7 +295,7 @@ impl<H: Test262Host> Test262Runner<H> {
         source: &str,
         metadata: &TestMetadata,
         path: Option<&Path>,
-    ) -> TestOutcome {
+    ) -> Verdict {
         self.host.configure(metadata);
         // Harness fidelity is absolute: dispatch the composed sources unchanged.
         if metadata.is_module {

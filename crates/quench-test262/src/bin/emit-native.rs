@@ -305,7 +305,7 @@ fn run()->Result<(),String>{{
  let metadata=quench_test262::TestMetadata{{is_module:{is_module},is_async:{is_async},can_block:{can_block},only_strict:{strict},negative_phase:{phase},negative_type:{negative},..Default::default()}};
  let mut host=quench_test262::Test262RuntimeHost::new(quench_runtime::ExecutionMode::NativeOnly).with_native_support(Some(SUPPORT))?;host.configure(&metadata);
  let completion=host.execute_linked_programs(graph,move|name,parts|unsafe{{resolve(&namespace,name,parts)}});
- match quench_test262::classify_test_outcome(quench_test262::execution_outcome(completion),&metadata){{quench_test262::TestOutcome::Pass=>Ok(()),quench_test262::TestOutcome::Fail{{reason}}=>Err(reason)}}
+ match quench_test262::classify_test_outcome(quench_test262::execution_outcome(completion),&metadata){{quench_test262::Verdict::Pass=>Ok(()),quench_test262::Verdict::Fail{{reason}}=>Err(reason)}}
 }}
 fn main()->std::process::ExitCode{{match run(){{Ok(())=>std::process::ExitCode::SUCCESS,Err(error)=>{{eprintln!("{{error}}");std::process::ExitCode::FAILURE}}}}}}
 "#,

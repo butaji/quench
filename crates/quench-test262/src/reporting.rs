@@ -1,5 +1,5 @@
 //! Durable outcome views and comparisons; case outcomes are the report authority.
-use crate::ratchet::RATCHET_ENGINE;
+use crate::{Verdict, ratchet::RATCHET_ENGINE};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
@@ -27,14 +27,10 @@ pub fn write_variant_report(
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let variants: Vec<_> = outcomes.iter().map(|record| {
-        let (outcome, reason) = match &record.outcome {
-            crate::TestOutcome::Pass => ("pass", None),
-            crate::TestOutcome::Fail { reason } => ("fail", Some(reason)),
-        };
         let compilation = record.compilation.as_ref().map(|compilation| compilation.units.iter().map(|unit| json!({
             "functions": unit.functions, "object_bytes": unit.object_bytes, "object": unit.object,
         })).collect::<Vec<_>>());
-        json!({"variant":record.variant.name(),"outcome":outcome,"reason":reason,"native_units":compilation,
+        json!({"variant":record.variant.name(),"outcome":record.outcome.label(),"reason":record.outcome.reason(),"native_units":compilation,
             "dynamic_source":record.compilation.as_ref().map(|compilation| compilation.dynamic_source),
             "native_rejections":record.compilation.as_ref().map(|compilation| compilation.rejections)})
     }).collect();
@@ -108,16 +104,19 @@ pub fn process_failure(status: std::process::ExitStatus, stderr: String) -> Stri
     }
 }
 
-pub fn classify_outcome(reason: &str) -> &'static str {
+/// The verdict of a failure reason: a timeout or a crash when the reason says so, else a failure.
+pub fn classify_outcome(reason: &str) -> Verdict {
     if reason.starts_with("timed_out") || reason.starts_with("test timed out") {
-        "timed_out"
+        Verdict::Timeout
     } else if reason.contains("process exited")
         || reason.contains("signal:")
         || reason.contains("panicked at")
     {
-        "crashed"
+        Verdict::Crash
     } else {
-        "failed"
+        Verdict::Fail {
+            reason: reason.to_owned(),
+        }
     }
 }
 
@@ -129,9 +128,9 @@ pub fn case_outcome(
     waiver: Option<&str>,
 ) -> Value {
     let mut case = match result {
-        Ok(()) => json!({"path":path,"stage":stage,"outcome":"pass"}),
+        Ok(()) => json!({"path":path,"stage":stage,"outcome":Verdict::Pass.label()}),
         Err(reason) => {
-            json!({"path":path,"stage":stage,"outcome":classify_outcome(reason),"reason":reason})
+            json!({"path":path,"stage":stage,"outcome":classify_outcome(reason).label(),"reason":reason})
         }
     };
     if let Some(waiver) = waiver {
@@ -195,10 +194,11 @@ fn case_outcomes(report: &Value) -> Result<BTreeMap<&str, &str>, String> {
             .as_str()
             .filter(|path| !path.is_empty())
             .ok_or("case has no path")?;
-        let outcome = match case["outcome"].as_str() {
-            Some(outcome @ ("pass" | "failed" | "crashed" | "timed_out")) => outcome,
-            _ => return Err(format!("unknown outcome: {path}")),
-        };
+        let outcome = case["outcome"]
+            .as_str()
+            .and_then(|label| Verdict::from_label(label, None, None))
+            .ok_or_else(|| format!("unknown outcome: {path}"))?
+            .label();
         if cases.insert(path, outcome).is_some() {
             return Err(format!("duplicate case: {path}"));
         }
@@ -237,24 +237,24 @@ mod tests {
         use std::os::unix::process::ExitStatusExt;
         let reason = process_failure(std::process::ExitStatus::from_raw(9), String::new());
         assert!(reason.contains("signal"));
-        assert_eq!(classify_outcome(&reason), "crashed");
+        assert_eq!(classify_outcome(&reason).label(), "crash");
         let reason = process_failure(
             std::process::ExitStatus::from_raw(1 << 8),
             "TypeError: bad receiver".into(),
         );
         assert_eq!(reason, "TypeError: bad receiver");
-        assert_eq!(classify_outcome(&reason), "failed");
+        assert_eq!(classify_outcome(&reason).label(), "fail");
     }
     #[test]
     fn preserves_process_failure_classifications() {
         for (reason, expected) in [
-            ("test timed out after 30ms", "timed_out"),
-            ("timed_out after 1ms", "timed_out"),
-            ("case process exited with signal: 6", "crashed"),
-            ("thread panicked at source.rs", "crashed"),
-            ("TypeError: bad receiver", "failed"),
+            ("test timed out after 30ms", "timeout"),
+            ("timed_out after 1ms", "timeout"),
+            ("case process exited with signal: 6", "crash"),
+            ("thread panicked at source.rs", "crash"),
+            ("TypeError: bad receiver", "fail"),
         ] {
-            assert_eq!(classify_outcome(reason), expected);
+            assert_eq!(classify_outcome(reason).label(), expected);
         }
     }
     #[test]
@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn report_comparison_detects_failures_timeouts_crashes_and_missing_passes() {
         let before = two_passing_report();
-        for outcome in ["failed", "timed_out", "crashed"] {
+        for outcome in ["fail", "timeout", "crash"] {
             let after = outcome_report(
                 &[json!({"path":"a","stage":"114","outcome":outcome,"reason":"failure 42"})],
                 json!({"source_revision":"after"}),
@@ -302,7 +302,7 @@ mod tests {
     #[test]
     fn report_comparison_detects_lost_failures_and_inconsistent_counts() {
         let before = two_passing_report();
-        let failed = json!({"path":"c","stage":"114","outcome":"failed","reason":"known failure"});
+        let failed = json!({"path":"c","stage":"114","outcome":"fail","reason":"known failure"});
         let with_failure = outcome_report(
             &[
                 before["outcomes"][0].clone(),
