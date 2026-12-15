@@ -87,9 +87,10 @@ impl Vm {
         *self.program.lowered_tier0.get_mut() = lowered;
     }
 
-    /// Forgets the callees a sweep freed in the parked and spare lane stacks, and retires the
-    /// watches of prototype hints whose holder died.
-    pub(super) fn forget_dead_parked_lanes_and_hints(&mut self) {
+    /// Forgets the callees a sweep freed in the parked and spare lane stacks. A prototype hint
+    /// needs no sweep here: a dead prototype's record id is withheld (or its epoch advances)
+    /// before any object may take the id (`retire_dead_prototypes`).
+    pub(super) fn forget_dead_parked_lanes(&mut self) {
         let heap = &self.heap;
         self.lane.roots.iter_mut().for_each(|parked| {
             parked
@@ -100,9 +101,6 @@ impl Vm {
             .spare_stacks
             .iter_mut()
             .for_each(|spare| spare.forget_dead_callees(|value| heap.is_live(value)));
-        self.field
-            .holder_hints
-            .retire_dead(|holder| heap.is_live(holder));
     }
 
     /// Prunes the promise tables and the dynamic string table, each entry dropped when the cell

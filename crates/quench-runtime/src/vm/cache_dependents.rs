@@ -99,6 +99,15 @@ impl<T: 'static> HeldCache<T> {
         })
     }
 
+    /// An entry that holds nothing, for a fact that could not be held: its owner keeps it, so the fact is not tried
+    /// again until the owner forgets the entry.
+    pub(crate) fn empty() -> Self {
+        Self {
+            slot: Rc::new(RefCell::new(None)),
+            _dependent: ClearOnRetire::new(|| {}),
+        }
+    }
+
     /// `read` of the value, while the entry has not been emptied.
     pub(crate) fn with<R>(&self, read: impl FnOnce(&T) -> R) -> Option<R> {
         self.slot.borrow().as_ref().map(read)

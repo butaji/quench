@@ -43,7 +43,7 @@ impl Vm {
     }
 
     /// Whether the accessor the site's recorded entry answers for `object` lives on its
-    /// immediate prototype, whose values a hint's watch covers (`hold_getter_hint`).
+    /// immediate prototype, whose values a hint's hold covers (`hold_getter_hint`).
     pub fn cached_accessor_on_prototype(&self, object: Value, atom: Atom, site: usize) -> bool {
         self.receiver_entry(object, atom, site)
             .is_some_and(|(receiver, cache)| {

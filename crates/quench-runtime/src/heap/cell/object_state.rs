@@ -277,7 +277,7 @@ impl Object {
 
     /// A write to one of this object's values, or a change of its layout or storage: where
     /// code holds its values (`holds_constant_mark`), that code retires, by the object's exact
-    /// shape as it subscribed (`watch_prototype_values`), and the mark clears, so later stores
+    /// shape as it subscribed (`hold_values`), and the mark clears, so later stores
     /// take every fast path again. One test of the header word otherwise.
     #[inline(always)]
     pub(crate) fn note_constant_write(&mut self) {

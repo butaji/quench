@@ -138,7 +138,7 @@ const LEARNED_SLOTS_MAX: usize = 32;
 /// over arena storage, which a reserved receiver takes. Kept across collections, which only
 /// forget `last` and restart the sampling (`forget_learned_receiver_samples`): `new_target` and
 /// the layouts only key a hint, and any count is sound. Its allocation edge (`allocation_edge`)
-/// is `template` and `header`, under the watch `CallState::receiver_edges` holds at its index.
+/// is `template` and `header`, under the edge `CallState::receiver_edges` holds at its index.
 #[derive(Clone, Copy)]
 pub(super) struct LearnedReceiver {
     new_target: Value,
